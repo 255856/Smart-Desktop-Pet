@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""让「大飞鱼」按旋律唱出歌词（而不是平读）。
+"""让「大肥鱼」按旋律唱出歌词（而不是平读）。
 
 原理
 ----
@@ -32,12 +32,12 @@ _HERE = os.path.dirname(os.path.abspath(__file__))
 _PROJ = os.path.dirname(os.path.dirname(_HERE))
 ASSETS_ROOT = os.environ.get('RVC_ASSETS_ROOT') or os.path.join(_PROJ, 'models', 'rvc')
 GSV_URL = 'http://127.0.0.1:9880'
-REF_AUDIO = r'E:\study\desktop-pet\voice\大飞鱼\dfy_ref.wav'
+REF_AUDIO = r'E:\study\desktop-pet\voice\大肥鱼\dfy_ref.wav'
 REF_TEXT = '什么嘛，这么简单的事情，你居然专门跑来问我。'
 
 # 五声音阶（宫商角徵羽），避免生成旋律里出现听起来很怪的小二度
 PENTA = [0, 2, 4, 7, 9]
-# 音域锚点：E4 329.63Hz —— 大飞鱼演唱基频中位数是 336Hz，落在她的舒适区
+# 音域锚点：E4 329.63Hz —— 大肥鱼演唱基频中位数是 336Hz，落在她的舒适区
 BASE_HZ = 329.63
 # 乐句走向模板（音级）
 SHAPES = [
@@ -204,6 +204,20 @@ def main():
     ap.add_argument('--base', type=float, default=BASE_HZ, help='旋律基准音高 Hz')
     ap.add_argument('--tts-wav', default='', help='已有念白 wav（给了就跳过 TTS）')
     args = ap.parse_args()
+
+    # **解释器自检**：这个脚本只该由 RVC venv 的 python 来跑。
+    # 本机踩过的坑：RVC 库内部会**再 spawn 一个 python**（同一条命令行），
+    # 而那个子进程用的是 E:\Python\python.exe（基础解释器，也装了 torch），
+    # → 它**把整首 RVC 推理又跑了一遍** → 两份推理抢同一块显卡 →
+    # → 合成从 34 秒拖到 600 秒超时。
+    # 所以：不是 venv 的解释器就直接退出（父进程照常干活）。
+    _venv_py = os.path.normcase(os.path.normpath(
+        os.path.join(os.path.dirname(RVC_ROOT), "venv", "Scripts", "python.exe")))
+    _cur_py = os.path.normcase(os.path.normpath(sys.executable))
+    if _cur_py != _venv_py:
+        print("[跳过] 当前解释器不是 RVC venv（%s），本次不干活" % sys.executable)
+        return 0
+
 
     os.chdir(RVC_ROOT)
     sys.path.insert(0, RVC_ROOT)

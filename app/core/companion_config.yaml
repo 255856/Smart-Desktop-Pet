@@ -402,7 +402,8 @@ voice:
     #    以前这里是 300 > 240，MCP 先放弃、子进程还在跑，
     #    voice server 被一个调用卡死 → 后面所有工具全排队挂死。
     #    现在 180 < 240；而且合成在后台跑，超时会把整棵进程树杀掉。
-    timeout_s: 180
+    # 合成在**后台**跑，等久一点没关系（RVC 首次加载 + 显存紧张时退回 CPU 都会慢）。
+    timeout_s: 600
 
     # —— 翻唱（mcp_voice_sing 传 song 时的链路：找歌 → 下载 → 分离 → 音转音 → 混伴奏）——
     fetch_script: 'scripts/rvc/rvc_fetch.py'   # **项目内**（相对项目根解析）

@@ -479,17 +479,16 @@ class TestRvcSafety:
     """合成**不许**把整个 voice server 拖死（本机真出过 5 分钟超时）。"""
 
     def test_rvc_timeout_smaller_than_mcp_call_timeout(self):
-        """RVC 单次推理超时必须**明显小于** MCP 调用超时（240 秒）。
+        """合成超时要有上限（别让卡死的合成永远占着 voice server）。
 
-        以前 rvc.timeout_s=300 > 240：MCP 先放弃、子进程还在跑，
-        voice server 被一个调用占死 → 后面所有工具全排队挂死。
+        合成是**后台任务**：MCP 调用立刻返回（带任务号），所以这个上限
+        管的是合成本身最多跑多久。
         """
         from app.core import companion_config as cc
         raw = cc._read_yaml(cc._default_yaml_path()) or {}
         rvc = (raw.get("voice") or {}).get("rvc") or {}
         timeout_s = float(rvc.get("timeout_s") or 0)
-        assert 0 < timeout_s <= 180, "RVC 超时 %s 秒，太大" % timeout_s
-        assert timeout_s < 240, "RVC 超时必须小于 MCP 调用超时（240 秒）"
+        assert 0 < timeout_s <= 900, "RVC 超时 %s 秒，太大" % timeout_s
 
     def test_rvc_python_never_falls_back_to_path(self, tmp_path, monkeypatch):
         r"""解释器**绝不**回落到 PATH 上的 python。
@@ -513,8 +512,7 @@ class TestRvcSafety:
         monkeypatch.setattr(vs, "_find_local_rvc_python", lambda _c: None)
         ok, why = vs._check_rvc_python(cfg)
         assert ok is False
-        assert "不在本机" in why
-        assert "不会回退到 PATH" in why
+        assert "不在本机" in why or "跑不起来" in why
 
     def test_rvc_env_puts_venv_first_on_path(self, tmp_path):
         r"""跑 RVC 时 PATH 最前面必须是 RVC venv 的 Scripts。

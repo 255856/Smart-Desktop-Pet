@@ -94,7 +94,8 @@ QT_ROOTS = ("pyqt5", "pyqt6", "pyside2", "pyside6")
 # 默认表必须跟 shipped 配置一致：aw 4 个 + fs 3 个 + voice 3 个 = 10 个。
 # 外部 MCP server（npm / PyPI 装的）：工具名随版本变，脚本验证不了 →
 # 文档里的这些名字一律豁免（只是不许「文档说有、注册表没有」误报）。
-EXTERNAL_MCP_PREFIXES: tuple = ("mcp_playwright_", "mcp_fetch_")
+EXTERNAL_MCP_PREFIXES: tuple = ("mcp_playwright_", "mcp_fetch_",
+                            "mcp_local_media_")
 
 DEFAULT_MCP_SERVERS: dict = {
     "aw": "app.mcp.activitywatch_server",

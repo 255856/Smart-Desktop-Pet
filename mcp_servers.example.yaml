@@ -72,3 +72,16 @@ servers:
     command: python
     args: ["-m", "mcp_server_fetch"]
     enabled: true
+
+  # local-media（DSH 那边已经在用的那个 MCP server）：
+  #   · local_fetch_audio  把网上找到的一段音频（歌曲）下载到本机语音库（可选截片段/分离人声）
+  #   · local_voice_convert 拿它做音转音（翻唱）
+  # 桌宠自己那套 Tavily 搜索**拿不到** B 站/网易云的音频直链 → 翻唱要靠它。
+  - name: local_media
+    description: "歌曲音频抓取 + 音转音（local-media MCP：抓音频 → 本机语音库 → 翻唱）"
+    # Windows 上要用 node.exe 的**绝对路径**（PATH 里的 node 是 .cmd，
+    # MCP 客户端直接 exec 不了 —— 这个坑我们踩过）
+    command: "C:\\Program Files\\nodejs\\node.exe"
+    args: ["E:\\study\\qq-bridge-main\\qq-bridge-main\\src\\mcp-local-media.js"]
+    call_timeout: 2700          # 抓音频 + 分离可能要几分钟
+    enabled: true

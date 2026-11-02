@@ -309,25 +309,57 @@ def _run_proc(cmd, *, cwd=None, env=None, timeout: float = 300.0) -> tuple:
 
     超时时：整棵进程树被杀掉，返回码 = -1，stderr 里写明「超时」。
     """
-    kwargs = dict(cwd=cwd, env=env, stdout=subprocess.PIPE,
-                  stderr=subprocess.PIPE, text=True, encoding="utf-8",
-                  errors="replace")
+    kwargs = dict(cwd=cwd, env=env)
     if os.name == "nt":
         kwargs["creationflags"] = getattr(
             subprocess, "CREATE_NEW_PROCESS_GROUP", 0)
     else:
         kwargs["start_new_session"] = True
+    # **输出落临时文件，不接 PIPE**：
+    # PIPE 缓冲区只有 64KB，而我们在 communicate() 里**只在进程结束后**才读 ——
+    # 子进程（RVC 推理）一路打输出就把管道写满 → 它自己阻塞 → 永远等不到结束
+    #（本机实测：同一个合成，直接调 34 秒能完，走 MCP 卡到 600 秒超时）。
+    import tempfile
+    out_f = tempfile.NamedTemporaryFile(prefix="pet_proc_out_", suffix=".log",
+                                       delete=False, mode="w+", encoding="utf-8",
+                                       errors="replace")
+    err_f = tempfile.NamedTemporaryFile(prefix="pet_proc_err_", suffix=".log",
+                                       delete=False, mode="w+", encoding="utf-8",
+                                       errors="replace")
+    kwargs["stdout"] = out_f
+    kwargs["stderr"] = err_f
     proc = subprocess.Popen([str(c) for c in cmd], **kwargs)
+    timed_out = False
     try:
-        out, err = proc.communicate(timeout=timeout)
+        proc.wait(timeout=timeout)
     except subprocess.TimeoutExpired:
+        timed_out = True
         _kill_tree(proc)
         try:
-            out, err = proc.communicate(timeout=15)
+            proc.wait(timeout=15)
         except Exception:  # noqa: BLE001
-            out, err = "", ""
+            pass
+    out, err = "", ""
+    try:
+        out_f.seek(0)
+        err_f.seek(0)
+        out = out_f.read()
+        err = err_f.read()
+    except Exception:  # noqa: BLE001
+        pass
+    finally:
+        for f in (out_f, err_f):
+            try:
+                f.close()
+                os.unlink(f.name)
+            except Exception:  # noqa: BLE001
+                pass
+    if timed_out:
+        tail = [x for x in ((out or "") + (err or "")).splitlines() if x.strip()][-3:]
+        detail = ("\n[它最后说了] " + " / ".join(tail)) if tail else ""
         return -1, out or "", (err or "") + (
-            "\n[超时] 超过 %d 秒还没结束，已把整棵进程树都杀掉。" % int(timeout))
+            "\n[超时] 超过 %d 秒还没结束，已把整棵进程树都杀掉。%s"
+            % (int(timeout), detail))
     return proc.returncode, out or "", err or ""
 
 
@@ -596,8 +628,23 @@ def _rvc_python(cfg: dict) -> Path:
     return p
 
 
-#: 解释器自检结果的缓存（按解释器路径）—— 自检要起一次 python，不能每次都跑。
+#: 解释器自检结果的缓存，按解释器路径。
+# 存 (result_tuple, timestamp) —— 失败结果 60 秒后自动过期重试，
+# 成功结果永不过期（一旦能跑就稳定了）。
+# probe 命令本身只用 `import sys`，正常不可能慢；冷启动被 Defender 扫描
+# 偶尔会卡十几秒，短等后重试就能过，别永久缓存放坏。
 _RVC_PYTHON_CHECK: dict = {}
+
+#: 失败缓存的 TTL（秒）
+_RVC_CHECK_FAIL_TTL_S = 60.0
+
+#: probe 命令的短超时（秒）—— probe 只 import sys，正常 0.1-2 秒。
+# 30 秒还没返回基本就是 Defender 扫描严重拖慢或进程卡死，杀掉重试。
+# probe 现在只在后台线程里跑（不阻塞主链路），超时宽容点没关系。
+_RVC_PROBE_TIMEOUT_S = 30.0
+
+#: RVC 自检的后台线程（不中途杀它 → 不留坏 CUDA 上下文）
+_RVC_WARM_THREAD = None
 
 #: 已经提示过「配置路径不对、已自愈」的路径（别刷屏）
 _RVC_PYTHON_FALLBACK_WARNED: set = set()
@@ -649,7 +696,7 @@ def _find_local_rvc_python(cfg: dict) -> Optional[Path]:
             continue
     return None
 
-def _check_rvc_python(cfg: dict, timeout: float = 180.0) -> tuple:
+def _check_rvc_python(cfg: dict, timeout: float = 0.0) -> tuple:
     """确认 RVC 解释器**真的能跑 RVC**。返回 (好?, 说明)。
 
     查三件事：
@@ -657,6 +704,9 @@ def _check_rvc_python(cfg: dict, timeout: float = 180.0) -> tuple:
       2. 能不能启动（跑一句 python -c 打印自己的位置）；
       3. 装不装得上 RVC 的依赖（import torch）—— 装不上就别让它去跑，
          免得进程卡在等 CPU 上白占内存。
+
+    timeout: 0 = 用默认 probe 短超时（_RVC_PROBE_TIMEOUT_S）；
+             > 0 = 调用方显式指定（_warm_rvc_check 里用 300s 允许冷启动慢）。
     """
     py = _rvc_python(cfg)
     if not py.is_file():
@@ -674,26 +724,72 @@ def _check_rvc_python(cfg: dict, timeout: float = 180.0) -> tuple:
     key = str(py)
     cached = _RVC_PYTHON_CHECK.get(key)
     if cached is not None:
-        return cached
-    # 一次就够：既确认解释器能跑，又确认装得上 torch。
-    # （原来起**两次** python：一次 print 路径、一次 import torch ——
-    #  冷启动时 import torch 能到 60 秒以上，60 秒上限就更容易误杀。）
-    probe = "import sys, torch; print(sys.executable)"
-    try:
-        code, out, err = _run_proc([str(py), "-c", probe], timeout=timeout)
-    except Exception as e:  # noqa: BLE001
-        result = (False, "RVC 解释器跑不起来：%s（%s）"
-                  % (py, str(e) or type(e).__name__))
-        _RVC_PYTHON_CHECK[key] = result
-        return result
-    if code != 0:
-        detail = (err or "").strip().splitlines()
-        result = (False, "RVC 解释器跑不起来：%s（返回码 %s，%s）"
-                  % (py, code, detail[-1][:200] if detail else "没有输出"))
-        _RVC_PYTHON_CHECK[key] = result
-        return result
-    result = (True, "就绪（%s）" % py)
-    _RVC_PYTHON_CHECK[key] = result
+        result, ts = cached
+        # 成功结果永不过期；失败结果 60 秒后过期自动重试
+        ok_flag = result[0]
+        if ok_flag or (time.time() - ts) < _RVC_CHECK_FAIL_TTL_S:
+            return result
+        # 过期了，删掉重查
+        del _RVC_PYTHON_CHECK[key]
+    # **只 import sys，不要 import torch**：torch 会初始化 CUDA，占显存。
+    # 自检跟真正的合成并发跑时，两个 CUDA 上下文抢显存 → 合成卡在
+    # CUDA 初始化上（本机实测：合成从 34 秒拖到 600 秒超时，脚本一个字
+    # 都没输出就卡住）。torch 装没装，让 RVC 脚本自己的报错说话。
+    #
+    # **重试 1 次**：probe 只 import sys，正常 0.1-2 秒。
+    # 应用刚启动时 Windows Defender 可能在扫新进程 → 第一次超时 15 秒。
+    # 但 Defender 不会连续扫两次，第二次大概率立刻就能过。
+    probe_timeout = timeout if timeout > 0 else _RVC_PROBE_TIMEOUT_S
+    probe = "import sys; print(sys.executable)"
+    MAX_ATTEMPTS = 2
+    last_result = None
+    for attempt in range(1, MAX_ATTEMPTS + 1):
+        t0 = time.time()
+        log.info("RVC probe 第 %d/%d 次：python=%s timeout=%.0fs",
+                 attempt, MAX_ATTEMPTS, py, probe_timeout)
+        try:
+            code, out, err = _run_proc([str(py), "-c", probe], timeout=probe_timeout)
+        except Exception as e:  # noqa: BLE001
+            elapsed = time.time() - t0
+            log.warning("RVC probe 第 %d 次异常（%.2fs）：%s",
+                        attempt, elapsed, str(e) or type(e).__name__)
+            last_result = (False, "RVC 解释器跑不起来：%s（%s）"
+                           % (py, str(e) or type(e).__name__))
+            if attempt < MAX_ATTEMPTS:
+                time.sleep(0.5)
+                continue
+            break
+        elapsed = time.time() - t0
+        if code == 0:
+            log.info("RVC probe OK（第 %d 次, %.2fs）：%s",
+                     attempt, elapsed, (out or "").strip()[:80])
+            result = (True, "就绪（%s）" % py)
+            _RVC_PYTHON_CHECK[key] = (result, t0)
+            return result
+        # 返回码 -1 = timeout
+        if code == -1:
+            log.warning("RVC probe 第 %d 次超时（%.0fs），%s",
+                        attempt, probe_timeout,
+                        "0.5 秒后重试" if attempt < MAX_ATTEMPTS else "不再重试")
+            if attempt < MAX_ATTEMPTS:
+                time.sleep(0.5)
+                continue
+            last_result = (False, "RVC 解释器启动超时：%s（等了 %.0f 秒还没起来，"
+                          "可能被 Windows Defender 扫描慢了，稍后再试或关实时扫描）"
+                          % (py, probe_timeout))
+        else:
+            # 非超时的非零返回码 → 硬错误，不重试（import 失败、DLL 缺失等）
+            detail = (err or "").strip().splitlines()
+            log.warning("RVC probe 第 %d 次非零返回码 %s（%.2fs）：%s",
+                        attempt, code, elapsed,
+                        detail[-1][:200] if detail else "（没有输出）")
+            last_result = (False, "RVC 解释器跑不起来：%s（返回码 %s，%s）"
+                           % (py, code, detail[-1][:200] if detail else "没有输出"))
+            break
+    # 两次都失败 / 硬错误 → 缓存失败结果（60 秒后自动过期重试）
+    result = last_result or (False, "RVC 解释器跑不起来：%s（未知错误）" % py)
+    log.warning("RVC probe 最终失败：%s", result[1])
+    _RVC_PYTHON_CHECK[key] = (result, time.time())
     return result
 
 
@@ -1343,7 +1439,7 @@ def _run_rvc(cfg: dict, src: Path, out: Path, pitch: int = 0) -> tuple:
 
 
 def _run_convert(cfg: dict, src: Path, out: Path, pitch: int = 0) -> tuple:
-    """RVC 音转音：把干声换成「大飞鱼」的嗓子。
+    """RVC 音转音：把干声换成「大肥鱼」的嗓子。
 
     长音频**分块**跑（一次模型加载 + N 块，最后拼起来）：
     整段一次喂进去显存吃太狠，本机 GPU 一满就慢到没法用
@@ -1437,9 +1533,12 @@ def _cover_worker(cfg: dict, args: dict, song: str, artist: str,
     """
     t0 = time.time()
     rvc = _rvc_cfg(cfg)
-    ok, why = _check_rvc_python(cfg)
-    if not ok:
-        return False, {"error": why}
+    # 自检放后台线程 —— 和 sing_worker 一样。
+    # 实测：应用刚启动时 Defender 可能在扫新进程，RVC venv 的 python.exe
+    # 冷启动被拖到 15+ 秒，阻塞 probe 会直接让整条翻唱链路卡住。
+    # probe 只 import sys，真正合成时如果 RVC 解释器真坏了，sing_script /
+    # _run_convert 会报更有用的错（DLL 缺失、torch 没装等）。
+    _warm_rvc_check(cfg)
 
     # ① 找音源：先项目自己的搜索后端，再退到免 key 的公开音源
     if url:
@@ -1584,6 +1683,28 @@ def handle_cover(args: dict) -> dict:
 # voice_sing：走本机 RVC（复用 E:\SnowLuma\rvc_sing.py）
 # ---------------------------------------------------------------------------
 
+def _warm_rvc_check(cfg: dict) -> None:
+    """在后台线程里做 RVC 解释器自检（**不中途杀它**）。
+
+    自检的进程会 import torch —— 半路杀掉会留下坏掉的 CUDA 上下文，
+    后面真正的合成就会卡在 CUDA 初始化上。所以让它自己跑完。
+    """
+    global _RVC_WARM_THREAD
+    th = _RVC_WARM_THREAD
+    if th is not None and th.is_alive():
+        return
+    def _run():
+        try:
+            ok, why = _check_rvc_python(cfg, timeout=300.0)
+            if not ok:
+                log.info("RVC 自检没过：%s", why)
+        except Exception as e:  # noqa: BLE001
+            log.debug("RVC 自检异常：%s", e)
+    th = threading.Thread(target=_run, daemon=True, name="rvc-selfcheck")
+    _RVC_WARM_THREAD = th
+    th.start()
+
+
 def _ensure_tts_running(cfg: dict) -> tuple:
     """TTS 没起就**自动拉起**它（桌宠自己起，主人不用管）。
 
@@ -1631,13 +1752,13 @@ def _sing_worker(cfg: dict, lyrics: str, out: Path, speed: float,
                  seed: int, base: float) -> tuple:
     """后台跑一次 RVC 唱歌。返回 (成功?, 信息)。"""
     rvc = _rvc_cfg(cfg)
-    # 自检**只等一小会儿**：它要起一个 python import torch（机器忙的时候能到几十秒，
-    # 本机实测被卡到 180 秒 → 整个唱歌请求被自检直接拒掉）。
-    # 自检只是「提前给个客气的错误」，真正的事实是 RVC 脚本自己的输出 ——
-    # 所以这里最多等 8 秒，等不到就**照样往下跑**，让脚本自己说话。
-    ok, why = _check_rvc_python(cfg, timeout=8.0)
-    if not ok:
-        log.info("RVC 自检没过（不拦着，继续跑脚本让它自己报）：%s", why)
+    # 自检**放到后台线程**里跑，不挡着这次的合成：
+    #   · 它要起一个 python import torch（机器忙时几十秒起）→ 挡着合成太蠢；
+    #   · 更要命的是：等它超时就把那个进程**砍在 import 中间** → CUDA 上下文
+    #     被搞坏 → 紧接着的 RVC 推理会卡在 CUDA 初始化上（本机实测：直接调
+    #     34 秒能跑完，走 MCP 卡到 600 秒超时）。
+    # 所以：**只等它「已经好了没有」，不等它做完，也不中途杀它**。
+    _warm_rvc_check(cfg)
     # **先看 TTS 在不在**：唱歌要先用 GPT-SoVITS 把歌词合成人声，
     # TTS 没起的话后面只会报一句没头没脑的「RVC 返回码 1」（实测如此），
     # 主人完全看不出是哪个服务没启动。
@@ -1657,7 +1778,7 @@ def _sing_worker(cfg: dict, lyrics: str, out: Path, speed: float,
     # 参考音频用**项目配置里那个音色目录**（rvc_sing.py 里写死的那条路径
     # 在本机不存在 —— 目录名是「大肥鱼」，脚本里写的是「飞鱼」，
     # TTS 那边会直接 400）。这里显式传本机真实存在的那份。
-    ref_wav = _abs(cfg.get("voice_dir") or "voice/大飞鱼") / "dfy_ref.wav"
+    ref_wav = _abs(cfg.get("voice_dir") or "voice/大肥鱼") / "dfy_ref.wav"
     if ref_wav.is_file():
         cmd += ["--ref-audio", str(ref_wav)]
         lab = ref_wav.with_suffix(".lab")
@@ -1679,8 +1800,11 @@ def _sing_worker(cfg: dict, lyrics: str, out: Path, speed: float,
                                 % (str(e) or type(e).__name__)}
     blob = (serr or "") + "\n" + (sout or "")
     if code == -1:
-        return False, {"error": "唱歌失败：RVC 推理超过 %d 秒还没结束，已放弃"
-                                "（整棵进程树都杀掉了）。" % int(timeout)}
+        _tail = [x for x in (blob or "").splitlines() if x.strip()][-4:]
+        _d = ("；它最后说：" + " / ".join(_tail)) if _tail else ""
+        return False, {"error": "唱歌失败：RVC 推理超过 %d 秒还没结束（唱的是 %d 个字），已放弃"
+                                "（整棵进程树都杀掉了）。%s"
+                                % (int(timeout), len(str(lyrics)), _d)}
     if not out.is_file() or out.stat().st_size <= 0:
         tail = [x for x in blob.strip().splitlines() if x.strip()]
         detail = tail[-1][:300] if tail else "（没有输出）"
