@@ -5,8 +5,6 @@
 target-version = "py310"
 line-length = 100
 extend-exclude = [
-    # 不要 lint PyInstaller 打包钩子（用了未公开 API）
-    "pyinstaller-hooks",
     # 拆分脚本只跑一次，不入 CI
     "scripts/_split_chat_window.py",
     "scripts/_verify_marker.py",

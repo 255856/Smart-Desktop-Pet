@@ -86,7 +86,6 @@ memory_sidecar/      长期记忆服务（独立进程）
 scripts/             工具脚本（live2d/ 与 manual/ 已分组）
 docs/                文档
 tests/               测试
-packaging/           打包（build.py / PyInstaller spec / hooks）
 ```
 
 ## 常用命令
@@ -97,7 +96,6 @@ python scripts/verify_features.py         # 特性自检（82 项）
 python scripts/check_tool_docs.py         # 工具清单与文档对账
 python scripts/measure_turn_latency.py    # 真 API 端到端计时
 python scripts/eval_memory_recall.py      # 记忆召回评测
-python packaging/build.py                 # 打包成 exe
 ```
 
 ## 文档

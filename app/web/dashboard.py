@@ -332,6 +332,7 @@ _HTML_PAGE = r"""<!DOCTYPE html>
     font-variant-numeric:tabular-nums;}
   .mem-net-legend .lg-row.off{opacity:.42;cursor:default;}
   .mem-net-legend .lg-row.off:hover{background:transparent;}
+  .mem-net-legend .lg-row.active .lg-n{color:#fff;}
   .mem-net-legend .lg-note{margin-top:3px;padding-top:8px;font-size:10.5px;line-height:1.7;
     color:#8fa0c4;border-top:1px solid rgba(120,150,210,.16);}
   /* 色点必须和 WebGL 里 KIND[k].c 是同一套色，否则图例和光点对不上 */
@@ -705,6 +706,15 @@ _HTML_PAGE = r"""<!DOCTYPE html>
   .cc-xaxis{display:flex;gap:8px;margin:8px 0 0 66px;}
   .cc-xaxis .cc-x{flex:1;min-width:18px;text-align:center;font-size:10.5px;color:var(--faint);
     white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
+  .cfg-grid{display:grid;grid-template-columns:1fr 1fr;gap:2px 24px;margin-top:4px;}
+  .cfg-row{display:flex;align-items:center;justify-content:space-between;gap:12px;
+    padding:8px 0;border-bottom:1px solid var(--line);font-size:13px;}
+  .cfg-row > span:first-child{color:var(--sub);white-space:nowrap;}
+  .cfg-row input[type=text],.cfg-row input[type=number],.cfg-row input[type=password],.cfg-row select{
+    flex:1;min-width:0;max-width:220px;background:var(--surface);border:1px solid var(--border);
+    border-radius:8px;padding:7px 10px;font-size:13px;color:var(--text);outline:none;}
+  .cfg-row input:focus,.cfg-row select:focus{border-color:var(--accent);}
+  .cfg-row .switch{margin-left:auto;}
 
   /* 按钮微动效（面板入场已移除，避免 Tab 切换卡顿） */
   button.btn:active,.chip:active,.tab:active,.theme-btn:active{transform:scale(.97);}
@@ -1014,6 +1024,8 @@ _HTML_PAGE = r"""<!DOCTYPE html>
         </div>
         <div class="sub-head">工具解锁表</div>
         <div id="configUnlock"></div>
+        <div class="sub-head">配置编辑（写回 config.yaml，重启桌宠主程序后生效）</div>
+        <div id="configEdit"></div>
       </div>
       <div class="vm-pane" data-pane="appearance">
         <div class="sub-head" style="margin-top:0;" data-icon="gauge">外观</div>
@@ -3128,6 +3140,95 @@ function renderConfig(cfg){
 }
 
 /* ------------------------------------------------------------------
+ * 配置编辑：把 config.yaml 的可改段暴露到控制台（PUT /api/config）
+ * ------------------------------------------------------------------ */
+function renderConfigEdit(e){
+  const box=$("#configEdit");
+  if(!box)return;
+  if(!e){ box.innerHTML='<div class="hint warn">配置读取失败。</div>'; return; }
+  function field(id,label,type,val,opts){
+    if(type==="bool") return '<label class="cfg-row"><span>'+esc(label)+'</span><span class="switch"><input type="checkbox" id="'+id+'"'+(val?" checked":"")+'></span></label>';
+    if(type==="select") return '<label class="cfg-row"><span>'+esc(label)+'</span><select id="'+id+'">'+opts.map(function(o){return '<option value="'+esc(o)+'"'+(String(val)===String(o)?" selected":"")+'>'+esc(o)+'</option>';}).join("")+'</select></label>';
+    if(type==="secret") return '<label class="cfg-row"><span>'+esc(label)+'</span><input type="password" id="'+id+'" placeholder="留空 = 不改"></label>';
+    if(type==="number") return '<label class="cfg-row"><span>'+esc(label)+'</span><input type="number" id="'+id+'" value="'+esc(val)+'" min="0" step="1"></label>';
+    return '<label class="cfg-row"><span>'+esc(label)+'</span><input type="text" id="'+id+'" value="'+esc(val)+'"></label>';
+  }
+  const tk=(e.brain&&e.brain.tavily_key)||{};
+  const rows=[
+    '<div class="sub-head">提醒</div>'+field("cfg_reminder_enabled","提醒开关","bool",!!(e.reminder&&e.reminder.enabled)),
+    '<div class="sub-head">应用</div>'
+      +field("cfg_app_open_chat_on_start","启动时打开对话","bool",!!(e.app&&e.app.open_chat_on_start))
+      +field("cfg_app_start_minimized","启动最小化","bool",!!(e.app&&e.app.start_minimized))
+      +field("cfg_app_log_level","日志级别","select",(e.app&&e.app.log_level)||"INFO",["INFO","DEBUG","WARNING","ERROR"]),
+    '<div class="sub-head">多模态</div>'
+      +field("cfg_mm_enabled","启用多模态","bool",!!(e.multimodal&&e.multimodal.enabled))
+      +field("cfg_mm_image_model","图像模型","text",(e.multimodal&&e.multimodal.image_model)||"")
+      +field("cfg_mm_video_model","视频模型","text",(e.multimodal&&e.multimodal.video_model)||"")
+      +field("cfg_mm_audio_model","音频模型","text",(e.multimodal&&e.multimodal.audio_model)||""),
+    '<div class="sub-head">智能中枢</div>'
+      +field("cfg_brain_backend","Agent 后端","select",(e.brain&&e.brain.backend)||"lightweight",["lightweight","standard"])
+      +field("cfg_brain_tools_enabled","允许工具调用","bool",!!(e.brain&&e.brain.tools_enabled))
+      +field("cfg_brain_tavily","Tavily API Key","secret",(tk.configured?"已配置":""))
+      +'<div class="hint" style="grid-column:1/-1;">当前：'+(tk.configured?("已配置（"+esc(tk.length||0)+" 字符）"):"未配置")+' · 留空 = 不改</div>',
+    '<div class="sub-head">语音输入（ASR）</div>'
+      +field("cfg_asr_enabled","启用 ASR","bool",!!(e.asr&&e.asr.enabled))
+      +field("cfg_asr_model_size","模型大小","select",(e.asr&&e.asr.model_size)||"base",["tiny","base","small","medium","large-v3"])
+      +field("cfg_asr_language","语言","text",(e.asr&&e.asr.language)||"zh"),
+    '<div class="sub-head">MCP</div>'
+      +field("cfg_mcp_enabled","启用 MCP","bool",!!(e.mcp&&e.mcp.enabled))
+      +field("cfg_mcp_timeout","调用超时（秒）","number",(e.mcp&&e.mcp.call_timeout)!=null?e.mcp.call_timeout:30),
+    '<div class="sub-head">对话</div>'
+      +field("cfg_chat_show_tools","显示工具步骤","bool",!!(e.chat&&e.chat.show_tool_steps))
+      +field("cfg_chat_timeout","请求超时（秒）","number",(e.chat&&e.chat.request_timeout_s)!=null?e.chat.request_timeout_s:20),
+    '<div class="sub-head">窗口</div>'
+      +field("cfg_win_taskbar","显示在任务栏","bool",!!(e.window&&e.window.show_in_taskbar)),
+    '<div class="sub-head">桌宠渲染</div>'
+      +field("cfg_pet_live2d_dir","Live2D 模型目录","text",(e.pet_live2d&&e.pet_live2d.model_dir)||""),
+  ];
+  box.innerHTML='<div class="cfg-grid">'+rows.join("")+'</div>'
+    +'<div style="margin-top:14px;display:flex;gap:12px;align-items:center;">'
+    +'<button type="button" class="btn" id="cfgSaveBtn">保存配置</button>'
+    +'<span id="cfgSaveMsg" class="hint"></span></div>';
+  const btn=$("#cfgSaveBtn");
+  if(btn) btn.onclick=function(){ saveConfigEdit(); };
+}
+
+async function saveConfigEdit(){
+  const msg=$("#cfgSaveMsg");
+  if(msg){ msg.textContent="保存中…"; msg.className="hint"; }
+  function gv(id){const el=$("#"+id);return el?el.value.trim():"";}
+  function gb(id){const el=$("#"+id);return !!el&&el.checked;}
+  const payload={
+    reminder:{enabled:gb("cfg_reminder_enabled")},
+    app:{open_chat_on_start:gb("cfg_app_open_chat_on_start"),
+         start_minimized:gb("cfg_app_start_minimized"),
+         log_level:gv("cfg_app_log_level")},
+    multimodal:{enabled:gb("cfg_mm_enabled"),image_model:gv("cfg_mm_image_model"),
+                video_model:gv("cfg_mm_video_model"),audio_model:gv("cfg_mm_audio_model")},
+    brain:{backend:gv("cfg_brain_backend"),tools_enabled:gb("cfg_brain_tools_enabled"),
+           tavily_key:gv("cfg_brain_tavily")},
+    asr:{enabled:gb("cfg_asr_enabled"),model_size:gv("cfg_asr_model_size"),language:gv("cfg_asr_language")},
+    mcp:{enabled:gb("cfg_mcp_enabled"),call_timeout:parseInt(gv("cfg_mcp_timeout")||"0",10)},
+    chat:{show_tool_steps:gb("cfg_chat_show_tools"),request_timeout_s:parseInt(gv("cfg_chat_timeout")||"0",10)},
+    window:{show_in_taskbar:gb("cfg_win_taskbar")},
+    pet_live2d:{model_dir:gv("cfg_pet_live2d_dir")},
+  };
+  try{
+    const res=await apiRaw("/api/config",{method:"PUT",headers:{"Content-Type":"application/json"},body:JSON.stringify(payload)});
+    if(res&&res.ok){
+      if(res.config)renderConfig(res.config);
+      if(res.config&&res.config.edit)renderConfigEdit(res.config.edit);
+      if(msg){ msg.textContent="已保存"+(res.restart&&res.restart.length?" · 重启桌宠主程序后生效":"");
+        msg.className="hint ok"; }
+    }else{
+      if(msg){ msg.textContent=(res&&res.error)||("保存失败："+((res&&res.rejected)||[]).join(", ")); msg.className="hint amber"; }
+    }
+  }catch(e){
+    if(msg){ msg.textContent="保存失败："+e.message; msg.className="hint amber"; }
+  }
+}
+
+/* ------------------------------------------------------------------
  * Tab 状态：/api/state
  * ------------------------------------------------------------------ */
 function renderState(st){
@@ -3415,7 +3516,9 @@ const TAB_LOADERS = {
     renderTools(res[0],res[1]);
   },
   async config(){
-    renderConfig(await api("/api/config"));
+    const cfg=await api("/api/config");
+    renderConfig(cfg);
+    renderConfigEdit(cfg.edit);
   },
   async settings(){
     await loadSettings();
@@ -4794,6 +4897,159 @@ def _tool_allowlist_status(names: list) -> dict:
     return out
 
 
+
+#: 控制台「配置编辑」允许改的 config.yaml 段/字段。
+#: 值 = (类型, 约束)；类型：bool / int / str / enum / secret。
+#: enum 的约束是允许值列表；其余为默认值（secret 用空串占位）。
+_CONFIG_EDITABLE = {
+    "reminder": {"enabled": ("bool", False)},
+    "app": {
+        "open_chat_on_start": ("bool", False),
+        "start_minimized": ("bool", False),
+        "log_level": ("str", "INFO"),
+    },
+    "multimodal": {
+        "enabled": ("bool", False),
+        "image_model": ("str", ""),
+        "video_model": ("str", ""),
+        "audio_model": ("str", ""),
+    },
+    "brain": {
+        "backend": ("enum", ["lightweight", "standard"]),
+        "tools_enabled": ("bool", True),
+        "tavily_key": ("secret", ""),
+    },
+    "asr": {
+        "enabled": ("bool", False),
+        "model_size": ("enum", ["tiny", "base", "small", "medium", "large-v3"]),
+        "language": ("str", "zh"),
+    },
+    "mcp": {"enabled": ("bool", False), "call_timeout": ("int", 30)},
+    "chat": {"show_tool_steps": ("bool", True), "request_timeout_s": ("int", 20)},
+    "window": {"show_in_taskbar": ("bool", False)},
+}
+
+
+def _coerce_config_value(kind: str, raw, extra) -> Any:
+    """把前端提交的单个值转成合法配置值；非法返回 None。"""
+    if kind == "bool":
+        if isinstance(raw, bool):
+            return raw
+        if isinstance(raw, str):
+            return raw.strip().lower() in ("1", "true", "yes", "on")
+        return bool(raw)
+    if kind == "int":
+        try:
+            return max(0, int(float(raw)))
+        except (TypeError, ValueError):
+            return None
+    if kind == "enum":
+        s = str(raw or "").strip()
+        return s if s in (extra or []) else None
+    if kind == "secret":
+        s = str(raw or "").strip()
+        # 面板回显的是掩码 / 留空 = 不改
+        if not s or "*" in s or set(s) <= set("*"):
+            return None
+        return s
+    return str(raw if raw is not None else "").strip()
+
+
+def _config_edit_view(raw: dict, cfg) -> dict:
+    """控制台可编辑的 config 段当前值（tavily key 只报 configured / length）。"""
+    def _pick(obj, field, default):
+        try:
+            v = getattr(obj, field, default)
+            return default if v is None else v
+        except Exception:  # noqa: BLE001
+            return default
+
+    edit = {
+        "reminder": {"enabled": bool(_pick(cfg.reminder, "enabled", True))},
+        "app": {
+            "open_chat_on_start": bool(_pick(cfg.app, "open_chat_on_start", False)),
+            "start_minimized": bool(_pick(cfg.app, "start_minimized", False)),
+            "log_level": str(_pick(cfg.app, "log_level", "INFO")),
+        },
+        "brain": {
+            "backend": str(_pick(cfg.brain, "backend", "lightweight")),
+            "tools_enabled": bool(_pick(cfg.brain, "tools_enabled", True)),
+        },
+        "asr": {
+            "enabled": bool(_pick(cfg.asr, "enabled", False)),
+            "model_size": str(_pick(cfg.asr, "model_size", "base")),
+            "language": str(_pick(cfg.asr, "language", "zh")),
+        },
+        "mcp": {
+            "enabled": bool(_pick(cfg.mcp, "enabled", False)),
+            "call_timeout": int(_pick(cfg.mcp, "call_timeout", 30)),
+        },
+        "chat": {
+            "show_tool_steps": bool(_pick(cfg.chat, "show_tool_steps", True)),
+            "request_timeout_s": int(_pick(cfg.chat, "request_timeout_s", 20)),
+        },
+        "window": {"show_in_taskbar": bool(_pick(cfg.window, "show_in_taskbar", False))},
+        "pet_live2d": {"model_dir": str(_pick(cfg.pet.live2d, "model_dir", ""))},
+    }
+    # multimodal 不在 Config（extra=ignore）—— 从 raw YAML 读
+    mm = raw.get("multimodal") if isinstance(raw, dict) else None
+    mm = mm if isinstance(mm, dict) else {}
+    edit["multimodal"] = {
+        "enabled": bool(mm.get("enabled", False)),
+        "image_model": str(mm.get("image_model", "")),
+        "video_model": str(mm.get("video_model", "")),
+        "audio_model": str(mm.get("audio_model", "")),
+    }
+    tk = ""
+    if isinstance(raw, dict):
+        tk = str((raw.get("brain") or {}).get("tavily_api_key", ""))
+    edit["brain"]["tavily_key"] = {"configured": bool(tk), "length": len(tk)}
+    return edit
+
+
+def _apply_config_update(payload: dict) -> tuple[dict, list, list, list]:
+    """校验并整理前端提交的配置编辑 → (sections, applied, rejected, restart)。
+
+    只收 _CONFIG_EDITABLE 白名单里的字段；返回的 sections 可直接给
+    save_config_sections() 写回 config.yaml。
+    """
+    sections: dict[str, dict] = {}
+    applied: list[str] = []
+    rejected: list[str] = []
+    restart: list[str] = []
+    for sec, fields in (payload or {}).items():
+        if not isinstance(fields, dict):
+            continue
+        if sec == "pet_live2d":
+            # 平铺的 Live2D 模型目录 → 嵌套 pet.live2d.model_dir
+            v = _coerce_config_value("str", fields.get("model_dir"), "")
+            if v is None or v == "":
+                rejected.append("pet.live2d.model_dir")
+            else:
+                sections.setdefault("pet", {}).setdefault("live2d", {})["model_dir"] = v
+                applied.append("pet.live2d.model_dir")
+                restart.append("pet.live2d.model_dir")
+            continue
+        spec = _CONFIG_EDITABLE.get(sec)
+        if not spec:
+            continue
+        out_fields = {}
+        for fname, (kind, extra) in spec.items():
+            if fname not in fields:
+                continue
+            v = _coerce_config_value(kind, fields[fname], extra)
+            if v is None:
+                rejected.append(f"{sec}.{fname}")
+                continue
+            out_fields[fname] = v
+            applied.append(f"{sec}.{fname}")
+            restart.append(f"{sec}.{fname}")
+        if out_fields:
+            if sec == "brain" and "tavily_key" in out_fields:
+                out_fields["tavily_api_key"] = out_fields.pop("tavily_key")
+            sections.setdefault(sec, {}).update(out_fields)
+    return sections, applied, rejected, restart
+
 def _effective_config(root: Path) -> dict:
     """生效配置：模型 / base_url / 温度 / max_tokens / 解锁表。
 
@@ -4806,8 +5062,14 @@ def _effective_config(root: Path) -> dict:
         "unlock": {"levels": {}, "mcp_default_level": 8, "count": 0},
         "config_path": str(root / "config.yaml"),
         "error": None,
+        "edit": {},
     }
     cfg = None
+    raw: dict = {}
+    try:
+        raw = _yaml_load(root / "config.yaml") or {}
+    except Exception:
+        raw = {}
     try:
         from app.core.config import load_config
         cfg = load_config(root / "config.yaml")
@@ -4831,7 +5093,6 @@ def _effective_config(root: Path) -> dict:
         except Exception as e:
             out["error"] = f"读 config 失败：{e}"
     else:
-        raw = _yaml_load(root / "config.yaml")
         llm = raw.get("llm") or {}
         out["model"] = llm.get("model")
         out["base_url"] = llm.get("base_url")
@@ -4840,6 +5101,7 @@ def _effective_config(root: Path) -> dict:
         out["stream"] = llm.get("stream")
         out["timeout"] = llm.get("timeout")
         out["backend"] = (raw.get("brain") or {}).get("backend")
+    out["edit"] = _config_edit_view(raw, cfg)
     try:
         from app.core.companion_config import companion_config
         levels = companion_config.tool_unlock.levels or {}
@@ -5512,11 +5774,33 @@ def create_app(trace_db: str | Path,
 
     @app.get("/api/config")
     def config_overview():
-        """配置 Tab：生效的模型/base_url/温度/max_tokens + 解锁表。
+        """配置 Tab：生效的模型/base_url/温度/max_tokens + 解锁表 + 可编辑段。
 
         API key 永远不返回原值 —— 只有 configured / length / valid。
         """
         return _effective_config(_root)
+
+    @app.put("/api/config")
+    def config_update(payload: Optional[dict] = None):
+        """配置 Tab：把「可编辑段」merge 写回 config.yaml（不整份重写）。
+
+        只收 _CONFIG_EDITABLE 白名单字段；API key / 未知字段一律不动。
+        返回新的生效配置 + applied / rejected / restart 清单。
+        """
+        try:
+            sections, applied, rejected, restart = _apply_config_update(payload)
+            if sections:
+                from app.core.config import save_config_sections
+                save_config_sections(_root / "config.yaml", sections)
+            return {
+                "ok": not rejected,
+                "applied": applied,
+                "rejected": rejected,
+                "restart": restart,
+                "config": _effective_config(_root),
+            }
+        except Exception as e:  # noqa: BLE001 - 面板不许因为这个 500
+            return {"ok": False, "error": str(e), "applied": [], "rejected": [], "restart": []}
 
     @app.get("/api/state")
     def state():

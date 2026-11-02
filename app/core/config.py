@@ -602,8 +602,44 @@ def save_aw_overrides(path: str | Path, cfg: Config) -> None:
         yaml.safe_dump(raw, f, allow_unicode=True, sort_keys=False)
 
 
+def save_config_sections(path: str | Path,
+                         sections: dict[str, dict[str, Any]]) -> Path:
+    """把若干配置段 merge 写回 config.yaml（不整份重写）。
+
+    与 save_chat_overrides / save_aw_overrides 同一思路：只动传入的段和字段，
+    config.yaml 里的 llm.api_key 等敏感段原样保留。
+
+    sections = {"reminder": {"enabled": True}, "app": {"log_level": "INFO"}}
+    字段值为 None 表示「不改」，跳过。
+    """
+    p = Path(path)
+    raw: dict[str, Any] = {}
+    if p.is_file():
+        with p.open("r", encoding="utf-8") as f:
+            raw = yaml.safe_load(f) or {}
+    if not isinstance(raw, dict):
+        raw = {}
+    for sec, fields in (sections or {}).items():
+        if not isinstance(fields, dict):
+            continue
+        cur = raw.get(sec)
+        if not isinstance(cur, dict):
+            cur = {}
+            raw[sec] = cur
+        for k, v in fields.items():
+            if v is not None:
+                cur[k] = v
+    p.parent.mkdir(parents=True, exist_ok=True)
+    tmp = p.with_name(p.name + ".tmp")
+    tmp.write_text(yaml.safe_dump(raw, allow_unicode=True, sort_keys=False),
+                   encoding="utf-8")
+    tmp.replace(p)
+    return p
+
+
 __all__ = [
     "Config", "load_config", "save_chat_overrides", "save_aw_overrides",
+    "save_config_sections",
     "LLMConfig", "CharacterConfig", "WindowConfig", "ReminderConfig",
     "AppConfig", "SpriteConfig", "ASRConfig", "BrainConfig",
     "AgentConfig", "LangChainConfig", "MCPConfig", "ChatConfig",
