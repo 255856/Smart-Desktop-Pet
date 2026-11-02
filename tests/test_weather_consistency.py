@@ -57,7 +57,9 @@ def patched(monkeypatch):
             seen["url"] = url
             return _Resp(_CONTRADICTORY)
 
-    monkeypatch.setattr(_weather.httpx, "Client", _Client)
+    # 重构后 _weather 走**共享客户端** _http.get_client()（不再直接用 httpx），
+    # 所以要拦在 get_client 上。
+    monkeypatch.setattr(_weather._http, "get_client", lambda *a, **k: _Client())
     monkeypatch.setattr(_weather, "_geocode", lambda loc: (113.25, 23.1167, "广州"))
     return seen
 

@@ -18,6 +18,15 @@ def qapp():
 def _make_cfg():
     """构造 Config 桩（不动 yaml 解析，只给字段赋值）。"""
     cfg = MagicMock()
+    # llm 的值会被灌进设置中枢（要 json 化）→ MagicMock 序列化不了，
+    # 这里给**真实标量**（重构后 settings_store.set_many 走 JSON）。
+    cfg.llm.base_url = "https://example.invalid/v1"
+    cfg.llm.api_key = "test-key"
+    cfg.llm.model = "test-model"
+    cfg.llm.temperature = 0.8
+    cfg.llm.max_tokens = 2048
+    cfg.llm.timeout = 60
+    cfg.llm.stream = True
     cfg.character = MagicMock()
     cfg.character.name = "测试角色"
     cfg.character.persona = ""
