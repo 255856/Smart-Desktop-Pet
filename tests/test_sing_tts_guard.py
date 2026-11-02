@@ -27,7 +27,7 @@ def test_sing_reports_tts_offline_clearly(qapp, tmp_path, monkeypatch):
 
 
 def test_sing_passes_configured_timeout_to_self_check(qapp, tmp_path, monkeypatch):
-    """自检要用配置里的 timeout_s（180），别用默认 60（会误杀冷启动）。"""
+    """自检**不能**用长超时 —— 机器忙时它能把整个唱歌请求卡死。"""
     from app.mcp import voice_server as vs
 
     seen = {}
@@ -40,4 +40,5 @@ def test_sing_passes_configured_timeout_to_self_check(qapp, tmp_path, monkeypatc
     monkeypatch.setattr(vs, "_ensure_tts_running", lambda *a, **k: (False, "GPT-SoVITS 服务没启动"))
     out = Path(str(tmp_path)) / "x.wav"
     vs._sing_worker(vs._cfg(), "测试", out, 0.92, 0, 329.63)
-    assert seen.get("timeout", 0) >= 120, seen
+    # 自检**只等 8 秒**（机器忙时它能卡到 180 秒 → 把整个请求拒掉）
+    assert seen.get("timeout", 999) <= 15, seen
