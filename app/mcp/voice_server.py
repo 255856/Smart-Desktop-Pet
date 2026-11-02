@@ -666,6 +666,12 @@ def _rvc_env(cfg: dict) -> dict:
     py = _rvc_python(cfg)
     if py.parent.is_dir():
         env["PATH"] = str(py.parent) + os.pathsep + env.get("PATH", "")
+    # **device=cpu → 把 GPU 藏起来**（CUDA_VISIBLE_DEVICES=""）：
+    # 本机 8GB 卡上 GPT-SoVITS 常驻占 6.1GB，RVC 自己要 1.26GB →
+    # 挤不进显存就卡死在 CUDA 初始化（合成永远不出声，直到超时）。
+    # 走 CPU 稳定得多，只是慢一点（合成在后台跑，主人不受影响）。
+    if str(cfg.get("device") or "cpu").strip().lower() == "cpu":
+        env["CUDA_VISIBLE_DEVICES"] = ""
     env["PYTHONIOENCODING"] = "utf-8"
     env["PYTHONUNBUFFERED"] = "1"
     return env
@@ -1800,7 +1806,9 @@ def _sing_worker(cfg: dict, lyrics: str, out: Path, speed: float,
                                 % (str(e) or type(e).__name__)}
     blob = (serr or "") + "\n" + (sout or "")
     if code == -1:
-        _tail = [x for x in (blob or "").splitlines() if x.strip()][-4:]
+        # stdout 也要看：脚本的进度都打在 stdout（stderr 只有错误）。
+        _tail = [x for x in ((sout or "") + (blob or "")).splitlines()
+                  if x.strip()][-4:]
         _d = ("；它最后说：" + " / ".join(_tail)) if _tail else ""
         return False, {"error": "唱歌失败：RVC 推理超过 %d 秒还没结束（唱的是 %d 个字），已放弃"
                                 "（整棵进程树都杀掉了）。%s"
