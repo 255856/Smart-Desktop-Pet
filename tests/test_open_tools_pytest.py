@@ -23,7 +23,11 @@ def tools():
 
 
 @pytest.fixture
-def open_website_fn(tools):
+def open_website_fn(tools, monkeypatch):
+    # open_website 现在会**先探可达性**（本机连不上 YouTube/X/Twitter）→
+    # 单测里把它固定成「连得上」，免得真去联网。
+    from app.engine.tools import _system
+    monkeypatch.setattr(_system, "_probe_reachable", lambda *a, **k: True)
     return tools.get("open_website").fn
 
 

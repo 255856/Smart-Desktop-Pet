@@ -102,6 +102,26 @@ def _collect_suggestions(
 
 
 
+def _probe_reachable(url: str, timeout: float = 6.0):
+    """这个网址在这台机器上**连不连得通**。
+
+    返回 True / False / None（探不出来）。
+    本机实测：YouTube 0.1 秒就失败（被墙），B 站 0.2 秒 200 ✓。
+    只探「能不能连上」，不抓正文（抓正文是 fetch / web_search 的活）。
+    """
+    if not url.startswith(("http://", "https://")):
+        return None
+    try:
+        import urllib.request
+        req = urllib.request.Request(
+            url, headers={"User-Agent": "Mozilla/5.0"}, method="HEAD")
+        with urllib.request.urlopen(req, timeout=timeout) as r:
+            return 200 <= int(getattr(r, "status", 0) or 0) < 400
+    except urllib.error.HTTPError as e:
+        # 服务器回了状态码 → 说明**连得上**（403/404 也是连上了）
+        return True
+    except Exception:
+        return False
 @tool(
     description=(
         "用默认浏览器打开一个网址。自动补全协议头："
@@ -114,6 +134,7 @@ def _collect_suggestions(
         "required": ["url"],
     },
 )
+
 def open_website(url: str) -> str:
     """打开网址。自动补全协议头；多种容错。"""
     url = (url or "").strip()
@@ -133,12 +154,23 @@ def open_website(url: str) -> str:
     warning = ""
     if url.startswith(("ftp://", "file://")):
         warning = "（注意：浏览器可能打不开此协议）"
+    # **先探一下可达性**：本机网络连不上 YouTube / X / Twitter 这类站点，
+    # 主人点开就是一页报错 —— 与其让主人自己撞墙，不如当场说清楚，
+    # 让桌宠换一个国内能直连的站点（B 站 / 网易云 / 酷狗…）。
+    reach = _probe_reachable(url)
+    if reach is False:
+        return (f"错误：这个网址在这台机器上**连不通**（{url}）。",
+                f"多半是站点被墙或网络不通（YouTube / X / Twitter 在本机都连不上）。",
+                f"请换一个国内能直连的来源再打开（B 站 / 网易云 / 酷狗 / QQ 音乐），",
+                f"或者把网页内容**读给我**（web_search / fetch），别让主人点开打不开的页面。")
     try:
         ok = webbrowser.open(url)
         if not ok:
             return f"错误：浏览器打开失败（可能没有默认浏览器），URL={url}"
     except Exception as e:  # noqa: BLE001
         return f"错误：打开网址失败：{e}（URL={url}）"
+    if reach is None:
+        return f"已在浏览器打开 {url}{warning}（没探到可达性，可能打不开）"
     return f"已在浏览器打开 {url}{warning}"
 
 

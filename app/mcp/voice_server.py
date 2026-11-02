@@ -646,7 +646,7 @@ def _find_local_rvc_python(cfg: dict) -> Optional[Path]:
             continue
     return None
 
-def _check_rvc_python(cfg: dict, timeout: float = 60.0) -> tuple:
+def _check_rvc_python(cfg: dict, timeout: float = 180.0) -> tuple:
     """确认 RVC 解释器**真的能跑 RVC**。返回 (好?, 说明)。
 
     查三件事：
@@ -672,9 +672,12 @@ def _check_rvc_python(cfg: dict, timeout: float = 60.0) -> tuple:
     cached = _RVC_PYTHON_CHECK.get(key)
     if cached is not None:
         return cached
+    # 一次就够：既确认解释器能跑，又确认装得上 torch。
+    # （原来起**两次** python：一次 print 路径、一次 import torch ——
+    #  冷启动时 import torch 能到 60 秒以上，60 秒上限就更容易误杀。）
+    probe = "import sys, torch; print(sys.executable)"
     try:
-        code, out, err = _run_proc(
-            [str(py), "-c", "import sys;print(sys.executable)"], timeout=timeout)
+        code, out, err = _run_proc([str(py), "-c", probe], timeout=timeout)
     except Exception as e:  # noqa: BLE001
         result = (False, "RVC 解释器跑不起来：%s（%s）"
                   % (py, str(e) or type(e).__name__))
@@ -684,17 +687,6 @@ def _check_rvc_python(cfg: dict, timeout: float = 60.0) -> tuple:
         detail = (err or "").strip().splitlines()
         result = (False, "RVC 解释器跑不起来：%s（返回码 %s，%s）"
                   % (py, code, detail[-1][:200] if detail else "没有输出"))
-        _RVC_PYTHON_CHECK[key] = result
-        return result
-    try:
-        code2, _out2, err2 = _run_proc(
-            [str(py), "-c", "import torch"], timeout=timeout)
-    except Exception as e:  # noqa: BLE001
-        code2, err2 = -1, str(e)
-    if code2 != 0:
-        detail = (err2 or "").strip().splitlines()
-        result = (False, "RVC 解释器装不了 RVC 的依赖：%s（import torch 失败：%s）"
-                  % (py, detail[-1][:200] if detail else "没有输出"))
         _RVC_PYTHON_CHECK[key] = result
         return result
     result = (True, "就绪（%s）" % py)

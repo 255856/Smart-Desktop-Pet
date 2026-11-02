@@ -313,9 +313,11 @@ _HTML_PAGE = r"""<!DOCTYPE html>
 
   /* 深色神经网络画布卡片 */
   .mem-layout{display:flex;gap:14px;align-items:stretch;}
-  .mem-net{position:relative;flex:1;min-width:0;height:680px;border-radius:14px;overflow:hidden;
+  .mem-net{position:relative;flex:1;min-width:0;height:780px;border-radius:14px;overflow:hidden;
     background:radial-gradient(120% 120% at 50% 20%,#0e1830 0%,#0a1122 55%,#070c18 100%);
     border:1px solid #1c2942;}
+  /* 网络模式下隐藏顶部 KPI 区域，让网络图占满空间 */
+  #view-memory.net-mode .mem-top{display:none;}
   .mem-net canvas{position:absolute;inset:0;width:100%;height:100%;display:block;cursor:grab;}
   .mem-net canvas.dragging{cursor:grabbing;}
   .mem-net-legend{position:absolute;left:14px;top:14px;display:flex;flex-direction:column;gap:7px;
@@ -345,10 +347,10 @@ _HTML_PAGE = r"""<!DOCTYPE html>
     background:rgba(10,17,34,.55);border:1px solid rgba(120,150,210,.22);border-radius:9px;
     padding:6px 11px;cursor:pointer;font-family:inherit;backdrop-filter:blur(6px);z-index:5;}
   .mem-net-reset:hover{color:#fff;border-color:rgba(140,170,235,.4);}
-  .mem-tip{position:absolute;z-index:5;max-width:280px;pointer-events:none;opacity:0;
-    background:rgba(14,22,42,.92);border:1px solid rgba(140,170,235,.3);border-radius:10px;
+  .mem-tip{position:absolute;z-index:10;max-width:280px;pointer-events:none;opacity:0;
+    background:rgba(14,22,42,.95);border:1px solid rgba(140,170,235,.3);border-radius:10px;
     padding:10px 12px;font-size:12px;line-height:1.55;color:#e6ecf8;
-    box-shadow:0 10px 30px rgba(0,0,0,.4);transition:opacity .12s;}
+    box-shadow:0 10px 30px rgba(0,0,0,.5);transition:opacity .12s;}
   .mem-tip.show{opacity:1;}
   .mem-tip .tip-kind{display:inline-block;font-size:10.5px;font-weight:700;border-radius:5px;
     padding:1px 7px;margin-bottom:6px;}
@@ -818,9 +820,9 @@ _HTML_PAGE = r"""<!DOCTYPE html>
   <!-- ============ Tab 记忆 ============ -->
   <div class="view" id="view-memory">
     <div class="panel" style="padding:18px;">
-      <div class="sub-head" style="margin-top:0;" data-icon="brain">长期记忆（sidecar） <span id="memCount" class="mini-tag"></span></div>
-      <div id="memStoreHint"></div>
-      <div class="grid3" id="memKpis" style="margin-top:12px;"></div>
+      <div class="sub-head mem-top" style="margin-top:0;" data-icon="brain">长期记忆（sidecar） <span id="memCount" class="mini-tag"></span></div>
+      <div id="memStoreHint" class="mem-top"></div>
+      <div class="grid3 mem-top" id="memKpis" style="margin-top:12px;"></div>
 
       <div class="view-mode" id="memMode" role="tablist">
         <span class="vm-indicator"></span>
@@ -2165,14 +2167,15 @@ const MemNet = (function(){
       let r=c[0]*bright+(1-bright)*0.5;
       let g=c[1]*bright+(1-bright)*0.5;
       let b=c[2]*bright+(1-bright)*0.5;
-      /* 类型筛选：非选中类型稍微变暗，选中类型加亮 */
+      /* 类型筛选：非选中类型变暗但不消失，选中类型加亮 */
       let glowMul=1;
       if(kindFilter && n.kind!==kindFilter){
-        r*=0.55; g*=0.55; b*=0.55;
-        glowMul=0.6;
+        r*=0.4; g*=0.4; b*=0.4;
+        glowMul=0.4;
       }
       else if(kindFilter && n.kind===kindFilter){
-        bright+=0.15; /* 选中类型更亮 */
+        bright+=0.25; /* 选中类型更亮 */
+        glowMul=1.3; /* 发光更强 */
       }
       col[i*4]=r;col[i*4+1]=g;col[i*4+2]=b;
       col[i*4+3]=n.size*(i===selected?1.5:1);
@@ -2189,11 +2192,33 @@ const MemNet = (function(){
 
   /* 每段连线摊成 6 个顶点、屏幕空间定宽的窄带，深色底上也看得清 */
   function uploadEdges(){
-    const vc=segs.length*6;
+    /* 类型筛选时，同一类型节点之间额外生成临时连线 */
+    let tempSegs=[];
+    if(kindFilter){
+      const sameKind=nodes.filter(n=>n.kind===kindFilter);
+      const c=KIND[kindFilter]?KIND[kindFilter].c:[0.7,0.7,0.7];
+      /* 每个同类型节点连到它最近的2个同类型邻居 */
+      sameKind.forEach(function(n){
+        const i=nodes.indexOf(n);
+        const dists=sameKind.filter(x=>x!==n).map(function(m){
+          const dx=n.pos[0]-m.pos[0],dy=n.pos[1]-m.pos[1],dz=n.pos[2]-m.pos[2];
+          return {m:m,d:dx*dx+dy*dy+dz*dz};
+        }).sort((a,b)=>a.d-b.d).slice(0,2);
+        dists.forEach(function(x){
+          const j=nodes.indexOf(x.m);
+          /* 避免重复连线（只保留 id 较小的那对） */
+          if(String(n.id)<String(x.m.id)){
+            tempSegs.push({a:n.pos,b:x.m.pos,col:[c[0],c[1],c[2],0.5],link:null,temp:true});
+          }
+        });
+      });
+    }
+    const allSegs=segs.concat(tempSegs);
+    const vc=allSegs.length*6;
     const st=new Float32Array(vc*3),en=new Float32Array(vc*3),sf=new Float32Array(vc),cl=new Float32Array(vc*4);
     const sel=selected>=0&&nodes[selected]?nodes[selected].id:null;
     const flags=[0,2,3,0,3,1];
-    segs.forEach(function(s,i){
+    allSegs.forEach(function(s,i){
       let r=s.col[0],g=s.col[1],b=s.col[2],a=s.col[3];
       if(s.link&&sel){
         if(s.link.a===sel||s.link.b===sel){
@@ -2201,14 +2226,14 @@ const MemNet = (function(){
           r=Math.min(1,r+0.22);g=Math.min(1,g+0.22);b=Math.min(1,b+0.22);
         }
       }
-      /* 类型筛选：两端都属于选中类型的边加亮，其他边稍微压暗 */
+      /* 类型筛选：两端都属于选中类型的边加亮，其他边压暗但不消失 */
       if(kindFilter && s.link){
         const na=nodes[s.link.ia], nb=nodes[s.link.ib];
         const bothMatch = (na.kind===kindFilter && nb.kind===kindFilter);
         const oneMatch = (na.kind===kindFilter || nb.kind===kindFilter);
-        if(bothMatch){ a=Math.min(1,a*2.5+0.2); r=Math.min(1,r+0.15); g=Math.min(1,g+0.15); b=Math.min(1,b+0.15); }
-        else if(oneMatch){ a*=1.2; }
-        else { a*=0.35; r*=0.6; g*=0.6; b*=0.6; }
+        if(bothMatch){ a=Math.min(1,a*2.5+0.2); r=Math.min(1,r+0.18); g=Math.min(1,g+0.18); b=Math.min(1,b+0.18); }
+        else if(oneMatch){ a*=1.3; }
+        else { a*=0.4; r*=0.5; g*=0.5; b*=0.5; }
       }
       for(let k=0;k<6;k++){
         const vi=i*6+k;
@@ -3602,10 +3627,14 @@ $$("#memMode .vm-btn").forEach(function(b){
     $$("#memMode .vm-btn").forEach(function(x){x.classList.remove("active");});
     b.classList.add("active");
     memMode=b.dataset.mode;
+    /* 网络模式下隐藏顶部 KPI，列表模式下显示 */
+    document.getElementById("view-memory").classList.toggle("net-mode", memMode==="net");
     if(memMode==="net"){ MemNet.start(); }
     else{ MemNet.stop(); $("#memNodeDetail").style.display="none"; }
   });
 });
+/* 初始默认网络模式，隐藏顶部 KPI */
+document.getElementById("view-memory").classList.add("net-mode");
 
 /* 顶部分栏切换（统一）：vmGo + 全局点击 */
 function vmGo(viewId,pane){
