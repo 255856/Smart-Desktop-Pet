@@ -3709,6 +3709,21 @@ class ChatWindow(QWidget):
         if not self._voice_pending_jobs:
             self._voice_job_timer.stop()
 
+    def _finish_voice_run(self, status: str, text: str = "") -> None:
+        """后台合成有结果了 → 把那一轮 run 的状态改成成功/失败。
+
+        这一轮在等后台合成时是「进行中」（见 _finalize_reply），
+        现在合成出结果了 → 收尾。
+        """
+        rid = getattr(self, "_trace_run_id", None)
+        if not rid or self.trace is None:
+            return
+        try:
+            self.trace.end_run(rid, text or "", status=status)
+        except Exception:  # noqa: BLE001
+            pass
+        self._trace_run_id = None
+
     def _voice_job_arrived(self, job: dict) -> None:
         """合成好了 → 往聊天里补一条带语音条的消息（自动出现，不用主人点）。"""
         path = str(job.get("path") or "")
@@ -3726,6 +3741,8 @@ class ChatWindow(QWidget):
                       tools=[(tool, args, text, "ok")])
         self._voice_arrived.append(msg)
         self._insert_message_before_anchor(msg)
+        # 合成到货 → 那一轮从「进行中」变成「成功」
+        self._finish_voice_run("success", str(job.get("note") or ""))
 
     def _insert_message_before_anchor(self, msg: Message) -> None:
         """把一条消息插在**流式占位气泡之前**。
@@ -3754,6 +3771,8 @@ class ChatWindow(QWidget):
         msg = Message(role="system", content="合成失败：%s" % err)
         self._voice_arrived.append(msg)
         self._insert_message_before_anchor(msg)
+        # 合成失败 → 那一轮从「进行中」变成「失败」
+        self._finish_voice_run("failed", "合成失败：%s" % err)
 
     def _show_image_popup(self, url: str) -> None:
         """点击 chat 缩略图弹原图 QDialog, Esc / 点 × 关闭。
@@ -4770,10 +4789,17 @@ class ChatWindow(QWidget):
                     "emotion": parsed.emotion.value if parsed.emotion else "",
                     "tool_count": len(self._current_bot_msg.tools),
                 })
-                self.trace.end_run(self._trace_run_id, parsed.text, status="success")
+                # 这一轮**还有后台合成在跑**（mcp_voice_sing / speak 是两段式：
+                # 先回一句「我去唱」，音频在后台慢慢合）→ 状态应该是「进行中」，
+                # 不是「成功」—— 主人看控制台才不会以为歌已经唱完了。
+                # 等语音到货（_voice_job_arrived）再改成成功/失败。
+                pending_voice = bool(getattr(self, "_voice_pending_jobs", None))
+                self.trace.end_run(self._trace_run_id, parsed.text,
+                                  status=("running" if pending_voice else "success"))
             except Exception:  # noqa: BLE001
                 pass
-            self._trace_run_id = None
+            if not getattr(self, "_voice_pending_jobs", None):
+                self._trace_run_id = None
         self._generating = False
         self.send_btn.setEnabled(True)
         self.stop_btn.setVisible(False)

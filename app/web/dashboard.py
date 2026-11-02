@@ -316,8 +316,6 @@ _HTML_PAGE = r"""<!DOCTYPE html>
   .mem-net{position:relative;flex:1;min-width:0;height:780px;border-radius:14px;overflow:hidden;
     background:radial-gradient(120% 120% at 50% 20%,#0e1830 0%,#0a1122 55%,#070c18 100%);
     border:1px solid #1c2942;}
-  /* 网络模式下隐藏顶部 KPI 区域，让网络图占满空间 */
-  #view-memory.net-mode .mem-top{display:none;}
   .mem-net canvas{position:absolute;inset:0;width:100%;height:100%;display:block;cursor:grab;}
   .mem-net canvas.dragging{cursor:grabbing;}
   .mem-net-legend{position:absolute;left:14px;top:14px;display:flex;flex-direction:column;gap:7px;
@@ -329,13 +327,21 @@ _HTML_PAGE = r"""<!DOCTYPE html>
   .mem-net-legend .lg-row.active{background:rgba(120,150,210,.2);color:#fff;}
   .mem-net-legend .lg-row.active .lg-dot{box-shadow:0 0 8px currentColor;}
   .mem-net-legend .lg-dot{width:9px;height:9px;border-radius:50%;flex:none;}
+  /* 每个类型后面跟一个数量：0 个的行置灰，避免点了以为坏了 */
+  .mem-net-legend .lg-n{margin-left:auto;padding-left:10px;font-size:10px;color:#7d8aa8;
+    font-variant-numeric:tabular-nums;}
+  .mem-net-legend .lg-row.off{opacity:.42;cursor:default;}
+  .mem-net-legend .lg-row.off:hover{background:transparent;}
   .mem-net-legend .lg-note{margin-top:3px;padding-top:8px;font-size:10.5px;line-height:1.7;
     color:#8fa0c4;border-top:1px solid rgba(120,150,210,.16);}
-  .k-thought{background:#6bb8ff;}
-  .k-topic{background:#61e0d1;}
-  .k-event{background:#8cd17a;}
-  .k-fact{background:#f5c766;}
-  .k-impression{background:#f58fc2;}
+  /* 色点必须和 WebGL 里 KIND[k].c 是同一套色，否则图例和光点对不上 */
+  .k-identity{background:#6bb8ff;}
+  .k-value{background:#f5c766;}
+  .k-fact{background:#8cd17a;}
+  .k-procedural{background:#61e0d1;}
+  .k-topic{background:#f58fc2;}
+  .k-event{background:#b38ceb;}
+  .k-impression{background:#ebad7a;}
   .k-other{background:#b3c2eb;}
   .mem-net-hint{position:absolute;right:14px;top:14px;font-size:11px;color:#8fa0c4;
     background:rgba(10,17,34,.55);border:1px solid rgba(120,150,210,.18);border-radius:9px;
@@ -1934,14 +1940,16 @@ async function loadSleep(note){
  * 每条记忆 = 一个发光神经元；连线 = 余弦近邻；点节点看它和谁挨着
  * ------------------------------------------------------------------ */
 const MemNet = (function(){
-  const KIND_ORDER=["thought","topic","event","fact","impression"];
+  const KIND_ORDER=["identity","value","fact","procedural","topic","event","impression"];
   const KIND={
-    thought:   {c:[0.42,0.72,1.00],t:"心里话"},
-    topic:     {c:[0.38,0.88,0.82],t:"话题"},
-    event:     {c:[0.55,0.82,0.48],t:"事件"},
-    fact:      {c:[0.96,0.78,0.40],t:"事实/偏好"},
-    impression:{c:[0.96,0.56,0.76],t:"印象"},
-    other:     {c:[0.70,0.76,0.92],t:"其他"}};
+    identity:   {c:[0.42,0.72,1.00],t:"身份"},
+    value:      {c:[0.96,0.78,0.40],t:"价值观"},
+    fact:       {c:[0.55,0.82,0.48],t:"事实/偏好"},
+    procedural: {c:[0.38,0.88,0.82],t:"流程/技能"},
+    topic:      {c:[0.96,0.56,0.76],t:"话题"},
+    event:      {c:[0.70,0.56,0.92],t:"事件"},
+    impression: {c:[0.92,0.68,0.48],t:"印象"},
+    other:      {c:[0.70,0.76,0.92],t:"其他"}};
   const MAX_NODES=__MEM_MAX_NODES__;
 
   /* ---- 最小 mat4（列主序） ---- */
@@ -2147,7 +2155,7 @@ const MemNet = (function(){
   function setBuf(b,d){if(!b)b=gl.createBuffer();
     gl.bindBuffer(gl.ARRAY_BUFFER,b);gl.bufferData(gl.ARRAY_BUFFER,d,gl.DYNAMIC_DRAW);return b;}
 
-  /* 选中节点时把它和它的近邻点亮，其余节点保持原样 */
+  /* 选中节点时把它和它的近邻点亮；按类型筛选时把这一类连成一张网，其余节点保持原样 */
   function uploadNodes(){
     const hub=layoutKind!=="semantic";
     const total=nodes.length+(hub?1:0);
@@ -2160,6 +2168,17 @@ const MemNet = (function(){
         else if(e.b===sel)near[e.a]=1;
       });
     }
+    /* 类型筛选分两层：本类节点是一级（加亮+发光），与本类直接相连的节点是二级（略亮）。
+       「话题」「事件」这种只有一两条的类型，光靠自己连不成网，得靠二级邻居把网撑起来。 */
+    const ring={};
+    if(kindFilter){
+      edgeLinks.forEach(function(e){
+        const na=nodes[e.ia],nb=nodes[e.ib];
+        if(!na||!nb)return;
+        if(na.kind===kindFilter&&nb.kind!==kindFilter)ring[e.b]=1;
+        if(nb.kind===kindFilter&&na.kind!==kindFilter)ring[e.a]=1;
+      });
+    }
     nodes.forEach((n,i)=>{const c=KIND[n.kind].c;
       pos[i*3]=n.pos[0];pos[i*3+1]=n.pos[1];pos[i*3+2]=n.pos[2];
       /* 重要性越高，颜色越亮（向白色靠拢） */
@@ -2167,18 +2186,20 @@ const MemNet = (function(){
       let r=c[0]*bright+(1-bright)*0.5;
       let g=c[1]*bright+(1-bright)*0.5;
       let b=c[2]*bright+(1-bright)*0.5;
-      /* 类型筛选：非选中类型变暗但不消失，选中类型加亮 */
-      let glowMul=1;
-      if(kindFilter && n.kind!==kindFilter){
-        r*=0.4; g*=0.4; b*=0.4;
-        glowMul=0.4;
+      let glowMul=1,sizeMul=1;
+      if(kindFilter){
+        if(n.kind===kindFilter){
+          /* 真正的加亮：往白色掺、光晕和体积一起放大。
+             以前 bright+=0.5 写在算完 rgb 之后，等于没加亮，只剩光晕变了 */
+          r=r+(1-r)*0.42;g=g+(1-g)*0.42;b=b+(1-b)*0.42;
+          glowMul=2.4;sizeMul=1.18;
+        }else if(ring[n.id]){
+          r=r+(1-r)*0.14;g=g+(1-g)*0.14;b=b+(1-b)*0.14;
+          glowMul=1.3;
+        }
       }
-      else if(kindFilter && n.kind===kindFilter){
-        bright+=0.25; /* 选中类型更亮 */
-        glowMul=1.3; /* 发光更强 */
-      }
-      col[i*4]=r;col[i*4+1]=g;col[i*4+2]=b;
-      col[i*4+3]=n.size*(i===selected?1.5:1);
+      col[i*4]=Math.min(1,r);col[i*4+1]=Math.min(1,g);col[i*4+2]=Math.min(1,b);
+      col[i*4+3]=n.size*sizeMul*(i===selected?1.5:1);
       let gn=n.glow*glowMul*(i===selected?1.6:1);
       if(sel&&i!==selected&&near[n.id])gn*=1.25;
       glow[i]=gn;});
@@ -2192,24 +2213,43 @@ const MemNet = (function(){
 
   /* 每段连线摊成 6 个顶点、屏幕空间定宽的窄带，深色底上也看得清 */
   function uploadEdges(){
-    /* 类型筛选时，同一类型节点之间额外生成临时连线 */
+    /* 类型筛选：把这一类光点之间的线连成一张网。
+       已经有真实语义边的对跳过（那条边会自己高亮），同一根线不画两遍；
+       同类节点超过 12 个时不再两两全连（O(n²) 会糊成一团），改成每个节点连最近的 2 个同类，
+       这样边数线性增长，网仍然连成一片。 */
     let tempSegs=[];
     if(kindFilter){
       const sameKind=nodes.filter(n=>n.kind===kindFilter);
       const c=KIND[kindFilter]?KIND[kindFilter].c:[0.7,0.7,0.7];
-      /* 每个同类型节点连到它最近的2个同类型邻居 */
-      sameKind.forEach(function(n){
-        const i=nodes.indexOf(n);
-        const dists=sameKind.filter(x=>x!==n).map(function(m){
-          const dx=n.pos[0]-m.pos[0],dy=n.pos[1]-m.pos[1],dz=n.pos[2]-m.pos[2];
-          return {m:m,d:dx*dx+dy*dy+dz*dz};
-        }).sort((a,b)=>a.d-b.d).slice(0,2);
-        dists.forEach(function(x){
-          const j=nodes.indexOf(x.m);
-          /* 避免重复连线（只保留 id 较小的那对） */
-          if(String(n.id)<String(x.m.id)){
-            tempSegs.push({a:n.pos,b:x.m.pos,col:[c[0],c[1],c[2],0.5],link:null,temp:true});
-          }
+      const idx=new Map();nodes.forEach((n,i)=>idx.set(n,i));
+      const linked={};
+      edgeLinks.forEach(function(l){
+        if(l.ia==null||l.ib==null)return;
+        linked[Math.min(l.ia,l.ib)+"-"+Math.max(l.ia,l.ib)]=1;});
+      const pairs=[];
+      if(sameKind.length<=12){
+        for(let i=0;i<sameKind.length;i++){
+          for(let j=i+1;j<sameKind.length;j++)pairs.push([sameKind[i],sameKind[j]]);
+        }
+      }else{
+        sameKind.forEach(function(n){
+          const near=sameKind.filter(p=>p!==n).map(function(p){
+              const dx=p.pos[0]-n.pos[0],dy=p.pos[1]-n.pos[1],dz=p.pos[2]-n.pos[2];
+              return {p:p,d:dx*dx+dy*dy+dz*dz};})
+            .sort((x,y)=>x.d-y.d).slice(0,2);
+          near.forEach(function(x){pairs.push([n,x.p]);});
+        });
+      }
+      pairs.forEach(function(p){
+        const ia=idx.get(p[0]),ib=idx.get(p[1]);
+        if(ia==null||ib==null)return;
+        if(linked[Math.min(ia,ib)+"-"+Math.max(ia,ib)])return;
+        tempSegs.push({
+          a:p[0].pos,
+          b:p[1].pos,
+          col:[c[0],c[1],c[2],0.62],  /* 同类网用本色半透明：亮过真实语义边就分不清哪条是算出来的 */
+          link:null,
+          temp:true
         });
       });
     }
@@ -2226,14 +2266,18 @@ const MemNet = (function(){
           r=Math.min(1,r+0.22);g=Math.min(1,g+0.22);b=Math.min(1,b+0.22);
         }
       }
-      /* 类型筛选：两端都属于选中类型的边加亮，其他边压暗但不消失 */
+      /* 类型筛选：本类之间是主网（强高亮），本类连出去的辐射边中等高亮，其余边保持原样 */
       if(kindFilter && s.link){
         const na=nodes[s.link.ia], nb=nodes[s.link.ib];
-        const bothMatch = (na.kind===kindFilter && nb.kind===kindFilter);
-        const oneMatch = (na.kind===kindFilter || nb.kind===kindFilter);
-        if(bothMatch){ a=Math.min(1,a*2.5+0.2); r=Math.min(1,r+0.18); g=Math.min(1,g+0.18); b=Math.min(1,b+0.18); }
-        else if(oneMatch){ a*=1.3; }
-        else { a*=0.4; r*=0.5; g*=0.5; b*=0.5; }
+        if(na&&nb){
+          if(na.kind===kindFilter && nb.kind===kindFilter){
+            a=Math.min(1,a*2.4+0.3);
+            r=Math.min(1,r+0.26); g=Math.min(1,g+0.26); b=Math.min(1,b+0.26);
+          }else if(na.kind===kindFilter || nb.kind===kindFilter){
+            a=Math.min(0.95,a*1.7+0.16);
+            r=Math.min(1,r+0.1); g=Math.min(1,g+0.1); b=Math.min(1,b+0.1);
+          }
+        }
       }
       for(let k=0;k<6;k++){
         const vi=i*6+k;
@@ -2426,9 +2470,15 @@ const MemNet = (function(){
       rotXv=0.25;rotYv=0;dist=16;});
   }
   function legend(){
+    /* 每行带上这一类真实的光点数：0 个就置灰，别让人点了以后以为网没出来 */
+    const counts={};nodes.forEach(n=>{counts[n.kind]=(counts[n.kind]||0)+1;});
     const rows=KIND_ORDER.map(function(k){
+      const c=counts[k]||0;
       const active=kindFilter===k?' active':'';
-      return '<div class="lg-row'+active+'" data-kind="'+k+'"><span class="lg-dot k-'+k+'"></span>'+KIND[k].t+'</div>';}).join("");
+      const off=c?'':' off';
+      return '<div class="lg-row'+active+off+'" data-kind="'+k+'" data-count="'+c+'">'
+        +'<span class="lg-dot k-'+k+'"></span>'+KIND[k].t
+        +'<span class="lg-n">'+c+'</span></div>';}).join("");
     const note=layoutKind==="semantic"
       ? (graphMode==="all"
           ? '位置 = 向量主成分 · 连线 = 全部相似关系'
@@ -2436,14 +2486,40 @@ const MemNet = (function(){
       : '分类图：按 kind 摆位，连线只表示「同类」，不代表语义 —— '+graphReason;
     document.getElementById("memLegend").innerHTML=rows
       +'<div class="lg-note">'+note+'<br>拖拽旋转 · 滚轮缩放 · 点击节点看近邻'
-      +'<br>点击左上角类型可筛选高亮</div>';
+      +'<br>点类型 → 这一类光点连成一张网（其余保持原样）</div>';
     document.querySelectorAll('#memLegend .lg-row').forEach(function(el){
       el.addEventListener('click',function(){
         const k=this.dataset.kind;
+        if(!Number(this.dataset.count||0))return;   /* 这一类还没有记忆，点不出网 */
         kindFilter = (kindFilter===k) ? null : k;
-        legend(); uploadNodes(); uploadEdges();
+        legend(); uploadNodes(); uploadEdges(); refreshBadge();
       });
     });
+  }
+  /* badge 只在这一处写文案：筛选状态和默认状态都管，取消筛选后不会停在「筛选：xxx」 */
+  function refreshBadge(){
+    const badge=document.getElementById("memGraphBadge");
+    if(!badge)return;
+    if(!nodes.length){badge.textContent="";badge.style.display="none";return;}
+    badge.style.display="";
+    if(kindFilter){
+      const core=nodes.filter(n=>n.kind===kindFilter).length;
+      const ring={};
+      edgeLinks.forEach(function(e){
+        const na=nodes[e.ia],nb=nodes[e.ib];
+        if(!na||!nb)return;
+        if(na.kind===kindFilter&&nb.kind!==kindFilter)ring[e.b]=1;
+        if(nb.kind===kindFilter&&na.kind!==kindFilter)ring[e.a]=1;
+      });
+      const ringN=Object.keys(ring).length;
+      badge.textContent="筛选："+KIND[kindFilter].t+" · "+core+" 个光点"
+        +(ringN?" + "+ringN+" 个关联":"");
+      return;
+    }
+    badge.textContent=layoutKind==="semantic"
+      ? ("语义图 · "+nodes.length+" 个节点 · "+edgeLinks.length
+         +(graphMode==="all"?" 条连线（全部）":" 条语义关联"))
+      : ("分类图 · 语义图不可用："+graphReason);
   }
   function screenPoints(){
     const w=canvas.clientWidth,h=canvas.clientHeight;
@@ -2472,16 +2548,11 @@ const MemNet = (function(){
       empty.innerHTML='<div class="ic">'+icon("brain",40)+'</div><div>'+
         (data&&data.ok?"还没有记住任何事":"记忆 sidecar 没在跑，暂无可展示的记忆")+'</div>';
     }else empty.style.display="none";
+    /* 刷新后这一类可能已经没有卡了，别把一个筛不出东西的状态留着 */
+    if(kindFilter && !nodes.some(n=>n.kind===kindFilter))kindFilter=null;
     legend();
-    const badge=document.getElementById("memGraphBadge");
-    if(badge){
-      badge.textContent=layoutKind==="semantic"
-        ? ("语义图 · "+nodes.length+" 个节点 · "+edgeLinks.length
-           +(graphMode==="all"?" 条连线（全部）":" 条语义关联"))
-        : ("分类图 · 语义图不可用："+graphReason);
-      badge.style.display="";
-    }
     uploadGL();
+    refreshBadge();
     if(keepId){
       const k=nodes.findIndex(function(x){return x.id===keepId;});
       if(k>=0)select(k);
@@ -3627,14 +3698,10 @@ $$("#memMode .vm-btn").forEach(function(b){
     $$("#memMode .vm-btn").forEach(function(x){x.classList.remove("active");});
     b.classList.add("active");
     memMode=b.dataset.mode;
-    /* 网络模式下隐藏顶部 KPI，列表模式下显示 */
-    document.getElementById("view-memory").classList.toggle("net-mode", memMode==="net");
     if(memMode==="net"){ MemNet.start(); }
     else{ MemNet.stop(); $("#memNodeDetail").style.display="none"; }
   });
 });
-/* 初始默认网络模式，隐藏顶部 KPI */
-document.getElementById("view-memory").classList.add("net-mode");
 
 /* 顶部分栏切换（统一）：vmGo + 全局点击 */
 function vmGo(viewId,pane){

@@ -14,7 +14,7 @@ def test_sing_reports_tts_offline_clearly(qapp, tmp_path, monkeypatch):
     from app.mcp import voice_server as vs
 
     monkeypatch.setattr(vs, "_check_rvc_python", lambda *a, **k: (True, "ok"))
-    monkeypatch.setattr(vs, "_probe_tts", lambda *a, **k: (False, "离线"))
+    monkeypatch.setattr(vs, "_ensure_tts_running", lambda *a, **k: (False, "GPT-SoVITS 服务没启动"))
     called = []
     monkeypatch.setattr(vs, "_run_proc", lambda *a, **k: called.append(a) or (0, "", ""))
     out = Path(str(tmp_path)) / "x.wav"
@@ -37,7 +37,7 @@ def test_sing_passes_configured_timeout_to_self_check(qapp, tmp_path, monkeypatc
         return True, "ok"
 
     monkeypatch.setattr(vs, "_check_rvc_python", _fake_check)
-    monkeypatch.setattr(vs, "_probe_tts", lambda *a, **k: (False, "离线"))
+    monkeypatch.setattr(vs, "_ensure_tts_running", lambda *a, **k: (False, "GPT-SoVITS 服务没启动"))
     out = Path(str(tmp_path)) / "x.wav"
     vs._sing_worker(vs._cfg(), "测试", out, 0.92, 0, 329.63)
     assert seen.get("timeout", 0) >= 120, seen

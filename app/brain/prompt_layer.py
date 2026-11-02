@@ -274,8 +274,8 @@ _style_guide_cache: dict[str, str] = {}
 def app_root() -> Path:
     """项目根目录。
 
-    源码运行时 = <root>/app/brain/prompt_layer.py 的上上级目录。
-    打包后（PyInstaller）路径不存在 → 调用方读不到就静默跳过，绝不崩聊天。
+    源码运行时 = <root>/app/brain/prompt_layer.py 的上上级目录；
+    找不到则回退到当前目录，调用方读不到就静默跳过，绝不崩聊天。
     """
     try:
         here = Path(__file__).resolve()

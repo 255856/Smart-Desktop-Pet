@@ -378,6 +378,10 @@ voice:
   mcp_enabled: true            # 是否注册内置 voice MCP server
   output_dir: data/voice_out  # 语音产物目录（wav 落这儿）
   tts_url: 'http://127.0.0.1:9880'      # 本机 GPT-SoVITS api_v2
+  # TTS 没起时**自动拉起**它（桌宠自己起，不用主人手动开窗口）。
+  # 留空 = 不自动起（离线时会如实说「TTS 没启动」）。
+  tts_start_cmd: 'start_tts_api.bat'   # 相对项目根；GPT-SoVITS 首次加载要几十秒
+  tts_start_timeout_s: 180            # 等它起来的上限（秒）
   voice_dir: 'voice/大肥鱼'              # 参考音频 + 情绪参考库所在目录
   default_emotion: neutral     # 不指定情绪时用哪个
   # 语音合成是「先回复、后合成」的：工具立刻返回，音频在后台合成。

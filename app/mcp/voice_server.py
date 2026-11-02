@@ -1581,6 +1581,49 @@ def handle_cover(args: dict) -> dict:
 # voice_sing：走本机 RVC（复用 E:\SnowLuma\rvc_sing.py）
 # ---------------------------------------------------------------------------
 
+def _ensure_tts_running(cfg: dict) -> tuple:
+    """TTS 没起就**自动拉起**它（桌宠自己起，主人不用管）。
+
+    返回 (好?, 说明)。
+    - 先探一下 tts_url；在线就直接过（绝大多数情况）。
+    - 离线 → 按配置里的 tts_start_cmd 起一个进程，等到它有响应为止。
+    - 起不来 / 等超时 → 如实说，**不假装**。
+    """
+    url = str(cfg.get("tts_url") or "http://127.0.0.1:9880")
+    ok, _detail = _probe_tts(url, timeout=4.0)
+    if ok:
+        return True, "TTS 已在线"
+    cmd = str(cfg.get("tts_start_cmd") or "").strip()
+    if not cmd:
+        return False, ("GPT-SoVITS 服务没启动（%s），且没配 tts_start_cmd，"
+                       "没法自动拉起" % url)
+    script = _abs(cmd)
+    if not script.is_file():
+        return False, "GPT-SoVITS 启动脚本不在：%s" % script
+    timeout = float(cfg.get("tts_start_timeout_s") or 180)
+    log.info("TTS 不在线 → 自动启动：%s", script)
+    try:
+        subprocess.Popen(
+            ["cmd", "/c", str(script)],
+            cwd=str(_abs(".")),
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+            creationflags=(getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0)
+                           if os.name == "nt" else 0),
+        )
+    except Exception as e:  # noqa: BLE001
+        return False, "自动启动 GPT-SoVITS 失败：%s" % (str(e) or type(e).__name__)
+    # 等它起来（GPT-SoVITS 首次加载模型要几十秒）
+    deadline = time.time() + timeout
+    while time.time() < deadline:
+        time.sleep(3.0)
+        ok, _ = _probe_tts(url, timeout=4.0)
+        if ok:
+            return True, "TTS 已启动"
+    return False, ("GPT-SoVITS 启动超时（等了 %d 秒还没起来，%s）"
+                   % (int(timeout), url))
+
+
 def _sing_worker(cfg: dict, lyrics: str, out: Path, speed: float,
                  seed: int, base: float) -> tuple:
     """后台跑一次 RVC 唱歌。返回 (成功?, 信息)。"""
@@ -1592,13 +1635,9 @@ def _sing_worker(cfg: dict, lyrics: str, out: Path, speed: float,
     # **先看 TTS 在不在**：唱歌要先用 GPT-SoVITS 把歌词合成人声，
     # TTS 没起的话后面只会报一句没头没脑的「RVC 返回码 1」（实测如此），
     # 主人完全看不出是哪个服务没启动。
-    tts_url = str(cfg.get("tts_url") or "http://127.0.0.1:9880")
-    tts_ok, _tts_detail = _probe_tts(tts_url, timeout=4.0)
+    tts_ok, tts_why = _ensure_tts_running(cfg)
     if not tts_ok:
-        return False, {"error":
-            "合成失败：**GPT-SoVITS 服务没启动**（%s）—— 唱歌要先用它把歌词合成人声。"
-            "请先跑 start_tts_api.bat 起一下（或者先只说话别唱）。"
-            % tts_url}
+        return False, {"error": "合成失败：%s" % tts_why}
     py_path = _rvc_python(cfg)
     script_path = _abs(rvc.get("sing_script") or "")
     rvc_root = _abs(rvc.get("root") or "")
