@@ -623,7 +623,7 @@ def _rvc_env(cfg: dict) -> dict:
 
 
 def _find_local_rvc_python(cfg: dict) -> Optional[Path]:
-    """在本机已知的几个位置里找 RVC 解释器（配置路径写错时的自愈）。
+    r"""在本机已知的几个位置里找 RVC 解释器（配置路径写错时的自愈）。
 
     背景：配置里那条路径**手写少一个反斜杠**就会变成 E:\AIRVC\… 这种，
     而真实位置是 E:\AI\RVC\… —— 找不到就永远「合成失败」，还看不出原因。
@@ -1585,9 +1585,20 @@ def _sing_worker(cfg: dict, lyrics: str, out: Path, speed: float,
                  seed: int, base: float) -> tuple:
     """后台跑一次 RVC 唱歌。返回 (成功?, 信息)。"""
     rvc = _rvc_cfg(cfg)
-    ok, why = _check_rvc_python(cfg)
+    ok, why = _check_rvc_python(
+        cfg, timeout=float(rvc.get("timeout_s") or 180))
     if not ok:
         return False, {"error": why}
+    # **先看 TTS 在不在**：唱歌要先用 GPT-SoVITS 把歌词合成人声，
+    # TTS 没起的话后面只会报一句没头没脑的「RVC 返回码 1」（实测如此），
+    # 主人完全看不出是哪个服务没启动。
+    tts_url = str(cfg.get("tts_url") or "http://127.0.0.1:9880")
+    tts_ok, _tts_detail = _probe_tts(tts_url, timeout=4.0)
+    if not tts_ok:
+        return False, {"error":
+            "合成失败：**GPT-SoVITS 服务没启动**（%s）—— 唱歌要先用它把歌词合成人声。"
+            "请先跑 start_tts_api.bat 起一下（或者先只说话别唱）。"
+            % tts_url}
     py_path = _rvc_python(cfg)
     script_path = _abs(rvc.get("sing_script") or "")
     rvc_root = _abs(rvc.get("root") or "")

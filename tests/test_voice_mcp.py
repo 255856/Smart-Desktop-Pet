@@ -275,6 +275,9 @@ def _stub_sing_cfg(tmp_path, monkeypatch) -> dict:
             "model": "da_fei_yu.pth",
         },
     }
+    # TTS 服务本机默认没起 → 唱歌会早退并报「GPT-SoVITS 没启动」；
+    # 单测里把它当成在线。
+    monkeypatch.setattr(vs, "_probe_tts", lambda *a, **k: (True, "在线"))
     (tmp_path / "py.exe").write_bytes(b"x")
     (tmp_path / "sing.py").write_text("x", encoding="utf-8")
     (tmp_path / "fetch.py").write_text("x", encoding="utf-8")
@@ -326,6 +329,8 @@ class TestNoAutoPlay:
             return 0, "", ""
 
         monkeypatch.setattr(vs, "_run_proc", _fake_proc)
+        # TTS 服务本机默认没起 → 唱歌会早退；单测里把它当成在线。
+        monkeypatch.setattr(vs, "_probe_tts", lambda *a, **k: (True, "在线")),
         res = vs.handle_sing({"lyrics": "测试", "seed": 3})
         job = vs.wait_voice_job(_job_id(_text(res)), vs._cfg(), timeout=30)
         assert job.get("state") == "done", job
@@ -414,6 +419,8 @@ class TestTwoPhase:
             return 0, "", ""
 
         monkeypatch.setattr(vs, "_run_proc", _slow_proc)
+        # TTS 服务本机默认没起 → 唱歌会早退；单测里把它当成在线。
+        monkeypatch.setattr(vs, "_probe_tts", lambda *a, **k: (True, "在线")),
         monkeypatch.setattr(vs, "_probe_tts", lambda url, timeout=4.0: (True, "在线"))
         t0 = time.time()
         started = _text(vs.handle_sing({"lyrics": "测试", "seed": 3}))
@@ -458,6 +465,8 @@ class TestTwoPhase:
             return -1, "", "[超时] 超过 1 秒还没结束，已把整棵进程树都杀掉。"
 
         monkeypatch.setattr(vs, "_run_proc", _boom)
+        # TTS 服务本机默认没起 → 唱歌会早退；单测里把它当成在线。
+        monkeypatch.setattr(vs, "_probe_tts", lambda *a, **k: (True, "在线")),
         text = _text(vs.handle_sing({"lyrics": "测试", "seed": 3}))
         job = vs.wait_voice_job(_job_id(text), vs._cfg(), timeout=30)
         assert job.get("state") == "failed", job
@@ -483,7 +492,7 @@ class TestRvcSafety:
         assert timeout_s < 240, "RVC 超时必须小于 MCP 调用超时（240 秒）"
 
     def test_rvc_python_never_falls_back_to_path(self, tmp_path, monkeypatch):
-        """解释器**绝不**回落到 PATH 上的 python。
+        r"""解释器**绝不**回落到 PATH 上的 python。
 
         本机踩过的坑：用 E:\Python\python.exe 跑 RVC → 那个解释器装不下 RVC
         依赖 → 进程卡在等 CPU → 白占 4.2 GB 内存 → 桌宠被拖死。
@@ -753,6 +762,8 @@ class TestRealRvcSing:
             return 0, "", ""
 
         monkeypatch.setattr(vs, "_run_proc", _fake_run)
+        # TTS 服务本机默认没起 → 唱歌会早退；单测里把它当成在线。
+        monkeypatch.setattr(vs, "_probe_tts", lambda *a, **k: (True, "在线")),
         monkeypatch.setattr(vs, "_check_rvc_python",
                             lambda c, timeout=60.0: (True, "就绪"))
         res = vs.handle_sing({"lyrics": "测试", "seed": 3})
