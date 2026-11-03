@@ -39,12 +39,19 @@ data/dashboard_test.log
 # 用户家目录存档（不进 git，但项目下若有人误建）
 save.json
 
-# 用户状态文件
+# 用户状态文件（含 API key，绝不进 git）
 settings.json
+settings.bak.json
+settings*.bak.json
+*.bak.json
 crash.log
+crash.log.*
 
 # 运行时日志目录（pet.log + 轮转备份，随会话不断增长）
 logs/
+
+# 真实链路测试产物（报告/台账/trace，含运行时路径）
+tests/_artifacts/
 
 # 根目录的提醒存档（state_manager 默认路径）
 reminders.json
