@@ -24,7 +24,7 @@ from app.animation.live2d_scene import (
     SceneStore,
 )
 from app.animation.pet_renderer import ModelCapabilities, PetRenderer
-from app.core.qt_compat import QObject, QTimer, QUrl
+from app.core.qt_compat import QObject, QTimer, QUrl, QVBoxLayout, QWidget
 
 # PyQtWebEngine 会在模块加载时初始化 OpenGL plugin，先设置共享上下文
 from PyQt5.QtCore import Qt, QCoreApplication, pyqtSlot as Slot
@@ -286,6 +286,16 @@ class Live2DRenderer(PetRenderer):
                 "Live2DRenderer 需要 PyQtWebEngine。"
                 "请 `pip install PyQtWebEngine` 后重试。"
             )
+        # WebEngine 的硬约束（顺序）：QApplication 必须先存在。
+        # 在事件循环之前实例化 QWebEngineView/QWebEnginePage，Windows 上会直接
+        # access violation 抹掉整个进程（crash.log 里 6 次崩溃全在 _ConsolePage
+        # 构造处），Python 侧连 except 的机会都没有 —— 所以这里提前拒绝，
+        # 让工厂回落 sprite，而不是赌一把。
+        if QCoreApplication.instance() is None:
+            raise RuntimeError(
+                "Live2DRenderer 必须在 QApplication 创建之后构造；"
+                "QApplication 未就绪时禁止实例化 WebEngine"
+            )
 
         self.model_dir = Path(model_dir)
         self.widget_size = widget_size
@@ -346,39 +356,40 @@ class Live2DRenderer(PetRenderer):
         self._http_thread.start()
         log.info("Live2D HTTP server: %s serving %s", self._http_base, self.model_dir)
 
-        # 创建 WebView
-        self.view = QWebEngineView()
+        # WebView：这里只建一个透明占位容器，真正的 QWebEngineView / QWebEnginePage
+        # 延迟到事件循环首帧再实例化（见 _build_webengine）。
+        #
+        # 为什么必须延迟：crash.log 里 6 次 `Windows fatal exception: access
+        # violation` 全部停在 _ConsolePage 的构造处（QWebEnginePage(parent)）。
+        # 那时 QApplication.exec() 还没跑，而 MCP / 大脑 / HTTP 线程已经在转了，
+        # Chromium 的初始化与这些线程抢同一份状态，直接把进程带走 —— 这种原生
+        # 崩溃 Python 侧拦不住，唯一稳的办法是别在那一刻建它。
+        self.view = QWidget()
         self.view.setFixedSize(*widget_size)
         self.view.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground, True)
-        # 1) WA_TransparentForMouseEvents=False 显式声明（虽然默认值就是 False，但明确写出来更稳）
-        # 2) NoContextMenu 策略：不让 WebView 弹自己的右键菜单，让 PetWindow 的 _show_context_menu 处理
-        self.view.setContextMenuPolicy(Qt.ContextMenuPolicy.NoContextMenu)
+        self.view.setAttribute(Qt.WidgetAttribute.WA_NoSystemBackground, True)
+        self.view.setStyleSheet("background: transparent;")
+        self._view_layout = QVBoxLayout(self.view)
+        self._view_layout.setContentsMargins(0, 0, 0, 0)
+        self._view_layout.setSpacing(0)
+        # 真正的 WebView（首帧后才有值）；None = 还没建或建失败
+        self._webengine_view = None
+        self._webengine_built = False
+        self._webengine_failed = False
+        # 已 shutdown 时首帧回调必须变成空操作（否则关掉之后又建一个 WebEngine）
+        self._closed = False
+        # 首帧建好 WebView 后要通知上层（PetWindow 靠它补装鼠标/拖拽事件过滤器）。
+        # 以前 PetWindow 在构造时递归装一遍就够了；延迟建之后新 view 是后来才出现的，
+        # 只在构造时装会漏掉它 —— 表现就是「拖不动、右键没反应」。
+        self._webengine_hook = None
 
-        # 自定义 Page：透明背景 + console 转发
-        self._page = _ConsolePage(self.view)
-        self.view.setPage(self._page)
-        self._tune_webengine()
-        from PyQt5.QtGui import QColor
-        self._page.setBackgroundColor(QColor(0, 0, 0, 0))
-
-        # 渲染进程崩溃诊断
-        try:
-            self.view.renderProcessTerminated.connect(
-                lambda status, code: log.error(
-                    "Live2D WebEngine 渲染进程终止 status=%s code=%s", status, code))
-        except Exception:  # noqa: BLE001
-            pass
-
-        # QWebChannel 桥
+        # QWebChannel 桥：纯 QObject，不依赖 WebEngine，可以现在就建
         self._channel = QWebChannel()
         self._proxy = _BridgeProxy(self)
         self._channel.registerObject("petBridge", self._proxy)
-        self._page.setWebChannel(self._channel)
 
-        # 从同源 HTTP 加载 bridge（不再用 file://）
+        # 从同源 HTTP 加载 bridge（不再用 file://）；页面本身在首帧后创建
         self._load_attempted = False
-        self._page.loadFinished.connect(self._on_page_loaded)
-        self.view.setUrl(QUrl(f"{self._http_base}/bridge.html"))
 
         # 挂机随机表情定时器（模型 ready 后才真正开始触发）
         self._random_enabled = bool(self.profile.random_enabled)
@@ -398,6 +409,83 @@ class Live2DRenderer(PetRenderer):
         if self._scene_dir is not None:
             scene_path = self._scene_dir / f"{self.model_dir.name}.json"
             self.scene_store = SceneStore(scene_path, self.profile)
+
+        # 所有状态就绪后，把 WebEngine 的实例化推迟到事件循环首帧
+        # （0ms 单次定时器 = exec() 跑起来后的第一轮事件处理）。
+        QTimer.singleShot(0, self._build_webengine)
+
+    def _build_webengine(self) -> None:
+        """事件循环首帧：创建 QWebEngineView + 自定义 Page（唯一的崩溃敏感区）。
+
+        整个过程包在 try/except 里收口：创建失败的后果只允许是「这个渲染器降级
+        成透明空窗」，绝不允许把整个进程带走 —— Qt 定时器回调里漏出的异常会变成
+        abort()，比原来的 access violation 还难查。
+        """
+        if self._closed or self._webengine_built or self._webengine_failed:
+            return
+        # 落盘打点：万一这次真的踩崩了，crash.log 里最后一条就是它
+        try:
+            from app.animation import renderer_factory as _factory
+            _factory._mark_crash_context("live2d:build-webengine")
+        except Exception as e:  # noqa: BLE001
+            log.debug("崩溃打点失败: %s", e)
+        if QCoreApplication.instance() is None:
+            self._webengine_failed = True
+            self._error = "QApplication 不存在，跳过 WebEngine 创建"
+            log.error("Live2D：QApplication 不存在，跳过 WebEngine 创建（降级为空白窗）")
+            return
+        try:
+            view = QWebEngineView()
+            view.setFixedSize(*self.widget_size)
+            view.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground, True)
+            # 1) WA_TransparentForMouseEvents=False 显式声明（虽然默认值就是 False，但明确写出来更稳）
+            # 2) NoContextMenu 策略：不让 WebView 弹自己的右键菜单，让 PetWindow 的 _show_context_menu 处理
+            view.setContextMenuPolicy(Qt.ContextMenuPolicy.NoContextMenu)
+
+            # 自定义 Page：透明背景 + console 转发
+            page = _ConsolePage(view)
+            view.setPage(page)
+            # 先挂上引用再调后续 API：任何一步失败时 shutdown() 也能收干净
+            self._webengine_view = view
+            self._page = page
+            self._view_layout.addWidget(view)
+
+            self._tune_webengine()
+            from PyQt5.QtGui import QColor
+            page.setBackgroundColor(QColor(0, 0, 0, 0))
+
+            # 渲染进程崩溃诊断
+            try:
+                view.renderProcessTerminated.connect(
+                    lambda status, code: log.error(
+                        "Live2D WebEngine 渲染进程终止 status=%s code=%s", status, code))
+            except Exception:  # noqa: BLE001
+                pass
+
+            page.setWebChannel(self._channel)
+            page.loadFinished.connect(self._on_page_loaded)
+            view.setUrl(QUrl(f"{self._http_base}/bridge.html"))
+            self._webengine_built = True
+            # 通知上层：新 view 出现了，该补装事件过滤器了（拖拽/右键靠它）。
+            # 钩子自己的异常不许影响渲染（否则一次装过滤器失败会让整块 Live2D 降级）。
+            hook = self._webengine_hook
+            if hook is not None:
+                try:
+                    hook(view)
+                except Exception:  # noqa: BLE001
+                    log.exception("Live2D：WebEngine 就绪回调失败（不影响渲染）")
+            log.info("Live2D WebEngine 已创建（事件循环首帧）: %s", self._http_base)
+        except Exception as e:  # noqa: BLE001
+            self._webengine_failed = True
+            self._error = f"WebEngine 创建失败: {e}"
+            self._page = None
+            log.exception("Live2D WebEngine 创建失败（进程保留，降级为空白透明窗）: %s", e)
+            try:
+                from app.animation import renderer_factory as _factory
+                _factory._mark_crash_context(
+                    f"live2d:build-webengine-failed:{type(e).__name__}")
+            except Exception:  # noqa: BLE001
+                pass
 
     def _tune_webengine(self) -> None:
         """关掉这个场景用不到的 Chromium 子系统（省内存 + 少几个后台线程）。
@@ -482,6 +570,12 @@ class Live2DRenderer(PetRenderer):
             log.error("Live2D 模型 10 秒内未 ready（资源加载失败，见上方 [Live2D JS] 日志）")
 
     def _on_model_ready(self, expressions_json: str) -> None:
+        # 走到这里 = WebEngine 这一路真的跑通了 → 通知入口清掉「启动崩溃守卫」
+        try:
+            from app.animation.renderer_factory import notify_live2d_healthy
+            notify_live2d_healthy()
+        except Exception as e:  # noqa: BLE001
+            log.debug("清理启动崩溃守卫失败: %s", e)
         self._ready = True
         try:
             self._expressions = json.loads(expressions_json)
@@ -1013,6 +1107,14 @@ class Live2DRenderer(PetRenderer):
         else:
             self._js(f"window.live2d.setExpression({json.dumps(name)});")
 
+    def set_webengine_hook(self, fn) -> None:
+        """注册「首帧 WebView 建好」回调：收到新 view，用它补装事件过滤器。
+
+        PetWindow 拖拽/右键依赖装在这个 view 上的 eventFilter；延迟创建后
+        构造期那次递归安装覆盖不到它，所以必须在这里补一次。
+        """
+        self._webengine_hook = fn
+
     def get_widget(self):
         return self.view
 
@@ -1021,10 +1123,13 @@ class Live2DRenderer(PetRenderer):
         self.widget_size = (int(w), int(h))
         if self.view is not None:
             self.view.setFixedSize(*self.widget_size)
+        if self._webengine_view is not None:
+            self._webengine_view.setFixedSize(*self.widget_size)
         # 页面未 ready 时只记尺寸，_on_model_ready 会按 widget_size resize
         self._js(f"window.live2d.resize({int(w)}, {int(h)});")
 
     def shutdown(self) -> None:
+        self._closed = True
         self._random_timer.stop()
         self._js("window.live2d.shutdown();")
         if getattr(self, "_httpd", None) is not None:
@@ -1035,11 +1140,18 @@ class Live2DRenderer(PetRenderer):
             except Exception:  # noqa: BLE001
                 log.exception("关闭 Live2D HTTP server 失败")
             self._httpd = None
-        if self.view:
-            self.view.stop()
+        # 真正的 WebView 可能还没建（首帧前就退出）或建失败，两种情况都要收干净
+        if self._webengine_view is not None:
+            try:
+                self._webengine_view.stop()
+                self._webengine_view.deleteLater()
+            except Exception as e:  # noqa: BLE001
+                log.debug("回收 WebEngine view 失败: %s", e)
+            self._webengine_view = None
+        self._page = None
+        if self.view is not None:
             self.view.deleteLater()
             self.view = None
-        self._page = None
 
     def supports_expression_listing(self) -> bool:
         return True

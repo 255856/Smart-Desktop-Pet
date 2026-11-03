@@ -307,6 +307,135 @@ def test_sprite_renderer_compat_methods(qapp):
         r.shutdown()
 
 
+# ---------- 创建顺序 / 回落（P0：WebEngine 崩溃不许带走进程）----------
+def _model_dir(tmp_path) -> Path:
+    """最小的可用模型目录（只要有一个 *.model3.json）。"""
+    d = Path(tmp_path) / "model"
+    d.mkdir(exist_ok=True)
+    (d / "test.model3.json").write_text(
+        '{"Version": 3, "FileReferences": {}}', encoding="utf-8")
+    return d
+
+
+class _FakeSize:
+    def width(self): return 320
+    def height(self): return 320
+
+
+def test_factory_live2d_without_qapp_falls_back(monkeypatch, tmp_path):
+    """QApplication 未就绪 → 不许实例化 WebEngine，直接回落 sprite。"""
+    import app.animation.renderer_factory as rf
+    import app.animation.live2d_renderer as lr_mod
+
+    created = []
+
+    def _recorder(**kwargs):
+        created.append(kwargs)
+        raise AssertionError("QApplication 未就绪时不允许构造 Live2DRenderer")
+
+    monkeypatch.setattr(rf, "_qapp_ready", lambda: False)
+    monkeypatch.setattr(lr_mod, "Live2DRenderer", _recorder)
+    r = rf.create_renderer("live2d", sprite_dir=Path(tmp_path), fallback_image=None,
+                           window_size=_FakeSize(),
+                           live2d_model_dir=_model_dir(tmp_path))
+    assert r.__class__.__name__ == "SpriteRenderer"
+    assert created == []
+    r.shutdown()
+
+
+def test_factory_live2d_constructor_raises_falls_back(monkeypatch, tmp_path):
+    """构造抛异常 → 回落 sprite 且工厂不抛；崩溃打点必须已经写过。"""
+    import app.animation.renderer_factory as rf
+    import app.animation.live2d_renderer as lr_mod
+
+    marks = []
+
+    def _boom(**kwargs):
+        raise RuntimeError("模拟 WebEngine 创建失败")
+
+    rf.set_crash_hooks(mark=marks.append, live2d_ok=None)
+    try:
+        monkeypatch.setattr(lr_mod, "Live2DRenderer", _boom)
+        r = rf.create_renderer("live2d", sprite_dir=Path(tmp_path), fallback_image=None,
+                               window_size=_FakeSize(),
+                               live2d_model_dir=_model_dir(tmp_path))
+        assert r.__class__.__name__ == "SpriteRenderer"
+        assert "live2d:construct" in marks     # 崩溃前打点已落盘
+        r.shutdown()
+    finally:
+        rf.set_crash_hooks(mark=None, live2d_ok=None)
+
+
+def test_factory_live2d_broken_renderer_falls_back(monkeypatch, tmp_path):
+    """构造"成功"但拿不到 widget → 同样回落，并回收半成品。"""
+    import app.animation.renderer_factory as rf
+    import app.animation.live2d_renderer as lr_mod
+
+    shutdown_calls = []
+
+    class _Broken:
+        def __init__(self, **kwargs):
+            pass
+
+        def get_widget(self):
+            return None
+
+        def shutdown(self):
+            shutdown_calls.append(True)
+
+    monkeypatch.setattr(lr_mod, "Live2DRenderer", _Broken)
+    r = rf.create_renderer("live2d", sprite_dir=Path(tmp_path), fallback_image=None,
+                           window_size=_FakeSize(),
+                           live2d_model_dir=_model_dir(tmp_path))
+    assert r.__class__.__name__ == "SpriteRenderer"
+    assert shutdown_calls == [True]
+    r.shutdown()
+
+
+def test_live2d_init_rejects_without_qapp(monkeypatch, tmp_path):
+    """QApplication 未就绪时构造函数必须直接拒绝（不许悄悄去建 WebEngine）。"""
+    import app.animation.live2d_renderer as lr_mod
+
+    class _NoApp:
+        @staticmethod
+        def instance():
+            return None
+
+    monkeypatch.setattr(lr_mod, "QCoreApplication", _NoApp)
+    with pytest.raises(RuntimeError, match="QApplication"):
+        lr_mod.Live2DRenderer(model_dir=_model_dir(tmp_path), widget_size=(64, 64))
+
+
+def test_live2d_defers_webengine_and_swallows_failure(qapp, monkeypatch, tmp_path):
+    """WebEngine 推迟到首帧建；就算建失败也只降级，绝不向上抛。"""
+    import app.animation.live2d_renderer as lr_mod
+
+    class _BoomView:
+        def __init__(self, *args, **kwargs):
+            raise RuntimeError("模拟 GPU 不可用")
+
+    monkeypatch.setattr(lr_mod, "QWebEngineView", _BoomView)
+    r = lr_mod.Live2DRenderer(model_dir=_model_dir(tmp_path),
+                              widget_size=(64, 64), scale=0.5)
+    try:
+        # 构造阶段绝不能已经建过 WebEngine：先给的是透明占位容器
+        assert r._webengine_built is False
+        assert r._webengine_view is None
+        assert r.view.__class__.__name__ == "QWidget"
+        # 首帧回调：失败被吞成降级状态
+        r._build_webengine()
+        assert r._webengine_failed is True
+        assert "WebEngine 创建失败" in (r._error or "")
+        r._build_webengine()          # 幂等：失败后不重试
+        assert r.is_ready() is False
+        # shutdown 之后首帧回调必须变空操作（不许关了又建一个 WebEngine）
+        r.shutdown()
+        r._build_webengine()
+        assert r._webengine_view is None
+    finally:
+        r.shutdown()
+
+
 def test_pet_renderer_state_query_default():
     """PetRenderer.is_sleeping / is_lock_first_idle 默认实现（子类未重写时返回 False）。"""
     from app.animation.pet_renderer import PetRenderer

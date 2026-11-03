@@ -2,8 +2,10 @@
 from __future__ import annotations
 
 import argparse
+import json
 import logging
 import os
+import re
 import sys
 import threading
 import time
@@ -589,6 +591,10 @@ class App:
         self._tts_cache_timer.start()
 
         banner.section("④ 桌宠窗口")
+        if _FORCE_SPRITE_RENDERER:
+            banner.warn("Live2D 已临时关闭",
+                        "上次启动连续崩在 Live2D 创建上，本轮改用 sprite 渲染；"
+                        "下次启动会自动带软渲染参数重试")
         self._asset_root = _get_assets_root()
         sprite_subdir = cfg.sprite.directory
         if self._asset_root is not None:
@@ -619,7 +625,10 @@ class App:
             scale=cfg.window.scale,
             always_on_top=cfg.window.always_on_top,
             # Live2D 渲染器（v3.1+）：从 cfg.pet 读取
-            renderer_type=getattr(cfg.pet, "renderer", "sprite"),
+            # 连续两次崩在创建 live2d 上时 _FORCE_SPRITE_RENDERER 会强制本轮退
+            # sprite（用户至少能开得起来；下一轮再带软渲染参数重试 live2d）
+            renderer_type=("sprite" if _FORCE_SPRITE_RENDERER
+                           else getattr(cfg.pet, "renderer", "sprite")),
             live2d_model_dir=_l2d_dir,
             live2d_hide_watermark=bool(getattr(cfg.pet.live2d, "hide_watermark", True)),
             # 挂机随机表情（Live2D 专属，池子在模型目录 *.model.yaml）
@@ -894,51 +903,377 @@ class App:
         self.ui._on_quick_chat_sent(text)
 
     def _quit(self):
-        # 关 MCP server 子进程
-        try:
-            self.brain.shutdown_mcp()
-        except Exception:  # noqa: BLE001
-            pass
-        # 关本地服务子进程（Live2D Demo / Agent Trace）
-        for _pid in (self._demo_pid, self._dashboard_pid):
-            if _pid:
-                try:
-                    import psutil
-                    psutil.Process(_pid).terminate()
-                except Exception:  # noqa: BLE001
-                    pass
+        """退出入口：调 ui_controller._quit()，它会触发 aboutToQuit → 完整清理链。"""
         self.ui._quit()
 
     def _on_about_to_quit(self):
-        try:
-            self.brain.shutdown_mcp()
-        except Exception:  # noqa: BLE001
-            pass
-        for _pid in (self._demo_pid, self._dashboard_pid):
-            if _pid:
-                try:
-                    import psutil
-                    psutil.Process(_pid).terminate()
-                except Exception:  # noqa: BLE001
-                    pass
+        """已弃用：清理统一走 ui_controller._on_about_to_quit（由 aboutToQuit 信号触发）。
+        保留此方法只为向后兼容，内容转发过去。"""
         self.ui._on_about_to_quit()
+
+
+#  crash.log 卫生（轮转 + 脱敏）
+
+
+#: crash.log 单文件上限：超过就在下次写入前轮转成 crash.log.1（只留一份备份）
+_CRASH_LOG_MAX_BYTES = 256 * 1024
+
+#: 上一轮遗留文件做「就地脱敏」的上限；再大就只轮转不读，免得拖慢启动
+_CRASH_LOG_SANITIZE_MAX_BYTES = 4 * 1024 * 1024
+
+#: 密钥形态：本项目会出现 sk-xxx、Bearer 头、*_api_key=...、token/secret/password
+_SECRET_PATTERNS = (
+    re.compile(r"(?i)bearer\s+[A-Za-z0-9._\-]{8,}"),
+    re.compile(r"sk-[A-Za-z0-9_\-]{8,}"),
+    re.compile(
+        r"(?i)((?:api[_-]?key|apikey|access[_-]?token|refresh[_-]?token|auth[_-]?token|"
+        r"token|secret|password|passwd|authorization)\s*[=:]\s*)"
+        r"(\"[^\"]*\"|'[^']*'|[^\s,;)\]}]+)"
+    ),
+)
+
+#: 带盘符的绝对路径（压缩成「…\末两段」，用户名/工程位置就不带出去了）
+_WIN_ABS_PATH = re.compile(r"[A-Za-z]:[\\/][^\s\"'<>|,;:(){}\[\]]*")
+#: POSIX 家目录路径（/home/xxx、/Users/xxx 同样会带出用户名）
+_POSIX_HOME_PATH = re.compile(r"/(?:home|Users)/[^\s\"'<>|,;:(){}\[\]]*")
+
+#: 路径压缩后保留的尾段数（文件名 + 上一级目录）
+_PATH_KEEP_SEGMENTS = 2
+
+
+def _shorten_path_token(raw: str) -> str:
+    """把一条绝对路径压成「…\末两段」。"""
+    parts = [seg for seg in re.split(r"[\\/]+", raw) if seg]
+    if len(parts) <= _PATH_KEEP_SEGMENTS:
+        return raw
+    return "…\\" + "\\".join(parts[-_PATH_KEEP_SEGMENTS:])
+
+
+def _sanitize_crash_text(text: str) -> str:
+    """crash.log 脱敏：抹掉密钥 + 收掉本机绝对路径。
+
+    crash.log 是会被拿去（人工 / 外部模型）看的文件，不该出现 sk-xxx 这种密钥，
+    也不该把 C:/Users/<用户名>/... 这种把用户名和目录结构一起带出去的绝对路径留下。
+    思路与 app/web/dashboard.py 的 _redact_secrets 一致：在落盘前先抹掉。
+    """
+    if not text:
+        return text
+    out = text
+    # 1) 先抹掉工程根目录：剩下的相对路径本来就不敏感
+    try:
+        root = str(_resolve_root())
+    except (OSError, ValueError):
+        root = ""
+    for sep in (root, root.replace("\\", "/")):
+        if sep:
+            out = out.replace(sep + "\\", "").replace(sep + "/", "")
+    # 2) 密钥
+    for pat in _SECRET_PATTERNS:
+        if pat.groups >= 2:
+            out = pat.sub(lambda m: m.group(1) + "***", out)
+        else:
+            out = pat.sub("***", out)
+    # 3) 残留的绝对路径（Python 安装目录 / Temp / 用户目录）
+    out = _WIN_ABS_PATH.sub(lambda m: _shorten_path_token(m.group(0)), out)
+    out = _POSIX_HOME_PATH.sub(lambda m: _shorten_path_token(m.group(0)), out)
+    return out
+
+
+def _rotate_crash_log(path: Path, max_bytes: int = _CRASH_LOG_MAX_BYTES) -> bool:
+    """crash.log 超过 max_bytes 就轮转成 crash.log.1（只留一份备份）。"""
+    try:
+        if not path.is_file() or path.stat().st_size <= max_bytes:
+            return False
+        backup = path.with_name(path.name + ".1")
+        if backup.exists():
+            backup.unlink()
+        path.rename(backup)
+        return True
+    except OSError as e:
+        log.debug("crash.log 轮转失败: %s", e)
+        return False
+
+
+def _sanitize_crash_log_inplace(path: Path) -> bool:
+    """把上一轮留下的 crash.log 就地脱敏。
+
+    faulthandler 的转储是崩溃瞬间直接写 fd 的，那一刻没法做脱敏；能保证的下限是
+    下一次启动就把这份文件洗干净（脱敏 + 轮转都排在 append 之前）。
+    """
+    try:
+        if not path.is_file() or path.stat().st_size > _CRASH_LOG_SANITIZE_MAX_BYTES:
+            return False
+        raw = path.read_text(encoding="utf-8", errors="replace")
+        clean = _sanitize_crash_text(raw)
+        if clean == raw:
+            return False
+        tmp = path.with_name(path.name + ".tmp")
+        tmp.write_text(clean, encoding="utf-8")
+        tmp.replace(path)
+        return True
+    except (OSError, ValueError) as e:
+        log.debug("crash.log 脱敏失败: %s", e)
+        return False
+
+
+#  live2d 启动崩溃守卫
+
+
+#: 崩溃打点文件：记着「上次进程死在创建 live2d 的哪一步」
+_LIVE2D_GUARD_NAME = "live2d_boot_guard.json"
+
+#: 连续崩到这个次数就不再试 live2d，本轮直接 sprite（先把桌面还给用户）
+_LIVE2D_FORCE_SPRITE_ATTEMPTS = 2
+
+#: 软渲染兜底 flag：第一次崩之后用 Chromium 的软件 GL 路径再试一次
+_SOFTWARE_RENDER_FLAGS = (
+    "--disable-gpu --disable-gpu-compositing "
+    "--disable-gpu-rasterization --disable-zero-copy"
+)
+
+#: 本轮是否强制 sprite（由 _prepare_live2d_crash_fallback 置位，App.__init__ 读它）
+_FORCE_SPRITE_RENDERER = False
+
+#: Job 句柄必须由模块级持有：句柄一关，KILL_ON_JOB_CLOSE 立刻发动
+_job_object_handle = None
+
+#: JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE / JobObjectExtendedLimitInformation
+_JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE = 0x00002000
+_JOB_OBJECT_EXTENDED_LIMIT_INFORMATION_CLASS = 9
+
+
+def _live2d_guard_path() -> Path:
+    """崩溃打点落在 logs/ 下（运行期诊断文件，不进 data/ 的业务数据区）。"""
+    return _resolve_root() / "logs" / _LIVE2D_GUARD_NAME
+
+
+def _read_live2d_guard() -> dict:
+    """读崩溃打点；坏文件一律当没有（守卫坏掉不能反过来阻止启动）。"""
+    try:
+        path = _live2d_guard_path()
+        if not path.is_file():
+            return {}
+        data = json.loads(path.read_text(encoding="utf-8"))
+        return data if isinstance(data, dict) else {}
+    except (OSError, ValueError) as e:
+        log.debug("读取 live2d 崩溃守卫失败: %s", e)
+        return {}
+
+
+def _write_live2d_guard(stage: str, attempts: int) -> None:
+    """写崩溃打点（带 fsync：进程下一步可能就没了）。"""
+    try:
+        path = _live2d_guard_path()
+        path.parent.mkdir(parents=True, exist_ok=True)
+        payload = {"stage": stage, "attempts": int(attempts), "ts": time.time()}
+        with path.open("w", encoding="utf-8") as f:
+            json.dump(payload, f, ensure_ascii=False)
+            f.flush()
+            try:
+                os.fsync(f.fileno())
+            except (OSError, ValueError):
+                pass
+    except (OSError, ValueError) as e:
+        log.debug("写 live2d 崩溃守卫失败: %s", e)
+
+
+def _clear_live2d_guard() -> None:
+    """清掉打点（live2d 跑通 / 已回落到 sprite 时调用）。"""
+    try:
+        path = _live2d_guard_path()
+        if path.is_file():
+            path.unlink()
+    except (OSError, ValueError) as e:
+        log.debug("清除 live2d 崩溃守卫失败: %s", e)
+
+
+def _rotate_live_crash_log() -> None:
+    """运行期轮转：crash.log 涨过上限就把 faulthandler 重绑到新文件。
+
+    faulthandler 绑的是 fd，轮转必须先 disable 再关旧句柄，否则下次崩溃会往已
+    关闭的 fd 上写（直接再崩一次）。
+    """
+    global _crash_log_fh
+    try:
+        crash_path = _resolve_root() / "crash.log"
+        if not crash_path.is_file() or crash_path.stat().st_size <= _CRASH_LOG_MAX_BYTES:
+            return
+        import faulthandler
+        faulthandler.disable()
+        if _crash_log_fh is not None:
+            try:
+                _crash_log_fh.close()
+            except (OSError, ValueError):
+                pass
+        rotated = _rotate_crash_log(crash_path)
+        _crash_log_fh = crash_path.open("a", encoding="utf-8")
+        if rotated:
+            _crash_log_fh.write("[rotated] crash.log 超过上限，上一份见 crash.log.1\n")
+            _crash_log_fh.flush()
+        faulthandler.enable(_crash_log_fh)
+    except (OSError, ValueError, KeyError, TypeError) as e:
+        log.debug("运行期 crash.log 轮转失败: %s", e)
+
+
+def _crash_mark(stage: str) -> None:
+    """崩溃打点：动 WebEngine 之前先落盘（原生崩溃会带走进程，缓冲等于没写）。
+
+    1) 写进 crash.log 并 fsync —— 崩溃栈紧跟在它后面，一眼看出死在哪一步；
+    2) 写进守卫文件 —— 下次启动据此判断「上次是不是死在创建 live2d 上」。
+    """
+    _rotate_live_crash_log()
+    line = "[crash-mark] 正在创建 live2d: " + str(stage)
+    try:
+        if _crash_log_fh is not None:
+            _crash_log_fh.write(line + "\n")
+            _crash_log_fh.flush()
+            try:
+                os.fsync(_crash_log_fh.fileno())
+            except (OSError, ValueError):
+                pass
+        else:
+            with (_resolve_root() / "crash.log").open("a", encoding="utf-8") as f:
+                f.write(line + "\n")
+                f.flush()
+    except (OSError, ValueError) as e:
+        log.debug("crash.log 打点失败: %s", e)
+    prev = _read_live2d_guard()
+    attempts = int(prev.get("attempts", 0) or 0) if prev else 0
+    _write_live2d_guard(stage, attempts)
+
+
+def _prepare_live2d_crash_fallback() -> dict:
+    """启动早期：上一次死在创建 live2d 上的话，本轮降级（必须赶在 QApplication 之前）。
+
+    策略：
+    * 第 1 次发现 → 给 Chromium 加软渲染 flag 再试一次（GPU 驱动 / ANGLE 是这类
+      access violation 的常见源头，软件 GL 路径能把它们绕开）；
+    * 第 2 次仍然崩 → 本轮直接 sprite 渲染器，先把桌面还给用户，并清掉守卫让下
+      一轮再带软渲染重试（不会永久锁死在 sprite）。
+    """
+    global _FORCE_SPRITE_RENDERER
+    state = _read_live2d_guard()
+    stage = str(state.get("stage", "") or "")
+    if not stage.startswith("live2d"):
+        return {"crashed": False}
+    attempts = int(state.get("attempts", 0) or 0) + 1
+    if attempts >= _LIVE2D_FORCE_SPRITE_ATTEMPTS:
+        _FORCE_SPRITE_RENDERER = True
+        _clear_live2d_guard()
+        log.warning("上次启动连续 %d 次崩在 Live2D 创建上（%s）：本轮强制 sprite 渲染",
+                    attempts, stage)
+        return {"crashed": True, "attempts": attempts, "force_sprite": True}
+    flags = os.environ.get("QTWEBENGINE_CHROMIUM_FLAGS", "")
+    if "--disable-gpu" not in flags:
+        os.environ["QTWEBENGINE_CHROMIUM_FLAGS"] = (
+            flags + " " + _SOFTWARE_RENDER_FLAGS).strip()
+    _write_live2d_guard(stage, attempts)
+    log.warning("上次启动崩在 Live2D 创建上（%s）：本轮启用 Chromium 软渲染兜底", stage)
+    return {"crashed": True, "attempts": attempts, "force_sprite": False}
+
+
+def _install_kill_on_close_job() -> bool:
+    """把本进程放进带 JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE 的 Job Object（Windows）。
+
+    背景（审核 Q14）：MCP server 是 Popen 出来的独立 python 进程，父进程被系统
+    杀掉（原生崩溃 / 任务管理器结束任务）时它们不会跟着死，会变成孤儿继续啃
+    CPU/GPU/内存。app/mcp/ 不许改，所以绑定只能在入口侧补：整个进程树挂进一个
+    Job，进程一死内核按 KILL_ON_JOB_CLOSE 连根收掉。
+
+    子进程必须在本函数之后创建才会进 Job（没有 CREATE_BREAKAWAY_FROM_JOB 的
+    Popen 默认加入父进程的 Job），所以调用点必须在 main() 最前面。
+    """
+    global _job_object_handle
+    if sys.platform != "win32":
+        return False
+    if _job_object_handle is not None:
+        return True
+    try:
+        import ctypes
+        from ctypes import wintypes
+    except Exception as e:  # noqa: BLE001
+        log.debug("ctypes 不可用，跳过 Job Object: %s", e)
+        return False
+
+    class _IO_COUNTERS(ctypes.Structure):
+        _fields_ = [
+            ("ReadOperationCount", ctypes.c_ulonglong),
+            ("WriteOperationCount", ctypes.c_ulonglong),
+            ("OtherOperationCount", ctypes.c_ulonglong),
+            ("ReadTransferCount", ctypes.c_ulonglong),
+            ("WriteTransferCount", ctypes.c_ulonglong),
+            ("OtherTransferCount", ctypes.c_ulonglong),
+        ]
+
+    class _JOBOBJECT_BASIC_LIMIT_INFORMATION(ctypes.Structure):
+        _fields_ = [
+            ("PerProcessUserTimeLimit", ctypes.c_int64),
+            ("PerJobUserTimeLimit", ctypes.c_int64),
+            ("LimitFlags", wintypes.DWORD),
+            ("MinimumWorkingSetSize", ctypes.c_size_t),
+            ("MaximumWorkingSetSize", ctypes.c_size_t),
+            ("ActiveProcessLimit", wintypes.DWORD),
+            ("Affinity", ctypes.c_size_t),
+            ("PriorityClass", wintypes.DWORD),
+            ("SchedulingClass", wintypes.DWORD),
+        ]
+
+    class _JOBOBJECT_EXTENDED_LIMIT_INFORMATION(ctypes.Structure):
+        _fields_ = [
+            ("BasicLimitInformation", _JOBOBJECT_BASIC_LIMIT_INFORMATION),
+            ("IoInfo", _IO_COUNTERS),
+            ("ProcessMemoryLimit", ctypes.c_size_t),
+            ("JobMemoryLimit", ctypes.c_size_t),
+            ("PeakProcessMemoryUsed", ctypes.c_size_t),
+            ("PeakJobMemoryUsed", ctypes.c_size_t),
+        ]
+
+    kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+    kernel32.CreateJobObjectW.restype = wintypes.HANDLE
+    kernel32.CreateJobObjectW.argtypes = (ctypes.c_void_p, wintypes.LPCWSTR)
+    kernel32.SetInformationJobObject.argtypes = (
+        wintypes.HANDLE, ctypes.c_int, ctypes.c_void_p, wintypes.DWORD)
+    kernel32.AssignProcessToJobObject.argtypes = (wintypes.HANDLE, wintypes.HANDLE)
+    kernel32.GetCurrentProcess.restype = wintypes.HANDLE
+    kernel32.CloseHandle.argtypes = (wintypes.HANDLE,)
+
+    handle = kernel32.CreateJobObjectW(None, None)
+    if not handle:
+        log.debug("CreateJobObjectW 失败: WinError %s", ctypes.get_last_error())
+        return False
+    info = _JOBOBJECT_EXTENDED_LIMIT_INFORMATION()
+    info.BasicLimitInformation.LimitFlags = _JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE
+    if not kernel32.SetInformationJobObject(
+            handle, _JOB_OBJECT_EXTENDED_LIMIT_INFORMATION_CLASS,
+            ctypes.byref(info), ctypes.sizeof(info)):
+        log.debug("SetInformationJobObject 失败: WinError %s", ctypes.get_last_error())
+        kernel32.CloseHandle(handle)
+        return False
+    if not kernel32.AssignProcessToJobObject(handle, kernel32.GetCurrentProcess()):
+        err = ctypes.get_last_error()
+        kernel32.CloseHandle(handle)
+        log.warning("Job Object 绑定失败（WinError %s）：MCP 子进程只能靠退出钩子收尾", err)
+        return False
+    _job_object_handle = handle
+    log.info("进程树已绑定 KILL_ON_JOB_CLOSE Job Object：父进程消失时子进程一起收掉")
+    return True
 
 
 #  全局异常处理
 
 
 def _crash_handler(exc_type, exc, tb) -> None:
-    """全局异常处理器：崩溃时打印错误到控制台 + 写入 crash.log。"""
+    """全局异常处理器：崩溃时打印错误到控制台 + 写入 crash.log（已脱敏）。"""
     import traceback
     import sys as _sys
     msg = "".join(traceback.format_exception(exc_type, exc, tb))
     _sys.stderr.write(msg)
     try:
-        root = _resolve_root()
-        crash_path = root / "crash.log"
+        crash_path = _resolve_root() / "crash.log"
+        _rotate_live_crash_log()
         with crash_path.open("a", encoding="utf-8") as f:
             f.write("\n" + "=" * 60 + "\n")
-            f.write(msg)
+            f.write(_sanitize_crash_text(msg))
         print(f"  [CRASH] 崩溃日志已写入: {crash_path}", file=_sys.stderr)
     except (OSError, ValueError, KeyError, TypeError) as e:
         log.debug("ignored: %s", e)
@@ -953,8 +1288,9 @@ _crash_log_fh = None
 def _enable_crash_diagnostics() -> None:
     """记录原生崩溃与子线程异常到 crash.log。
 
-    软轮转：启动时若 crash.log > 5MB，重命名为 crash.log.old，新文件从 0 开始。
-    faulthandler 需要稳定 file 句柄，因此不能用 RotatingFileHandler。
+    写入前先做卫生：上一轮内容就地脱敏 → 超 256KB 轮转成 crash.log.1 → 再 append
+    本轮。faulthandler 要稳定 fd，因此不能用 RotatingFileHandler；运行期轮转由
+    _rotate_live_crash_log() 负责（先 disable 再换 fd）。
     """
     global _crash_log_fh
     import faulthandler
@@ -962,19 +1298,20 @@ def _enable_crash_diagnostics() -> None:
     import traceback
     try:
         crash_path = _resolve_root() / "crash.log"
-        if crash_path.is_file() and crash_path.stat().st_size > 5 * 1024 * 1024:
-            old = crash_path.with_suffix(".log.old")
-            if old.exists():
-                old.unlink()
-            crash_path.rename(old)
+        _sanitize_crash_log_inplace(crash_path)
+        if _rotate_crash_log(crash_path):
+            log.info("crash.log 超过 %d KB，已轮转为 crash.log.1",
+                     _CRASH_LOG_MAX_BYTES // 1024)
         _crash_log_fh = crash_path.open("a", encoding="utf-8")
         _crash_log_fh.write("\n" + "=" * 60 + "\n[session start]\n")
         _crash_log_fh.flush()
         faulthandler.enable(_crash_log_fh)
 
         def _thread_hook(args):
-            msg = "".join(traceback.format_exception(
-                args.exc_type, args.exc_value, args.exc_traceback))
+            msg = _sanitize_crash_text("".join(traceback.format_exception(
+                args.exc_type, args.exc_value, args.exc_traceback)))
+            if _crash_log_fh is None:
+                return
             try:
                 _crash_log_fh.write(f"\n[THREAD {args.thread.name}] {msg}")
                 _crash_log_fh.flush()
@@ -987,10 +1324,34 @@ def _enable_crash_diagnostics() -> None:
         log.debug("ignored: %s", e)
 
 
+def _reclaim_orphan_runs_early() -> None:
+    """启动时回收上一个进程遗留的 running run（失败不影响启动）。"""
+    try:
+        from .brain.trace import TraceRecorder
+        t = TraceRecorder(Path(__file__).resolve().parent.parent / "data" / "traces.db")
+        n = t.reclaim_orphan_runs()
+        if n:
+            log.info("启动回收：%d 条遗留的 running run 标成 failed（上一次进程没正常收尾）", n)
+    except Exception:  # noqa: BLE001
+        log.warning("启动回收遗留 running run 失败（不影响启动）", exc_info=True)
+
+
 def main() -> int:
     import sys as _sys
     _sys.excepthook = _crash_handler
     _enable_crash_diagnostics()
+    # Job Object 必须排在所有子进程（MCP / TTS / 子 agent）之前，
+    # 否则那批进程不在 job 里，父进程一死照样变孤儿。
+    _install_kill_on_close_job()
+    # 上一次如果死在创建 live2d 上：本轮先上软渲染，连续两次就退回 sprite。
+    # 必须在 QApplication 之前（Chromium flag 只在 QApplication 创建前生效）。
+    _prepare_live2d_crash_fallback()
+    # 渲染器把「正在创建 live2d」落进 crash.log；live2d 真跑通了清掉崩溃守卫
+    from .animation.renderer_factory import set_crash_hooks
+    set_crash_hooks(mark=_crash_mark, live2d_ok=_clear_live2d_guard)
+    # 启动就把上一个进程留下的 running 行判死 —— 不能等「打开聊天窗」才做：
+    # 用户可能只看控制台不开窗，那样控制台会一直挂着一堆假的「进行中」。
+    _reclaim_orphan_runs_early()
     try:
         return _main_inner()
     except Exception:
@@ -1082,6 +1443,13 @@ def _main_inner() -> int:
         from .brain.trace import TraceRecorder
         from .brain.langchain_agent import LangChainAgentConfig
         trace = TraceRecorder(core.root / "data" / "traces.db")
+        # 上一个进程（被杀 / 崩溃 / 直接关电）可能留下 status=running 的行：
+        # 启动时判死，否则控制台上会永远挂着「进行中」。正在跑的那条不受影响
+        # （回收只看属主进程还在不在 / 是不是本 recorder 未收尾的 run）。
+        try:
+            trace.reclaim_orphan_runs()
+        except Exception:  # noqa: BLE001
+            log.warning("启动回收遗留 running run 失败（不影响聊天）", exc_info=True)
         cw = ChatWindow(
             core.cfg.llm, core.cfg.character, core.cfg.sprite.directory,
             asr_enabled=core.cfg.asr.enabled,
