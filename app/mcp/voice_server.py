@@ -156,7 +156,9 @@ TOOLS = [
             "**不要说「唱完了」**（那时还没唱完）；"
             "合成好了聊天窗会自己冒出语音条，主人**点一下**才放（不会自动出声）；"
             "没合成出来也会如实说失败。\n"
-            "耗时：整首翻唱要跑几分钟（下载 + 人声分离 + 音转音）；"
+            "耗时（**照实说，别报少**）：本机 RVC 走 CPU（显卡被 TTS 占着），"
+            "**整首歌大约 15-20 分钟**（分离 5 分钟左右 + 音转音十几分钟），"
+            "只唱副歌/一小段只要 2-3 分钟 —— 主人催的话可以主动提议「要不要只唱副歌」；"
             "想快点就用 start/end 只唱一段（比如副歌）。"
         ),
         "inputSchema": {
@@ -1088,6 +1090,10 @@ def _heartbeat(payload: dict, out_dir: Path, job_id: str, stop,
     while not stop.wait(every):
         if str(payload.get("state") or "") != JOB_PENDING:
             return
+        # 注意：**不要**在这里改 stage。心跳只证明线程活着，
+        # 而 stage 是下载/分离进度写的；两边都写会互相覆盖（实测日志里
+        # 「下载中 已 3.2 MB」和「分离中（已 1 分钟）」来回抖）。
+        # 「已经等了多久」由界面按 created 自己算，见 chat_window。
         try:
             _touch_job(payload, out_dir, job_id)
         except Exception:  # noqa: BLE001
@@ -2127,14 +2133,35 @@ def _voice_lib_dir(cfg: dict) -> Path:
     return d
 
 
-def _torch_device(cfg: dict) -> str:
-    """配置里的 rvc.device（cpu / gpu）→ 脚本要的 torch 设备名。
+#: 本进程内是否撞过 CUDA 显存不足（撞过一次就一律回落 CPU，别让主人反复等 OOM）。
+_CUDA_OOM_SEEN = False
 
-    **CPU 模式下绝不能碰 CUDA**：本机 8GB 卡上 GPT-SoVITS 常驻占 6.1GB，
-    人声分离再去要一份显存就会卡死在 CUDA 初始化（合成永远不出声）。
+
+def _looks_cuda_oom(text: str) -> bool:
+    """这段输出像不像「显存不够」。"""
+    low = str(text or "").lower()
+    return ("cuda out of memory" in low or "outofmemoryerror" in low
+            or ("cuda" in low and "out of memory" in low))
+
+
+def _mark_cuda_oom() -> None:
+    global _CUDA_OOM_SEEN
+    if not _CUDA_OOM_SEEN:
+        _CUDA_OOM_SEEN = True
+        log.warning("GPU 显存不足：本进程内后续一律回落 CPU（分离与音转音都是）")
+
+
+def _torch_device(cfg: dict) -> str:
+    """配置里的 rvc.device（cpu / cuda）→ 脚本要的 torch 设备名。
+
+    **显存是硬约束**：8GB 卡上 GPT-SoVITS 常驻占 ~7GB（实测 free 只剩 992MB）。
+    实测这条余量下 fp16 推理与分离都能跑通（音转音 31 秒、分离 12 秒），
+    所以默认给 cuda；一旦真的撞 OOM，本进程内粘性回落 CPU，不再反复试。
     """
-    dev = str(_rvc_cfg(cfg).get("device") or "cpu").strip().lower()
-    return "cuda" if dev in ("cuda", "gpu", "nvidia") else "cpu"
+    if _CUDA_OOM_SEEN:
+        return "cpu"
+    dev = str(_rvc_cfg(cfg).get("device") or "cuda").strip().lower()
+    return "cuda" if dev in ("cuda", "gpu", "nvidia", "auto") else "cpu"
 
 
 def _ffmpeg_path(cfg: dict) -> str:
@@ -2414,6 +2441,11 @@ def _run_rvc(cfg: dict, src: Path, out: Path, pitch: int = 0) -> tuple:
         return False, ("RVC 推理超过 %d 秒还没结束，已放弃（整棵进程树都杀掉了）"
                        % int(timeout))
     blob = (serr or "") + "\n" + (sout or "")
+    if code != 0 and _looks_cuda_oom(blob) and not _CUDA_OOM_SEEN:
+        # 显存真不够：粘性回落 CPU 后立刻重试一次（此时 _rvc_env 已经把显卡藏起来）
+        _mark_cuda_oom()
+        log.warning("音转音 CUDA 显存不足，改走 CPU 重试一次")
+        return _run_rvc(cfg, src, out, pitch)
     if code != 0 or not (out.is_file() or out.is_dir()):
         # 索引缺失只是「检索增强」没了 —— 退化成无索引再跑一次
         if index_rate > 0 and ("index" in blob.lower() or "索引" in blob):

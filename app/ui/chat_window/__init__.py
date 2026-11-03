@@ -4216,7 +4216,19 @@ class ChatWindow(QWidget):
         if not info:
             return ""
         stage = str(info.get("stage") or "").strip()
-        return ("进行中·%s" % stage) if stage else "进行中"
+        # 「已经等了多久」由界面按 created 算 —— 服务端不往 stage 里写时间，
+        # 否则会和下载进度互相覆盖（实测日志来回抖）。长阶段（分离/音转音）
+        # 在 CPU 上要十几分钟，不动的时间显示会让人以为卡死。
+        spent = ""
+        created = info.get("created")
+        try:
+            if created:
+                mins = (time.time() - float(created)) / 60.0
+                if mins >= 1.0 and stage and stage not in ("排队中", "已受理"):
+                    spent = "（已 %d 分钟）" % int(mins)
+        except (TypeError, ValueError):
+            spent = ""
+        return ("进行中·%s%s" % (stage, spent)) if stage else "进行中"
 
     def _check_voice_jobs(self) -> None:
         """看一眼还在跑的合成：跑完了就把结果发进聊天。"""
