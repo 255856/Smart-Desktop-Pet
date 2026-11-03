@@ -159,16 +159,24 @@ def test_no_match_returns_friendly_message(sandbox):
     assert "未找到匹配" in out
 
 
-def test_default_directory_uses_desktop(tmp_path, monkeypatch):
-    monkeypatch.setattr(_filesearch, "_HOME", tmp_path)
-    desktop = tmp_path / "Desktop"
-    desktop.mkdir()
-    (desktop / "thing.py").write_text("x=1", encoding="utf-8")
+def test_default_directory_is_project_cwd(tmp_path, monkeypatch):
+    """directory 不传时，默认根是当前项目根(cwd)，不再是 ~/Desktop。"""
+    home = tmp_path / "home"
+    monkeypatch.setattr(_filesearch, "_HOME", home)
+    proj = tmp_path / "proj"
+    proj.mkdir()
+    (proj / "thing.py").write_text("x=1", encoding="utf-8")
+    decoy = home / "Desktop"
+    decoy.mkdir(parents=True)
+    (decoy / "decoy.py").write_text("x=1", encoding="utf-8")
+    monkeypatch.chdir(proj)
+
     reg = _build_reg_with_filesearch()
     fn = reg.get("glob_files").fn
     out = fn(pattern="*.py")
     out_n = _norm(out)
     assert "thing.py" in out_n
+    assert "decoy.py" not in out_n, f"默认根不该是家目录桌面：{out}"
 
 
 def test_tool_schema_is_valid():

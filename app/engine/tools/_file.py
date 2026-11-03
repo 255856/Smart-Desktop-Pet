@@ -11,6 +11,7 @@ from pathlib import Path
 
 from ._core import ToolRegistry, is_under_any
 from ._decorator import tool
+from ._filesearch import project_roots, safe_roots
 
 log = logging.getLogger(__name__)
 
@@ -19,12 +20,64 @@ _MAX_BYTES = 8000   # 读文本的最大字符数
 
 
 def _is_safe_path(p: Path) -> bool:
-    """路径必须在用户主目录下。
+    """路径必须在「家目录 / 项目根(cwd) / 主程序追加根」之内。
+
+    **白名单只有一份实现**（_filesearch.safe_roots）：以前 _file.py 只认
+    _HOME，而 grep_files/search_files 认 [_HOME] + 项目根，于是同一个工具
+    注册表里两套白名单——cwd=项目根时 read_file("README.md") 被拒。
+    传自己的 _HOME 只是为了让测试能重定向它。
 
     用 relative_to 做路径语义比较，避免 str.startswith 的前缀绕过
     （C:\\Users\\alice-backup 不属于 C:\\Users\\alice）。
     """
-    return is_under_any(p, [_HOME])
+    return is_under_any(p, safe_roots(_HOME))
+
+
+def _deny_msg(p: Path) -> str:
+    """越权拒绝文案：如实列出允许的根目录（模型据此换路径，而不是去猜）。"""
+    roots = "、".join(str(r) for r in safe_roots(_HOME))
+    return f"错误：安全策略拒绝，路径必须在允许的根目录下（{p}）；允许的根：{roots}"
+
+
+def _resolution_roots() -> list[Path]:
+    """相对路径的解析顺序：项目根(cwd) → 主程序追加根 → 家目录。"""
+    roots: list[Path] = [r for r in project_roots()]
+    roots.append(_HOME)
+    return roots
+
+
+def _resolve_user_path(raw: str) -> tuple[Path | None, list[Path]]:
+    """把模型给的路径解析成绝对路径：相对路径**先按项目根(cwd)**再家目录。
+
+    以前一律 Path(path).expanduser() + 「必须在主目录下」的校验：相对路径
+    先被隐式按 cwd 解释（项目根下确实存在），又被白名单拦掉，模型只好去别处猜。
+
+    Returns:
+        (命中的路径, 试过的候选列表)；相对路径全都不存在时 (None, 候选列表)。
+        绝对路径原样返回，存在性由调用方判（好让报错文案一致）。
+    """
+    raw = (raw or "").strip()
+    if not raw:
+        return None, []
+    p = Path(raw).expanduser()
+    if p.is_absolute():
+        return p, [p]
+    tried: list[Path] = []
+    for root in _resolution_roots():
+        cand = Path(root) / p
+        tried.append(cand)
+        try:
+            if cand.exists():
+                return cand, tried
+        except OSError:  # pragma: no cover - 极端环境
+            continue
+    return None, tried
+
+
+def _not_found_msg(raw: str, tried: list[Path]) -> str:
+    """如实报「找不到」，并列出真的找过的位置。"""
+    where = "、".join(str(t) for t in tried) or str(raw)
+    return f"错误：文件不存在：{raw}（相对路径按顺序找过：{where}）"
 
 
 # ---------------------------------------------------------------------------
@@ -44,66 +97,108 @@ _SCAN_BUDGET = 2000
 _BUDGET_EXHAUSTED = object()
 
 
-def _locate_doc(question: str) -> Path | None:
-    """在常见文档目录按文件名搜文档（浅层、有界，任何机器都快速返回）。
+def _in_current_project(p: Path) -> bool:
+    """p 是否在当前项目根（cwd / 追加根）内 —— 判断「这是不是当前项目的文件」。
 
-    扫家目录顶层文件 + 桌面 / 文档 / 下载 / OneDrive（递归），跳过
-    AppData、node_modules、缓存等，检查文件数封顶 2000；找不到也要快。
+    直接用 project_roots()，不要再用「项目根在不在家目录下」二次过滤：
+    项目本身放在家目录里（如 C:/Users/x/proj）是很常见的情况，那样过滤会把
+    自家文件误标成「别的项目的文件」。
     """
-    kw = question.lower()
-    state = {"budget": _SCAN_BUDGET}
+    return is_under_any(p, project_roots())
 
-    def _check(dirpath: str, filenames):
+
+def _locate_doc(question: str) -> tuple[Path | None, list[Path]]:
+    """按文件名关键词找文档：**先当前项目根，再家目录**，全程有界且如实回报。
+
+    以前只扫家目录的 Desktop/Documents/...：cwd=项目根时要找的 README 根本不在
+    扫描范围里，于是挑中家目录里**别的项目**的同名文档，再用别人的介绍回答
+    「这个项目是干什么的」——全错，而且模型毫无察觉。
+
+    Returns:
+        (命中的文件, 实际搜过的根目录列表)。找不到时返回 (None, 搜过的根)，
+        让调用方如实说「找不到 + 我找了哪儿」，而不是继续瞎猜。
+    """
+    kw = (question or "").strip().lower()
+    if not kw:
+        return None, []
+    budget = {"left": _SCAN_BUDGET}
+    scanned: list[Path] = []
+
+    def _probe(dirpath: str, filenames) -> Path | None:
+        """在一个目录的文件名里找关键词；预算耗尽返回 _BUDGET_EXHAUSTED。"""
         for fn in filenames:
-            low = fn.lower()
-            if not low.endswith(_DOC_EXTS):
+            if not fn.lower().endswith(_DOC_EXTS):
                 continue
-            state["budget"] -= 1
-            if kw in low:
+            budget["left"] -= 1
+            if kw in fn.lower():
                 cand = Path(dirpath) / fn
                 if cand.is_file():
                     return cand
-            if state["budget"] <= 0:
+            if budget["left"] <= 0:
                 return _BUDGET_EXHAUSTED
         return None
 
-    # 1) 家目录顶层（只看文件，不递归）
-    try:
-        top_files = [n for n in os.listdir(_HOME)
-                     if os.path.isfile(_HOME / n)]
-        hit = _check(str(_HOME), top_files)
-        if hit is _BUDGET_EXHAUSTED:
-            return None
-        if hit is not None:
-            return hit
-    except OSError:
-        pass
-
-    # 2) 常见文档目录递归（剪枝 + 预算）
-    roots, seen = [], set()
-    for name in _DOC_DIR_NAMES:
-        d = _HOME / name
-        if d.is_dir():
-            key = os.path.normcase(os.path.abspath(d))
-            if key not in seen:
-                seen.add(key)
-                roots.append(d)
-    for root in roots:
+    def _walk(root: Path) -> Path | None:
+        """递归（剪枝 + 预算）搜一棵树。"""
         try:
             for dirpath, dirnames, filenames in os.walk(root):
                 dirnames[:] = [
                     d for d in dirnames
-                    if not d.startswith(".")
-                    and d.lower() not in _SKIP_DIR_NAMES
+                    if not d.startswith(".") and d.lower() not in _SKIP_DIR_NAMES
                 ]
-                hit = _check(dirpath, filenames)
+                hit = _probe(dirpath, filenames)
                 if hit is _BUDGET_EXHAUSTED:
-                    return None
+                    return _BUDGET_EXHAUSTED
                 if hit is not None:
                     return hit
         except (PermissionError, OSError):
+            return None
+        return None
+
+    # 1) 当前项目根（cwd / 主程序追加的项目目录）——先找自己的项目
+    for root in project_roots():
+        try:
+            exists = Path(root).is_dir()
+        except OSError:
+            exists = False
+        if not exists:
             continue
-    return None
+        scanned.append(Path(root))
+        hit = _walk(Path(root))
+        if hit is _BUDGET_EXHAUSTED:
+            return None, scanned
+        if hit is not None:
+            return hit, scanned
+
+    # 2) 家目录顶层（只看文件，不递归）
+    scanned.append(_HOME)
+    try:
+        top_files = [n for n in os.listdir(_HOME) if os.path.isfile(_HOME / n)]
+        hit = _probe(str(_HOME), top_files)
+        if hit is _BUDGET_EXHAUSTED:
+            return None, scanned
+        if hit is not None:
+            return hit, scanned
+    except OSError:
+        pass
+
+    # 3) 常见文档目录递归（剪枝 + 预算）
+    seen: set[str] = set()
+    for name in _DOC_DIR_NAMES:
+        d = _HOME / name
+        if not d.is_dir():
+            continue
+        key = os.path.normcase(os.path.abspath(d))
+        if key in seen:
+            continue
+        seen.add(key)
+        scanned.append(d)
+        hit = _walk(d)
+        if hit is _BUDGET_EXHAUSTED:
+            return None, scanned
+        if hit is not None:
+            return hit, scanned
+    return None, scanned
 
 
 def _read_pdf(p: Path) -> str:
@@ -245,11 +340,13 @@ def list_desktop_files() -> str:
 
 
 @tool(
-    description="读取纯文本文件（txt / json / yaml 等）。沙箱限定用户主目录，"
+    description="读取纯文本文件（txt / json / yaml 等）。沙箱 = 家目录 + 当前项目根；"
+                "相对路径优先按项目根(cwd)解析。"
                 "超过 1MB 自动拒绝；超过 max_chars（默认 8000）会截断。",
     parameters={"type": "object",
                 "properties": {
-                    "path": {"type": "string", "description": "文件绝对路径"},
+                    "path": {"type": "string",
+                             "description": "文件路径，绝对路径或项目内相对路径"},
                     "max_chars": {"type": "integer", "minimum": 200, "maximum": 50000,
                                   "description": "最大返回字符数"},
                 },
@@ -259,13 +356,15 @@ def read_text_file(path: str, max_chars: int = _MAX_BYTES) -> str:
     """读取文本文件（沙箱内，最多 max_chars 字符，默认 8000）。"""
     if not path or not path.strip():
         return "错误：path 不能为空"
-    p = Path(path).expanduser()
+    p, tried = _resolve_user_path(path)
+    if p is None:
+        return _not_found_msg(path, tried)
     if not p.exists():
         return f"错误：文件不存在：{p}"
     if not p.is_file():
         return f"错误：不是文件：{p}"
     if not _is_safe_path(p):
-        return f"错误：安全策略拒绝，路径必须在用户主目录下（{p}）"
+        return _deny_msg(p)
     if p.stat().st_size > 1024 * 1024:    # 1 MB
         return f"错误：文件太大（>{1} MB），用 read_file 走专门解析器"
     try:
@@ -281,11 +380,13 @@ def read_text_file(path: str, max_chars: int = _MAX_BYTES) -> str:
 
 @tool(
     description="按扩展名分发解析：PDF / Word(docx) / Excel(xlsx) / CSV / "
-                "图片 OCR / Markdown / HTML / 纯文本。沙箱限定用户主目录。"
-                "path 可为空——空则用 question 在家目录搜 .md/.txt。",
+                "图片 OCR / Markdown / HTML / 纯文本。沙箱 = 家目录 + 当前项目根。"
+                "相对路径优先按项目根(cwd)解析。path 可为空——空则用 question "
+                "先在本项目、再在家目录按文件名搜 .md/.txt（跨项目命中会明确标注）。",
     parameters={"type": "object",
                 "properties": {
-                    "path": {"type": "string", "description": "文件绝对路径，空则用 question 搜"},
+                    "path": {"type": "string",
+                             "description": "文件路径，绝对路径或项目内相对路径；空则用 question 搜"},
                     "question": {"type": "string",
                                  "description": "用文件名关键词搜（path 为空时生效）"},
                 }},
@@ -293,44 +394,53 @@ def read_text_file(path: str, max_chars: int = _MAX_BYTES) -> str:
 def read_file(path: str = "", question: str = "") -> str:
     """按扩展名分发解析：PDF / Word / Excel / CSV / 图片 OCR / html / md。
 
-    path 为空则尝试用 question 搜家目录（仅 .md/.txt）。
+    path 为空则先在本项目根、再在家目录用 question 搜（仅 .md/.txt/.docx/.pdf）。
+    找不到就如实说找不到 + 列出搜过的根目录；跨项目命中会显式标注。
     沙箱内。
     """
+    note = ""
     if not path or not path.strip():
-        # 用 question 在家目录搜常见文档
-        if question and question.strip():
-            found = _locate_doc(question)
-            if not found:
-                return f"错误：未找到包含「{question}」的文档"
-            path = str(found)
-        else:
+        if not (question or "").strip():
             return "错误：path 不能为空"
-    p = Path(path).expanduser()
+        found, scanned = _locate_doc(question)
+        if found is None:
+            where = "\n".join(f"  - {r}" for r in scanned) or "  （没有可用的根目录）"
+            return (f"错误：未找到文件名含「{question}」的文档。"
+                    f"实际找过这些根目录：\n{where}\n"
+                    f"可以直接给我绝对路径，或用 search_files / glob_files 指定目录再找。")
+        if not _in_current_project(found):
+            note = (f"[注意] 这不是当前项目的文件：{found} 在家目录里，"
+                    f"不属于当前项目根 {Path.cwd()}。"
+                    f"下面的内容是**别的项目**的，不要拿它回答「当前项目是什么」。\n\n")
+        path = str(found)
+    p, tried = _resolve_user_path(path)
+    if p is None:
+        return _not_found_msg(path, tried)
     if not p.exists():
         return f"错误：文件不存在：{p}"
     if not p.is_file():
         return f"错误：不是文件：{p}"
     if not _is_safe_path(p):
-        return f"错误：安全策略拒绝，路径必须在用户主目录下（{p}）"
+        return _deny_msg(p)
     ext = p.suffix.lower()
     try:
         if ext == ".pdf":
-            return _read_pdf(p)
+            return note + _read_pdf(p)
         if ext in (".docx", ".doc"):
-            return _read_docx(p)
+            return note + _read_docx(p)
         if ext in (".xlsx", ".xls"):
-            return _read_xlsx(p)
+            return note + _read_xlsx(p)
         if ext == ".csv":
-            return _read_csv(p)
+            return note + _read_csv(p)
         if ext in (".png", ".jpg", ".jpeg", ".bmp", ".gif", ".webp"):
-            return _read_image_ocr(p)
+            return note + _read_image_ocr(p)
         if ext in (".md", ".markdown"):
-            return _read_md(p)
+            return note + _read_md(p)
         if ext in (".html", ".htm"):
-            return _read_html(p)
+            return note + _read_html(p)
         if ext in (".txt", ".json", ".yaml", ".yml", ".csv", ".tsv"):
-            return _read_plain(p)
-        return f"错误：暂不支持该格式（{ext}）。已知：txt/md/pdf/docx/xlsx/csv/图片/HTML"
+            return note + _read_plain(p)
+        return note + f"错误：暂不支持该格式（{ext}）。已知：txt/md/pdf/docx/xlsx/csv/图片/HTML"
     except Exception as e:  # noqa: BLE001
         log.exception("read_file failed for %s", p)
         return f"错误：读取失败：{e}"
@@ -348,7 +458,6 @@ def _atomic_write_text(path: Path, text: str) -> None:
     rename 在同一文件系统下是原子操作(POSIX 保证)。
     Windows 上 Python 的 os.replace 跨目录也安全(只要 dst 不存在)。
     """
-    import tempfile
     import os
     tmp = path.with_suffix(path.suffix + ".tmp_edit")
     try:
@@ -381,7 +490,7 @@ def _make_diff(path: str, before: str, after: str) -> str:
     description=(
         "精确替换文件中的字符串(原子写)。old_string 默认必须唯一匹配(防误伤);\n"
         "要全部替换传 replace_all=True。dry_run=True 时只返回 diff,不写盘。\n"
-        "沙箱限定用户主目录;失败时返回清晰错误文案。"
+        "沙箱 = 家目录 + 当前项目根(cwd);失败时返回清晰错误文案。"
     ),
     parameters={
         "type": "object",
@@ -410,19 +519,21 @@ def edit_file(path: str, old_string: str, new_string: str,
       - replace_all=True 时全部替换,返回实际替换次数
       - dry_run=True 时只生成 diff,不写盘
       - 写盘走临时文件 + rename 原子操作
-      - 沙箱:_is_safe_path,家目录之外直接拒
+      - 沙箱:_is_safe_path(家目录 + 项目根),两者之外直接拒
     """
     if not path or not path.strip():
         return "错误：path 不能为空"
     if not old_string:
         return "错误：old_string 不能为空(空字符串会匹配所有位置,易误伤)"
-    p = Path(path).expanduser()
+    p, tried = _resolve_user_path(path)
+    if p is None:
+        return _not_found_msg(path, tried)
     if not p.exists():
         return f"错误：文件不存在：{p}"
     if not p.is_file():
         return f"错误：不是文件：{p}"
     if not _is_safe_path(p):
-        return f"错误：安全策略拒绝，路径必须在用户主目录下({p})"
+        return _deny_msg(p)
     try:
         before = p.read_text(encoding="utf-8")
     except Exception as e:  # noqa: BLE001
@@ -485,13 +596,15 @@ def multi_edit(path: str, edits: list, dry_run: bool = False) -> str:
         return "错误：path 不能为空"
     if not edits:
         return "错误：edits 不能为空"
-    p = Path(path).expanduser()
+    p, tried = _resolve_user_path(path)
+    if p is None:
+        return _not_found_msg(path, tried)
     if not p.exists():
         return f"错误：文件不存在：{p}"
     if not p.is_file():
         return f"错误：不是文件：{p}"
     if not _is_safe_path(p):
-        return f"错误：安全策略拒绝，路径必须在用户主目录下({p})"
+        return _deny_msg(p)
     try:
         before = p.read_text(encoding="utf-8")
     except Exception as e:  # noqa: BLE001

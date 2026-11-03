@@ -9,6 +9,9 @@ from ._decorator import tool
 from ._time import parse_absolute_time
 
 
+_NO_BACKUP_TAIL = "只在本进程内提醒（关掉我就不响了）"
+
+
 def _arm_backup(item, when_desc: str) -> str:
     """给提醒注册一个 Windows 计划任务兜底，并把结果**如实**告诉模型。
 
@@ -16,27 +19,34 @@ def _arm_backup(item, when_desc: str) -> str:
     无效」的老 bug 复发，闹钟就哑了。注册一次性计划任务后由 Windows 内核负责
     到点拉起提示，和桌宠进程无关。
 
-    注册不上（剩不到 2 分钟 / 非 Windows / schtasks 失败）时返回空串——
-    工具文案不会谎称装了兜底。
+    只有 win_alarm.arm() 返回任务名（= 该任务真的能在 schtasks 里查到）时才说
+    「已加系统级兜底」；其余所有情况（非 Windows / 离得太近 / schtasks 失败 /
+    建完查不到 / 出了异常）都必须明说「没能加系统级兜底，只在本进程内提醒」。
+    以前异常和失败路径返回空串，模型看不到任何提示，就容易替工具把话说满。
     """
     try:
         from app.core import win_alarm
         if not win_alarm.is_available():
-            return ""
+            return f"。没能加系统级兜底（这台机器不是 Windows）：{_NO_BACKUP_TAIL}"
         name = win_alarm.arm(item.fire_at, item.text, key=item.id)
         if name:
-            return f"。已加系统级兜底：即使我关掉，到点 Windows 也会响"
-        # 剩太近等注册不上——提醒本身仍然有效，不算失败，只是没有兜底
-        return f"。注：{when_desc} 离现在太近，没能加系统级兜底（需要至少 2 分钟）"
-    except Exception:  # noqa: BLE001
-        return ""
+            return (f"。已加系统级兜底（Windows 计划任务 {name}）："
+                    f"即使我关掉，到点 Windows 也会响")
+        if (item.fire_at - time.time()) < getattr(win_alarm, "MIN_LEAD_SECONDS", 120):
+            return (f"。注：{when_desc} 离现在太近（不到 2 分钟），"
+                    f"没能加系统级兜底：{_NO_BACKUP_TAIL}")
+        return f"。没能加系统级兜底（schtasks 注册失败）：{_NO_BACKUP_TAIL}"
+    except Exception as e:  # noqa: BLE001
+        return f"。没能加系统级兜底（注册时出错：{type(e).__name__}）：{_NO_BACKUP_TAIL}"
 
 
 def register(reg: ToolRegistry, *, reminders) -> None:
     """注册 reminder 三件套。"""
 
     @tool(
-        description="设置一个定时提醒。可以用 delay_minutes（多少分钟后）或 at_time（绝对时间）二选一。",
+        description="设置一个定时提醒。可以用 delay_minutes（多少分钟后）或 at_time（绝对时间）二选一。"
+                    "会尽力再注册一个 Windows 计划任务兜底；装不上时回复里会明说"
+                    "「没能加系统级兜底，只在本进程内提醒」——照回复转述，别自己加戏。",
         parameters={
             "type": "object",
             "properties": {

@@ -7,13 +7,13 @@
   - `/st HH:mm` 只有分钟粒度，且必须是将来时间；
   - 剩不到 2 分钟的倒计时不值得注册（分钟粒度会不准），直接不注册；
   - 创建需要当前用户权限，实测不必管理员；
-  - 启动时 cleanup_stale() 扫掉上次崩溃残留的任务。
+  - 启动时 cleanup_stale() 扫掉上次崩溃残留的任务；**退出时不动**
+    未来还要响的兜底任务（否则「关掉也会响」就是假话）。
 
 所有函数都返回如实的结果，绝不假装已经注册。
 """
 from __future__ import annotations
 
-import atexit
 import logging
 import os
 import subprocess
@@ -89,6 +89,18 @@ def task_name_for(key: str) -> str:
     return f"{TASK_PREFIX}{h}"
 
 
+def task_exists(name: str) -> bool:
+    """只读核实任务真的在任务计划程序里（不建、不删）。
+
+    「已加系统级兜底」这句话必须能被证实：schtasks /create 返回 0 只代表
+    命令没报错，任务有没有落进计划程序要再查一次才算数。
+    """
+    if not name or not _IS_WINDOWS:
+        return False
+    rc, _ = _run(["schtasks", "/query", "/tn", name, "/fo", "LIST"], timeout=10.0)
+    return rc == 0
+
+
 def arm(fire_ts: float, text: str, *, key: str,
         title: str = "⏰ 桌宠闹钟") -> str:
     """为到点时刻注册一次性计划任务。
@@ -98,7 +110,9 @@ def arm(fire_ts: float, text: str, *, key: str,
         text: 提醒内容
         key: 业务标识（提醒 id 等），决定任务名；重复 arm 同一 key 会覆盖。
     Returns:
-        任务名；未注册返回空串（调用方要如实告诉主人没装上兜底）
+        任务名 —— **只在任务真的能在计划程序里查到之后**才返回；
+        未注册（太近 / 非 Windows / schtasks 失败 / 建完查不到）返回空串，
+        调用方据此如实告诉主人「只在本进程内提醒」。
     """
     if not _IS_WINDOWS:
         return ""
@@ -137,6 +151,11 @@ def arm(fire_ts: float, text: str, *, key: str,
     ])
     if rc != 0:
         log.warning("注册系统闹钟失败：%s", out.strip()[:160])
+        _cleanup_script(name)
+        return ""
+    # 建完必须核实：查不到就不许对外声称「已加系统级兜底」
+    if not task_exists(name):
+        log.warning("schtasks 报告创建成功，但查不到任务 %s —— 按未注册处理", name)
         _cleanup_script(name)
         return ""
     log.info("已注册系统级闹钟兜底：%s @ %s（%s）", name, st, text[:30])
@@ -194,13 +213,16 @@ def cleanup_stale() -> int:
     return n
 
 
-@atexit.register
-def _cleanup_on_exit() -> None:      # pragma: no cover - 进程退出钩子
-    try:
-        cleanup_stale()
-    except Exception:  # noqa: BLE001
-        pass
+# 以前这里挂着 @atexit.register 的 cleanup_stale()：任何 import 了本模块的
+# 进程一退出，就把**所有** desktop-pet-alarm-* 任务删掉——包括还没到点的
+# 兜底任务。于是工具刚说完「已加系统级兜底：即使我关掉，到点 Windows 也会响」，
+# 进程一退任务就被自己删了（实测 schtasks 查不到 desktop-pet-alarm-*），
+# 而且 pytest / 一次性脚本退出时会顺手删掉主人正在用的闹钟。
+# 现在退出**不动**未来的兜底任务：一次性任务响应完自删除（见 _PS_TEMPLATE），
+# 真崩溃留下的孤儿由下次启动的 cleanup_stale() 扫掉。
+#
+# 注意：不要再用 atexit 做清理，否则「关掉也会响」又会变成假话。
 
 
 __all__ = ["arm", "disarm", "disarm_key", "task_name_for", "cleanup_stale",
-           "is_available", "TASK_PREFIX", "MIN_LEAD_SECONDS"]
+           "task_exists", "is_available", "TASK_PREFIX", "MIN_LEAD_SECONDS"]

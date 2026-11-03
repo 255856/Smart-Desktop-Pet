@@ -152,18 +152,31 @@ def test_big_file_skipped(sandbox):
     assert "big.py" not in out
 
 
-def test_default_directory_uses_desktop(tmp_path, monkeypatch):
-    """directory 不传时，落到 ~/Desktop。"""
-    monkeypatch.setattr(_filesearch, "_HOME", tmp_path)
-    fake_desktop = tmp_path / "Desktop"
-    fake_desktop.mkdir()
-    (fake_desktop / "x.py").write_text("NEEDLE_TOKEN\n", encoding="utf-8")
+def test_default_directory_is_project_cwd(tmp_path, monkeypatch):
+    """directory 不传时，默认根是**当前项目根(cwd)**，不再是 ~/Desktop。
+
+    旧约定（默认 ~/Desktop）的后果：模型问「这个项目里 X 在哪」会被带去
+    扫桌面，再把桌面/别的项目的命中当成本项目的答案。家目录现在只在
+    **显式**指定 directory 时使用。
+    """
     from app.engine.tools._core import ToolRegistry
+
+    home = tmp_path / "home"
+    monkeypatch.setattr(_filesearch, "_HOME", home)
+    proj = tmp_path / "proj"
+    proj.mkdir()
+    (proj / "x.py").write_text("NEEDLE_TOKEN\n", encoding="utf-8")
+    decoy = home / "Desktop"
+    decoy.mkdir(parents=True)
+    (decoy / "decoy.py").write_text("NEEDLE_TOKEN\n", encoding="utf-8")
+    monkeypatch.chdir(proj)
+
     reg = ToolRegistry()
     _filesearch.register(reg)
     fn = reg.get("grep_files").fn
     out = fn(pattern="NEEDLE_TOKEN")
     assert "x.py" in out
+    assert "decoy.py" not in out, f"默认根不该是家目录桌面：{out}"
 
 
 def test_no_match_returns_friendly_message(sandbox):
