@@ -10,10 +10,44 @@
 
 ### 闪退 / 启动崩溃
 
-1. 看 `crash.log` 末尾（gitignore，每次启动覆盖）
+1. 看 `crash.log` 末尾（gitignore）。现在是**追加 + 256KB 轮转**（超出转成 `crash.log.1`，只留一份），
+   写入前会脱敏（抹 `sk-`/Bearer/api_key/token 等，绝对路径压成 `…\末两段`）；
+   但**崩溃瞬间的 faulthandler 原始转储无法当场脱敏**，它保真落盘、下次启动才被就地洗一遍——
+   所以分享日志前请先重启一次桌宠，或手工检查路径。崩溃发生前一刻的位置会记成 `[crash-mark] 正在…`，
+   这条比栈更好定位（例如 `[crash-mark] 正在创建 live2d: live2d:construct`）。
 2. 跑 `python scripts/verify_features.py` 看哪步异常
 3. 删 `data/chat_history.json` / `data/traces.db` 重试
 4. Live2D 模式下 PyQtWebEngine 没装 → 自动 fallback sprite；想用 Live2D：`pip install PyQtWebEngine`
+
+### 唱歌一直「进行中」/ 卡在下载
+
+**心跳不等于有进展**：任务 json 里的 `heartbeat` 只证明 worker 线程活着，
+与「下载/分离有没有真的在动」无关（曾经出现过心跳每 3 秒刷新、16 分钟零字节的情况）。
+判断是否真有进展只看两处：
+
+1. `stage` 字段 —— 下载阶段会写 `下载中 已 X MB`，这是脚本真实落盘量驱动的；
+2. `data/voice_out/voice_lib/incoming/` 与 `E:\AI\RVC\logs\fetch\` 里文件是否在长。
+
+下载有两道自保（`app/core/companion_config.yaml` 的 voice.rvc 段）：
+
+| 配置 | 默认 | 作用 |
+|---|---|---|
+| `download_stall_s` | 30 | 连续这么多秒收不到任何字节 → 判「下载停滞」并放弃（错误里会写已下多少 MB）|
+| `download_timeout_s` | 300 | 下载总时长上限 |
+| `fetch_timeout_s` | 1800 | 下载+分离的总墙钟兜底 |
+| `fetch_watchdog_s` | 0（关）| 下载阶段的启动看门狗。**默认关**：下载是网络 I/O，既不出输出也不烧 CPU |
+| `convert_watchdog_s` | 180 | 音转音（光 import torch 就要 20 秒以上）|
+| `sing_watchdog_s` | 120 | 唱歌脚本（还要先起 TTS）|
+
+报错里出现「下载停滞」→ 换一个音源链接重试基本就能好；
+出现「下载进程被终止」→ 进程被手动结束或被杀软拦截。
+
+### 记录里出现「进行中」但那一轮早就结束了
+
+`data/traces.db` 的 `runs` 表每一行都带 `pid`。若属主进程已经不在，
+控制台会显示 **已中断**（不再是「进行中」），启动时 `reclaim_orphan_runs()` 会把它们标成 failed。
+历史上遗留的、没有 `pid` 列的老行按「比本进程更早」判定回收。
+如果仍有行卡在「进行中」而进程明明活着，那就是真的没走到收尾出口 —— 提 issue 时附上 run id。
 
 ### 拖动卡 / 不流畅
 
