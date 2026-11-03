@@ -5,7 +5,6 @@ import argparse
 import json
 import logging
 import shutil
-import threading
 import time
 from contextlib import asynccontextmanager
 from pathlib import Path
@@ -195,6 +194,8 @@ _HTML_PAGE = r"""<!DOCTYPE html>
   .badge.success{background:var(--green-bg);color:var(--green);}
   .badge.failed{background:var(--red-bg);color:var(--red);}
   .badge.running{background:var(--blue-bg);color:var(--accent-d);}
+  /* 已中断 = 那条 run 已经死了（孤儿 / 收尾没落库），跟「进行中」必须一眼分开 */
+  .badge.interrupted{background:var(--red-bg);color:var(--red);}
   .badge.cancelled{background:var(--amber-bg);color:var(--amber);}
   .badge.ghost{background:var(--surface-sunken);color:var(--sub);}
   .mini-tag{display:inline-flex;align-items:center;gap:3px;background:var(--surface-sunken);color:var(--sub);
@@ -784,6 +785,8 @@ _HTML_PAGE = r"""<!DOCTYPE html>
             <span class="chip" data-f="success">成功</span>
             <span class="chip" data-f="failed">失败</span>
             <span class="chip" data-f="running">进行中</span>
+            <!-- 已中断：run 已经死了却还挂着（孤儿 / 收尾没落库），单独可筛 -->
+            <span class="chip" data-f="interrupted">已中断</span>
           </div>
         </div>
         <div class="run-list" id="runList" tabindex="0"></div>
@@ -1138,7 +1141,18 @@ const TOOL_NAME = {
   open_app:"打开应用", open_website:"打开网址", date_info:"查询日期",
   list_desktop_files:"查看桌面文件",
 };
-const STATUS_CN = {success:"成功", failed:"失败", running:"进行中", cancelled:"已取消"};
+const STATUS_CN = {success:"成功", failed:"失败", running:"进行中", cancelled:"已取消",
+                  interrupted:"已中断"};
+// 一条 run 现在该显示成什么状态。
+// running 只对**还活着**的 run 成立：后端会算 run.alive（属主进程还在不在 /
+// 收尾有没有落库），死了的必须显示「已中断」—— 显示「进行中」就是骗人。
+function runStatus(r){
+  if(!r) return "failed";
+  if(String(r.status)==="running" && r.alive===false) return "interrupted";
+  return String(r.status||"failed");
+}
+// 还活着、还在跑的 run
+function runLive(r){ return !!r && String(r.status)==="running" && r.alive!==false; }
 const MODE_CN = {react:"智能体", single:"单轮对话"};
 
 function esc(s){return String(s==null?"":s)
@@ -1353,7 +1367,7 @@ function renderCards(ov){
 function renderRunList(){
   const box=$("#runList");
   let list=state.runs;
-  if(state.filter!=="all") list=list.filter(r=>r.status===state.filter);
+  if(state.filter!=="all") list=list.filter(r=>runStatus(r)===state.filter);
   if(state.kw) list=list.filter(r=>(r.goal||"").toLowerCase().includes(state.kw));
   const pager=$("#runPager");
   if(!list.length){
@@ -1372,7 +1386,7 @@ function renderRunList(){
     if(r.total_steps>0) tags.push('<span class="mini-tag">'+icon("zap",12)+' '+r.total_steps+'</span>');
     return '<div class="run-item '+(r.id===state.selectedId?"active":"")+'" data-id="'+r.id+'">'
       + '<div class="goal">'+esc(r.goal||"(无内容)")+'</div>'
-      + '<div class="meta">'+badge(r.status)+'<span class="t">'+timeAgo(r.started_at)+'</span>'+tags.join("")+'</div>'
+      + '<div class="meta">'+badge(runStatus(r))+'<span class="t">'+timeAgo(r.started_at)+'</span>'+tags.join("")+'</div>'
       + '</div>';
   }).join("");
   box.scrollTop=0;
@@ -1483,7 +1497,8 @@ function renderDetail(r){
   }
   const ev=r.events||[];
   const errEv=ev.find(e=>e.kind==="error");
-  const isFail=r.status==="failed" || !!errEv;
+  const st=runStatus(r);
+  const isFail=(st==="failed"||st==="interrupted") || !!errEv;
   const answer=(r.final_answer||"").replace(/^\[错误\]\s*/,"");
   const errMsg=errEv ? (errEv.payload&&errEv.payload.message || JSON.stringify(errEv.payload)) : "";
   const a=answer.trim(), m=errMsg.trim();
@@ -1496,7 +1511,7 @@ function renderDetail(r){
   if(tl.length){
     tlHtml='<div class="timeline">'+tl.map(function(e,i){
       const p=e.payload||{};
-      const live=(r.status==="running"&&i===tl.length-1)?" live":"";
+      const live=(runLive(r)&&i===tl.length-1)?" live":"";
       if(e.kind==="tool")
         return '<div class="tl-item tool'+live+'"><div class="node">'+icon("wrench")+'</div>'+renderToolCard(p)+'</div>';
       if(e.kind==="plan")
@@ -1535,7 +1550,7 @@ function renderDetail(r){
 
   panel.setAttribute("data-run-id", String(r.id));
   panel.innerHTML='<div class="detail">'
-    + '<div class="d-head"><h2>'+esc(r.goal||"(无内容)")+'</h2>'+badge(r.status)+'</div>'
+    + '<div class="d-head"><h2>'+esc(r.goal||"(无内容)")+'</h2>'+badge(st)+'</div>'
     + '<div class="d-meta">'
       + '<span class="meta-cell">'+icon("clock")+' '+fmtTime(r.started_at)+'</span>'
       + '<span class="meta-cell">'+icon("clock")+' 耗时 <b>'+fmtDur(dur)+'</b></span>'
@@ -1550,7 +1565,7 @@ function renderDetail(r){
     + '<div class="section-title">'+icon("chat")+' 最终回答</div>'
     + (answerDupError
         ? '<div class="hint">'+icon("alert")+' 本次生成在出错前未产生有效回答，原因见上方错误信息。</div>'
-        : '<div class="answer '+(r.status==="failed"?"error":"")+'">'+(miniMd(answer)||"(空)")+'</div>')
+        : '<div class="answer '+((st==="failed"||st==="interrupted")?"error":"")+'">'+(miniMd(answer)||"(空)")+'</div>')
     + '<div class="section-title">'+icon("compass")+' 执行过程</div>'
     + tlHtml+streamHtml+rawHtml
     + '</div>';
@@ -3600,7 +3615,7 @@ async function refresh(){
     renderRunList();
     $("#liveText").textContent="更新于 "+new Date().toLocaleTimeString();
     const cur=state.runs.find(r=>r.id===state.selectedId);
-    if(cur && cur.status==="running") selectRun(state.selectedId);
+    if(cur && runLive(cur)) selectRun(state.selectedId);
     if(state.detail) renderDetail(state.detail);
   }catch(e){
     $("#liveBox").classList.add("off");
@@ -3980,7 +3995,6 @@ def _read_companion_log(log_path: Path) -> tuple[list, list]:
 
 
 import json
-import re
 import sqlite3
 from pathlib import Path
 from typing import Optional

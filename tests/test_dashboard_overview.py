@@ -24,6 +24,8 @@ from pathlib import Path
 import httpx
 import pytest
 
+from tests.live_guard import live_pet_running  # noqa: E402
+
 ROOT = Path(__file__).resolve().parent.parent
 TESTS_DIR = Path(__file__).resolve().parent
 if str(TESTS_DIR) not in sys.path:
@@ -285,6 +287,9 @@ def _data_dir_guard():
     """A7：整个模块跑完，仓库里的 data/ 必须一字节都没变。"""
     _DATA_SNAPSHOT["before"] = _snapshot(ROOT / "data")
     yield
+    if live_pet_running():
+        pytest.skip("桌宠正在运行，它会自己写 data/（pet_state.json / voice_out 任务文件…）；"
+                    "这条守卫只在没有活体实例时有意义")
     after = _snapshot(ROOT / "data")
     assert after == _DATA_SNAPSHOT["before"], (
         "仓库里的 data/ 被测试改动了："
@@ -871,6 +876,8 @@ class TestVoiceEndpoint:
 # --------------------------------------------------------------------------
 class TestDataDirUntouched:
     def test_repo_data_dir_unchanged_during_tests(self):
+        if live_pet_running():
+            pytest.skip("桌宠正在运行，它会自己重写 data/（routines.json 等）；这条守卫只在没有活体实例时有意义")
         assert _snapshot(ROOT / "data") == _DATA_SNAPSHOT["before"]
 
     def test_panel_reads_only_from_temp_data_dir(self, panel):

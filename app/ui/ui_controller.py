@@ -5,7 +5,7 @@ import logging
 import time
 from pathlib import Path
 
-from app.core.qt_compat import QObject, QTimer, Qt, Signal
+from app.core.qt_compat import QObject, QTimer, Signal
 from .chat_window import ChatWindow
 from app.ui.pet_window import PetWindow
 from app.engine.state_manager import StateManager
@@ -1039,6 +1039,12 @@ class UIController(QObject):
             from app.brain.trace import TraceRecorder
             from app.brain.langchain_agent import LangChainAgentConfig
             trace = TraceRecorder(self.root / "data" / "traces.db")
+            # 上一个进程留下的 status=running 行只有这里能判死（见 trace.py
+            # reclaim_orphan_runs）：不判的话控制台永远显示「进行中」
+            try:
+                trace.reclaim_orphan_runs()
+            except Exception:  # noqa: BLE001
+                log.warning("启动回收遗留 running run 失败（不影响聊天）", exc_info=True)
             cw = ChatWindow(
                 self.cfg.llm, self.cfg.character,
                 self.cfg.sprite.directory,
@@ -1076,6 +1082,14 @@ class UIController(QObject):
             cw.thinking_stopped.connect(self._on_thinking_stopped)
             cw.show()
             self._chat_window = cw
+            # 启动扫描：上次运行遗留、**还在跑**的语音合成任务（_voice_pending_jobs
+            # 只在内存里，重启就丢）。只捞最近 voice.job_recover_minutes（默认 30）
+            # 分钟内还在 pending 的那几个继续盯；done/failed 一律不重播（上一次
+            # 会话里已经说过了，重播就是把主人的对话冲掉）。
+            try:
+                cw._recover_voice_jobs()
+            except Exception:  # noqa: BLE001
+                log.warning("启动扫描语音合成任务失败（不影响聊天）", exc_info=True)
         else:
             cw.raise_()
             cw.activateWindow()
@@ -1154,8 +1168,7 @@ class UIController(QObject):
         if app is not None and hasattr(app, "open_demo"):
             app.open_demo()
             return
-        from app.main import (start_demo_subprocess, wait_dashboard_ready,
-                              open_in_browser, DEMO_PORT)
+        from app.main import (start_demo_subprocess, DEMO_PORT)
         from pathlib import Path
         root = Path.cwd()
         if start_demo_subprocess(root, port=DEMO_PORT) is None:
@@ -1177,8 +1190,7 @@ class UIController(QObject):
         if app is not None and hasattr(app, "open_dashboard"):
             app.open_dashboard()
             return
-        from app.main import (start_dashboard_subprocess, wait_dashboard_ready,
-                              open_in_browser, TRACE_PORT)
+        from app.main import (start_dashboard_subprocess, TRACE_PORT)
         from pathlib import Path
         root = Path.cwd()
         if start_dashboard_subprocess(root, port=TRACE_PORT) is None:
@@ -1949,9 +1961,17 @@ class UIController(QObject):
                 out.append({"path": str(p), "name": p.stem, "group": label})
         return out
 
+    #: 防重复清理标记 —— aboutToQuit 可能被多条路径触发
+    _cleanup_done = False
+
     #  退出
     def _on_about_to_quit(self) -> None:
-        """退出前最终存档 + 收掉闹钟（别让提示音在进程退出后还响）。"""
+        """退出前最终存档 + 收掉所有后台资源。"""
+        if self.__class__._cleanup_done:
+            return
+        self.__class__._cleanup_done = True
+        log.info("=== 退出清理开始 ===")
+        # ① 闹钟 + 提示音
         alarm = getattr(self, "alarm", None)
         if alarm is not None:
             try:
@@ -1963,7 +1983,65 @@ class UIController(QObject):
             stop_all()
         except Exception:  # noqa: BLE001
             pass
-        self.state_mgr.on_about_to_quit()
+
+        # ② 渲染器（Live2D HTTP server + sprite 动画线程）
+        renderer = getattr(self.pet, "renderer", None)
+        if renderer is not None:
+            try:
+                renderer.shutdown()
+                log.info("  renderer.shutdown OK")
+            except Exception:  # noqa: BLE001
+                log.warning("  renderer.shutdown 失败", exc_info=True)
+
+        # ③ 桌宠控制 HTTP server
+        csrv = getattr(self, "control_server", None)
+        if csrv is not None:
+            try:
+                csrv.stop()
+                log.info("  control_server.stop OK")
+            except Exception:  # noqa: BLE001
+                log.warning("  control_server.stop 失败", exc_info=True)
+
+        # ④ Brain MCP server 子进程
+        try:
+            self.brain.shutdown_mcp()
+            log.info("  brain.shutdown_mcp OK")
+        except Exception:  # noqa: BLE001
+            log.warning("  brain.shutdown_mcp 失败", exc_info=True)
+
+        # ⑤ Dashboard / Demo 子进程 terminate（在 App 上）
+        try:
+            from app.core.qt_compat import QApplication
+            app_ref = getattr(QApplication.instance(), "_desktop_pet_app", None)
+            if app_ref is not None:
+                for _attr in ("_dashboard_pid", "_demo_pid"):
+                    _pid = getattr(app_ref, _attr, None)
+                    if _pid:
+                        try:
+                            import psutil
+                            psutil.Process(_pid).terminate()
+                            log.info(f"  {_attr}={_pid} terminated OK")
+                        except Exception:  # noqa: BLE001
+                            pass
+                # App 上的无父 QTimer
+                for _t in ("_state_tick", "_tts_cache_timer"):
+                    _timer = getattr(app_ref, _t, None)
+                    if _timer is not None:
+                        try:
+                            _timer.stop()
+                        except Exception:  # noqa: BLE001
+                            pass
+        except Exception:  # noqa: BLE001
+            log.debug("  App ref 清理跳过", exc_info=True)
+
+        # ⑥ 状态最终存档
+        try:
+            self.state_mgr.on_about_to_quit()
+            log.info("  state_mgr.on_about_to_quit OK")
+        except Exception:  # noqa: BLE001
+            log.warning("  state_mgr.on_about_to_quit 失败", exc_info=True)
+
+        log.info("=== 退出清理完成 ===")
 
     def _quit(self) -> None:
         """退出应用。"""

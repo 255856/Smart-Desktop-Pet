@@ -131,6 +131,195 @@ from app.ui.memory_panel import MemoryDialog
 log = logging.getLogger(__name__)
 
 
+# ---------------------------------------------------------------------------
+# 整轮预算：standard 后端「零输出卡死」的兜底闸
+# ---------------------------------------------------------------------------
+#
+# 实测故障（A3 / E1 / C1重跑 / D1 四次）：发出消息后 150~202 秒**一个字都没有**，
+# 进程空闲（不是忙等），界面上只有一个不会动的「三点」。成因：
+#   · standard 后端走 LangChainAgent 自带的 ChatOpenAI，它的 timeout 只约束
+#     **单次读**（app/brain/langchain_agent.py 里传的 timeout），不是整轮预算；
+#   · config.yaml 的 chat.request_timeout_s（默认 20）只给了轻量后端的
+#     LLMClient（见 _kickoff_llm 里 client 的构造），standard 路径压根没读它。
+# 于是 standard 路径**没有任何「一轮最多等多久」**：模型不回字，界面就一直转。
+# 这里补两条闸（秒；0 = 关掉这条闸）：
+#   · first_token_timeout_s —— 从发出到**第一个进展**（首字 / 首个工具事件 /
+#     首个思考事件）。零输出卡死靠它兜。
+#   · turn_budget_s —— 从发出到**整轮结束**。工具连环调用跑飞时靠它兜。
+_TURN_FIRST_TOKEN_DEFAULT_S = 45.0
+_TURN_BUDGET_DEFAULT_S = 300.0
+
+
+def _as_budget_seconds(value, default: float) -> float:
+    """配置值 → 秒。读不懂用默认值；<=0 表示**这条闸关掉**。"""
+    try:
+        sec = float(value)
+    except (TypeError, ValueError):
+        return float(default)
+    if sec <= 0:
+        return 0.0
+    return sec
+
+
+def _turn_budget_seconds(chat_cfg, raw_chat) -> "tuple[float, float]":
+    """读出 (首字预算, 整轮预算)，单位秒。
+
+    键名 `chat.first_token_timeout_s` / `chat.turn_budget_s` **不存在也能跑**
+    —— 一律 get(key, default)，不硬依赖配置里已经写了这两个键（面板 /
+    配置文件由主人慢慢加）。取值顺序：ChatConfig 字段（以后加了就自动生效）
+    → config.yaml 的 chat 段 → 本文件的默认值。
+    """
+    raw = raw_chat if isinstance(raw_chat, dict) else {}
+
+    def _pick(key: str, default: float) -> float:
+        v = getattr(chat_cfg, key, None)
+        if v is None:
+            v = raw.get(key)
+        return _as_budget_seconds(v, default)
+
+    return (_pick("first_token_timeout_s", _TURN_FIRST_TOKEN_DEFAULT_S),
+            _pick("turn_budget_s", _TURN_BUDGET_DEFAULT_S))
+
+
+def _job_time_value(value) -> float:
+    """任务 json 里的一个时间字段 → epoch 秒；读不懂返回 0.0。
+
+    deadline / pid / heartbeat / stage 这些字段是**别人并行加的**，界面这边
+    只读、不依赖：写成数字、数字字符串、ISO 串（带不带时区）都得认出来。
+    """
+    if value is None or isinstance(value, bool):
+        return 0.0
+    if isinstance(value, (int, float)):
+        v = float(value)
+        # 毫秒时间戳（1e11 量级 = 1973 年以后不会出现的秒数）→ 折算成秒
+        return v / 1000.0 if v > 1e11 else v
+    text = str(value).strip()
+    if not text:
+        return 0.0
+    try:
+        v = float(text)
+        return v / 1000.0 if v > 1e11 else v
+    except ValueError:
+        pass
+    try:
+        import datetime as _dt
+        return _dt.datetime.fromisoformat(text.replace("Z", "+00:00")).timestamp()
+    except Exception:  # noqa: BLE001
+        return 0.0
+
+
+def _voice_job_deadline(job: dict) -> float:
+    """任务 json 的 `deadline`（epoch 秒）；没有 / 读不懂 → 0.0。
+
+    0.0 的语义是「这份 json 没有截止时刻」→ 调用方回落到老逻辑
+    （登记时间 + job_timeout_s）。缺字段必须能跑，见 _voice_job_expired。
+    """
+    if not isinstance(job, dict):
+        return 0.0
+    return _job_time_value(job.get("deadline"))
+
+
+#: 这次**进程**里已经播报过的遗留任务指纹（job_id@state@updated）。
+#: 关掉聊天窗再打开会把 _recover_voice_jobs 再跑一遍 —— 同一条「重启前那次」
+#: 不该一发再发。放在类上（进程级），测试可以直接清空。
+_VOICE_RECOVERED_FINGERPRINTS: set = set()
+
+
+class _VoiceClipPlayer:
+    """聊天窗自己的音频播放器：**同一时间只放一条**，stop() 停得住。
+
+    为什么不直接用 app.voice.voice.play_audio_file：那个入口只回 True/False，
+    拿不到播放进程的句柄 —— 主人连点几次播放按钮就会起好几个 ffplay 一起响
+    （实测叠音），聊天窗关掉也没人收尸（进程泄漏）。
+    这里自己拿着句柄：play 之前先 stop，关窗再 stop 一次。
+    """
+
+    def __init__(self) -> None:
+        self._proc = None        # ffplay 子进程（没有 = None）
+        self._backend = ""       # 这一条用的是哪个后端
+        self.path = ""           # 正在放（或刚放完）的那条音频
+
+    def play(self, path, duration: float = 0.0) -> bool:
+        """放一条音频 —— 放之前先把上一条停掉，绝不叠着放。"""
+        self.stop()
+        p = Path(str(path or ""))
+        self.path = str(p)
+        if not p.is_file():
+            return False
+        # 一、ffplay：有进程句柄，stop() 能真的掐掉它
+        try:
+            import shutil
+            ffplay = shutil.which("ffplay")
+        except Exception:  # noqa: BLE001
+            ffplay = None
+        if ffplay:
+            args = [ffplay, "-nodisp", "-autoexit", "-loglevel", "error",
+                    "-hide_banner"]
+            dur = float(duration or 0.0)
+            if dur > 0:
+                args.extend(["-t", "%.1f" % (dur + 0.5)])
+            args.append(str(p))
+            try:
+                import subprocess
+                self._proc = subprocess.Popen(
+                    args, stdout=subprocess.DEVNULL,
+                    stderr=subprocess.DEVNULL,
+                    creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+                self._backend = "ffplay"
+                return True
+            except Exception as e:  # noqa: BLE001
+                log.warning("播放语音失败（ffplay）%s：%s", p.name, e)
+                self._proc = None
+        # 二、winsound：单通道异步播放，新的一条自动顶掉旧的
+        try:
+            import winsound
+            winsound.PlaySound(
+                str(p),
+                winsound.SND_FILENAME | winsound.SND_ASYNC
+                | winsound.SND_NODEFAULT)
+            self._backend = "winsound"
+            return True
+        except Exception as e:  # noqa: BLE001
+            log.warning("播放语音失败（winsound）%s：%s", p.name, e)
+        # 三、pygame：同一个 mixer，load 之前先 stop
+        try:
+            import pygame
+            if not pygame.mixer.get_init():
+                pygame.mixer.init()
+            pygame.mixer.music.stop()
+            pygame.mixer.music.load(str(p))
+            pygame.mixer.music.play()
+            self._backend = "pygame"
+            return True
+        except Exception as e:  # noqa: BLE001
+            log.warning("播放语音失败（pygame）%s：%s", p.name, e)
+            return False
+
+    def stop(self) -> None:
+        """把正在放的这条停下来（切条 / 关窗 / 播新的之前都走这里）。"""
+        proc, self._proc = self._proc, None
+        if proc is not None:
+            try:
+                if proc.poll() is None:
+                    proc.terminate()
+                    try:
+                        proc.wait(timeout=1)
+                    except Exception:  # noqa: BLE001
+                        proc.kill()
+            except Exception as e:  # noqa: BLE001
+                log.debug("收播放进程失败：%s", e)
+        backend, self._backend = self._backend, ""
+        try:
+            if backend == "winsound":
+                import winsound
+                winsound.PlaySound(None, winsound.SND_PURGE)
+            elif backend == "pygame":
+                import pygame
+                pygame.mixer.music.stop()
+        except Exception as e:  # noqa: BLE001
+            log.debug("停语音失败：%s", e)
+
+
 class _NoCmdNavQTextBrowser(QTextBrowser):
     """chat_view 专用 QTextBrowser —— 覆盖 doSetSource 让内部 cmd: 链接不导航。"""
     def doSetSource(self, name):
@@ -158,7 +347,7 @@ from .utils import (  # noqa: F401
     _voice_result_note, resolve_voice_artifact, _VOICE_KIND,
     split_reply_sentences, reply_pacing_settings, compute_reply_gap_ms,
     voice_waveform_bars, voice_bar_count, voice_play_icon_data_url,
-    _voice_play_key,
+    _voice_play_key, _voice_meta_settings, _VOICE_JOB_SUFFIX,
     voice_job_id, read_voice_job,
 )
 
@@ -382,6 +571,23 @@ def _migrate_legacy_char_checkpoints(db_path,
 class ChatWindow(QWidget):
     """独立聊天窗。"""
 
+    #: 这次**进程**里已经处理过的遗留语音任务指纹（见 _recover_voice_jobs）。
+    #: 放在类上 = 进程级：关掉聊天窗再打开不会把同一条重发一遍。
+    _VOICE_RECOVERED_FINGERPRINTS = _VOICE_RECOVERED_FINGERPRINTS
+
+    #: 最近一次语音任务失败：(job_id, 一句话原因, 时间戳)。
+    #: 用途见 _honesty_guard_voice_claim：这一轮里刚失败过，就不许在回复里说「搞定了」。
+    _last_voice_failure = None
+
+    #: 启动恢复的开关。测试里关掉它（造窗口时不该去碰真的 data/voice_out）。
+    _VOICE_RECOVER_ENABLED = True
+
+    #: 恢复时最多同时盯回几个「还在跑」的任务。多出来的只进汇总，不进聊天。
+    _VOICE_RECOVER_MAX_LIVE = 2
+
+    #: 播放器工厂（测试注入假播放器用）。None = 用真的 _VoiceClipPlayer。
+    _VOICE_PLAYER_FACTORY = None
+
     def __init__(self, llm_cfg: LLMConfig, char_cfg: CharacterConfig,
                  sprite_dir: str | Path, parent: Optional[QWidget] = None,
                  asr_enabled: bool = True, asr_model: str = "base",
@@ -451,6 +657,10 @@ class ChatWindow(QWidget):
         # 正在播放的语音条 KEY（空串 = 没在放）；播放中的高亮走样式表，
         # **不动文档**（点了播放，聊天内容一个字都不能变）。
         self._voice_playing_key: str = ""
+        # 真正在放声音的那个播放器（懒创建）+ 它现在放的是哪条。
+        # 同一时间只有一个：播新的先 stop 旧的，关窗也 stop（不叠音、不漏进程）。
+        self._voice_player = None
+        self._voice_player_path: str = ""
         # 播放按钮原来的字符格式（放完原样换回去）
         self._voice_saved_fmt = None
         self._voice_play_timer = QTimer(self)
@@ -552,10 +762,18 @@ class ChatWindow(QWidget):
         self.backend = backend
         self.langchain_cfg = langchain_cfg or LangChainAgentConfig()
         self._trace_run_id: Optional[str] = None
+        # 这一轮自己发起的语音合成 job id（只用它判断「这一轮」是否还在等合成）
+        self._run_voice_jobs: set = set()
+        # 已收尾、但还在等后台合成的 run：rid -> 还在等它的 job id 集合。
+        # 合成结果回来时按这张表**逐条**收尾 —— 绝不靠 _trace_run_id：
+        # 它下一轮就被改写，靠它收尾会收错人，被收的那条就永远「进行中」。
+        self._deferred_run_jobs: dict = {}
+        # 这一轮是不是主人主动叫停的（决定 trace 记 cancelled 还是 success）
+        self._user_stopped: bool = False
         self.history: list[Message] = []
         self._MAX_HISTORY = 50  # 最多保留 50 条对话（超出则丢弃最早的）
         # 送给 LLM 的上下文字符预算,覆盖最近十来个来回
-        self._CTX_CHAR_BUDGET = 12000
+        self._CTX_CHAR_BUDGET = 24000
         self._worker: Optional[_StreamWorker] = None
         self._generating = False
         self._mic_busy = False
@@ -597,6 +815,14 @@ class ChatWindow(QWidget):
         self.backend = backend
         self.langchain_cfg = langchain_cfg or LangChainAgentConfig()
         self._trace_run_id: Optional[str] = None
+        # 这一轮自己发起的语音合成 job id（只用它判断「这一轮」是否还在等合成）
+        self._run_voice_jobs: set = set()
+        # 已收尾、但还在等后台合成的 run：rid -> 还在等它的 job id 集合。
+        # 合成结果回来时按这张表**逐条**收尾 —— 绝不靠 _trace_run_id：
+        # 它下一轮就被改写，靠它收尾会收错人，被收的那条就永远「进行中」。
+        self._deferred_run_jobs: dict = {}
+        # 这一轮是不是主人主动叫停的（决定 trace 记 cancelled 还是 success）
+        self._user_stopped: bool = False
         self.history: list[Message] = []
         self._MAX_HISTORY = 50  # 最多保留 50 条对话（超出则丢弃最早的）
         # 送给 LLM 的上下文字符预算,覆盖最近十来个来回
@@ -716,6 +942,26 @@ class ChatWindow(QWidget):
         self._typing_timer.setInterval(380)
         self._typing_timer.timeout.connect(self._on_typing_tick)
         self._typing_timer.start()
+
+        # ---- 整轮预算（standard 后端零输出卡死的兜底闸）----
+        # 见模块头 _TURN_FIRST_TOKEN_DEFAULT_S 的说明：ChatOpenAI 的 timeout
+        # 只约束单次读，standard 路径原来**没有**「一轮最多等多久」。
+        self._turn_first_token_s, self._turn_budget_s = _turn_budget_seconds(
+            chat_cfg,
+            _full_cfg.get("chat") if isinstance(_full_cfg, dict) else None)
+        self._turn_budget_timer = QTimer(self)
+        self._turn_budget_timer.setSingleShot(True)
+        self._turn_budget_timer.timeout.connect(self._on_turn_budget_exceeded)
+        self._turn_started_at: float = 0.0     # 本轮发出的时刻（日志算耗时）
+        self._turn_first_progress_at: float = 0.0  # 本轮第一个进展的时刻
+        self._turn_ended: bool = True          # 本轮是否已走到收尾（没跑=True）
+        self._turn_aborted: bool = False       # 本轮是否被预算闸掐掉
+        # 重启后把上次遗留的合成任务捞回来（_voice_pending_jobs 只活在内存里，
+        # 重启一次就全丢了 —— 任务跑完了聊天窗一句话都不说）。
+        # 扫描入口是 _recover_voice_jobs()，由**应用启动时**调（ui_controller
+        # 开聊天窗那一刻）；构造期不扫：chat_view 还没画完，而且单元测试
+        # 造窗口时不该去碰真的产物目录。
+        self._voice_recovered: set = set()      # 已经捞过的任务号（幂等）
 
     def _pick_avatar(self) -> Optional[Path]:
         """挑一张头像（优先日常/开心动作的第一帧，兼容旧 idle_calm 命名）。"""
@@ -1780,6 +2026,9 @@ class ChatWindow(QWidget):
 
     def _on_send(self) -> None:
         if self._generating:
+            # 原来这里直接 return：点了发送什么都没发生，主人以为消息被吃了。
+            # 现在明说一句（输入框里的字不动，主人等这句说完直接再按一次）。
+            self._refuse_when_busy()
             return
         text = self.input_edit.toPlainText().strip()
         pending = self._consume_pending_attachments()  # 取出待发送附件
@@ -2035,6 +2284,9 @@ class ChatWindow(QWidget):
         """从快捷输入框发送消息（直接传入文本，不走 input_edit）。"""
 
         if self._generating:
+            # 不静默吞：这句本来就是**绕过输入框**进来的（快捷按钮 / 命令），
+            # 没有「字还留在框里」这回事 —— 不说一声主人等于白发一条。
+            self._refuse_when_busy()
             return
         text = text.strip()
         if not text:
@@ -2054,6 +2306,7 @@ class ChatWindow(QWidget):
         但用户问题本身要渲染出来,这样能看到「这是我对哪个问题拿到的计划」。
         """
         if self._generating:
+            self._refuse_when_busy()
             return
         text = text.strip()
         if not text:
@@ -2077,6 +2330,7 @@ class ChatWindow(QWidget):
         self.send_btn.setEnabled(False)
         self.stop_btn.setVisible(True)
         self.thinking_started.emit()
+        self._start_turn()   # plan 也是「一轮」，同样受整轮预算约束
         # 只把 user_text 作为单一消息喂给 plan(避免污染主 chat 历史)
         msgs = [{"role": "user", "content": user_text}]
         # plan 模式下我们用一个独立 buffer,worker 的 chunk 不直接渲染,而是
@@ -2088,10 +2342,12 @@ class ChatWindow(QWidget):
         self._plan_worker.chunk.connect(self._on_plan_chunk)
         self._plan_worker.done.connect(self._on_plan_done)
         self._plan_worker.failed.connect(self._on_plan_failed)
+        self._plan_worker.finished.connect(self._on_worker_finished)
         self._plan_worker.start()
 
     def _on_plan_chunk(self, text: str) -> None:
         """plan 流式 chunk 累积,不渲染中间过程(plan 文本一次发出来比较干净)。"""
+        self._note_turn_progress()
         if not hasattr(self, "_plan_buffer") or self._plan_buffer is None:
             self._plan_buffer = []
         self._plan_buffer.append(text)
@@ -2100,9 +2356,7 @@ class ChatWindow(QWidget):
         """plan 完成:渲染为一张「[计划]」卡片,不入 history / chat_store。"""
         body = full or ("".join(getattr(self, "_plan_buffer", []) or []))
         self._plan_buffer = []
-        self._generating = False
-        self.send_btn.setEnabled(True)
-        self.stop_btn.setVisible(False)
+        self._release_turn_state()
         self.thinking_stopped.emit()
         if not body.strip():
             self._render_message(Message(
@@ -2114,9 +2368,7 @@ class ChatWindow(QWidget):
 
     def _on_plan_failed(self, err: str) -> None:
         """plan 失败:提示主人,不影响普通 chat 后续使用。"""
-        self._generating = False
-        self.send_btn.setEnabled(True)
-        self.stop_btn.setVisible(False)
+        self._release_turn_state()
         self.thinking_stopped.emit()
         self._render_message(Message(
             role="assistant", content=f"plan 模式失败: {err}"))
@@ -2338,7 +2590,15 @@ class ChatWindow(QWidget):
             pass
 
     def closeEvent(self, event) -> None:  # noqa: N802 - Qt 的命名
-        """关窗前等一下后台摘要线程（别让 QThread 在运行时被销毁）。"""
+        """关窗前停掉正在放的语音、等一下后台摘要线程。"""
+        # 关窗 = 这一轮到此为止。run 必须落一个终态：不落的话，进程一退，
+        # 控制台上就多一条永远「进行中」的行（只能等下次启动的孤儿回收）
+        deferred = getattr(self, "_deferred_run_jobs", None) or {}
+        for rid in list(deferred.keys()):
+            self._end_trace_run("failed", "聊天窗口关闭了，后台合成没等到结果", rid=rid)
+        self._end_trace_run("cancelled", "聊天窗口关闭了，这一轮没跑完")
+        # 关窗了还响着（或者留个 ffplay 进程在后台）都是泄漏：先停干净
+        self._stop_voice_playback()
         worker = getattr(self, "_compaction_worker", None)
         if worker is not None:
             try:
@@ -2385,9 +2645,16 @@ class ChatWindow(QWidget):
         现在 worker 持有 cancel_event（threading.Event），UI 线程 set() 后，stream
         端在下一个 chunk 之前会断开 HTTP 连接，正常向上抛「done(partial)」。
         """
+        # 主人叫停 = 这一轮不是「成功」，trace 里要如实记 cancelled
+        self._user_stopped = True
         if self._worker is not None:
             self._worker.request_stop()
             self.stop_btn.setVisible(False)
+        # 主人叫停 = 这一轮结束了，预算闸也得撤（不然它到点还会再来收一次尾）
+        try:
+            self._turn_budget_timer.stop()
+        except Exception:  # noqa: BLE001
+            pass
         # 逐句投递：主人叫停 → 剩下的句子直接作废（队列清空）
         if getattr(self, "_reply_pacing_on", False):
             self._reply_stopped = True
@@ -3192,6 +3459,177 @@ class ChatWindow(QWidget):
         return inject_dynamic_context(
             msgs, context=self._dynamic_turn_context(query))
 
+    # ------------------------------------------------------------------
+    # 整轮预算（standard 后端零输出卡死的兜底闸）
+    # ------------------------------------------------------------------
+
+    def _start_turn(self) -> None:
+        """一轮开始：记下起跑时刻 + 挂上「首字」预算。"""
+        self._turn_started_at = time.time()
+        self._turn_first_progress_at = 0.0
+        self._turn_ended = False
+        self._turn_aborted = False
+        self._user_stopped = False
+        self._arm_turn_budget(first=True)
+
+    def _arm_turn_budget(self, first: bool) -> None:
+        """挂 / 换预算闸。first=True 挂「首字」预算，否则「整轮」预算。"""
+        timer = getattr(self, "_turn_budget_timer", None)
+        if timer is None:
+            return          # 还没构造完 / 测试里的半截对象 —— 不挂闸也不报错
+        try:
+            timer.stop()
+        except Exception:  # noqa: BLE001
+            pass
+        sec = self._turn_first_token_s if first else self._turn_budget_s
+        if sec <= 0:
+            return                      # 这条闸关掉了（配置里写 0）
+        if not first:
+            # 整轮预算是「到完成」的总预算 —— 要扣掉这一轮已经花掉的时间
+            started = getattr(self, "_turn_started_at", 0.0) or time.time()
+            spent = max(0.0, time.time() - started)
+            sec = sec - spent
+        timer.start(int(max(1.0, sec) * 1000))
+
+    def _note_turn_progress(self) -> None:
+        """本轮**有任何进展**（首字 / 工具事件 / 思考事件）→ 换成整轮预算。
+
+        判「有进展」而不是只判「有文字」：standard 后端第一件事常常是调用
+        工具，文字要几十秒后才来 —— 那种轮次不该被首字预算判死。
+        """
+        # getattr：_on_meta / _on_chunk 会被测试里的「半截对象」直接调（只借用
+        # 一个分支），没有这些字段时不能在这里炸。
+        if not getattr(self, "_generating", False):
+            return
+        if getattr(self, "_turn_first_progress_at", 0.0):
+            return
+        self._turn_first_progress_at = time.time()
+        self._arm_turn_budget(first=False)
+
+    def _detach_worker(self) -> None:
+        """把当前 worker 摘掉：叫停它，并**断开信号**。
+
+        预算到点后本轮已经结束了，可线程还可能在几秒后 emit done / failed ——
+        不摘掉的话它会再收一次尾（气泡重画两遍），甚至把**下一轮**的占位
+        气泡当成自己的收掉。
+        """
+        w = self._worker
+        if w is None:
+            return
+        try:
+            w.request_stop()
+        except Exception:  # noqa: BLE001
+            pass
+        for sig, slot in (
+            (getattr(w, "chunk", None), self._on_chunk),
+            (getattr(w, "tool_used", None), self._on_tool),
+            (getattr(w, "meta", None), self._on_meta),
+            (getattr(w, "done", None), self._on_done),
+            (getattr(w, "failed", None), self._on_failed),
+            (getattr(w, "finished", None), self._on_worker_finished),
+        ):
+            try:
+                if sig is not None:
+                    sig.disconnect(slot)
+            except Exception:  # noqa: BLE001
+                pass
+        # 被放弃的这轮多半还捏着一个 LangChainAgent（SqliteSaver 连接）。
+        # 现在不能关（线程还在用它），等线程真退出了再关 —— 否则每卡一次
+        # 就漏一个 sqlite 句柄 + 一条后台连接。
+        agent = getattr(self, "_lc_agent", None)
+        self._lc_agent = None
+        if agent is not None:
+            try:
+                w.finished.connect(lambda a=agent: self._close_abandoned_agent(a))
+            except Exception:  # noqa: BLE001
+                pass
+        self._worker = None
+
+    @staticmethod
+    def _close_abandoned_agent(agent) -> None:
+        """收掉一个**已经放弃**的 LangChainAgent（线程退出后才调）。
+
+        预算超时那一轮的后台线程不会立刻停（模型那边可能还在读），所以不能
+        在 _detach_worker 里直接 close —— 那会把正在用的连接抽掉。
+        """
+        try:
+            agent.close()
+        except Exception:  # noqa: BLE001
+            log.debug("关闭被放弃的 lc agent 失败（不影响聊天）", exc_info=True)
+
+    def _release_turn_state(self) -> None:
+        """把「生成中」这套状态复位（幂等）。
+
+        任何一轮的收尾（成功 / 失败 / 超时 / 线程崩溃兜底）都必须经过这里 ——
+        _generating 一旦永久 True，主人就再也发不出下一句（本次故障的核心）。
+        """
+        self._turn_ended = True
+        try:
+            self._turn_budget_timer.stop()
+        except Exception:  # noqa: BLE001
+            pass
+        self._generating = False
+        try:
+            self.send_btn.setEnabled(True)
+            self.stop_btn.setVisible(False)
+        except Exception:  # noqa: BLE001
+            pass
+
+    def _on_worker_finished(self) -> None:
+        """worker 线程退出后的兜底闸（最后一次「必须复位」的机会）。
+
+        done / failed 都是**线程里**emit 的：线程崩在 emit 之前、或者槽自己
+        抛了异常没走到收尾，就再没有人复位 _generating，界面从此一直「在想」。
+        只在本轮压根没进收尾时才动手 —— 正常收尾（含逐句投递的延迟收尾）
+        以及预算超时之后的收尾都不受影响。
+        """
+        if not self._generating or self._turn_ended:
+            return
+        log.warning("worker 线程已退出但本轮没有任何收尾事件 → 强制复位 "
+                    "_generating（否则界面会永久卡在「生成中」）")
+        # 同理：这条 run 也不能留在「进行中」
+        self._end_trace_run("failed", "worker 线程退出了，本轮没有任何收尾事件")
+        self._release_turn_state()
+        self.thinking_stopped.emit()
+        self.streaming_done.emit()
+
+    def _on_turn_budget_exceeded(self) -> None:
+        """整轮预算到点：**立刻**结束本轮，并如实告诉主人。
+
+        日志留一行可诊断信息 —— 事后看日志就知道是「一个字都没等到」还是
+        「工具跑飞了」、等了多少秒、预算是多少。
+        """
+        if not self._generating:
+            return
+        now = time.time()
+        elapsed = now - (self._turn_started_at or now)
+        got_progress = bool(self._turn_first_progress_at)
+        tools = len(getattr(self._current_bot_msg, "tools", None) or [])
+        log.warning(
+            "整轮预算超时：backend=%s 已等 %.1fs 进展=%s 工具=%d 条 "
+            "（首字预算 %.0fs / 整轮预算 %.0fs）—— 结束本轮",
+            self.backend, elapsed,
+            "有" if got_progress else "一个都没有", tools,
+            self._turn_first_token_s, self._turn_budget_s)
+        self._turn_aborted = True
+        self._detach_worker()
+        note = "这轮太久了我先停下"
+        if not got_progress:
+            note += "（一个字都没等回来）"
+        note += "，主人再问一次好不好？"
+        # 前缀空串 = 这不是「错误」，是「等太久主动收手」—— 不要给主人看
+        # 一个红色 [错误]，那是运维话术，不是对着主人说的话。
+        self._finish_turn_failed(note, prefix="")
+
+    def _refuse_when_busy(self) -> None:
+        """上一轮还没跑完时**明说一句**，绝不静默把主人的消息吞掉。
+
+        原来这里是 `return`：发送按钮点了什么都没发生（输入框里的字还在，
+        但界面一点反应都没有），看起来就是「消息被吃了」。
+        """
+        log.info("上一轮还在生成中，这条先不收（如实告知主人）")
+        self._append_system_msg("我还在想上一句呢，等这句说完再发给我~")
+
     def _kickoff_llm(self) -> None:
         if is_placeholder_key(self.llm_cfg.api_key):
             self._render_message(Message(
@@ -3274,21 +3712,15 @@ class ChatWindow(QWidget):
         # 「自动重试」噪声，主人看着干着急却什么也没多得到。
         self._retry_notice_shown = False
 
-        # Trace 记录：开始一条 run（每条用户消息 = 一条 run）
-        if self.trace is not None:
-            user_msg = msgs[-1].content if msgs else ""
-            self._trace_run_id = self.trace.begin_run(
-                goal=user_msg[:200],
-                mode="react" if (self.registry and self.registry.names()) else "single",
-                meta={"model": self.llm_cfg.model,
-                      "base_url": self.llm_cfg.base_url[:60]},
-            )
         # 工具步骤折叠状态:按消息分别记(dict),新一轮 chat 起始不 reset
 
         self._generating = True
         self.send_btn.setEnabled(False)
         self.stop_btn.setVisible(True)
         self.thinking_started.emit()
+        # 整轮预算从这里开始算（standard / 轻量两条路径都要，standard 才是
+        # 原来完全没有闸的那条 —— 见模块头 _TURN_FIRST_TOKEN_DEFAULT_S）。
+        self._start_turn()
 
         if self.registry is not None and self.registry.names():
             # 根据 backend 选择 Agent：手写轻量级 或 LangChain 标准实现
@@ -3366,6 +3798,26 @@ class ChatWindow(QWidget):
         # 事件 emit, 抓进 self._accum_tokens) — done 仍然只传文本, 保持兼容
         self._worker.done.connect(self._on_done)
         self._worker.failed.connect(self._on_failed)
+        # 兜底闸：线程退出后本轮要是还挂着「生成中」，由它强制复位
+        # （done / failed 都是线程里 emit 的，崩在 emit 之前就没人收尾了）。
+        self._worker.finished.connect(self._on_worker_finished)
+        # Trace 记录：开始一条 run（每条用户消息 = 一条 run）。
+        # 放在这里（worker 构造之后、start 之前）是刻意的：上面那段起 worker
+        # 要是抛了（依赖缺失 / agent 构造失败），这一轮压根没有 run 行，
+        # 也就不会留下一条永远「进行中」的孤儿。
+        if self.trace is not None:
+            # 上一轮要是漏收（进程级异常 / 竞态），先补一刀：绝不许出现
+            # 「有最终回答、id 却还挂在 running」的遗留行
+            self._end_trace_run("failed", "上一轮没有正常收尾（下一轮开始时补收）")
+            # 本轮语音登记清零：上一轮遗留的合成任务不许把这一轮按在「进行中」
+            self._run_voice_jobs = set()
+            user_msg = msgs[-1].content if msgs else ""
+            self._trace_run_id = self.trace.begin_run(
+                goal=user_msg[:200],
+                mode="react" if (self.registry and self.registry.names()) else "single",
+                meta={"model": self.llm_cfg.model,
+                      "base_url": self.llm_cfg.base_url[:60]},
+            )
         self._worker.start()
 
     def _build_clean_messages_for_llm(self) -> list:
@@ -3533,11 +3985,43 @@ class ChatWindow(QWidget):
             except Exception:  # noqa: BLE001
                 log.warning("打开外部链接失败: %s", url)
 
+    def _voice_player_obj(self):
+        """拿这个窗口的播放器（懒创建：主人不点播放就不占一个进程位）。"""
+        player = getattr(self, "_voice_player", None)
+        if player is None:
+            factory = type(self)._VOICE_PLAYER_FACTORY
+            player = factory() if factory is not None else _VoiceClipPlayer()
+            self._voice_player = player
+        return player
+
+    def _stop_voice_playback(self) -> None:
+        """停掉正在放的声音，并撤掉「正在播放」高亮。
+
+        切条（播新的之前）/ 关窗都走这里 —— 不然那条音频会一直响到自然结束，
+        连点几次播放就叠成一片（owner 实测的叠音）。
+        """
+        player = getattr(self, "_voice_player", None)
+        if player is not None:
+            try:
+                player.stop()
+            except Exception as e:  # noqa: BLE001
+                log.debug("停语音失败：%s", e)
+        self._voice_player_path = ""
+        try:
+            self._voice_play_timer.stop()
+        except Exception:  # noqa: BLE001
+            pass
+        self._on_voice_play_finished()
+
     def _play_voice_artifact(self, path: str) -> None:
         """播放一条语音产物（后台放，不打扰聊天）。
 
         点了就响：**不弹窗、不抢焦点、不动滚动条、不动聊天内容**。
         放不出来只在光标处冒一句提示 + 记日志，不打断主人的阅读。
+
+        **幂等**：同一时间只有一条音频在响。再点同一条 = 从头重放一次，
+        点别的条 = 先把上一条停掉 —— 原来是「起一个后台进程就不管了」，
+        连点几次就叠着放（owner 实测）。
 
         「正在播放」的样子 = 播放按钮自己换个颜色（见 _apply_voice_playing_format）——
         **只改那一个按钮的字符格式**，文档不重建、不重排，
@@ -3550,24 +4034,27 @@ class ChatWindow(QWidget):
         if not p.is_file():
             self._voice_play_hint("音频文件已经不在了")
             return
-        ok = False
-        try:
-            from app.voice.voice import play_audio_file
-            ok = bool(play_audio_file(p))
-        except Exception as e:  # noqa: BLE001
-            log.warning("播放语音失败 %s：%s", p, e)
-        if not ok:
-            self._voice_play_hint("语音没放出来：本机没有可用的播放器")
-            return
-        # 正在播放：按钮高亮 + 定时撤掉
-        key = _voice_play_key(str(p))
-        self._voice_playing_key = key
-        self._apply_voice_playing_format(key, True)
         dur = 0.0
         try:
             dur = float(self._voice_dur_map.get(str(p), 0.0) or 0.0)
         except Exception:  # noqa: BLE001
             dur = 0.0
+        player = self._voice_player_obj()
+        # 播新的之前先把旧的停掉：同一时间只允许一条在响
+        self._stop_voice_playback()
+        ok = False
+        try:
+            ok = bool(player.play(p, dur))
+        except Exception as e:  # noqa: BLE001
+            log.warning("播放语音失败 %s：%s", p, e)
+        if not ok:
+            self._voice_play_hint("语音没放出来：本机没有可用的播放器")
+            return
+        self._voice_player_path = str(p)
+        # 正在播放：按钮高亮 + 定时撤掉
+        key = _voice_play_key(str(p))
+        self._voice_playing_key = key
+        self._apply_voice_playing_format(key, True)
         # 播完撤高亮（按元数据时长计时；读不到时长就按 3 秒算）
         self._voice_play_timer.start(max(300, int((dur or 3.0) * 1000) + 200))
 
@@ -3674,30 +4161,85 @@ class ChatWindow(QWidget):
         job_id = voice_job_id(result)
         if not job_id:
             return
+        # 顺手读一眼任务 json：里面有 stage（下载中 / 分离中 / 音转音中）
+        # 和 deadline（生产端自己的截止时刻）。**都是可选字段** —— 没有就
+        # 按老逻辑来（界面不依赖别人先加字段）。
+        job = read_voice_job(job_id)
         self._voice_pending_jobs[job_id] = {
             "job_id": job_id,
             "tool": name,
             "args": args or "{}",
             "result": result or "",
             "since": time.time(),
+            "stage": str(job.get("stage") or ""),
+            "shown_stage": str(job.get("stage") or ""),
+            "deadline": _voice_job_deadline(job),
         }
+        # 这一轮自己发起的合成才允许把这一轮的 run 按在「进行中」
+        if getattr(self, "_trace_run_id", None):
+            mine = getattr(self, "_run_voice_jobs", None)
+            if mine is None:
+                mine = self._run_voice_jobs = set()
+            mine.add(job_id)
         if not self._voice_job_timer.isActive():
             self._voice_job_timer.start()
+
+    def _voice_job_expired(self, job_id: str, job: dict) -> bool:
+        """这次合成是不是**该判死**了。
+
+        判据优先用任务 json 自己的 `deadline`（生产端算出来的截止时刻）：
+        服务端 1800 秒就放弃，而界面原来只看 job_timeout_s（3600）——
+        于是「服务端早停了，界面还空转半小时」。
+        老版本 json 没有 deadline → 回落到老逻辑（登记时间 + job_timeout_s）。
+        """
+        now = time.time()
+        deadline = _voice_job_deadline(job) or float(
+            self._voice_pending_jobs.get(job_id, {}).get("deadline") or 0.0)
+        if deadline > 0:
+            return now >= deadline
+        since = float(self._voice_pending_jobs.get(job_id, {}).get("since") or 0.0)
+        return bool(since) and (now - since) > self._voice_job_timeout_s()
+
+    def _voice_job_pending_stage(self, name: str, result: str) -> str:
+        """这一行语音工具**现在**还在不在跑；在跑的话返回给主人看的阶段文案。
+
+        返回 ""（没在跑）/ "进行中" / "进行中·分离中"。
+        stage 是别人并行加的字段（下载中 / 分离中 / 音转音中）——
+        没有这个字段就只说「进行中」，**不编**阶段。
+        """
+        if name not in _VOICE_KIND:
+            return ""
+        job_id = voice_job_id(result or "")
+        if not job_id:
+            return ""
+        info = self._voice_pending_jobs.get(job_id)
+        if not info:
+            return ""
+        stage = str(info.get("stage") or "").strip()
+        return ("进行中·%s" % stage) if stage else "进行中"
 
     def _check_voice_jobs(self) -> None:
         """看一眼还在跑的合成：跑完了就把结果发进聊天。"""
         if not self._voice_pending_jobs:
             self._voice_job_timer.stop()
             return
+        stage_changed = False
         for job_id in list(self._voice_pending_jobs.keys()):
             job = read_voice_job(job_id)
             state = str(job.get("state") or "")
             if not job or state == "pending":
                 # 语音 server 要是中途挂了，任务会永远停在 pending ——
                 # 到点就如实说超时，别让这个表永远转下去。
-                since = float(self._voice_pending_jobs.get(job_id, {}).get("since")
-                              or 0.0)
-                if since and (time.time() - since) > self._voice_job_timeout_s():
+                info = self._voice_pending_jobs.get(job_id) or {}
+                stage = str(job.get("stage") or "")
+                if stage != str(info.get("shown_stage") or ""):
+                    # 阶段变了（下载中 → 分离中 → 音转音中）→ 重画一次，
+                    # 让「进行中」把阶段带上，主人不用对着一个不动的字猜。
+                    info["stage"] = stage
+                    info["shown_stage"] = stage
+                    self._voice_pending_jobs[job_id] = info
+                    stage_changed = True
+                if self._voice_job_expired(job_id, job):
                     self._voice_pending_jobs.pop(job_id, None)
                     self._voice_job_failed({"error": "合成超时了，没有结果。"})
                 continue
@@ -3706,26 +4248,224 @@ class ChatWindow(QWidget):
                 self._voice_job_arrived(job)
             else:
                 self._voice_job_failed(job)
+        if stage_changed and not self._generating:
+            # 只在**阶段真的变了**时重画（流式期间让收尾自己刷新，别抢）
+            self._rebuild_chat_view_from_history()
         if not self._voice_pending_jobs:
             self._voice_job_timer.stop()
+            # 语音表已经空了：还挂在「等合成」的 run 一条都不许留
+            self._settle_leftover_voice_runs()
+
+    def _settle_leftover_voice_runs(self) -> None:
+        """监控表空了，可还有 run 挂在「等合成」→ 逐条判死。
+
+        走到这里说明结果永远收不到了（任务文件没了 / 被外部清掉），
+        那就如实记 failed，绝不让它一直「进行中」。
+        """
+        deferred = getattr(self, "_deferred_run_jobs", None) or {}
+        for rid in list(deferred.keys()):
+            self._end_trace_run("failed", "合成任务已经不在监控里（没收到结果）",
+                                rid=rid)
+
+    def _trace_pending_voice(self) -> set:
+        """这一轮**自己**发起的、现在还没跑完的语音合成 job id。"""
+        mine = set(getattr(self, "_run_voice_jobs", None) or ())
+        pending = set(getattr(self, "_voice_pending_jobs", None) or {})
+        return mine & pending
+
+    def _end_trace_run(self, status: str, text: str = "", rid=None) -> None:
+        """收一条 run（幂等，可重复调用）。
+
+        所有「这一轮结束了」的出口都必须经过这里：收尾永远留一行 debug 日志
+        （rid + 最终 status），异常也不许静默吞掉 —— 否则下次还是查不出来。
+        """
+        target = rid or getattr(self, "_trace_run_id", None)
+        if not target:
+            return
+        ok = False
+        if self.trace is None:
+            log.debug("trace 收尾跳过 rid=%s status=%s（没有 recorder）", target, status)
+        else:
+            try:
+                self.trace.end_run(target, text or "", status=status)
+                ok = True
+            except Exception as e:  # noqa: BLE001
+                log.warning("trace 收尾失败 rid=%s status=%s：%s", target, status, e)
+        log.debug("trace 收尾 rid=%s status=%s 成功=%s", target, status, ok)
+        deferred = getattr(self, "_deferred_run_jobs", None)
+        if isinstance(deferred, dict):
+            deferred.pop(target, None)
+        if getattr(self, "_trace_run_id", None) == target:
+            self._trace_run_id = None
 
     def _finish_voice_run(self, status: str, text: str = "") -> None:
-        """后台合成有结果了 → 把那一轮 run 的状态改成成功/失败。
+        """后台合成有结果了 → 把**等在它上面的那一轮** run 收尾。
 
-        这一轮在等后台合成时是「进行中」（见 _finalize_reply），
-        现在合成出结果了 → 收尾。
+        关键：按登记过的 rid（_deferred_run_jobs）收，不按 self._trace_run_id ——
+        后者在下一轮开始时就换人了，靠它收尾会收错那一轮，而真正在等合成的
+        这一条永远停在「进行中」（主人实测：唱完歌再聊天，两条都挂在进行中）。
         """
-        rid = getattr(self, "_trace_run_id", None)
-        if not rid or self.trace is None:
+        if self.trace is None:
             return
+        pending = set(getattr(self, "_voice_pending_jobs", None) or {})
+        deferred = getattr(self, "_deferred_run_jobs", None)
+        if not isinstance(deferred, dict):
+            deferred = self._deferred_run_jobs = {}
+        settled = 0
+        for rid, jobs in list(deferred.items()):
+            if set(jobs or ()) & pending:
+                continue                 # 这一轮还有别的合成在跑，再等等
+            deferred.pop(rid, None)
+            try:
+                self.trace.end_run(rid, text or "", status=status)
+                settled += 1
+                log.debug("trace 合成收尾 rid=%s status=%s", rid, status)
+            except Exception as e:  # noqa: BLE001
+                log.warning("trace 合成收尾失败 rid=%s status=%s：%s", rid, status, e)
+        if settled:
+            return
+        # 兜底（老路径 / 直接调用）：收当前 rid。**正在生成中的那一轮绝不动**，
+        # 否则一个迟到的合成结果会把下一轮按掉。
+        rid = getattr(self, "_trace_run_id", None)
+        if rid and not getattr(self, "_generating", False):
+            self._end_trace_run(status, text, rid=rid)
+
+    @staticmethod
+    def _voice_job_recover_minutes() -> float:
+        """启动扫描只捞**最近这么多分钟**还在跑的任务（默认 30）。
+
+        配置键 voice.job_recover_minutes；写坏了 / 没写都按 30 分钟。
+        """
         try:
-            self.trace.end_run(rid, text or "", status=status)
+            from app.voice.voice import load_voice_settings
+            cfg = load_voice_settings() or {}
+            minutes = float(cfg.get("job_recover_minutes") or 30.0)
         except Exception:  # noqa: BLE001
-            pass
-        self._trace_run_id = None
+            minutes = 30.0
+        return max(1.0, min(24.0 * 60.0, minutes))
+
+    def _voice_recover_summary(self, count: int) -> bool:
+        """上次没跑完的语音任务：**只**说一句人话，不刷屏。
+
+        一个进程只说一次（关掉聊天窗再打开不重复）；说过就返回 False。
+        """
+        seen = type(self)._VOICE_RECOVERED_FINGERPRINTS
+        if "recover-summary" in seen:
+            return False
+        seen.add("recover-summary")
+        msg = Message(role="system", content=(
+            "上次还有 %d 个语音任务没跑完，我没再打扰你。" % int(count)))
+        self._voice_arrived.append(msg)
+        self._insert_message_before_anchor(msg)
+        return True
+
+    def _recover_voice_jobs(self) -> dict:
+        """启动时把上一次运行遗留、**还在跑**的合成任务捡回来。
+
+        `_voice_pending_jobs` **只活在内存里** —— 重启一次全丢：任务还在跑的话，
+        跑完了聊天窗一句话都不说。但这个入口**不是**「把历史重播一遍」：
+        owner 实测早上打开聊天窗，被十几条几小时前（甚至 14 小时前）的
+        「合成失败」刷屏，把当时的对话全冲掉了 —— 那是上一版 24 小时窗口、
+        而且 done/failed 一并播报的锅。现在的规矩：
+          · 只认 state=pending、且 created 在最近 job_recover_minutes（默认 30）
+            分钟内的任务，重新纳入监控（最多 _VOICE_RECOVER_MAX_LIVE 个）；
+          · done / failed 一律**不播报**：上一次会话里已经说过了，重播就是刷屏；
+          · 超窗的 pending 一个任务都不发，最多压成**一句**汇总；
+          · 恢复播报总条数上限 = 2 条仍在跑 + 1 条汇总，且不带技术前缀。
+
+        pid / heartbeat / stage / deadline 都是**别人并行加的**可选字段：
+        没有也能跑，这里全部 get 取、缺了就走老逻辑。
+        _VOICE_RECOVER_ENABLED=False（测试）时直接返回空统计、不扫目录。
+        返回一份统计（日志和测试都看它）。
+        """
+        import json as _json
+        stats = {"scanned": 0, "pending": 0, "done": 0, "failed": 0,
+                 "expired": 0, "skipped": 0, "summary": 0, "announced": 0}
+        if not type(self)._VOICE_RECOVER_ENABLED:
+            return stats
+        try:
+            out_dir, _meta_suffix = _voice_meta_settings()
+            paths = (sorted(out_dir.glob("*" + _VOICE_JOB_SUFFIX))
+                     if out_dir.is_dir() else [])
+        except Exception as e:  # noqa: BLE001
+            log.warning("启动扫描合成任务失败（不影响聊天）：%s", e)
+            return stats
+        window_s = self._voice_job_recover_minutes() * 60.0
+        now = time.time()
+        live: list = []        # 窗口内还在跑的：真的接着盯
+        stale = 0              # 超窗还在 pending 的：只数个数，不吭声
+        for path in paths:
+            stats["scanned"] += 1
+            job_id = path.name[:-len(_VOICE_JOB_SUFFIX)]
+            if job_id in self._voice_pending_jobs or job_id in self._voice_recovered:
+                continue          # 已经在盯 / 已经处理过 -> 不重复
+            try:
+                job = _json.loads(path.read_text(encoding="utf-8"))
+            except Exception:  # noqa: BLE001
+                stats["skipped"] += 1
+                continue
+            if not isinstance(job, dict):
+                stats["skipped"] += 1
+                continue
+            job.setdefault("id", job_id)
+            state = str(job.get("state") or "")
+            ts = (_job_time_value(job.get("created"))
+                  or _job_time_value(job.get("updated")))
+            if not ts:
+                try:
+                    ts = path.stat().st_mtime
+                except OSError:
+                    ts = now
+            if state != "pending":
+                # done / failed：上一次会话里已经播过了，重播就是刷屏
+                if state == "done":
+                    stats["done"] += 1
+                elif state == "failed":
+                    stats["failed"] += 1
+                else:
+                    stats["skipped"] += 1      # 认不出的状态不猜，静默跳过
+                self._voice_recovered.add(job_id)
+                continue
+            if (now - ts) > window_s:
+                # 早就没人管的老 pending：静默放过（一个任务一条消息都不发）
+                stats["expired"] += 1
+                stale += 1
+                self._voice_recovered.add(job_id)
+                continue
+            live.append((job_id, job, ts))
+        # 窗口内的继续盯，但最多盯回 _VOICE_RECOVER_MAX_LIVE 个
+        limit = max(0, int(type(self)._VOICE_RECOVER_MAX_LIVE or 0))
+        kept = live[:limit]
+        for job_id, job, ts in kept:
+            self._voice_pending_jobs[job_id] = {
+                "job_id": job_id,
+                "tool": str(job.get("tool") or "mcp_voice_sing"),
+                "args": "{}",
+                "result": "",
+                "since": min(ts, now),
+                "stage": str(job.get("stage") or ""),
+                "shown_stage": "",
+                "deadline": _voice_job_deadline(job),
+                "recovered": True,
+            }
+            self._voice_recovered.add(job_id)
+            stats["pending"] += 1
+        # 没盯回来的（超窗的 + 超出上限的）：最多压成一句汇总
+        quiet = stale + max(0, len(live) - len(kept))
+        if quiet and self._voice_recover_summary(quiet):
+            stats["summary"] = 1
+            stats["announced"] += 1
+        if self._voice_pending_jobs and not self._voice_job_timer.isActive():
+            self._voice_job_timer.start()
+        if stats["scanned"]:
+            log.info("启动扫描合成任务：%s", stats)
+        return stats
 
     def _voice_job_arrived(self, job: dict) -> None:
-        """合成好了 → 往聊天里补一条带语音条的消息（自动出现，不用主人点）。"""
+        """合成好了 → 往聊天里补一条带语音条的消息（自动出现，不用主人点）。
+
+        只有**这一轮真的在盯**的任务才走到这里（重启恢复不重播历史结果）。
+        """
         path = str(job.get("path") or "")
         dur = float(job.get("duration") or 0.0)
         size = int(job.get("size") or 0)
@@ -3737,7 +4477,8 @@ class ChatWindow(QWidget):
         # 结果文本按生产端的约定写（界面靠它解析路径 / 时长 / 体积）
         text = ("语音合成好了（%.1f 秒，%.1f KB）。音频在 %s。"
                 % (dur, size / 1024.0, path))
-        msg = Message(role="assistant", content=str(job.get("note") or ""),
+        body = str(job.get("note") or "")
+        msg = Message(role="assistant", content=body,
                       tools=[(tool, args, text, "ok")])
         self._voice_arrived.append(msg)
         self._insert_message_before_anchor(msg)
@@ -3768,6 +4509,8 @@ class ChatWindow(QWidget):
     def _voice_job_failed(self, job: dict) -> None:
         """合成失败 → 如实说出来（不装没发生，也不给一个坏掉的语音条）。"""
         err = str(job.get("error") or "不知道是哪一步失败了")
+        # 记一笔：这一轮之后模型若在回复里说「搞定了」，由 _honesty_guard_voice_claim 纠正。
+        self._last_voice_failure = (str(job.get("id") or ""), err, time.time())
         msg = Message(role="system", content="合成失败：%s" % err)
         self._voice_arrived.append(msg)
         self._insert_message_before_anchor(msg)
@@ -3887,6 +4630,9 @@ class ChatWindow(QWidget):
         界面拿它渲染成败标记，不再从结果文本猜成败（文本没前缀的失败曾被显示成「完成」）。
         老后端不带 status → 空串 → 渲染端回退到文本判定。
         """
+        # 有工具动过 = 这一轮**有进展**（standard 后端第一件事常常是调工具，
+        # 文字几十秒后才来）→ 首字预算换成整轮预算，别把正常轮次判死。
+        self._note_turn_progress()
         # 语音工具是「两段式」的：结果里带任务号 → 登记成「在跑的合成」，
         # 合成好了 / 失败了再自己发进聊天（主人什么都不用做）。
         # 这一步**不能**被「没有当前气泡」挡住 —— 语音条是界面自己的事。
@@ -4090,6 +4836,12 @@ class ChatWindow(QWidget):
         # v31: AgentLoop 把 LLM API 返回的 usage 字典当作 meta 事件透传过来
         # (event="usage", 含 prompt_tokens / completion_tokens / total_tokens / got_real)
         # 累加到 self._accum_tokens, 状态栏用真实值显示 (替代旧 "字符/4" 估算)
+        # 思考 / plan / usage 这类事件也是**进展**（模型在动，没有卡死）。
+        # getattr：这条分支有测试拿「半截对象」直接借用来测（见
+        # tests/test_field_report_2026_10_04.py），那种对象上没有这个方法。
+        _note_progress = getattr(self, "_note_turn_progress", None)
+        if _note_progress is not None:
+            _note_progress()
         if isinstance(payload, dict) and payload.get("event") == "usage":
             try:
                 p = int(payload.get("prompt_tokens") or 0)
@@ -4223,6 +4975,9 @@ class ChatWindow(QWidget):
             pass
 
     def _on_chunk(self, tok: str) -> None:
+        if tok:
+            # 第一个字到了 = 有进展，首字预算换成整轮预算
+            self._note_turn_progress()
         if self._current_bot_msg is None:
             return
         from app.brain.llm_client import sanitize_text
@@ -4757,11 +5512,84 @@ class ChatWindow(QWidget):
             return
         try:
             self._do_finalize_reply(parsed)
-        except Exception:  # noqa: BLE001
+        except Exception as e:  # noqa: BLE001
             log.exception("回复收尾失败")
+            # 收尾半路炸了：run 也必须有个终态，不能留一条永远「进行中」
+            self._end_trace_run("failed", "收尾的时候出错了：%s" % e)
+
+    def _finalize_trace_turn(self, parsed) -> None:
+        """一轮正常结束时的 trace 收尾（含「还有合成在跑 → 先挂着」）。"""
+        rid = getattr(self, "_trace_run_id", None)
+        if rid is None or self.trace is None:
+            return
+        try:
+            msg = getattr(self, "_current_bot_msg", None)
+            self.trace.record(rid, "finish", {
+                "emotion": getattr(getattr(parsed, "emotion", None), "value", "") or "",
+                "tool_count": len(getattr(msg, "tools", None) or []),
+            })
+        except Exception as e:  # noqa: BLE001
+            log.warning("trace finish 事件写失败 rid=%s：%s", rid, e)
+        text = str(getattr(parsed, "text", "") or "")
+        if getattr(self, "_user_stopped", False):
+            # 主人自己叫停的，就别记成「成功」
+            self._end_trace_run("cancelled", text)
+            return
+        pending = self._trace_pending_voice()
+        if not pending:
+            self._end_trace_run("success", text)
+            return
+        # 这一轮**还有后台合成在跑**（mcp_voice_sing / speak 是两段式：先回一句
+        # 「我去唱」，音频在后台慢慢合）→ 状态先记「进行中」，把 rid 登记到
+        # _deferred_run_jobs 交给合成结果去收尾。**不留在 _trace_run_id 上**：
+        # 下一轮一开就把它改写，那条 run 就永远收不掉了。
+        try:
+            self.trace.end_run(rid, text, status="running")
+            log.debug("trace 延迟收尾 rid=%s 等合成 job=%s", rid, sorted(pending))
+        except Exception as e:  # noqa: BLE001
+            log.warning("trace 延迟收尾失败 rid=%s：%s", rid, e)
+        deferred = getattr(self, "_deferred_run_jobs", None)
+        if not isinstance(deferred, dict):
+            deferred = self._deferred_run_jobs = {}
+        deferred[rid] = set(pending)
+        if getattr(self, "_trace_run_id", None) == rid:
+            self._trace_run_id = None
+
+    #: 回复里出现这些词 = 声称「已经做好了」
+    _SUCCESS_CLAIM_RE = re.compile(
+        r"(搞定|弄好了?|做好了?|唱好了?|唱完了?|已经(?:帮|给|唱|弄|做)?好|已完成|全弄好了)")
+    #: 出现这些词说明本来就是如实说法（「还没好」「失败」「卡在」…），不要动它
+    _HONEST_HINT_RE = re.compile(
+        r"(没|未|还没|失败|卡在|稍等|等一下|不会|别|出错|中断)")
+
+    def _honesty_guard_voice_claim(self, parsed) -> None:
+        """语音任务刚失败过 → 回复里不许说「搞定了」。
+
+        实测踩到的：某一单在「人声分离」失败后，主人问「还需要多久」，
+        模型回了「好的，已经帮主人搞定啦~」——主人看到的是一句假话。
+        工具描述里早就写了不许这么说，但模型不一定听，所以在这里兜一道。
+        """
+        last = getattr(self, "_last_voice_failure", None)
+        if not last:
+            return
+        _jid, err, ts = last
+        turn_start = float(getattr(self, "_turn_started_at", 0.0) or 0.0)
+        if ts < turn_start:          # 失败发生在本轮开始之前，与本轮回复无关
+            return
+        text = str(getattr(parsed, "text", "") or "")
+        if not text or self._HONEST_HINT_RE.search(text) or not self._SUCCESS_CLAIM_RE.search(text):
+            return
+        honest = "这次没唱成：%s" % err
+        log.warning("回复声称做好了，但语音任务刚失败过 → 改成如实说法：%s", err[:80])
+        parsed.text = honest
+        try:
+            self._current_bot_msg.content = honest
+        except Exception:  # noqa: BLE001
+            pass
 
     def _do_finalize_reply(self, parsed) -> None:
         """_finalize_reply 的实际收尾逻辑（原来内联在 _on_done 里）。"""
+        self._honesty_guard_voice_claim(parsed)
         self.history.append(self._current_bot_msg)
         self._trim_history()
         tools_list = [list(t) for t in self._current_bot_msg.tools] if self._current_bot_msg.tools else []
@@ -4782,27 +5610,10 @@ class ChatWindow(QWidget):
 
         # Trace：先把攒着的 token 冲掉，再写 finish（flush 依赖 _trace_run_id）
         self._flush_trace_text()
-        # Trace：完成 run
-        if self.trace is not None and self._trace_run_id:
-            try:
-                self.trace.record(self._trace_run_id, "finish", {
-                    "emotion": parsed.emotion.value if parsed.emotion else "",
-                    "tool_count": len(self._current_bot_msg.tools),
-                })
-                # 这一轮**还有后台合成在跑**（mcp_voice_sing / speak 是两段式：
-                # 先回一句「我去唱」，音频在后台慢慢合）→ 状态应该是「进行中」，
-                # 不是「成功」—— 主人看控制台才不会以为歌已经唱完了。
-                # 等语音到货（_voice_job_arrived）再改成成功/失败。
-                pending_voice = bool(getattr(self, "_voice_pending_jobs", None))
-                self.trace.end_run(self._trace_run_id, parsed.text,
-                                  status=("running" if pending_voice else "success"))
-            except Exception:  # noqa: BLE001
-                pass
-            if not getattr(self, "_voice_pending_jobs", None):
-                self._trace_run_id = None
-        self._generating = False
-        self.send_btn.setEnabled(True)
-        self.stop_btn.setVisible(False)
+        # Trace：完成 run（成功 / 取消 / 还有合成在跑 → 统一走 _finalize_trace_turn）
+        self._finalize_trace_turn(parsed)
+        # 「生成中」这套状态的复位只走 _release_turn_state（顺手撤掉整轮预算闸）
+        self._release_turn_state()
         # 通知桌宠：思考结束 + 流式结束（桌宠气泡停止）
         self.thinking_stopped.emit()
         self.streaming_done.emit()
@@ -4815,6 +5626,19 @@ class ChatWindow(QWidget):
         self._streaming_anchor_pos = None
 
     def _on_done(self, full: str) -> None:
+        """本轮正常结束（worker 的 done 信号）。
+
+        外面这层只管**异常兜底**：真正的收尾很长（写库 / 逐句投递 / TTS），
+        任何一步抛异常都不能让 _generating 永久 True —— 那样主人再也发不出下一句。
+        """
+        self._turn_ended = True     # 已经进收尾了，线程退出兜底闸不用再插手
+        try:
+            self._handle_done(full)
+        except Exception as e:  # noqa: BLE001
+            log.exception("回复收尾失败（_on_done）")
+            self._finish_turn_failed("收尾的时候出错了：%s" % e)
+
+    def _handle_done(self, full: str) -> None:
         # LangChain 标准后端：释放 SqliteSaver 连接
         if self.backend == "standard" and getattr(self, "_lc_agent", None) is not None:
             try:
@@ -4876,11 +5700,41 @@ class ChatWindow(QWidget):
         self._wait_all_sentence_workers(timeout_s=120.0)
 
     def _on_failed(self, err: str) -> None:
+        """本轮失败（worker 的 failed 信号）—— 统一走 _finish_turn_failed。"""
+        self._turn_ended = True
+        self._finish_turn_failed(err)
+
+    def _finish_turn_failed(self, err: str, prefix: str = "[错误] ") -> None:
+        """本轮失败（含**整轮预算超时**）的唯一收尾路径。
+
+        prefix 空串 = 这不是「错误」，是「等太久主动收手」（预算闸走这条）——
+        对着主人说的话不该顶一个红色 [错误]，那是运维话术。
+        `_generating` 的复位放在 finally：上面哪一步抛异常都不能让它永久 True。
+        """
+        try:
+            self._failed_body(err, prefix)
+        except Exception:  # noqa: BLE001
+            log.exception("失败收尾本身出错（照常复位生成状态）")
+        finally:
+            # 失败 / 超时 / 收尾自己炸了 —— 这一轮的 run 一律在这里兜底收掉
+            self._end_trace_run("failed", prefix + str(err))
+            self._release_turn_state()
+
+    def _failed_body(self, err: str, prefix: str) -> None:
         # 作废可能还挂着的延后收尾（_on_done 已经排上、但还没等到 prepare 回来），
         # 避免失败分支和延后收尾各渲染一次
         self._finalize_pending = False
         self._finalize_parsed = None
         self._finalize_watchdog.stop()
+        if getattr(self, "_reply_pacing_on", False):
+            # 这一轮已经结束了：逐句投递的节拍器停下、队列清空 —— 否则它
+            # 还会隔几秒往气泡里塞老句子，把「这轮太久了我先停下」冲掉。
+            self._reply_stopped = True
+            self._reply_queue = []
+            try:
+                self._reply_pacer.stop()
+            except Exception:  # noqa: BLE001
+                pass
         # LangChain 标准后端：释放 SqliteSaver 连接
         if self.backend == "standard" and getattr(self, "_lc_agent", None) is not None:
             try:
@@ -4888,15 +5742,24 @@ class ChatWindow(QWidget):
             except Exception:  # noqa: BLE001
                 log.exception("close lc agent on fail")
             self._lc_agent = None
+        if self._current_bot_msg is None:
+            # 没有占位气泡（plan 模式 / 这一轮已经收完尾了）→ 只补一句话，
+            # 不去碰空气泡（原来这里会 AttributeError，然后再也没人复位状态）
+            self._render_message(Message(role="assistant",
+                                         content=(prefix + err),
+                                         emotion=Emotion.SAD))
+            self.thinking_stopped.emit()
+            self.streaming_done.emit()
+            return
         if getattr(self, "_reply_pacing_on", False):
             # 逐句投递中：已经显示的句子**留着**，错误接在后面（别把话抹掉）。
             # 权威来源是 _reply_sent + _reply_tail（气泡里显示的就是它）。
             shown = "".join(str(s) for s in (getattr(self, "_reply_sent", None) or []))
             shown += str(getattr(self, "_reply_tail", "") or "")
-            self._current_bot_msg.content = (("%s\n[错误] %s" % (shown, err)) if shown
-                                            else ("[错误] %s" % err))
+            self._current_bot_msg.content = (("%s\n%s%s" % (shown, prefix, err)) if shown
+                                            else ("%s%s" % (prefix, err)))
         else:
-            self._current_bot_msg.content = f"[错误] {err}"
+            self._current_bot_msg.content = "%s%s" % (prefix, err)
         self._current_bot_msg.emotion = Emotion.SAD
         # 即使失败也尝试把 multimodal 产物补回来
         self._reinject_multimodal_from_tools(self._current_bot_msg)
@@ -4908,13 +5771,10 @@ class ChatWindow(QWidget):
             try:
                 self.trace.record(self._trace_run_id, "error", {"message": err})
                 self.trace.end_run(self._trace_run_id,
-                                   f"[错误] {err}", status="failed")
+                                   prefix + err, status="failed")
             except Exception:  # noqa: BLE001
                 pass
             self._trace_run_id = None
-        self._generating = False
-        self.send_btn.setEnabled(True)
-        self.stop_btn.setVisible(False)
         self.thinking_stopped.emit()
         self.reply_ready.emit(self._current_bot_msg.content, Emotion.SAD, False)
         self.streaming_done.emit()
@@ -5077,13 +5937,19 @@ class ChatWindow(QWidget):
             en_name, cn_name, target = _tool_display(name, args)
             # 成败用**信封状态**（有的话），不再从结果文本猜（Stage 3.5）
             status = _tool_status(result, tool_status)
+            # 语音是两段式的：合成任务还在跑的那一步**不是完成**，是「进行中」。
+            # 原来这里打 [完成]，主人以为歌已经唱好了（任务 json 的 stage 在跑
+            # 的时候顺手带上，界面就不是一个不动的字）。
+            pending_stage = self._voice_job_pending_stage(name, result)
             states.append(status)
             # 状态类名（.ok / .failed / .cancelled / .rejected）→ 颜色走 CSS，
             # 两套主题同步；原来失败行和成功行长得一模一样（CSS 里的
             # .tool-row.failed 一直没被渲染端用上）。
             state = _tool_step_class(status)
             num = _CIRCLED_NUMS[i] if i < len(_CIRCLED_NUMS) else str(i + 1)
-            if status == "cancel":
+            if pending_stage:
+                mark = '<span class="tool-mark tool-ok">[进行中]</span>'
+            elif status == "cancel":
                 mark = '<span class="tool-mark tool-cancelled">⊘ 取消</span>'
             elif status == "fail":
                 mark = '<span class="tool-mark tool-failed">[失败]</span>'
@@ -5099,7 +5965,7 @@ class ChatWindow(QWidget):
             # 工具名后面的中文说明**不要**（owner：「查看本机音色/唱几句这种不要」）——
             # 只留阶段（读取中 / 写入中 / 合成中…），说明信息去工具手册里查。
             cn_html = ""
-            phase = tool_phase(name)
+            phase = pending_stage or tool_phase(name)
             rows.append(
                 f'<div class="tool-row {state}">'
                 f'<span class="tool-num">{num}</span>'
@@ -5125,12 +5991,18 @@ class ChatWindow(QWidget):
             # 不出现"点击展开"字样,只靠箭头指示
             first_name, first_args, first_result, first_status = _unpack_tool(tools[0])
             first_en, _first_cn, first_target = _tool_display(first_name, first_args)
+            # 折叠态是主人**默认**看到的样子 —— 合成还在跑的那一步，
+            # 这里也必须写「进行中·阶段」，不能打一个对勾假装完成了。
+            first_pending = self._voice_job_pending_stage(first_name, first_result)
+            first_mark = ('<span class="tool-mark tool-ok">[%s]</span>'
+                          % _html_escape(first_pending)) if first_pending \
+                else _unpack_status_mark(first_result, first_status)
             preview = (
                 '<div class="tools-preview">'
                 '▸ ' + _html_escape(first_en) +
                 # 中文说明同样不要（owner）；折叠态只留工具名 + 目标 + 状态
                 (' · ' + _html_escape(first_target[:40]) if first_target else '') +
-                '  ' + (_unpack_status_mark(first_result, first_status)) +
+                '  ' + first_mark +
                 self._tools_tail_summary(states) +
                 '</div>'
             )

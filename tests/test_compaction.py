@@ -394,6 +394,24 @@ def test_a5_system_prompt_is_byte_identical_after_compaction(qapp, monkeypatch):
     """A5：压缩只发生在历史里 —— system 串逐字节不变（前缀缓存不能被打掉）。"""
     import app.ui.chat_window as cw_mod
 
+    # 这个用例要钉的是「压缩不动 system 串」，不是「记忆检索/时钟稳定」：
+    # 真机上 system 串末尾会拼实时记忆块（sidecar 检索结果随时间变），
+    # 且 prompt_layer 里带了**秒级**时间戳 —— 两次捕获只要跨一秒/换一次检索就假红。
+    # 把这两处噪音钉死，断言才真的在测压缩。
+    import app.brain.prompt_layer as _pl
+
+    class _FrozenDT:
+        @staticmethod
+        def now(*_a, **_k):
+            import datetime as _dt
+            return _dt.datetime(2026, 11, 3, 9, 0, 0)
+
+    class _DTShim:
+        datetime = _FrozenDT
+
+    monkeypatch.setattr(_pl, "datetime", _DTShim, raising=False)
+    monkeypatch.setattr(_pl, "_memory_block_provider", None)
+
     cw = _make_window()
     cw._compaction_summariser = lambda messages: "一段摘要。"
 

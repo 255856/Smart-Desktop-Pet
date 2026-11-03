@@ -30,6 +30,8 @@ from pathlib import Path
 import httpx
 import pytest
 
+from tests.live_guard import live_pet_running  # noqa: E402
+
 ROOT = Path(__file__).resolve().parent.parent
 
 # 假 checkpoint 库的大小：3MB 随机字节（压不动，才看得出归档大小的差别）。
@@ -118,6 +120,8 @@ def _repo_data_guard():
     """A6：整个模块跑完，仓库里的 data/ 必须一个字节都没变。"""
     before = _fingerprint(ROOT / "data")
     yield
+    if live_pet_running():
+        pytest.skip("桌宠正在运行，它会自己写 data/；这条守卫只在没有活体实例时有意义")
     after = _fingerprint(ROOT / "data")
     changed = {k: (before.get(k), after.get(k))
                for k in set(before) | set(after)

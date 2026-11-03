@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import json
 import logging
+import os
 import sqlite3
 import threading
 import time
@@ -13,6 +14,77 @@ from pathlib import Path
 from typing import Optional
 
 log = logging.getLogger(__name__)
+
+#: 一条 run「收尾后还挂着 running」最多再认多久。
+#: 正常延迟收尾（后台合成）是分钟级；超过这个数说明收尾那条路没了。
+RUN_STALE_CAP_S = 3600.0
+#: 孤儿回收时写进 meta.finalize_reason / final_answer 的原因文案。
+ORPHAN_REASON = "上一轮进程已退出"
+
+
+def _pid_alive(pid) -> bool:
+    """这个 pid 的进程还活着吗（只用标准库）。
+
+    Windows 上**绝对不能**用 os.kill(pid, 0) 探活：那会把 sig=0 变成
+    TerminateProcess，直接把主人的桌宠杀了。所以走 OpenProcess +
+    GetExitCodeProcess；拿不到句柄就是进程没了。
+    """
+    try:
+        pid = int(pid)
+    except (TypeError, ValueError):
+        return False
+    if pid <= 0:
+        return False
+    if os.name == "nt":
+        try:
+            import ctypes
+            from ctypes import wintypes
+
+            k32 = ctypes.WinDLL("kernel32", use_last_error=True)
+            handle = k32.OpenProcess(0x1000 | 0x00100000, False, pid)  # QUERY_LIMITED|SYNCHRONIZE
+            if not handle:
+                return False
+            try:
+                code = wintypes.DWORD()
+                if not k32.GetExitCodeProcess(handle, ctypes.byref(code)):
+                    return False
+                return code.value == 259          # STILL_ACTIVE
+            finally:
+                k32.CloseHandle(handle)
+        except Exception:  # noqa: BLE001 - 探不到就当它死了（保守方向是「不误杀」）
+            return False
+    try:
+        os.kill(pid, 0)
+    except ProcessLookupError:
+        return False
+    except PermissionError:
+        return True
+    except Exception:  # noqa: BLE001
+        return False
+    return True
+
+
+def run_is_live(run: dict, now: Optional[float] = None) -> bool:
+    """这条 run 现在还算「在跑」吗（Dashboard 靠它决定要不要说「进行中」）。
+
+    · status 不是 running：本来就结束了 → True（跟存活无关）；
+    · running 且收尾时间已经超过 RUN_STALE_CAP_S：延迟收尾那条路断了 → False；
+    · running 且属主 pid 已经没了 / 老库根本没记 pid：孤儿 → False。
+    """
+    if str(run.get("status") or "") != "running":
+        return True
+    now = time.time() if now is None else now
+    fin = run.get("finished_at")
+    try:
+        if fin and (now - float(fin)) > RUN_STALE_CAP_S:
+            return False
+    except (TypeError, ValueError):
+        pass
+    pid = run.get("pid")
+    if not pid:
+        # 老版本没记 pid：写它的那个进程一定不在了（桌宠是单实例）
+        return False
+    return _pid_alive(pid)
 
 
 @dataclass
@@ -68,6 +140,10 @@ class TraceRecorder:
         # 当前 run 上下文（嵌套：trace() 上下文管理器）
         self._current_run: Optional[str] = None
         self._seq_counter: dict[str, int] = {}
+        # 本 recorder 自己的启动时刻 + 还没收尾的 run：
+        # 孤儿回收靠这两个东西分清「上一轮进程留下的」和「我正在跑的」
+        self._started_at: float = time.time()
+        self._open_runs: set[str] = set()
 
     def _apply_pragmas(self) -> None:
         """WAL + synchronous=NORMAL。
@@ -146,6 +222,28 @@ class TraceRecorder:
                 -- stats() 要按 kind 过滤 tool 事件；没有索引就是全表扫描
                 CREATE INDEX IF NOT EXISTS idx_events_kind ON events(kind);
             """)
+            self._migrate_columns(c)
+
+    @staticmethod
+    def _migrate_columns(c) -> None:
+        """老库补列：pid / heartbeat_at（runs 表里已经有主人的历史数据，只能 ALTER）。
+
+        没有 pid 的老行不补默认值 —— 留 NULL，回收时按「上一个进程留下的」处理，
+        这正是我们要的语义。
+        """
+        try:
+            cols = {row[1] for row in c.execute("PRAGMA table_info(runs)").fetchall()}
+        except sqlite3.Error as e:  # pragma: no cover - 表刚建好不会走到
+            log.debug("trace: 读 runs 表结构失败: %s", e)
+            return
+        for name, ddl in (("pid", "ALTER TABLE runs ADD COLUMN pid INTEGER"),
+                          ("heartbeat_at", "ALTER TABLE runs ADD COLUMN heartbeat_at REAL")):
+            if name in cols:
+                continue
+            try:
+                c.execute(ddl)
+            except sqlite3.Error as e:  # pragma: no cover - 并发跑两次迁移时可能撞车
+                log.debug("trace: 补列 %s 失败: %s", name, e)
 
     def begin_run(self, goal: str, mode: str = "react",
                   meta: Optional[dict] = None) -> str:
@@ -153,30 +251,97 @@ class TraceRecorder:
         rec = RunRecord(id=rid, goal=goal, mode=mode, meta=meta or {})
         with self._lock, self._conn() as c:
             c.execute(
-                "INSERT INTO runs (id, goal, mode, started_at, status, meta_json) "
-                "VALUES (?, ?, ?, ?, ?, ?)",
+                "INSERT INTO runs (id, goal, mode, started_at, status, meta_json, "
+                "pid, heartbeat_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
                 (rid, goal, mode, rec.started_at, "running",
-                 json.dumps(rec.meta, ensure_ascii=False)),
+                 json.dumps(rec.meta, ensure_ascii=False),
+                 os.getpid(), rec.started_at),
             )
         self._current_run = rid
         self._seq_counter[rid] = 0
+        # 记进「未收尾」集合：进程被杀之前它就是活的证据（回收时不会碰它）
+        self._open_runs.add(rid)
         log.debug("trace begin_run: %s goal=%r", rid, goal[:60])
         return rid
 
     def end_run(self, rid: str, final_answer: str = "",
                 status: str = "success") -> None:
+        now = time.time()
         with self._lock, self._conn() as c:
-            c.execute(
+            cur = c.execute(
                 "UPDATE runs SET finished_at=?, final_answer=?, status=?, "
-                "total_steps=?, tool_calls=? WHERE id=?",
-                (time.time(), final_answer, status,
+                "total_steps=?, tool_calls=?, heartbeat_at=? WHERE id=?",
+                (now, final_answer, status,
                  self._seq_counter.get(rid, 0),
                  self._tool_calls.get(rid, 0),
-                 rid),
+                 now, rid),
             )
+            changed = cur.rowcount
+        self._open_runs.discard(rid)
         if rid == self._current_run:
             self._current_run = None
-        log.debug("trace end_run: %s status=%s", rid, status)
+        # 收尾必须留痕：rid + 最终 status（这条日志是「为什么它还是 running」的第一手证据）
+        log.debug("trace end_run: %s status=%s 落库行数=%s", rid, status, changed)
+        if not changed:
+            log.warning("trace end_run: %s 在 runs 表里没有对应行（status=%s 没落库）",
+                        rid, status)
+
+    def heartbeat(self, rid: str) -> None:
+        """给一条还在跑的 run 续心跳（长任务 / 延迟收尾时证明「我还活着」）。"""
+        if not rid:
+            return
+        try:
+            with self._lock, self._conn() as c:
+                c.execute(
+                    "UPDATE runs SET heartbeat_at=? WHERE id=? AND status='running'",
+                    (time.time(), rid))
+        except sqlite3.Error as e:  # pragma: no cover - 心跳失败不该影响聊天
+            log.debug("trace heartbeat 失败: %s (%s)", rid, e)
+
+    def reclaim_orphan_runs(self, reason: str = ORPHAN_REASON) -> int:
+        """把上一个进程留下的 running 行判死（被杀 / 崩溃 / 直接关电）。
+
+        三条都过才动手，宁可放过也不误杀正在跑的那一条：
+          1. 不是本 recorder 还没收尾的 run（self._open_runs）；
+          2. 行上的 pid 不是活着的进程（活进程可能还在跑它）；
+          3. 没有 pid 的老行：只判它比本进程启动得更早 —— 本进程启动之后才写
+             进来的 running 只能是别的活进程写的，不动。
+        """
+        now = time.time()
+        reclaimed = 0
+        with self._lock, self._conn() as c:
+            rows = c.execute(
+                "SELECT id, pid, started_at, meta_json FROM runs "
+                "WHERE status='running'").fetchall()
+            for row in rows:
+                rid = row["id"]
+                if rid in self._open_runs:
+                    continue                       # 本进程正在跑的这一条
+                pid = row["pid"]
+                if pid:
+                    if _pid_alive(pid):
+                        continue                   # 属主进程还活着
+                elif float(row["started_at"] or 0.0) >= self._started_at:
+                    continue                       # 比我起得晚，肯定是别的活进程
+                try:
+                    meta = json.loads(row["meta_json"] or "{}")
+                    if not isinstance(meta, dict):
+                        meta = {}
+                except Exception:  # noqa: BLE001 - 坏 meta 不能挡住回收
+                    meta = {}
+                meta["finalize_reason"] = reason
+                meta["reclaimed_at"] = now
+                c.execute(
+                    "UPDATE runs SET status='failed', finished_at=?, "
+                    "final_answer=CASE WHEN COALESCE(final_answer,'')='' "
+                    "THEN ? ELSE final_answer END, meta_json=? "
+                    "WHERE id=? AND status='running'",
+                    (now, reason, json.dumps(meta, ensure_ascii=False), rid))
+                reclaimed += 1
+        if reclaimed:
+            log.info("trace: 回收 %d 条上一轮进程留下的 running run（%s）",
+                     reclaimed, reason)
+        return reclaimed
 
     def record(self, rid: Optional[str], kind: str,
                payload: dict) -> None:
@@ -221,10 +386,14 @@ class TraceRecorder:
                         "ts": e["ts"],
                     })
             out: list[dict] = []
+            now = time.time()
             for r in rows:
                 run = _row_to_run(r)
                 # list_runs 也带 events，让 UI 一次渲染完整
                 run["events"] = events_by_run.get(run["id"], [])
+                # alive：这条 run 现在还算不算「在跑」——Dashboard 靠它
+                # 决定该不该继续说「进行中」（孤儿一律不许）
+                run["alive"] = run_is_live(run, now)
                 out.append(run)
             return out
 
@@ -235,6 +404,7 @@ class TraceRecorder:
             if not row:
                 return None
             run = _row_to_run(row)
+            run["alive"] = run_is_live(run)
             events = c.execute(
                 "SELECT * FROM events WHERE run_id=? ORDER BY seq",
                 (rid,)).fetchall()
@@ -367,4 +537,8 @@ def _row_to_run(r: sqlite3.Row) -> dict:
         "tool_calls": r["tool_calls"] or 0,
         "status": r["status"],
         "meta": json.loads(r["meta_json"] or "{}"),
+        # pid / heartbeat_at 是老库没有的列（_migrate_columns 补的），
+        # 用 keys() 兜一下，别为了可观测性把一个老库读崩
+        "pid": r["pid"] if "pid" in r.keys() else None,
+        "heartbeat_at": r["heartbeat_at"] if "heartbeat_at" in r.keys() else None,
     }

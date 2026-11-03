@@ -2,8 +2,8 @@
 from __future__ import annotations
 
 import logging
+import os
 import re
-import sys
 import time
 from dataclasses import dataclass
 from pathlib import Path
@@ -14,8 +14,7 @@ from app.core.qt_compat import (
     QDragMoveEvent, QDropEvent, QEvent, QHBoxLayout, QLabel, QMenu,
     QMouseEvent, QPainter, QPainterPath, QPixmap, QPoint, QProgressBar,
     QRegion, QSize, Qt, QTimer, QWidget, QVBoxLayout, Signal, QLineEdit,
-    QGraphicsDropShadowEffect, QTransform, QFrame,
-    event_global_pos, event_local_pos,
+    QGraphicsDropShadowEffect, QTransform, event_global_pos, event_local_pos,
 )
 from app.animation.animations import Animation, Frame
 from app.core.pet_control import (
@@ -209,6 +208,14 @@ class PetWindow(QWidget):
         # 右键菜单和文件拖拽。这里递归覆盖 view 及其所有后代；eventFilter 里还会
         # 通过 ChildAdded 为页面加载后动态创建的子控件补装。
         self._install_display_input_filters(self._sprite_label)
+        # Live2D 的 QWebEngineView 是**事件循环首帧**才建的：构造期这次递归安装覆盖不到它，
+        # 而拖拽/右键全靠装在上面的 eventFilter —— 不补装就会「拖不动、右键没反应」。
+        _hook = getattr(self.renderer, "set_webengine_hook", None)
+        if callable(_hook):
+            try:
+                _hook(self._install_display_input_filters)
+            except Exception:  # noqa: BLE001
+                log.exception("注册 Live2D WebEngine 就绪回调失败（拖拽可能失效）")
         # sprite 模式保存旧引用以便像素路径不破
         if hasattr(self, 'atlas'):
             clear_pixmap_cache()
@@ -831,14 +838,32 @@ class PetWindow(QWidget):
                 child.setAcceptDrops(True)
 
     def _is_display_widget(self, obj) -> bool:
-        """obj 是否是显示控件（view/label）或其内部后代（Chromium delegate）。"""
+        """obj 是否是显示控件（view/label）或其内部后代（Chromium delegate）。
+
+        窗口关闭过程中，事件过滤器还挂在 Qt 控件上、而底层 C++ 对象可能已经被销毁——
+        这时 isAncestorOf() 会抛 RuntimeError。PyQt5 在虚拟函数里遇到未捕获异常会直接
+        abort 整个进程（crash.log 里那句「wrapped C/C++ object ... has been deleted」之后
+        进程就没了），所以这里必须把「对象已经死了」当成「不是显示控件」处理。
+        """
         display = getattr(self, "_sprite_label", None)
         if display is None or not isinstance(obj, QWidget):
             return False
-        return obj is display or display.isAncestorOf(obj)
+        try:
+            return obj is display or display.isAncestorOf(obj)
+        except RuntimeError:  # C++ 对象已销毁（关闭/重渲染中）
+            return False
 
     def eventFilter(self, obj, evt):
-        """把显示控件（含 QWebEngineView 内部 delegate）的鼠标/拖拽事件转发给 PetWindow。"""
+        """把显示控件（含 QWebEngineView 内部 delegate）的鼠标/拖拽事件转发给 PetWindow。
+
+        兜一层 RuntimeError：窗口正在销毁时控件可能已经没了，异常冒进 Qt 会让进程直接 abort。
+        """
+        try:
+            return self._filter_display_event(obj, evt)
+        except RuntimeError:
+            return False
+
+    def _filter_display_event(self, obj, evt):
         if not self._is_display_widget(obj):
             return super().eventFilter(obj, evt)
 
@@ -863,6 +888,20 @@ class PetWindow(QWidget):
             return False
 
         if isinstance(evt, QMouseEvent):
+            # 排障用（默认关闭）：PET_DEBUG_INPUT=1 时才把鼠标事件记进日志，
+            # 用来判断拖动/右键是「事件没到达」还是「到达了但处理出错」。
+            try:
+                _now = time.time()
+                if os.environ.get("PET_DEBUG_INPUT") == "1" and \
+                        _now - getattr(self, "_dbg_input_ts", 0.0) > 20.0:
+                    self._dbg_input_ts = _now
+                    log.info("[诊断] 鼠标事件到达 PetWindow：type=%s obj=%s pos=%s button=%s "
+                             "window=%s display=%s",
+                             evt.type(), type(obj).__name__, evt.pos(), evt.button(),
+                             (self.width(), self.height()),
+                             (self._sprite_label.width(), self._sprite_label.height()))
+            except Exception:  # noqa: BLE001
+                pass
             # 注意：必须同时带上全局坐标（否则右键菜单会永远弹在屏幕同一个固定位置）
             local_pt = QPoint(evt.pos())
             global_pt = obj.mapToGlobal(local_pt)
@@ -997,7 +1036,6 @@ class PetWindow(QWidget):
         from app.ui.file_dialog import (
             show_file_dialog, send_to_recycle_bin, convert_file,
         )
-        from app.core.qt_compat import QMessageBox
 
         try:
             action, convert_suffix = show_file_dialog(path, None)

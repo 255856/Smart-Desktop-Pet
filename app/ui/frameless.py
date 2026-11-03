@@ -215,8 +215,14 @@ class FramelessResizer(QObject):
 
     # ---- 事件 ----
     def eventFilter(self, obj, ev):  # noqa: C901
+        # 半成品对象（__init__ 还没跑到 self._win = win，或测试里用 __new__ 造的）
+        # 会在这里抛 AttributeError —— 而这条路径上**每一次鼠标事件**都会经过，
+        # 异常刷屏本身就会拖慢/打断输入处理，所以先判一句再干活。
+        win = getattr(self, "_win", None)
+        if win is None:
+            return False
         # child 上的 release 事件:不修改事件流,只兜底清 overrideCursor。
-        if obj is not self._win:
+        if obj is not win:
             if ev.type() == QEvent.Type.MouseButtonRelease:
                 self._clear_override_cursor()
             return False

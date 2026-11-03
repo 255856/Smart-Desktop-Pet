@@ -486,6 +486,34 @@ def _patch_voice_out(monkeypatch, tmp_path):
     return _u
 
 
+class _RecordingPlayer:
+    """假播放器：只记下「放了哪条」，**不真的放声音**（测试里不许响）。
+
+    真播放器要拿进程句柄才能停（见 chat_window._VoiceClipPlayer），所以这里
+    换成这个假的，断言点还是「哪条音频被交给播放器了」。
+    """
+
+    def __init__(self):
+        self.played = []
+        self.stops = 0
+        self.active = None
+
+    def play(self, path, duration: float = 0.0) -> bool:
+        self.played.append(str(path))
+        self.active = str(path)
+        return True
+
+    def stop(self) -> None:
+        self.stops += 1
+        self.active = None
+
+
+def _patch_voice_player(monkeypatch):
+    """把播放器换成假的（返回那个假实例），测试结束时自动还原。"""
+    monkeypatch.setattr(ChatWindow, "_VOICE_PLAYER_FACTORY", _RecordingPlayer)
+    return None
+
+
 def test_voice_bubble_is_qq_style_no_file_name(tmp_path, monkeypatch):
     """A1：语音条 = QQ 语音条：播放按钮 + 波形 + 时长，**没有文件名**。
 
@@ -531,11 +559,9 @@ def test_voice_bubble_play_click_keeps_chat_unchanged(tmp_path, monkeypatch):
     from PyQt5.QtCore import Qt
     wav = _voice_artifact(tmp_path)
     _patch_voice_out(monkeypatch, tmp_path)
-    played = []
-    from app.voice import voice as _voice
-    monkeypatch.setattr(_voice, "play_audio_file",
-                        lambda p, **kw: played.append(str(p)) or True)
+    _patch_voice_player(monkeypatch)
     cw = _cw()
+    played = []
     cw.resize(900, 600)
     cw.show()
     cw.chat_view.clear()
@@ -567,6 +593,7 @@ def test_voice_bubble_play_click_keeps_chat_unchanged(tmp_path, monkeypatch):
     QTest.mouseClick(viewport, Qt.LeftButton, Qt.NoModifier, point)
     app.processEvents()
 
+    played = list(cw._voice_player.played)
     assert played == [str(wav)], played
     after_text = cw.chat_view.toPlainText()
     assert after_text == before_text, (
@@ -597,19 +624,17 @@ def test_voice_play_click_plays_that_wav(tmp_path, monkeypatch):
     """A1：点「播放」真的放那一条 wav（不弹窗、不抢焦点、不动滚动）。"""
     wav = _voice_artifact(tmp_path)
     _patch_voice_out(monkeypatch, tmp_path)
-    played = []
-    from app.voice import voice as _voice
-    monkeypatch.setattr(_voice, "play_audio_file",
-                        lambda p, **kw: played.append(str(p)) or True)
+    _patch_voice_player(monkeypatch)
     cw = _cw()
     cw._play_voice_artifact(str(wav))
-    assert played == [str(wav)], played
+    player = cw._voice_player
+    assert player.played == [str(wav)], player.played
     # 走锚点点击（主人真的点那个链接）也是同一条路
     from PyQt5.QtCore import QUrl
     from urllib.parse import quote
-    played.clear()
+    player.played.clear()
     cw._on_chat_anchor_clicked(QUrl("voice-play:" + quote(str(wav), safe="")))
-    assert played == [str(wav)], played
+    assert player.played == [str(wav)], player.played
 
 
 def test_voice_bubble_not_shown_when_tool_failed(tmp_path, monkeypatch):
