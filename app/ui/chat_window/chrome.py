@@ -4,8 +4,7 @@ from __future__ import annotations
 from typing import TYPE_CHECKING
 
 from app.core.qt_compat import (
-    QCursor, QEvent, QObject, QPoint, Qt, QToolTip,
-    event_global_pos,
+    QCursor, QEvent, QObject, QToolTip,
 )
 from app.ui.window_drag import TitleBarDrag
 

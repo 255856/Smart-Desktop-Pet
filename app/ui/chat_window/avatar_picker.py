@@ -14,8 +14,8 @@ import logging
 from pathlib import Path
 
 from app.core.qt_compat import (
-    QFileDialog, QFrame, QHBoxLayout, QLabel, QPushButton, QScrollArea,
-    QSizePolicy, QTabWidget, QToolButton, QVBoxLayout, QWidget,
+    QFileDialog, QHBoxLayout, QLabel, QPushButton, QScrollArea,
+    QTabWidget, QToolButton, QVBoxLayout, QWidget,
     Qt, Signal,
 )
 from app.ui.chat_window.tool_unlock_dialog import FlowLayout

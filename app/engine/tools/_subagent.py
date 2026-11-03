@@ -31,7 +31,7 @@
 from __future__ import annotations
 
 import logging
-from typing import Any, Callable, Optional
+from typing import Callable, Optional
 
 from ._core import ToolRegistry
 from ._decorator import tool

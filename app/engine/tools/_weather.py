@@ -4,7 +4,6 @@ from __future__ import annotations
 import logging
 from urllib.parse import urlencode
 
-import httpx
 
 from . import _http
 from ._core import ToolRegistry, is_safe_url

@@ -109,7 +109,6 @@ def _tavily_search(query: str, n: int, api_key: str, timeout_s: float) -> list[d
     关键：raw_content（页面清理后的正文）+ max_results 上调到 10，content 截取 800 字。
     解决 Tavily 默认 content 只有导航/简介导致模型拿不到实质内容的问题。
     """
-    import httpx
     payload = {
         "api_key": api_key,
         "query": query,

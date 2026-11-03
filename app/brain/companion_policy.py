@@ -11,7 +11,6 @@ RULES_TABLE 是 33 条状态-权限规则，主入口 lookup_decision 按 priori
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import Optional
 
 from app.engine.state import PetState
 from app.engine.tools._risk import (

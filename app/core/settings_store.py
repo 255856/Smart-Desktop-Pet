@@ -1,9 +1,22 @@
-"""设置持久化：把用户设置保存到 JSON 文件。"""
-import json, logging
+"""设置持久化：把用户设置保存到 JSON 文件。
+
+原子写（临时文件 + fsync + os.replace + .bak.json 备份），
+避免中途崩溃导致文件损坏。与 SaveStore.write_sync 同一套模式。
+"""
+import json
+import logging
+import os
+import shutil
+import tempfile
+import threading
+import time
 from pathlib import Path
 from typing import Any
 
 log = logging.getLogger(__name__)
+
+#: 连续快速写窗口（秒）—— 1 秒内多次写算连续，跳过 fsync 和 .bak 备份
+_RAPID_WRITE_WINDOW_S = 1.0
 
 
 class SettingsStore:
@@ -12,32 +25,70 @@ class SettingsStore:
     def __init__(self, path: str | Path = "settings.json"):
         self.path = Path(path)
         self._data: dict[str, Any] = {}
+        self._lock = threading.Lock()
+        self._last_write_ts: float = 0.0
         self._load()
 
     def _load(self):
-        if self.path.is_file():
-            try:
-                self._data = json.loads(self.path.read_text("utf-8"))
-            except Exception as e:
-                log.warning("设置加载失败：%s", e)
+        with self._lock:
+            if self.path.is_file():
+                try:
+                    self._data = json.loads(self.path.read_text("utf-8"))
+                except Exception as e:  # noqa: BLE001
+                    log.warning("设置加载失败：%s", e)
 
     def _save(self):
+        """原子写：先写临时文件 + fsync，再 os.replace。
+
+        同时把上一份 copy 到 .bak.json 备份。
+        """
+        text = json.dumps(self._data, ensure_ascii=False, indent=2)
+
+        # 连续快速写 → 轻量路径（跳过 fsync + bak 备份）
+        rapid = bool(
+            self._last_write_ts
+            and (time.time() - self._last_write_ts) < _RAPID_WRITE_WINDOW_S
+        )
+
+        # 备份旧文件（如果存在）
+        if not rapid and self.path.is_file():
+            try:
+                shutil.copy2(self.path, self.path.with_suffix(".bak.json"))
+            except Exception as e:  # noqa: BLE001
+                log.warning("备份设置失败：%s", e)
+
+        # 临时文件 + 原子替换
+        fd, tmp = tempfile.mkstemp(
+            prefix=".settings-", suffix=".json", dir=str(self.path.parent)
+        )
         try:
-            self.path.write_text(
-                json.dumps(self._data, ensure_ascii=False, indent=2),
-                encoding="utf-8",
-            )
-        except Exception as e:
-            log.warning("设置保存失败：%s", e)
+            with os.fdopen(fd, "w", encoding="utf-8") as f:
+                f.write(text)
+                f.flush()
+                if not rapid:
+                    try:
+                        os.fsync(f.fileno())
+                    except (OSError, ValueError, KeyError, TypeError) as e:
+                        log.debug("ignored: %s", e)
+            os.replace(tmp, self.path)
+            self._last_write_ts = time.time()
+        except Exception:  # noqa: BLE001
+            try:
+                os.unlink(tmp)
+            except OSError:
+                pass
+            log.warning("设置保存失败", exc_info=True)
 
     def get(self, key: str, default: Any = None) -> Any:
         """获取设置值，不存在时返回 default。"""
-        return self._data.get(key, default)
+        with self._lock:
+            return self._data.get(key, default)
 
     def set(self, key: str, value: Any) -> None:
         """设置值并立即落盘。"""
-        self._data[key] = value
-        self._save()
+        with self._lock:
+            self._data[key] = value
+            self._save()
 
     def set_many(self, values: dict[str, Any]) -> None:
         """批量设置 + **只落盘一次**。
@@ -48,5 +99,6 @@ class SettingsStore:
         """
         if not values:
             return
-        self._data.update(values)
-        self._save()
+        with self._lock:
+            self._data.update(values)
+            self._save()

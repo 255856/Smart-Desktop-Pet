@@ -359,7 +359,7 @@ def _skill_catalogue(skills_dir=None) -> str:
     才能在任务对味时自己去调 use_skill 取。
     """
     try:
-        from app.brain.skills import list_skills, skill_description
+        from app.brain.skills import list_skills
         d = Path(skills_dir) if skills_dir else app_root() / "skills"
         if not d.is_dir():
             return ""

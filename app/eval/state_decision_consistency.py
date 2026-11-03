@@ -31,7 +31,7 @@ from app.brain.companion_policy import (
     RULES_TABLE,
 )
 from app.engine.state import PetState
-from app.engine.tools._risk import TOOL_RISK_LEVEL, risk_for_tool
+from app.engine.tools._risk import risk_for_tool
 
 
 # ---- scenario 构造 ----

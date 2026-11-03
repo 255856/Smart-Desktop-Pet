@@ -18,7 +18,6 @@ from langchain_core.messages import ToolMessage
 from app.engine.tools._risk import (
     TOOL_RISK_LEVEL as _RISK_TABLE,
     is_risky as _is_risky,
-    RISK_LABELS as _RISK_LABELS,
 )
 
 log = logging.getLogger(__name__)

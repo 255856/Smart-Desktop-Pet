@@ -76,7 +76,7 @@ except ImportError:
         QGridLayout, QGroupBox, QHBoxLayout, QLabel, QLineEdit, QDialog, QDialogButtonBox,
         QFileDialog, QInputDialog, QLayout, QListWidget, QListWidgetItem, QMenu,
         QMessageBox, QPlainTextEdit, QProgressBar, QPushButton, QSizePolicy, QSlider,
-        QSpinBox, QSplitter, QStatusBar, QStringListModel, QSystemTrayIcon, QTabWidget, QTextBrowser,
+        QSpinBox, QSplitter, QStringListModel, QSystemTrayIcon, QTabWidget, QTextBrowser,
         QToolButton, QToolTip, QVBoxLayout, QWidget, QGraphicsDropShadowEffect, QScrollArea,
     )
     _BACKEND = "PySide6"

@@ -11,7 +11,7 @@ from pathlib import Path
 
 from app.core.qt_compat import QObject, QTimer, Signal
 from app.engine.reminder import ReminderStore
-from app.core.save import SaveStore, default_save_path
+from app.core.save import SaveStore
 from app.engine.state import PetState, is_night
 
 log = logging.getLogger(__name__)
