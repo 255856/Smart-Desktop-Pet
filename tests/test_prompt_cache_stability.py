@@ -267,7 +267,7 @@ def test_build_dynamic_context_contains_time_once():
 
 
 # --------------------------------------------------------------------------
-# 5) Stage 1.1 共享层：system 字符串对「不同的 now / state」必须逐字节相同
+# 5) 共享层：system 字符串对「不同的 now / state」必须逐字节相同
 # --------------------------------------------------------------------------
 # P0-11 缓存修复的回归闸：
 #   system message 落在 MiniMax 的 8192-token 前缀缓存第一块，
@@ -355,13 +355,13 @@ def test_volatile_channel_is_the_only_thing_that_changes_with_now_state():
 
 
 # --------------------------------------------------------------------------
-# 6) Stage 2.1 + 记忆通道搬家：记忆块走易变通道，system 串不受 query 影响
+# 6) 记忆块走易变通道，system 串不受 query 影响
 # --------------------------------------------------------------------------
 #
 # P0-11 的不变量要**扩展到记忆**：
 #   长期记忆块按「本轮主人说的话」召回 ⇒ 每轮都变。
 #   它一旦留在 system prompt 里，前缀缓存第一块每轮作废（98.9% → 1.5%），
-#   Stage 2.8 的 agent 指纹也会每轮变（每轮重建 agent）。
+#   agent 指纹也会每轮变（每轮重建 agent）。
 #   所以：system 串对不同 query 必须**逐字节相同**，易变段必须**随 query 变**。
 
 def test_system_prompt_is_byte_identical_for_two_different_queries(brain):

@@ -261,7 +261,7 @@ def test_record_usage_writes_to_default_ledger(tmp_path, monkeypatch):
     assert summary["cache_hit_tokens"] == 90
 
 # --------------------------------------------------------------------------
-# Stage 4.1 / 4.4：读取时算钱 + 输入侧预算
+# 读取时算钱 + 输入侧预算
 # --------------------------------------------------------------------------
 
 def test_cost_summary_computes_money_at_read_time(tmp_path):

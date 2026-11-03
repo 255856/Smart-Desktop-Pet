@@ -1,4 +1,4 @@
-"""手动验证 Phase 2.4 SessionStore + agent 绑定。
+"""手动验证 SessionStore + agent 绑定。
 
 用法:
     cd E:\study\desktop-pet

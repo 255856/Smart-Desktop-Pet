@@ -8,8 +8,7 @@ ABI 不匹配时整进程直接崩（Windows fatal exception: access violation�
 办法：在 PyQt5 **之前**把系统目录里那份 MSVC 运行时预加载进进程，
 全进程就都用系统那份（Qt 也会复用它）→ 不再抢 → 不会崩。
 
-（这段原来住在已经删掉的向量索引模块里，那模块下线后搬到这里 ——
- conftest 仍然要在 import PyQt5 之前调它，记忆 sidecar 那边的 chroma 也吃这条保护。）
+（conftest 仍然要在 import PyQt5 之前调它，记忆 sidecar 那边的 chroma 也吃这条保护。）
 """
 from __future__ import annotations
 

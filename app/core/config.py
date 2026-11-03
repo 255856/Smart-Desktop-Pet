@@ -44,8 +44,7 @@ class VoiceProfile(BaseModel):
 
 class CharacterConfig(BaseModel):
     # 兜底默认角色 = characters/xiaoxi.yaml（小汐）。
-    # 这里以前写的是一个早就废弃的旧角色名（项目早换成小汐了），是个没人
-    # 清理的残留 —— 现在跟 characters/xiaoxi.yaml 对齐。
+    # 默认角色名与 characters/xiaoxi.yaml 对齐。
     name: str = "小汐"
     persona: str = ""
     # 角色文件路径 (相对项目根, e.g. "characters/xiaoxi.yaml")

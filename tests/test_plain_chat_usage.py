@@ -1,4 +1,4 @@
-"""纯聊天（无工具）路径的 usage 接线测试（Stage 0.2 补 C1/C2）。
+"""纯聊天（无工具）路径的 usage 接线测试。
 
 C1: 纯聊天路径的 usage 事件必须进 _on_meta —— 状态栏 token 数会增加,
     Trace 里也会多一条 "usage" 事件。

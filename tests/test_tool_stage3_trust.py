@@ -1,6 +1,6 @@
-"""Stage 3（工具可信）回归锁：白名单 / 结构化信封 / 统一裁剪 / 墙钟预算 / 分组。
+"""回归锁：白名单 / 结构化信封 / 统一裁剪 / 墙钟预算 / 分组。
 
-对应 PLAN.md「Stage 3 — 工具可信」的 3.1 / 3.2 / 3.3 / 3.4。
+对应 PLAN.md 的 3.1 / 3.2 / 3.3 / 3.4。
 """
 from __future__ import annotations
 
@@ -433,7 +433,7 @@ def test_handcrafted_tool_call_cannot_reach_excluded_tool(monkeypatch):
 
 
 def test_subagent_registry_honors_execution_allowlist(monkeypatch):
-    """Task 派出去的子 agent 也受执行期白名单约束（Stage 3.5 补上的洞）。
+    """Task 派出去的子 agent 也受执行期白名单约束。
 
     没 seal 的注册表走「快照兜底」分支 —— 白名单对它不生效：
     主 agent 被挡掉的工具，子 agent 照样能调。

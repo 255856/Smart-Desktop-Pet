@@ -1,11 +1,11 @@
 # -*- coding: utf-8 -*-
-"""自然度评测集的「录制用 prompt == 生产 prompt」回归测试（Stage 1.7）。
+"""自然度评测集的「录制用 prompt == 生产 prompt」回归测试。
 
 钉死三件事：
 
 1. scripts/record_naturalness.py 拼出来的 system prompt，跟两个后端
    **真正发出去**的那条 system 消息逐字节相同 ——
-   录制用的必须是生产 prompt（Stage 1.4 删掉硬上限之后，评测集就过期了，
+   录制用的必须是生产 prompt（删掉硬上限之后，评测集就过期了，
    必须拿生产 prompt 重录）；
 2. 评测集里记的 system_prompt_fragments 是生产 prompt 的**逐字子串**
    —— 录制脚本的 staleness 检查不能报 mismatch；
@@ -42,7 +42,7 @@ os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
 SCRIPT_PATH = ROOT / "scripts" / "record_naturalness.py"
 
-#: system prompt 里的句数硬上限（Stage 1.4 已删）
+#: system prompt 里的句数硬上限
 HARD_CAP = "回复 1~3 句"
 
 

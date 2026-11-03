@@ -17,7 +17,7 @@ SCENE_GROUP_CHAT = "聊天情绪"
 SCENE_GROUP_STATE = "状态"
 SCENE_GROUP_INTERACT = "互动"
 
-# 常见情绪只列 6 种（用户拍板）；scene_id 与通用情绪键的映射见 _CHAT_ALIAS_KEY
+# 常见情绪只列 6 种；scene_id 与通用情绪键的映射见 _CHAT_ALIAS_KEY
 BUILTIN_SCENES: list[tuple[str, str, str, str]] = [
     # 聊天情绪（回复结束 / 主动搭话带情绪时触发）
     ("chat_happy",     "开心",                  "persist",  SCENE_GROUP_CHAT),

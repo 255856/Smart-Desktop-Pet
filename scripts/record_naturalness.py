@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""录制自然度评测集的 golden reply（Stage 0.4；Stage 1.7 用**生产 prompt** 重录）。
+"""录制自然度评测集的 golden reply。
 
 用法
 ----
@@ -288,7 +288,7 @@ def _build_fragments(system_prompt: str, persona: str) -> list:
     2. CHINESE_SYSTEM_SUFFIX 全文 —— 句数硬上限「回复 1~3 句」原来住在这儿；
        留着它，以后谁再把硬上限加回 suffix，用例会自动翻回 xfail
        （片段必须是 prompt 的逐字子串，所以 suffix 变了片段就跟着变）
-    3. LENGTH_STRATEGY 全文 —— Stage 1.4 的长度策略（替代硬上限）
+    3. LENGTH_STRATEGY 全文 —— 长度策略（替代硬上限）
     """
     from app.brain.prompt_layer import CHINESE_SYSTEM_SUFFIX, LENGTH_STRATEGY
 

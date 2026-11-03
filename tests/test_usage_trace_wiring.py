@@ -1,4 +1,4 @@
-"""usage 进 trace 的接线测试（Stage 0.2）。
+"""usage 进 trace 的接线测试。
 
 聊天窗的 usage handler 原来直接 return —— usage 不入 trace。
 现在 usage 会落到 trace，同时状态栏的累加逻辑一点没变。

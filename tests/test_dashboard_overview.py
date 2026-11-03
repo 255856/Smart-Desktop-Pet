@@ -1,4 +1,4 @@
-"""Stage 5 · 项目总览面板的离线自检（PLAN.md 5.4）。
+"""项目总览面板的离线自检（PLAN.md 5.4）。
 
 只用 httpx 的 ASGITransport 直接打 ASGI 应用：
 **不发网络、不起浏览器、不调真实 API、不起子进程**。
@@ -9,7 +9,7 @@
   A2  每个 Tab 的端点都 200 且字段齐全
   A3  API key 不出现在任何响应体里
   A4  危险操作只走 POST + confirm 标志（重建记忆索引由 sidecar 自己干，卡片不动）
-  A5  金额标 estimated（真实价目表 Stage 4.1 才落地，这里留了挂载点）
+  A5  金额标 estimated（真实价目表后续才落地，这里留了挂载点）
   A6  工具 Tab 报 68 = 61 内置 + 7 MCP（4 ActivityWatch + 3 filesystem）
   A7  测试全程不碰仓库里的 data/
 """

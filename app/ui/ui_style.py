@@ -411,7 +411,7 @@ CHAT_BUBBLE_CSS = (
     "span.system-msg{display:inline-block;background:#ececf4;"
     "color:#6b7280;padding:4px 12px;border-radius:10px;font-size:9pt;"
     "margin:6px 0;}"
-    # 压缩摘要条目（Stage 4.3）：**不是**主人说的话，用虚线边 + 淡底区分
+    # 压缩摘要条目：**不是**主人说的话，用虚线边 + 淡底区分
     "div.msg-summary{margin:8px 0;}"
     "div.msg-summary .msg-label .who{color:#8b8ba3;"
     "font-weight:600;font-size:8.5pt;}"

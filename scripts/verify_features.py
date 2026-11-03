@@ -174,7 +174,7 @@ def main() -> int:
     check("ProactiveBrain 主动发言", "remark_ready" in dir(ProactiveBrain))
     check("  · [skip] 沉默支持", "[skip]" in inspect.getsource(ProactiveBrain))
 
-    # 长期记忆：只有 sidecar 一份（老的进程内记忆库已删）
+    # 长期记忆：只有 sidecar 一份
     from app.brain.memory_client import MemoryClient
     client_src = inspect.getsource(MemoryClient)
     check("记忆 sidecar 客户端（MemoryClient）", True)

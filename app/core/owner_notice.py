@@ -4,7 +4,6 @@
 日志要主人自己去翻，而这里的症状是「桌宠好像变笨了」——主人只会觉得莫名其妙，
 不会去查日志。所以走桌宠冒泡 / Windows 系统通知这条已有的通道。
 
-原来住在已经删掉的向量索引模块里，那模块下线后搬出来，
 现在只有记忆 sidecar 这一个调用方（app/brain/brain_controller.py）。
 """
 from __future__ import annotations

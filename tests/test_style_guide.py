@@ -1,4 +1,4 @@
-"""characters/style-guide.md 的契约测试（Stage 1.2 · 行为层）。
+"""characters/style-guide.md 的契约测试（行为层）。
 
 风格指南是共享层（system prompt 拼装层）的输入：它会被逐字读入，紧跟人设块追加到
 system prompt。所以这里断言的是"文件契约"，不是文风偏好：

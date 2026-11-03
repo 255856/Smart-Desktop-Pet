@@ -91,7 +91,7 @@ _DERIVED_SESSION_PREFIX = "char:"
 def _text_fingerprint(text: str) -> str:
     """文本指纹（sha1 前 16 位）—— 判断「记忆块变了没」。
 
-    Stage 2.8：standard 后端的 agent 只构建一次，记忆块被烘进 system prompt，
+    standard 后端的 agent 只构建一次，记忆块被烘进 system prompt
     于是会话中写入的新事实永远进不了 prompt（主人说「记住我明天要交房租」，
     桌宠下一轮照样当没听见）。共享层（prompt_layer）每次都重算记忆块，
     **内容**是活的；过期的是 agent 实例。
@@ -134,7 +134,7 @@ def convert_tools(registry: ToolRegistry) -> list[StructuredTool]:
 def convert_tools_for_level(registry: ToolRegistry, level: int) -> list[StructuredTool]:
     """按等级过滤后转换 ToolRegistry → LangChain tool 列表。
 
-    Stage 3.5 白名单语义（标准后端）：白名单外的工具**不下发**给模型 ——
+    白名单语义（标准后端）：白名单外的工具**不下发**给模型
     模型点名也调不到（LangChain 的 ToolNode 只认下发过的工具，
     硬造一个 tool_call 只会拿到「not a valid tool」，工具本体不会执行）。
     所以标准后端的白名单语义是「不提供给模型」；
@@ -356,7 +356,7 @@ class LangChainAgent:
         else:
             self.thread_id = thread_id
         # 项目级指令：从 cwd 向上找 AGENTS.md / CLAUDE.md + 主程序注入的 extra_paths
-        # Stage 1.1：加载结果进共享层（app/brain/prompt_layer.build_dynamic_block），
+        # 加载结果进共享层（app/brain/prompt_layer.build_dynamic_block）
         # 这里仍然负责「从哪儿读」—— 两个后端必须读到**同一份**内容。
         self._cwd = cwd
         self._extra_docs_paths: list = list(extra_docs_paths or [])
@@ -366,7 +366,7 @@ class LangChainAgent:
         self._auto_load_skills: list = list(auto_load_skills or [])
         self._cached_skills: str = ""
         self._agent: Optional[Any] = None
-        # Stage 2.8：当前 agent 里烘进去的「记忆块指纹」—— 变了才重建 agent
+        # 当前 agent 里烘进去的「记忆块指纹」—— 变了才重建 agent
         self._agent_memory_sig: Optional[str] = None
         self._middlewares: Optional[list] = None  # 给测试/调试用
         # RiskyToolConfirm 控制器：立刻建好，UI 在 agent 构建前可订阅回调
@@ -405,7 +405,7 @@ class LangChainAgent:
 
         返回新的 ToolRegistry（不修改 self.registry）。
 
-        Stage 3.5：主注册表 seal 过（生产）→ 子注册表**也 seal**。
+        主注册表 seal 过（生产）→ 子注册表**也 seal**。
         不 seal 的话子注册表走「快照兜底」分支，执行期白名单对它**不生效**：
         主 agent 被白名单挡掉的工具，Task 派出去的子 agent 照样能调
         （白名单从子任务这条路上被绕过）。seal 之后，yaml 的 tool_allowlist
@@ -668,12 +668,12 @@ class LangChainAgent:
         内部缓存的 client 引用下次报 "client has been closed"。保留 _model 让下次重建走
         fast-path（只重建 graph，httpx client 复用）。
 
-        Stage 2.8：agent 只构建一次 ⇒ 记忆块被烘死在 system prompt 里，
+        agent 只构建一次 ⇒ 记忆块被烘死在 system prompt 里
         会话中写入的新事实永远看不见。现在按**记忆块指纹**判断要不要重建：
           · 记忆没变 → 直接复用现有 agent（不重建，编译好的图 + checkpointer 状态都留着）
           · 记忆变了 → 重建 agent，把新的记忆块烘进去
         """
-        # Stage 2.1 + 记忆通道搬家：记忆块**不再**进 system prompt（它在易变
+        # 记忆通道搬家：记忆块**不再**进 system prompt（它在易变
         # 通道，每轮按 query 变）⇒ 指纹必须**恒定**，否则每轮都会重建 agent
         # （编译好的图 + checkpointer 状态每轮丢掉）。记忆内容对 agent
         # 完全不可见 ⇒ 指纹恒定 ⇒ agent 只建一次。
@@ -705,7 +705,7 @@ class LangChainAgent:
             # post-LLM 拦截器：状态差时改写 preemptive 问文案，加在最后
             if getattr(self, "_post_llm_guard", None) is not None:
                 middlewares.append(self._post_llm_guard.as_middleware())
-            # **整轮工具预算**（Stage 3.3 的预算在 standard 路径上也生效）——
+            # **整轮工具预算**（预算在 standard 路径上也生效）
             # 工具是 LangGraph 的 ToolNode 内部调的，只能用 middleware 拦。
             try:
                 from app.brain.tool_budget_middleware import ToolPhaseBudget
@@ -717,7 +717,7 @@ class LangChainAgent:
             log.warning("HallucinationGuard 加载失败,降级无 middleware: %s", e)
             middlewares = []
 
-        # Stage 1.1：最终 system 字符串由**共享层**拼（app/brain/prompt_layer.py）——
+        # 最终 system 字符串由**共享层**拼（app/brain/prompt_layer.py）
         # ReAct 后端走同一套函数、同一批输入 ⇒ 两个后端逐字节相同。
         #   人设 + 会话上下文（SKILL / 长期记忆 / 可用工具列表）= self.persona
         #   项目文档 / skills / 风格指南 / 工具手册 / 常量段 = 共享层
@@ -1014,7 +1014,7 @@ class LangChainAgent:
         return self.assemble_system_prompt()
 
     def assemble_system_prompt(self, persona: str | None = None) -> str:
-        """standard 后端的 system prompt 组装路径（唯一入口，Stage 1.1）。
+        """standard 后端的 system prompt 组装路径（唯一入口）。
 
         与 ReAct 后端（agent.AgentLoop.assemble_system_prompt）用**同一套**共享层
         函数、**同一批**输入 ⇒ 两个后端发给 API 的 system 字符串逐字节相同
@@ -1025,10 +1025,10 @@ class LangChainAgent:
           （cwd / extra_docs_paths / skills_dir / auto_load_skills），
           跟 HEAD 的行为一致 —— 共享层负责「拼在哪、什么顺序」。
 
-        ⚠️ **长期记忆块不在 system prompt 里**（Stage 2.1 + 记忆通道搬家）：
+        ⚠️ **长期记忆块不在 system prompt 里**（记忆通道搬家）
         记忆块按**本轮 query** 召回 ⇒ 每轮都变。放 system prompt 会打掉
-        MiniMax 的前缀缓存（最长公共前缀）（98.9% → 1.5%），也会让 Stage 2.8
-        的 agent 指纹每轮变（每轮重建 agent，编译好的图 + checkpointer
+        MiniMax 的前缀缓存（最长公共前缀）（98.9% → 1.5%），也会让
+        agent 指纹每轮变（每轮重建 agent，编译好的图 + checkpointer
         状态全丢）。它现在走**易变通道**：build_turn_context(query=...) →
         独立的 user 消息（见 inject_dynamic_context）。
         """
@@ -1091,7 +1091,7 @@ class LangChainAgent:
     def _memory_signature(self) -> str:
         """记忆库指纹（**恒定**：不随召回内容变）。
 
-        Stage 2.1 + 记忆通道搬家：记忆块不再进 system prompt ⇒ 记忆内容
+        记忆通道搬家：记忆块不再进 system prompt ⇒ 记忆内容
         对 agent 不可见 ⇒ 指纹恒定 ⇒ agent 只构建一次（不因写记忆而重建）。
         """
         return "memory-in-volatile-channel"

@@ -58,7 +58,7 @@ class _AgentWorker(QThread):
     chunk = Signal(str)
     # (name, args, result, status) —— status 是工具信封里的**权威成败**
     # （ok / error / denied / cancel）。界面直接拿它渲染成败标记，
-    # 不再从结果文本猜成败（Stage 3.5）。老后端（LangChainAgent）不带
+    # 不再从结果文本猜成败。老后端（LangChainAgent）不带
     # status → 这里补空串 → 界面回退到文本判定。
     tool_used = Signal(str, str, str, str)
     meta = Signal(str, dict)       # (kind, payload) — 内部事件，给 Trace 用

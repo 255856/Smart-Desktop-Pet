@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""Stage 1.1 —— 两个后端的最终 system 字符串必须**逐字节相同**。
+"""两个后端的最终 system 字符串必须**逐字节相同**。
 
 背景
 ----
@@ -16,7 +16,7 @@ ReAct（轻量）与 standard（LangChain）以前**各自**拼 system prompt，
    经 AgentLoop 起跑前重拼）与 standard 侧逐字节相同；
 3. 防幻觉基线只出现**一次**（不能两边各拼一遍）；
 4. characters/style-guide.md **逐字**出现在最终字符串里；
-5. 硬上限「回复 1~3 句」已经不在（Stage 1.4），换成长度策略；
+5. 硬上限「回复 1~3 句」已经不在，换成长度策略；
 6. 状态策略 / 当前时间**只在易变通道**（独立的 user 消息），不进 system prompt。
 
 测试里所有「每轮会变」的值（时间 / 桌宠状态）都是**固定常量** ——
@@ -191,9 +191,9 @@ def test_production_path_system_prompts_are_byte_identical(brain):
         f"standard {len(standard_sp.encode('utf-8'))}B"
     )
 
-    # 长期记忆块**不在** system prompt 里（Stage 2.1 + 记忆通道搬家）：
+    # 长期记忆块**不在** system prompt 里：
     # 它按本轮 query 召回 ⇒ 每轮都变 ⇒ 放 system 会打掉 8192-token 前缀缓存，
-    # 也会让 Stage 2.8 的 agent 指纹每轮变（每轮重建 agent）。
+    # 也会让 agent 指纹每轮变（每轮重建 agent）。
     for sp in (react_sp, standard_sp):
         assert "主人名字叫小雪" not in sp, (
             "长期记忆块不许进 system prompt —— 它走易变通道")
@@ -210,7 +210,7 @@ def test_production_path_system_prompts_are_byte_identical(brain):
 def test_memory_block_is_not_in_system_prompt_but_is_in_volatile_channel(brain):
     """记忆块的通道不变量：system 里没有，易变通道里有，且随 query 变。
 
-    Stage 2.1 + 记忆通道搬家：
+
     - 记忆块按本轮 query 召回 ⇒ 每轮都变 ⇒ 只能走易变通道；
     - system 串必须**逐字节**不受 query 影响（否则前缀缓存全废）。
     """
@@ -317,7 +317,7 @@ def test_five_components_are_all_in_the_final_system_prompt():
 
     # ① 中文输出约束
     assert "你是用简体中文说话的人" in sp
-    # ② _STYLE_RULE 拆出来的两段（Stage 1.6）
+    # ② _STYLE_RULE 拆出来的两段
     assert "【说话方式】" in sp
     assert "【任务执行协议】" in sp
     # ③ 工具解锁等级提示
@@ -328,7 +328,7 @@ def test_five_components_are_all_in_the_final_system_prompt():
     #     真实的长期记忆块现在走易变通道，不在 system prompt 里）
     assert MEMORY_BLOCK in sp
     if (ROOT / "skills").is_dir() and any((ROOT / "skills").iterdir()):
-        # Stage 1.8：skills/ 目录里的行为包**默认不注入**（要显式激活）
+        # skills/ 目录里的行为包**默认不注入**（要显式激活）
         assert "以下是主人激活的 Skills" not in sp
     # ⑤ 状态策略：**不在** system prompt（它在易变通道）
     assert "状态策略" not in sp
@@ -337,7 +337,7 @@ def test_five_components_are_all_in_the_final_system_prompt():
 
 
 def test_hard_cap_is_replaced_by_a_length_strategy():
-    """Stage 1.4：硬上限「回复 1~3 句」没了，换成长度策略。"""
+    """硬上限「回复 1~3 句」没了，换成长度策略。"""
     reg = _FakeRegistry()
     sp = _make_react(reg).assemble_system_prompt(persona=PERSONA_BLOB)
     assert "回复 1~3 句" not in sp

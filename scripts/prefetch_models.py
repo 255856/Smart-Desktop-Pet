@@ -304,7 +304,6 @@ def main(argv=None) -> int:
         print("结论：两个模型都在缓存里（不用下载）")
         return 0
 
-    # —— 计划（先看清楚要干什么，再动手）——
     rows = plan(models, force=args.force)
     print("")
     total = len(rows)

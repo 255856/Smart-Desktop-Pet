@@ -1,4 +1,4 @@
-"""手动验证 Phase 2.1 Vision 后端(图片 → multimodal message)。
+"""手动验证 Vision 后端(图片 → multimodal message)。
 
 用法:
     cd E:\study\desktop-pet

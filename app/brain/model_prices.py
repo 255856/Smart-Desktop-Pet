@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""价目表 + 金额换算（Stage 4.1）。
+"""价目表 + 金额换算。
 
 为什么要有这个模块
 ------------------
@@ -871,7 +871,7 @@ def summary(rows: Iterable[dict], table: Optional[dict] = None,
     **金额在读取时算**：函数只读行里的 token 桶，价目表现在是什么价就报什么价；
     改价目表不需要（也不允许）重写台账。
 
-    输出形状（对齐 qq-bridge）：
+    输出形状（qq-bridge）
         cost            总花费
         attributedCost  能归属到具体回合的花费
         unattributedCost 只能归属到聚合行（压实后丢了明细）的花费
@@ -969,7 +969,7 @@ def summary(rows: Iterable[dict], table: Optional[dict] = None,
     turns_count = len(turn_rows)
     steps = len(requests)
 
-    # 分会话拆分（对齐 qq-bridge 的 conversations）
+    # 分会话拆分（qq-bridge 的 conversations）
     conversations: dict = {}
     for turn in turn_rows:
         rec = conversations.setdefault(turn["session_id"], {
@@ -1042,7 +1042,7 @@ summarize_rows = summary
 
 
 # ---------------------------------------------------------------------------
-# 输入侧预算（Stage 4.4）
+# 输入侧预算
 # ---------------------------------------------------------------------------
 
 #: companion_config.yaml 里预算段的键名

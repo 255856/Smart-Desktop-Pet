@@ -60,7 +60,7 @@ class MotionController:
     # 动作时长（走一段走久一点，而不是频繁切小动作）
     MOVE_MIN_MS = 8_000
     MOVE_MAX_MS = 18_000
-    # 决策 timer 间隔：上一版 6-15 s 太频繁，桌宠一直在重抽
+    # 决策 timer 间隔：6-15 s 太频繁，桌宠一直在重抽 → 拉长到 25-45 s
     DECIDE_MIN_MS = 25_000
     DECIDE_MAX_MS = 45_000
 

@@ -40,7 +40,7 @@ def test_reflection_about_tools_survives(text):
     "这应该用 calculate 工具算",
 ])
 def test_tool_monologue_is_no_longer_rewritten(text):
-    """Stage 3：工具独白不再由清洗管线删除（业主裁决「没必要硬限制」）。
+    """工具独白不再由清洗管线删除（业主裁决「没必要硬限制」）。
 
     判「这句在说工具」是猜模型意图，实测连「主人说今天会下雨」「让我看看。」
     都会整句删。工具独白改由 prompt 层（【任务执行协议】+ 最终轮禁用工具）拦，

@@ -1,7 +1,7 @@
 # -*- coding: utf-8 -*-
-"""Stage 4.3：上下文压缩 —— **摘要并遗忘**（不再是「只丢最旧」）。
+"""上下文压缩 —— **摘要并遗忘**（不再是「只丢最旧」）。
 
-对齐 qq-bridge 挂载的 DSH 插件 dsh-compaction-basic 的参数口径
+qq-bridge 挂载的 DSH 插件 dsh-compaction-basic 的参数口径
 （见 docs/comparison-with-qq-bridge.md 第 4.6.4 节）：
 
 ======================  ======  ============================================
@@ -193,7 +193,7 @@ def plan_compaction(history: Sequence[Any], settings: Optional[CompactionSetting
                     *, budget: int = 0) -> Optional[CompactionPlan]:
     """算出「要不要压缩 + 压哪一段」。**纯函数**：不发任何请求。
 
-    规则（参数口径对齐 qq-bridge dsh-compaction-basic）：
+    规则（参数口径 qq-bridge dsh-compaction-basic）
         - 用量 < 预算 × threshold_ratio → 返回 None（**什么都不动**）
         - 最新 keep_recent 条**永远原文保留**（不参与摘要）
         - 保留条数 = max(keep_recent, ceil(总条数 × retain_ratio))

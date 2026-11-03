@@ -5,7 +5,7 @@
 
 P11：模型把 AgentLoop 回传给它的核对清单原样复述给主人。
      当时靠 _strip_meta_by_sentence + _INTERNAL_VOCAB_RE 整行删。
-     ⚠️ Stage 3：那族「按内部词删」的正则已按业主要求删除（它们连
+     ⚠️ 那族「按内部词删」的正则已按业主要求删除（它们连
      「主人要求：明天早点叫我」这种人话都吃）。现在只留一条纯工件规则 ——
      「工具名（成功）」这种 schema 结果回显行照旧删；核对清单叙述改由 prompt
      层负责，本文件锁「管线原样放行」这条新契约。
@@ -26,12 +26,12 @@ from app.brain.llm_client import sanitize_text
 # ------------------------------------------------------------------ P11
 
 # 压测现场实况（真实 API 返回）
-#: schema 结果回显 —— 纯模型工件，仍然删（Stage 3 保留的唯一删行规则）
+#: schema 结果回显 —— 纯模型工件，仍然删
 SCHEMA_ECHO_LEAK = (
     "1. get_weather（成功）：广州 晴 33度\n2. add_reminder（成功）：已设置提醒"
 )
 
-#: 这些是真实泄漏，但删它们的那族正则也会吃掉正常回复 —— Stage 3 起原样放行
+#: 这些是真实泄漏，但删它们的那族正则也会吃掉正常回复 —— 原样放行
 LEAKS_NO_LONGER_STRIPPED = [
     # 编号 + 内部核对词
     "要查火星天气。1. 工具都成功执行了\n"
@@ -63,7 +63,7 @@ def test_schema_echo_lines_are_still_stripped():
 
 @pytest.mark.parametrize("leak", LEAKS_NO_LONGER_STRIPPED)
 def test_internal_checklist_is_no_longer_rewritten(leak):
-    """Stage 3：核对清单 / 抓取叙述不再用正则删，改由 prompt 层负责。
+    """核对清单 / 抓取叙述不再用正则删，改由 prompt 层负责。
 
     以前这些句子会被按「内部过程词」整行删；同一套规则连
     「主人要求：明天早点叫我」这种正常回复都吃，业主裁决去掉硬限制。

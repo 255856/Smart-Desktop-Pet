@@ -63,7 +63,7 @@ def _convert_loaded_tools(stored_tools):
     Message dataclass 期望的 list[tuple] 形态。
 
     SQLite 里存的是 tools_json = JSON，每个工具是 [name, args, result] 三元 list；
-    Stage 3.5 之后是 [name, args, result, status] 四元 list（第 4 元 = 信封状态）。
+    新版是 [name, args, result, status] 四元 list（第 4 元 = 信封状态）。
     兼容旧版 2 元组 (name, summary)；损坏项跳过。
     """
     out = []
@@ -98,7 +98,7 @@ from app.core.config import (CharacterConfig, LLMConfig, list_characters,
 from app.core.api_keys import is_placeholder_key
 from app.brain.llm_client import ChatMessage, LLMClient
 from app.brain.agent import AgentLoop, DANGEROUS_TOOLS
-# Stage 4.3：上下文压缩（摘要并遗忘）—— 阈值 / 保留比例 / 摘要请求
+# 上下文压缩（摘要并遗忘）—— 阈值 / 保留比例 / 摘要请求
 from app.brain.compaction import (
     SUMMARY_MARKER,
     SUMMARY_PERSONA,
@@ -386,7 +386,7 @@ class _CompactionWorker(QThread):
 
     摘要要走 LLM（可能慢、可能失败、可能超时）——**绝不能在 GUI 线程里等**：
     它跑在独立线程里，失败只发 failed 信号，
-    异常**绝不**抛进聊天路径（红线见 app/brain/compaction.py 的模块文档）。
+    异常**绝不**抛进聊天路径。
 
     done 信号带摘要正文（空字符串 = 失败 / 不可用），
     调用方据此退回「丢最旧」（今天的行为）。
@@ -601,7 +601,7 @@ class ChatWindow(QWidget):
                  memory_store: Optional[object] = None,
                  chat_cfg=None,
                  cfg_path: str = "config.yaml",
-                 # 接线(a):Phase 2.1-3.4 引擎层上下文 —— 全部透传给 LangChainAgent
+                 # 接线(a)：引擎层上下文 —— 全部透传给 LangChainAgent
                  cwd: Optional[str] = None,
                  # v31: 不传 session_id 时, 从 char_cfg.name 派生 (f"char:{name}:main")。
                  # 切人设 + 重启 pet → 天然换 thread_id, LangGraph checkpoint 不互相串。
@@ -866,7 +866,7 @@ class ChatWindow(QWidget):
         self._bot_avatar_path: str = (
             chat_cfg.bot_avatar_path if chat_cfg is not None else ""
         ) or ""
-        # Stage 4.3：上下文压缩（摘要并遗忘）。阈值 / 保留比例 / 摘要超时走
+        # 上下文压缩（摘要并遗忘）。阈值 / 保留比例 / 摘要超时走
         # app/core/companion_config.yaml 的 context_compaction 段。
         self._compaction_settings: CompactionSettings = load_compaction_settings()
         # 正在跑的后台摘要（worker / plan / inflight 三个状态一起管）
@@ -2394,7 +2394,7 @@ class ChatWindow(QWidget):
         self.chat_view.append(html)
 
     # ------------------------------------------------------------------
-    # Stage 4.3：上下文压缩 —— 摘要并遗忘（不再只是「丢最旧」）
+    # 上下文压缩 —— 摘要并遗忘（不再只是「丢最旧」）
     #
     # 规则（参数口径对齐 qq-bridge 的 dsh-compaction-basic）：
     #   1. 用量 < 预算 × 80% → **一个字都不动**（历史逐字节不变）
@@ -2410,7 +2410,7 @@ class ChatWindow(QWidget):
     # ------------------------------------------------------------------
 
     def _trim_history(self) -> None:
-        """裁剪送给 LLM 的上下文（Stage 4.3：先摘要，再丢最旧的）。
+        """裁剪送给 LLM 的上下文（先摘要，再丢最旧的）。
 
         低于阈值时**什么都不做**（历史逐字节不变）；超阈值时把最旧的一段
         交给后台摘要器，回来后换成「一条摘要 + 最近的原文」。
@@ -2442,7 +2442,7 @@ class ChatWindow(QWidget):
         self._drop_oldest_history()
 
     def _drop_oldest_history(self, protect_tail: int = 0) -> None:
-        """今天的做法：超限就丢最旧的（Stage 4.3 之前的唯一裁剪方式）。
+        """超限就丢最旧的（摘要失败时的兜底）。
 
         这是**摘要失败时的兜底**：条数上限 + 字符预算，从最旧的开始丢，
         行为跟压缩前完全一样。
@@ -3402,8 +3402,8 @@ class ChatWindow(QWidget):
         前缀缓存*最长公共前缀*的起点，里面每轮变一次（时间戳！）后面全部不再匹配 ——
         实测缓存命中率 98.9% → 1.5%。所以易变内容一律走 user 消息。
 
-        长期记忆块（Stage 2.1）也走这条通道：它按**本轮主人说的话**召回，
-        每轮都变 ⇒ 更不能进 system prompt（还会让 Stage 2.8 的 agent
+        长期记忆块也走这条通道：它按**本轮主人说的话**召回，
+        每轮都变 ⇒ 更不能进 system prompt（还会让 agent
         指纹每轮变 → 每轮重建 agent）。
 
         query: 本轮主人说的话（这里唯一知道原文的地方）。
@@ -3442,7 +3442,7 @@ class ChatWindow(QWidget):
         （detect_action_intent）读到的仍是主人的原话。
 
         本轮主人说的话（最后一条 user 消息）作为 query 传下去 ——
-        长期记忆块按它召回（Stage 2.1）。
+        长期记忆块按它召回。
         """
         from app.brain.llm_client import inject_dynamic_context
         if not msgs:
@@ -4377,7 +4377,7 @@ class ChatWindow(QWidget):
         `_voice_pending_jobs` **只活在内存里** —— 重启一次全丢：任务还在跑的话，
         跑完了聊天窗一句话都不说。但这个入口**不是**「把历史重播一遍」：
         owner 实测早上打开聊天窗，被十几条几小时前（甚至 14 小时前）的
-        「合成失败」刷屏，把当时的对话全冲掉了 —— 那是上一版 24 小时窗口、
+        「合成失败」刷屏，把当时的对话全冲掉了 —— 那是 24 小时窗口、
         而且 done/failed 一并播报的锅。现在的规矩：
           · 只认 state=pending、且 created 在最近 job_recover_minutes（默认 30）
             分钟内的任务，重新纳入监控（最多 _VOICE_RECOVER_MAX_LIVE 个）；
@@ -4638,7 +4638,7 @@ class ChatWindow(QWidget):
     def _on_tool(self, name: str, args: str, result: str, status: str = "") -> None:
         """一次工具调用完成：在当前气泡里追加一行工具记录。
 
-        status 是工具信封里的**权威成败**（ok / error / denied / cancel，Stage 3.5）：
+        status 是工具信封里的**权威成败**（ok / error / denied / cancel）：
         界面拿它渲染成败标记，不再从结果文本猜成败（文本没前缀的失败曾被显示成「完成」）。
         老后端不带 status → 空串 → 渲染端回退到文本判定。
         """
@@ -4796,7 +4796,7 @@ class ChatWindow(QWidget):
                                        status: str = "") -> None:
         """run_script 结果拆成：命令块（execs）+ 简化结果（tools）。
 
-        status 一起带进简化结果（Stage 3.5）：脚本退出码非 0 时卡片要显示「失败」，
+        status 一起带进简化结果：脚本退出码非 0 时卡片要显示「失败」，
         不能因为简化文本没有「错误：」前缀就显示成「完成」。
         """
         import re as _re
@@ -5048,7 +5048,7 @@ class ChatWindow(QWidget):
         老设计：文字等音频备好再一起出现（音画同步）—— 那条链路是
         「逐句 prepare → sentence_ready → _refresh_streaming_message」。
 
-        但默认已经**不朗读**（§voice.auto_read§ 默认 false，Stage 6 改的）：
+        但默认已经**不朗读**（§voice.auto_read§ 默认 false）：
         那条链路根本不会跑，文字就只剩「最后一次性蹦出来」一种表现
         （owner 反馈：「回复不是一句一句的，而是一下子全部输出了」）。
 
@@ -5296,7 +5296,7 @@ class ChatWindow(QWidget):
         self._reply_tail = ""
 
     def _flush_reply_extras(self) -> None:
-        """（已并入最终气泡，这里保留空实现以兼容老调用点。）
+        """空实现：最终气泡已带全文与全部工具块（保留以兼容老调用点）。
 
         原来这里会**另外**补两条气泡：正文尾部追加的多模态产物、
         以及最后一句之后才跑完的工具块。
@@ -5947,7 +5947,7 @@ class ChatWindow(QWidget):
             name, args, result, tool_status = _unpack_tool(t)
             # 英文工具名是**主**（专业、像日志），中文标签只当副的小提示
             en_name, cn_name, target = _tool_display(name, args)
-            # 成败用**信封状态**（有的话），不再从结果文本猜（Stage 3.5）
+            # 成败用**信封状态**（有的话），不再从结果文本猜
             status = _tool_status(result, tool_status)
             # 语音是两段式的：合成任务还在跑的那一步**不是完成**，是「进行中」。
             # 原来这里打 [完成]，主人以为歌已经唱好了（任务 json 的 stage 在跑

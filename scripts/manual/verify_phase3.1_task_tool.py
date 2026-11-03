@@ -1,4 +1,4 @@
-"""手动验证 Phase 3.1 Task 工具(Subagent)。
+"""手动验证 Task 工具(Subagent)。
 
 用法:
     cd E:\study\desktop-pet

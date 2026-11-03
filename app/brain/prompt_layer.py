@@ -1,4 +1,4 @@
-"""共享提示词层（Stage 1.1）—— 最终 system 字符串的**唯一拼装点**。
+"""共享提示词层 —— 最终 system 字符串的**唯一拼装点**。
 
 为什么要有这一层
 ----------------
@@ -21,9 +21,9 @@ ReAct（轻量）与 standard（LangChain）两个后端以前**各自**拼 syst
   7. dynamic        会话内稳定动态块（项目级指令文档 + skills）
   8. 防幻觉基线 + 高风险工具 confirm 协议
   9. 中文输出约束
- 10. 长度策略（Stage 1.4：不再是硬上限「回复 1~3 句」）
- 11. 【说话方式】（Stage 1.6 从 _STYLE_RULE 拆出来的第一段）
- 12. 【任务执行协议】（Stage 1.6 拆出来的第二段）
+ 10. 长度策略（不再是硬上限「回复 1~3 句」）
+ 11. 【说话方式】（从 _STYLE_RULE 拆出来的第一段）
+ 12. 【任务执行协议】（拆出来的第二段）
 
 顺序变了会让 MiniMax 的前缀缓存整块失效，所以**不要随手调换**。
 
@@ -55,10 +55,10 @@ DYNAMIC_CONTEXT_HEADER = "[系统上下文 · 本轮动态信息，不是主人�
 # 常量段（顺序 = system 段的顺序，见模块 docstring）
 # --------------------------------------------------------------------------
 
-#: 中文输出约束（原 llm_client.CHINESE_SYSTEM_SUFFIX，Stage 1.1 搬进共享层）
+#: 中文输出约束（原 llm_client.CHINESE_SYSTEM_SUFFIX，搬进共享层）
 #:
-#: Stage 1.4：末尾的硬上限「回复 1~3 句」**已删**，换成下面的 LENGTH_STRATEGY。
-#: emoji：Stage 1.3 把清洗管线的 emoji 剥离**整个去掉**了（sanitize_text 现在
+#: 末尾的硬上限「回复 1~3 句」**已删**，换成下面的 LENGTH_STRATEGY。
+#: emoji：把清洗管线的 emoji 剥离**整个去掉**了（sanitize_text 现在
 #: 保留 emoji 与装饰符号）。这里原来的全局禁令「不要用 emoji 和装饰符号。」
 #: 会把 1.3 的成果重新抵消掉 —— 已删除。
 #: emoji 策略归**行为层**（characters/style-guide.md，逐字追加进 system prompt）管 ——
@@ -76,7 +76,7 @@ CHINESE_SYSTEM_SUFFIX = (
     "必须调 web_search 拿真实信息，不允许编造或说「我不知道」。"
 )
 
-#: 长度策略（Stage 1.4）
+#: 长度策略
 #:
 #: 原来是一句硬上限「回复 1~3 句」—— 20 条评测回复长度恒定，看着像机器人。
 #: 现在改成**策略**：默认短、要解释时多说几句、而且不要每次一样长。
@@ -85,7 +85,7 @@ LENGTH_STRATEGY = (
     "最多说 2~3 句，一条一个意思；不要每次都一样长。"
 )
 
-#: 【说话方式】（Stage 1.6 新增）
+#: 【说话方式】（新增）
 #:
 #: 与 characters/style-guide.md 配套但**不重复**它的内容（style guide 是逐字追加的，
 #: 这里只补「怎么用这份 style guide」的落点：只跟主人说话、别像客服）。
@@ -98,7 +98,7 @@ SPEECH_STYLE_SECTION = (
     "- 上面「怎么说话」一节是硬要求：AI 味词、客服腔、语气词刷屏一律不用。\n"
 )
 
-#: 【任务执行协议】（Stage 1.6：原 _STYLE_RULE 收窄到「确实有工具意图时」）
+#: 【任务执行协议】（原 _STYLE_RULE 收窄到「确实有工具意图时」）
 #:
 #: 纯聊天时这一整段不生效 —— 模型不该在闲聊里提工具、不该列步骤。
 TASK_PROTOCOL_SECTION = (
@@ -134,7 +134,7 @@ TASK_PROTOCOL_SECTION = (
 # --------------------------------------------------------------------------
 # 防幻觉基线 + 高风险工具 confirm 协议
 # --------------------------------------------------------------------------
-# 原来住在 hallucination_guard.py（跟风险表在一起）。Stage 1.1 起，最终 system
+# 原来住在 hallucination_guard.py（跟风险表在一起）。最终 system
 # 字符串由本模块统一拼装，所以常量也搬过来；hallucination_guard 保留同名
 # re-export（老调用方不用改）。
 #
@@ -385,10 +385,10 @@ def build_dynamic_block(*, project_docs=None, skills=None,
     - project_docs / skills 传 None 时由本函数自己取：
       项目文档从 cwd 往上找、skills 从 skills_dir 读。
 
-    ⚠️ **长期记忆块不在这里**（Stage 2.1 + 记忆通道搬家）：
+    ⚠️ **长期记忆块不在这里**（记忆通道搬家）
     记忆块按**本轮 query** 召回 ⇒ 每轮都变。放在 system prompt 里会：
       · 打掉 MiniMax 的前缀缓存（最长公共前缀）（实测 98.9% → 1.5%）；
-      · 让 Stage 2.8 的 agent 指纹每轮变 → 每轮重建 agent
+      · 让 agent 指纹每轮变 → 每轮重建 agent
         （编译好的图 + checkpointer 状态每轮丢掉）。
     它现在走**易变通道**：build_turn_context(query=...) → 独立的 user 消息。
     """
@@ -465,10 +465,10 @@ def _group_descriptions() -> dict[str, str]:
 def build_tool_list(tool_groups) -> str:
     """【可用工具列表】段：按能力**分组**列出可调用的工具类别。
 
-    Stage 3.4：原来这里平铺 68 个工具名 —— 工具名已经在上面的 JSON schema
+    原来这里平铺 68 个工具名 —— 工具名已经在上面的 JSON schema
     里（每个工具都带 name + description），平铺纯属冗余，还把 system prompt
     撑大。现在只列**分组**，并补一条「按场景点名工具」的协议段
-    （对齐 qq-bridge 的三层分组：命名空间前缀 + 提示词协议段 + 白名单分桶）。
+    （qq-bridge 的三层分组：命名空间前缀 + 提示词协议段 + 白名单分桶）。
 
     tool_groups: {分组名: [工具名, ...]}（ToolRegistry.grouped_names()）。
     """
@@ -706,7 +706,7 @@ def build_system_prompt(*, persona, style_guide, tool_handbook, dynamic,
 # --------------------------------------------------------------------------
 
 def _state_strategy_text(state, thread_id) -> str:
-    """本轮状态策略文本（Stage 1.5 合并后的**唯一**实现）。
+    """本轮状态策略文本（合并后的**唯一**实现）。
 
     惰性 import：hallucination_guard 顶层依赖 langchain_core，
     别拖慢轻量后端的模块加载。
@@ -738,7 +738,7 @@ def build_turn_context(*, now=None, state=None, thread_id=None,
         now: 可选的 datetime（测试用；默认当前时间）
         state: 可选的 PetState（有 stats_summary 就附上实时状态）
         thread_id: 可选的会话 id（state 为空时按它解析桌宠状态）
-        query: 本轮主人说的话 —— **按这句话召回长期记忆**（Stage 2.1）
+        query: 本轮主人说的话 —— **按这句话召回长期记忆**
     """
     now = now or datetime.datetime.now()
     weekday = "一二三四五六日"[now.weekday()]

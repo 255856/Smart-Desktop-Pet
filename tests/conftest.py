@@ -51,10 +51,10 @@ from app.core.msvc_runtime import preload_system_msvc_runtime  # noqa: E402
 preload_system_msvc_runtime()
 
 # ---------------------------------------------------------------------------
-# token 台账路径覆盖（Stage 0.2）
+# token 台账路径覆盖
 #
 # 生产代码路径（llm_client / langchain_agent）会把每次请求的 usage 写进
-# data/token-usage.jsonl —— 那是 Stage 0.5 的**基线测量文件**，测试流量
+# data/token-usage.jsonl —— **基线测量文件**，测试流量
 # 写进去会把缓存命中率算废。所以整个测试会话把台账指到临时文件。
 # ---------------------------------------------------------------------------
 _TOKEN_LEDGER_ENV = "DESKTOP_PET_TOKEN_LEDGER"

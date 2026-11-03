@@ -1,6 +1,6 @@
 """标准后端（LangChain）暴露的工具 schema 必须与手写的 tool.parameters 一致。
 
-Stage 0.1 回归测试，覆盖三件事：
+回归测试，覆盖三件事：
 1. 每个注册工具：标准后端暴露的 schema == 手写 tool.parameters
    （属性集 / 属性描述 / 类型 / enum / min-max / required 逐项比）；
 2. run_script 的参数叫 args（不是 pydantic 改名后的 v__args），且真调得通；

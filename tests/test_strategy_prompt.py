@@ -98,7 +98,7 @@ def test_strategy_missing_fields_silent():
 # ---- grounding_dynamic_prompt 测试 ----
 
 def test_prompt_has_no_strategy_block_even_when_state_in_registry():
-    """Stage 1.5: 状态策略是**易变**内容, 不再进 system prompt。
+    """状态策略是**易变**内容, 不再进 system prompt。
 
     system message 落在 MiniMax 的 8192-token 前缀缓存块里, 块里每轮变一次
     (心情/饱食/好感) 整块作废 —— 实测缓存命中率 98.9% → 1.5%。

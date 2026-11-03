@@ -3,7 +3,7 @@
 
 锁住这次修的问题：**重启后刷屏**。
 
-上一版是「24 小时窗口 + done/failed 一并播报」，owner 实测早上打开聊天窗，
+「24 小时窗口 + done/failed 一并播报」，实测早上打开聊天窗，
 被十几条几小时前（甚至 14 小时前）的「（这是重启前那次）合成失败」刷屏，
 把当时的对话全冲掉了。现在的规矩（键 voice.job_recover_minutes，默认 30 分钟）：
   · pending 且 created 在窗口内 → 重新纳入监控（最多 2 个）
@@ -218,7 +218,7 @@ def test_recovery_summary_is_sent_once(tmp_path, monkeypatch):
 
 
 def test_recovery_silent_for_20_failed_jobs_in_24h(tmp_path, monkeypatch):
-    """验收一：24 小时内 20 个历史 failed → 恢复时**一条都不播**。
+    """24 小时内 20 个历史 failed → 恢复时**一条都不播**。
 
     owner 实测的那一幕：早上打开聊天窗，十几条几小时前（甚至 14 小时前）的
     「（这是重启前那次）合成失败」把当时的对话全冲掉了。
@@ -243,7 +243,7 @@ def test_recovery_silent_for_20_failed_jobs_in_24h(tmp_path, monkeypatch):
 
 
 def test_recovery_at_most_one_summary_for_stale_pending(tmp_path, monkeypatch):
-    """验收二：5 个 pending 但都超过 30 分钟 → 最多 1 条汇总，且不再盯。"""
+    """5 个 pending 但都超过 30 分钟 → 最多 1 条汇总，且不再盯。"""
     out_dir = _patch_voice_out(monkeypatch, tmp_path)
     now = time.time()
     for i in range(5):
@@ -267,7 +267,7 @@ def test_recovery_at_most_one_summary_for_stale_pending(tmp_path, monkeypatch):
 
 def test_recovery_revives_recent_pending_job_without_chat_noise(tmp_path,
                                                                 monkeypatch):
-    """验收三：1 个 5 分钟内的 pending → 重建监控，聊天里一个字都不加。"""
+    """1 个 5 分钟内的 pending → 重建监控，聊天里一个字都不加。"""
     out_dir = _patch_voice_out(monkeypatch, tmp_path)
     job_id = "sing_fresh"
     created = time.time() - 5 * 60

@@ -403,7 +403,7 @@ def test_procedural_kind_is_a_real_kind():
 
 
 # ==========================================================================
-# 验收：三块是**常量**（逐字节相同 + 落在稳定段）
+# 三块是**常量**（逐字节相同 + 落在稳定段）
 # ==========================================================================
 
 def _seed_partitions(root):
@@ -418,7 +418,7 @@ def _seed_partitions(root):
 
 
 def test_two_blocks_are_byte_identical_across_three_queries(parts):
-    """**验收**：连续三轮不同 query，身份 / 价值两块逐字节相同。
+    """连续三轮不同 query，身份 / 价值两块逐字节相同。
 
     而且它们落在**稳定段**（system prompt），不是易变段（独立 user 消息）。
     程序性（procedural）条目多、变化快 → **不进稳定段**（走易变段按需召回）。

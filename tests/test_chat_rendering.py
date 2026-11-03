@@ -3563,7 +3563,7 @@ def test_v29_ast_guard_dev_state_pushed_force_write_sync():
 def test_v30_strategy_guidance_directs_refuse_dangerous_tools_when_state_bad():
     """state 差时, build_state_strategy 必须明确告诉 LLM 只挡高风险工具, 不走 confirm 流程。
 
-    Stage 1.5：状态文本合并成一份（build_state_strategy），并且收窄 ——
+    状态文本合并成一份（build_state_strategy），并且收窄 ——
     只对高风险工具直接拒绝，**普通请求照常回答**。
     """
     from app.brain.hallucination_guard import build_state_strategy, _RISKY_TOOLS
@@ -3589,10 +3589,10 @@ def test_v30_strategy_guidance_directs_refuse_dangerous_tools_when_state_bad():
         "v30 regression: 必须明确说 LLM 不要走 confirm 流程. 实际: "
         + guidance
     )
-    # Stage 1.5 收窄: 高风险工具**全部**点名
+    # 收窄: 高风险工具**全部**点名
     missing = [n for n in sorted(_RISKY_TOOLS) if n not in guidance]
     assert not missing, f"v30: 高风险工具没被点名: {missing}"
-    # Stage 1.5 收窄: 普通请求照常回答 (不许「什么都拒」)
+    # 收窄: 普通请求照常回答 (不许「什么都拒」)
     assert "普通请求一律照常回答" in guidance, (
         "v30/Stage1.5: 状态差时普通请求必须照常回答. 实际: " + guidance
     )
@@ -3621,7 +3621,7 @@ def test_v30_strategy_guidance_directs_refuse_dangerous_tools_when_state_bad():
 
 
 def test_v31_state_strategy_moved_out_of_system_prompt():
-    """Stage 1.5: 状态指令不再拼进 system prompt, 改由 build_state_strategy 产出。
+    """状态指令不再拼进 system prompt, 改由 build_state_strategy 产出。
 
     为什么: system message 落在 MiniMax 的 8192-token 前缀缓存块里,
     块里每轮变一次 (心情/饱食/好感) 整块作废 —— 实测缓存命中率
@@ -3756,7 +3756,7 @@ def test_v32_state_bad_prompt_has_no_preemptive_ask_instruction():
         "v32: state 差时 prompt 不能教 LLM preemptively 问. 实际末尾 300 字:\n"
         + sp[-300:]
     )
-    # Stage 1.5: system prompt 里已无状态指令 (走动态上下文)
+    # system prompt 里已无状态指令 (走动态上下文)
     assert "本轮最高优先级" not in sp, (
         "v32→Stage1.5: final override 已删除, 状态策略走动态上下文"
     )
@@ -3772,7 +3772,7 @@ def test_v32_state_bad_prompt_has_no_preemptive_ask_instruction():
 
 
 def test_v33_state_bad_top_directive_in_prompt():
-    """Stage 1.5: 顶部「第一原则」directive 删掉了 (三份副本合并成一份)。
+    """顶部「第一原则」directive 删掉了 (三份副本合并成一份)。
 
     收窄后的语义: 状态差 → **只挡高风险工具**, 普通请求照常回答。
     文本由 build_state_strategy() 产出, 走**易变通道**（动态上下文）。

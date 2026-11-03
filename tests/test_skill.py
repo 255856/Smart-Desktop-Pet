@@ -128,7 +128,7 @@ class TestSkillInjection:
         #   BrainController 按 cfg.brain.memory_file 打开 <root>/data/memory_<角色>.db。
         #   root=ROOT 时打开的是**用户 live 记忆库** —— 每次跑全量测试都会
         #   迁移真库（补 scope/kind/status 等列）并在 data/ 留下 .bak-* 备份，
-        #   测试绝不能碰用户数据（见 PLAN「验收：data/ 下的既有记录一条没少」）。
+        #   测试绝不能碰用户数据（见 PLAN「data/ 下的既有记录一条没少」）。
         state_mgr = StateManager(tmp_path, cfg, type('Args', (), {'reset_state': False})())
         return BrainController(tmp_path, cfg, state_mgr.state, state_mgr.reminders)
 

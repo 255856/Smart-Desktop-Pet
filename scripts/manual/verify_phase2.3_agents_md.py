@@ -1,4 +1,4 @@
-"""手动验证 Phase 2.3 AGENTS.md 自动加载。
+"""手动验证 AGENTS.md 自动加载。
 
 用法:
     cd E:\study\desktop-pet

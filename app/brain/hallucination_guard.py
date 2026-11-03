@@ -38,7 +38,7 @@ _UNRATED_RISKY_TOOLS = frozenset({"shutdown_computer"})
 _REFUSE_WHEN_BAD = frozenset(_RISKY_TOOLS | _UNRATED_RISKY_TOOLS)
 
 
-# Stage 1.1：防幻觉基线 + confirm 协议 + 高风险工具清单的**唯一出处**
+# 防幻觉基线 + confirm 协议 + 高风险工具清单的**唯一出处**
 # 搬到共享层（app/brain/prompt_layer.py）—— 最终 system 字符串由共享层拼装，
 # 两个后端必须拿到同一份（且只拿一份）。
 # 这里保留同名常量，老调用方（tests）不用改。
@@ -67,7 +67,7 @@ def build_state_strategy(state) -> str:
     state=None 走 fallback（无状态注入），不产出任何文本。
     PetState 字段缺失 / 越界 → 静默，返回 ""。
 
-    ⚠️ 调用方契约（Stage 1.1 共享层要照做）：
+    ⚠️ 调用方契约（共享层要照做）
       1. 拿到 state → 调本函数 → 得到文本；
       2. 把文本放进**每轮动态上下文（user 消息）**，也就是
          app.brain.llm_client.build_dynamic_context() 的输出里；
@@ -103,7 +103,7 @@ def build_state_strategy(state) -> str:
         parts.append("桌宠等级已高, 你可以自主做主人授权过的小决定, "
                     "避免每个细节都问.")
 
-    # 状态差时的**工具边界**（Stage 1.5 收窄点）：
+    # 状态差时的**工具边界**（收窄点）
     #   只挡高风险工具 (_RISKY_TOOLS)，不走 confirm 流程；
     #   **普通请求一律照常回答**（可以撒娇/犯困/喊饿，但不拒绝帮忙）。
     #   旧的三份副本都写着「直接说不, 不调用工具」、让模型别反问主人、
@@ -127,7 +127,7 @@ def build_state_strategy(state) -> str:
 def _strategy_guidance(state) -> str:
     """[兼容别名] 旧私有名 → build_state_strategy。
 
-    真正的实现只有 build_state_strategy 一处（Stage 1.5 把三份副本合并成一份）。
+    真正的实现只有 build_state_strategy 一处（把三份副本合并成一份）。
     """
     return build_state_strategy(state)
 
@@ -150,7 +150,7 @@ def resolve_state(thread_id: str):
 def build_state_strategy_for_thread(thread_id: str) -> str:
     """一行拿到「本轮状态策略文本」= resolve_state + build_state_strategy。
 
-    给共享层（Stage 1.1）用 —— standard / ReAct 两个后端都调这一个函数，
+    给共享层用 —— standard / ReAct 两个后端都调这一个函数
     拿到的文本塞进**每轮动态上下文（user 消息）**，不要进 system prompt。
     """
     return build_state_strategy(resolve_state(thread_id))
@@ -166,12 +166,12 @@ def grounding_dynamic_prompt(request) -> str:
     （实测缓存命中率 98.9% → 1.5%）：
       - 当前时间 → app.brain.llm_client.build_dynamic_context → user 消息；
       - 桌宠状态策略 → build_state_strategy() → 同一块动态上下文
-        （Stage 1.1 共享层负责注入，standard / ReAct 两个后端同一条通道）。
+        （共享层负责注入，standard / ReAct 两个后端同一条通道）。
 
     所以这里的输出只依赖 request.system_prompt —— 跟桌宠状态**无关**，
     逐字节稳定。
 
-    ⚠️ Stage 1.1：防幻觉基线 + confirm 协议改由**共享层**
+    ⚠️ 防幻觉基线 + confirm 协议改由**共享层**
     （app/brain/prompt_layer.py）拼进最终 system 字符串 —— 这里再拼一次就是
     **重复注入**（模型看到两遍同一段铁律）。
     所以这里改成**幂等透传**：共享层已经拼过就原样返回；

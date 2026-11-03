@@ -214,6 +214,6 @@ def test_agent_never_emits_an_empty_bubble():
     _, _, texts = _collect(agent, "你好呀")
     assert texts, "一条文字都没产出——主人会看到空气泡"
     assert "".join(texts).strip(), "产出的是空白"
-    # Stage 1.3：兜底话术改成多条轮换 → 只要是轮换池里的一条即可
+    # 兜底话术改成多条轮换 → 只要是轮换池里的一条即可
     assert "".join(texts) in _EMPTY_REPLY_FALLBACKS
 

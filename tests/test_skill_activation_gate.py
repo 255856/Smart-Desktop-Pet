@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""Stage 1.8 —— skills 必须**显式激活**才进 system prompt。
+"""skills 必须**显式激活**才进 system prompt。
 
 背景
 ----
@@ -69,7 +69,7 @@ CURATED_SKILL_MARKER = "HARD RULES"
 def brain(tmp_path_factory):
     """真 BrainController（临时 root，SKILL.md 照抄）。
 
-    跟 tests/test_backend_parity.py 同一套配方（Stage 1.1 的红线：
+    跟 tests/test_backend_parity.py 同一套配方（红线：
     两个后端必须拿到同一份 system prompt）。
     """
     from app.core.config import load_config

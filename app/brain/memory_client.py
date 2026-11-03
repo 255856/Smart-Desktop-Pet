@@ -5,7 +5,7 @@ sidecar = **独立进程**（`python -m memory_sidecar serve --port 8788`）。�
 说 HTTP，不 import memory_sidecar 里的任何东西 —— 它可以单独重启 / 单独升级，
 桌宠这边永远只是一个客户端。
 
-红线（A3：sidecar 挂了桌宠照样能聊）
+（A3：sidecar 挂了桌宠照样能聊）
 ----------------------------------
 **绝不把异常抛进聊天路径**：连不上 / 超时 / 500 / JSON 坏掉，一律返回空结果
 （`[]` / `0` / `{}` / `""`），并把原因记进 `last_error`。

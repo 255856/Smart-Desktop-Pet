@@ -5,7 +5,7 @@
 ----
 config.yaml 里 brain.backend=standard —— 生产走的是 LangChain 标准后端
 （app/brain/langchain_agent.py），**不是**手写 ReAct 那条。
-Stage 2.10 的 CoT 预算修复只做在 ReAct 路径（app/brain/llm_client.py +
+CoT 预算修复只做在 ReAct 路径（app/brain/llm_client.py +
 app/brain/agent.py）上，standard 路径完全没碰：
   · 不认「整轮只有思维链」（CoT 吃光输出预算 → 主人看不到答案）；
   · 不重问（ReAct 那条有 cot_only_retry 事件）；

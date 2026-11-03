@@ -1,13 +1,13 @@
-"""Stage 1.5 —— 桌宠状态策略收窄：一份文本 / 只挡高风险工具 / 走易变通道。
+"""桌宠状态策略收窄：一份文本 / 只挡高风险工具 / 走易变通道。
 
 为什么这些断言长这样
 --------------------
 1. MiniMax 按 8192-token 块做前缀缓存，system message 落在**第一块**里。
    块里每轮变一次的内容（时间戳、桌宠状态）都会让整块作废 ——
-   实测缓存命中率 98.9% → 1.5%（Stage 0/P0-11 实测）。
+   实测缓存命中率 98.9% → 1.5%。
    ⇒ 状态策略（随心情/饱食/好感变化）属于**易变通道**：
    每轮动态上下文（user 消息），**不是** system prompt。
-2. Stage 1.5 之前 hallucination_guard.py 里有**三份**同样的
+2. 此前 hallucination_guard.py 里有**三份**同样的
    「状态差 → 直接拒绝」指令（_strategy_guidance 的【重要】块 +
    grounding_dynamic_prompt 的 top_directive + final_override），
    都写着「直接说不, 不调用工具」+「禁止 preemptive 问」+
@@ -224,7 +224,7 @@ def test_a5_state_strategy_can_be_injected_into_the_dynamic_context():
     strategy = build_state_strategy(state)
     assert strategy.strip(), "LOW 状态应有策略文本"
 
-    # 共享层（Stage 1.1）的拼法：策略文本接在动态上下文后面
+    # 共享层的拼法：策略文本接在动态上下文后面
     merged = ctx + "\n" + strategy.strip()
     msgs = inject_dynamic_context(
         [{"role": "user", "content": "今天天气怎么样"}], context=merged,
@@ -237,7 +237,7 @@ def test_a5_state_strategy_can_be_injected_into_the_dynamic_context():
 
 
 # --------------------------------------------------------------------------
-# 给 Stage 1.1 共享层的接线契约
+# 给共享层的接线契约
 # --------------------------------------------------------------------------
 
 def test_resolve_state_and_for_thread_helper():

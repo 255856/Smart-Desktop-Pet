@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""工具清单对账（Stage 0.3 建立，Stage 3.5 扩覆盖面）：live registry vs 5 个文件里的 8 处名字来源。
+"""工具清单对账：live registry vs 5 个文件里的 8 处名字来源。
 
 对账的 5 个文件
 --------------
@@ -13,7 +13,7 @@
 报告按「来源」分组 —— 每条差异都写明来自哪个文件的哪一处，
 改名 / 漏收 / 多写都躲不过。
 
-执行期白名单单独对账（Stage 3.5）
+执行期白名单单独对账
 --------------------------------
 yaml 的 tool_allowlist 段（exact 精确名 + prefixes 前缀桶）决定工具在**执行期**
 能不能跑，所以它跟注册表必须**双向**对得上：
@@ -50,7 +50,7 @@ live = app/engine.tools.build_default_tools() 注册的内置工具
 ------
 见下面 ALLOWLIST：每条带一行理由。没有理由的差异就是 bug，不许进白名单。
 
-红线：脚本**不许**把 Qt 拉进来（对账是纯文本活儿，CI 上也只跑它）。
+脚本**不许**把 Qt 拉进来（对账是纯文本活儿，CI 上也只跑它）。
 main() 每次都会检查 sys.modules 里有没有 Qt 绑定 —— 有就当错误报出来。
 """
 from __future__ import annotations
@@ -132,11 +132,6 @@ ALLOWLIST: dict[str, dict[str, str]] = {
                            "（同上，_risk.py 里两个名字都留着）",
     },
     # _TOOL_PRETTY 只是「工具名 -> 中文标签」的兜底映射（agent.py 空总结时用）。
-    # 以前这里混着一批早就没有对应工具的旧名（take_screenshot / calculator /
-    # get_system_info / memory_search / web_deep_search / set_alarm / set_timer /
-    # screen_capture / add_todo），当时用白名单收着。
-    # Stage 3.5：那些名字**已经改掉了**（take_screenshot_tool / calculate /
-    # system_info / recall_memory …），差异不再存在 → 白名单清空。
     # 往后这里再冒出「只有资料里有」的名字，就是真漂移，必须报出来。
     "app/brain/agent.py _TOOL_PRETTY": {},
     "app/brain/agent.py _INTENT_BLOCKED_TOOLS": {},
@@ -334,7 +329,7 @@ def _read_allowlist_policy() -> Optional[AllowlistView]:
     走工具层自己的读取口（app/engine/tools/_core.load_tool_allowlist）：
     它把默认 yaml 和用户覆盖 yaml 合并 —— 跟**运行期真正生效**的策略同一份，
     不会出现「脚本说放行、运行期拒绝」这种对不上的情况。
-    返回 None = yaml 里没有 tool_allowlist 段（运行期退回基线快照 = 全放行，
+    返回 None = yaml 里没有 tool_allowlist 段（运行期退回全放行，
     这时没有「该登记却没登记」的问题可查）。
     """
     from app.engine.tools._core import load_tool_allowlist
@@ -466,7 +461,7 @@ def _allowlist_diff(policy, live: set, scope: set,
       dead_prefixes  = 没命中任何注册工具的**前缀桶**
 
     policy = None（yaml 里没有 tool_allowlist 段）时不做对账：运行期退回
-    基线快照 = 全放行，没有「该登记却没登记」的问题。
+    全放行，没有「该登记却没登记」的问题。
     """
     if policy is None:
         return {"both": [], "only_in_source": [], "allowlisted": [],
@@ -732,7 +727,7 @@ def main(argv=None) -> int:
     args = ap.parse_args(argv)
 
     result = collect(strict_docs=args.strict_docs)
-    # 红线：对账是纯文本活儿，脚本不许把 Qt 拉进来
+    # 对账是纯文本活儿，脚本不许把 Qt 拉进来
     qt = qt_modules()
     result["qt_imported"] = qt
     if qt:

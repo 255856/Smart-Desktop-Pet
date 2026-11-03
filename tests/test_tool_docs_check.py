@@ -1,4 +1,4 @@
-"""工具清单对账脚本的回归测试（Stage 0.3 建立 / Stage 3.5 扩覆盖面）。
+"""工具清单对账脚本的回归测试。
 
 钉死几件事：
 
@@ -8,7 +8,7 @@
 4. **五个文件里的 8 处名字来源都被对账**（文档 / SKILL.md / _risk.py / agent.py /
    companion_config.yaml 的 tool_allowlist 段），注入一个假名字进去必须被报出来，
    且报告要写明差异来自哪个来源；
-5. **执行期白名单跟注册表双向对账**（Stage 3.5）：注册表里有、白名单没覆盖 = 阻断；
+5. **执行期白名单跟注册表双向对账**：注册表里有、白名单没覆盖 = 阻断；
    白名单里有、注册表没有 = 死策略条目（只报告）；
 6. **脚本不许把 Qt 拉进来**（对账是纯文本活儿）。
 
@@ -57,9 +57,9 @@ SOURCE_FILE_CASES = [
 
 BOGUS_NAME = "definitely_not_a_real_tool"
 
-#: 注入到注册表里的「没登记进执行期白名单」的工具（Stage 3.5）
+#: 注入到注册表里的「没登记进执行期白名单」的工具
 UNCOVERED_TOOL = "unregistered_but_in_registry"
-#: 注入到白名单里的「注册表里根本没有」的死条目（Stage 3.5）
+#: 注入到白名单里的「注册表里根本没有」的死条目
 DEAD_ALLOWLIST_ENTRY = "ghost_tool_in_allowlist"
 DEAD_ALLOWLIST_PREFIX = "mcp_ghost_"
 
@@ -295,11 +295,11 @@ def test_strict_docs_flags_missing_doc_entry(script, monkeypatch):
     assert any("web_search" in e for e in strict["errors"]), strict["errors"]
 
 
-# --- 执行期白名单 ↔ 注册表：双向对账（Stage 3.5） ---------------------------
+# --- 执行期白名单 ↔ 注册表：双向对账 ---------------------------
 
 
 def test_stale_pretty_allowlist_entries_are_gone(script):
-    """Stage 3.5：_TOOL_PRETTY 那 9 条旧名白名单已清空。
+    """_TOOL_PRETTY 那 9 条旧名白名单已清空。
 
     那些名字（take_screenshot / calculator / get_system_info / memory_search /
     web_deep_search / set_alarm / set_timer / screen_capture / add_todo）

@@ -86,7 +86,7 @@ def is_safe_url(url: str, allowed_hosts: Optional[set[str]] = None) -> bool:
 
 
 # ===========================================================================
-# Stage 3 —— 工具可信：结构化信封 / 统一裁剪 / 执行期白名单 / 能力分组
+# 结构化信封 / 统一裁剪 / 执行期白名单 / 能力分组
 # ===========================================================================
 
 
@@ -95,7 +95,7 @@ def is_safe_url(url: str, allowed_hosts: Optional[set[str]] = None) -> bool:
 # ---------------------------------------------------------------------------
 
 class ToolResult(dict):
-    """工具结果信封（Stage 3.2）。
+    """工具结果信封。
 
     字段：status / data / truncated / error_code
 
@@ -171,7 +171,7 @@ class ToolResult(dict):
 #: 工具失败契约（docs/tools-reference.md）：失败必须带这些前缀
 _ERROR_PREFIXES = ("错误", "失败", "未安装")
 
-#: 工具 → 错误码的**声明式**映射表（Stage 3.2）
+#: 工具 → 错误码的**声明式**映射表
 #:
 #: 工具层知道每个工具「失败长什么样」，所以在这里把它翻译成稳定的
 #: error_code；agent 层不再拿 26 个中文关键词去猜成败。
@@ -255,7 +255,7 @@ def classify_tool_result(name: str, text: str) -> tuple[str, str]:
 # 3.3 统一裁剪 + 工具阶段预算
 # ---------------------------------------------------------------------------
 
-#: 统一裁剪预算（写死，对齐 qq-bridge 挂载的 dsh-compaction-tool-result-pruner：
+#: 统一裁剪预算（写死，qq-bridge 挂载的 dsh-compaction-tool-result-pruner
 #: thresholdChars 50000 / headChars 45000 / tailChars 2000）
 TOOL_RESULT_MAX_CHARS = 50000
 TOOL_RESULT_HEAD_CHARS = 45000
@@ -274,7 +274,7 @@ def _omission_marker(omitted: int) -> str:
 
 
 def trim_tool_result(text: str) -> tuple[str, bool]:
-    """统一后置裁剪（Stage 3.3）：超阈值时保头保尾，中间插省略标记。
+    """统一后置裁剪：超阈值时保头保尾，中间插省略标记。
 
     返回 (裁剪后的文本, 是否裁剪过)。
     """
@@ -287,7 +287,7 @@ def trim_tool_result(text: str) -> tuple[str, bool]:
 
 
 def fit_tool_payload(contents: list[str]) -> tuple[list[str], bool]:
-    """整轮工具结果的**注入预算**（Stage 3.3）。
+    """整轮工具结果的**注入预算**。
 
     一轮里所有工具结果的总量超过 TOOL_RESULT_MAX_CHARS 时：保头
     （前 45000 字符）、保尾（后 2000 字符），中间整段省略并留明确标记。
@@ -583,7 +583,7 @@ class Tool:
     description: str
     parameters: dict            # JSON Schema
     fn: Callable[..., str]
-    group: str = ""             # Stage 3.4：能力分组（按 tool_unlock 解锁层级对齐）
+    group: str = ""             # 能力分组（按 tool_unlock 解锁层级对齐）
     # 只经**网关**调用的工具（不原生下发给模型）。
     # playwright 那 25 个工具 schema ≈ 9.5k token → 走 browser 网关按需取。
     gateway_only: bool = False
@@ -592,7 +592,7 @@ class Tool:
 class ToolRegistry:
     def __init__(self) -> None:
         self._tools: dict[str, Tool] = {}
-        # Stage 3.1：执行期白名单的基线快照（生产注册表启动时 seal 一次）
+        # 执行期白名单的基线快照（生产注册表启动时 seal 一次）
         self._baseline: Optional[frozenset[str]] = None
         self._sealed: bool = False
 
@@ -642,12 +642,12 @@ class ToolRegistry:
             fn=decorated.fn,
         )
 
-    # -- Stage 3.1：执行期白名单 --------------------------------------------
+    # -- 执行期白名单 --------------------------------------------
     def seal_baseline(self) -> int:
-        """把当前注册表**冻结为生产基线**（Stage 3.1）。
+        """把当前注册表**冻结为生产基线**。
 
         启动时（brain_controller 建完工具、桥接完 MCP 后）调用一次：
-        从这一刻起，白名单按 companion_config.yaml 的 tool_allowlist 段
+        白名单按 companion_config.yaml 的 tool_allowlist 段
         严格执行 —— 段里没有的工具**执行期一律拒绝**（不是只弹窗确认）。
 
         没 seal 过的注册表（单测 / 子 agent 的临时注册表）走「快照兜底」：
@@ -708,7 +708,7 @@ class ToolRegistry:
                 out.append(n)
         return out
 
-    # -- Stage 3.4：工具分组 ----------------------------------------------
+    # -- 工具分组 ----------------------------------------------
     def ensure_groups(self) -> None:
         """给每个 Tool 填 group 字段（按解锁层级对齐）。"""
         for t in self._tools.values():
@@ -744,7 +744,7 @@ class ToolRegistry:
     def tools_for_level(self, level: int | None = None) -> list["Tool"]:
         """返 Tool 对象列表(供 LLM tool_spec 拼接),过滤逻辑同 names(level)。
 
-        Stage 3.1：白名单外的工具**不下发**给模型（执行期还会再拦一次，
+        白名单外的工具**不下发**给模型（执行期还会再拦一次
         模型硬点名也一样被拒）。
         """
         if level is None:
@@ -798,13 +798,13 @@ class ToolRegistry:
         return "、".join(parts)
 
     def execute(self, name: str, arguments: str | dict) -> ToolResult:
-        """执行一个工具调用，返回**结构化结果信封**（Stage 3.2）。
+        """执行一个工具调用，返回**结构化结果信封**。
 
         返回：{"status": "ok"|"error"|"denied", "data": str,
                 "truncated": bool, "error_code": str}
 
         三道闸的顺序（任一不过都**不执行**工具）：
-          1. 白名单闸（Stage 3.1）—— 未登记的工具一律拒绝；
+          1. 白名单闸 —— 未登记的工具一律拒绝
           2. 等级闸（tool_unlock）—— 等级不够就拒绝；
           3. 危险工具人工确认在 agent 层（app/brain/agent.py）。
         """
@@ -857,7 +857,7 @@ class ToolRegistry:
         text = raw if isinstance(raw, str) else str(raw)
         # 工具层判定成败 → 稳定错误码（agent 不再猜关键词）
         status, code = classify_tool_result(name, text)
-        # 统一后置裁剪（Stage 3.3）：超预算保头保尾 + 省略标记
+        # 统一后置裁剪：超预算保头保尾 + 省略标记
         data, truncated = trim_tool_result(text)
         return ToolResult(status, data, truncated, code)
 

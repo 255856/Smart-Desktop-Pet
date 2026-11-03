@@ -8,13 +8,13 @@ config.yaml 里 llm.max_tokens=1024。MiniMax-M3 把英文思维链以
 max_tokens**。CoT 过长 → 预算在 CoT 中间用完 → 清洗管线把整条剥光 →
 主人看到的是兜底话术而不是答案。
 
-Stage 2.9 实测：20 条真实回复里有 1 条（long_question）整段没有可见内容。
+实测：20 条真实回复里有 1 条（long_question）整段没有可见内容。
 
 阶段
 ----
   P1  生产 prompt × 1024（带工具）
   P2  生产 prompt × 4096（带工具）
-  M1  录制 prompt × 1024（**无工具**）→ 复现 Stage 2.9 的「1/20」
+  M1  录制 prompt × 1024（**无工具**）→ 复现「1/20」
   M2  录制 prompt × 4096（无工具）→ 更大预算的影响
   M3  生产 prompt × 1024（无工具）→ 生产视角的发生率
   M4  生产 prompt × 4096（无工具，只跑 M3 里危险的几条）
@@ -98,7 +98,7 @@ def _parse_args(argv=None):
 
 
 # --------------------------------------------------------------------------
-# 用例（Stage 2.9 的 20 条自然度评测集）
+# 用例（20 条自然度评测集）
 # --------------------------------------------------------------------------
 
 def load_cases() -> list[dict]:
@@ -438,7 +438,7 @@ async def run(args) -> int:
                   f"ctok={r.get('completion_tokens')}", flush=True)
             await asyncio.sleep(args.sleep)
 
-        # --- M1：Stage 2.9 录制配置（录制 prompt + 无工具）× 基线预算 ---
+        # --- M1：录制配置（录制 prompt + 无工具）× 基线预算 ---
         if "M1" in phases:
             print("\n== M1 录制 prompt x 1024 x 无工具（复现 Stage 2.9）==")
             for c in cases:

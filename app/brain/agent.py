@@ -41,13 +41,13 @@ MAX_CONSECUTIVE_TOOL_ONLY_TURNS = 3
 # 等于把同一个请求重复发 5 次——费钱且慢（实测带历史时可达 5 轮 / 12 秒）。
 _MAX_FORCE_RETRIES = 1
 
-# 「中文占比过低」的重试上限（Stage 1.3）：最多重问一次，绝不连发
+# 「中文占比过低」的重试上限：最多重问一次，绝不连发
 _MAX_LOW_CJK_RETRIES = 1
 
 # 重问时给模型的提示：上一条回复几乎不是中文
 _LOW_CJK_RETRY_HINT = "上一条回复几乎全是英文，请只用简体中文重新回答一遍。"
 
-# 「整轮只有思维链」的重问参数（Stage 2.10）—— **跟 standard 后端共用**
+# 「整轮只有思维链」的重问参数 —— **跟 standard 后端共用**
 # （定义在 app/brain/llm_client.py）：判据、提示语、标记、预算只有一份，
 # 两个后端的重问行为完全一致。上面的 import 已经把老名字接住了。
 
@@ -60,8 +60,8 @@ _THINK_TAG_RE = re.compile(r"</?(?:think|reasoning)>", re.I)
 
 # 防工具独白泄漏的 system 附加铁律（幂等标记）
 #
-# Stage 1.1：_STYLE_RULE 已搬进共享层 app/brain/prompt_layer.py，并按
-# Stage 1.6 拆成两段：
+# _STYLE_RULE 已搬进共享层 app/brain/prompt_layer.py，并按
+# 拆成两段
 #   【说话方式】    —— 新增，跟 characters/style-guide.md 配套
 #   【任务执行协议】—— 原铁律内容收窄到「确实有工具意图时」
 # ReAct 与 standard 两个后端都从共享层取，system prompt 才长得一样。
@@ -93,7 +93,7 @@ def _supports_max_tokens(client) -> bool:
 
 # 模型输出被清洗规则剥光、且无工具结果可兜底时说的话术（宁可给一句自然的「再来一次」也不要空气泡）
 #
-# Stage 1.3：固定一句会让桌宠反复说同一句话 —— 改成多条**轮换**。
+# 固定一句会让桌宠反复说同一句话 —— 改成多条**轮换**。
 # _EMPTY_REPLY_FALLBACK 保留为第一条（历史 import 不断），完整话术池见 _EMPTY_REPLY_FALLBACKS。
 _EMPTY_REPLY_FALLBACKS = (
     "唔……刚刚没想好怎么说，主人再说一遍好不好？",
@@ -232,7 +232,7 @@ def _tool_ack_sentence(name: str, args: str, result) -> str:
     return "好的，已经帮主人搞定啦~"
 
 
-# 工具成败的判定口径（Stage 3.2）
+# 工具成败的判定口径
 #
 # 原来这里是一张 26 个中文关键词的表，agent 靠猜工具是成功还是失败。
 # 现在工具层把成败翻译成结构化字段（status / error_code），
@@ -285,7 +285,7 @@ def _as_envelope(result, name: str = "") -> dict:
 
 
 def _tool_result_state(result) -> str:
-    """工具结果 → 'cancel' / 'fail' / 'ok'（Stage 3.2：读结构化字段）。
+    """工具结果 → 'cancel' / 'fail' / 'ok'（读结构化字段）。
 
     - 新路径：ToolResult 信封 —— 直接看 status / error_code；
     - 兼容路径：裸字符串（旧调用方）—— 只认「错误：/失败：」前缀与取消标记。
@@ -307,7 +307,7 @@ def _tool_result_state(result) -> str:
 def _tool_event_status(env) -> str:
     """工具信封 → 工具事件携带的**权威状态**（'ok' / 'error' / 'denied' / 'cancel'）。
 
-    Stage 3.5：界面不再从**结果文本**猜成败 —— 文本可能没有「错误：」前缀
+    界面不再从**结果文本**猜成败 —— 文本可能没有「错误：」前缀
     （失败被显示成「完成」），正文也可能碰巧出现「错误：」（成功被显示成「失败」）。
     唯一权威答案是工具信封里的 status。
 
@@ -358,7 +358,7 @@ _ACTION_CLAIM_RE = re.compile(
 )
 # 最终答案里「如实提及失败」的信号（出现则不算矛盾）
 #
-# Stage 3.2：原来的 24 词失败词表换成**一条语义正则**：
+# 原来的 24 词失败词表换成**一条语义正则**
 # 工具侧已经结构化成 status / error_code，agent 不再需要词表猜工具成败；
 # 这里剩下的唯一一件事是「模型自己说的话是不是在如实交代失败」，
 # 用「否定 / 失败 + 动作」的语义组合表达，比维护 24 个词更准。
@@ -478,7 +478,7 @@ def _format_verify_hint(executed_tools: list, force_final: bool = False) -> str:
 
 #: **无论本轮意图是什么都在**的工具。
 #:
-#: 记忆三件套：Stage 2.3 的【记忆规则】是**每轮都在**的行为规则 ——
+#: 记忆三件套：【记忆规则】是**每轮都在**的行为规则
 #: 主人随口说出的耐久事实（"我今天给你换了新模型"）可能出现在**任何**一轮里，
 #: 不该因为本轮被判定成 query / web_search / open_app 就把 remember_fact
 #: 从工具列表里删掉：列表里没有 = 模型**调不到**（standard 后端 LangChain 的
@@ -543,7 +543,7 @@ _INTENT_BLOCKED_TOOLS: dict[str, dict[str, str]] = {
 
 
 class _ToolPhaseBudget:
-    """整轮工具阶段的**墙钟预算**（Stage 3.3）。
+    """整轮工具阶段的**墙钟预算**。
 
     - 单工具超时 60s（与 MCP 桥接现状一致）；
     - 整轮工具阶段总预算 120s：超时后**不再执行新工具**，
@@ -579,7 +579,7 @@ class _ToolPhaseBudget:
 
 
 class _ToolPayloadBudget:
-    """整轮注入上下文的**工具结果总预算**（Stage 3.3）。
+    """整轮注入上下文的**工具结果总预算**。
 
     超过 TOOL_RESULT_MAX_CHARS 时：保头（45000）、保尾（2000），
     中间整段省略并留明确标记；被裁的结果标 truncated。
@@ -673,7 +673,7 @@ class AgentLoop:
         return lvl
 
     def assemble_system_prompt(self, persona: str | None = None) -> str:
-        """ReAct 后端的 system prompt 组装路径（唯一入口，Stage 1.1）。
+        """ReAct 后端的 system prompt 组装路径（唯一入口）。
 
         与 standard 后端（langchain_agent.LangChainAgent.assemble_system_prompt）
         用**同一套**共享层函数、**同一批**输入 ⇒ 两边发出的 system 字符串
@@ -794,8 +794,8 @@ class AgentLoop:
     ) -> AsyncIterator[tuple]:
         """并行执行所有工具调用，按原顺序 yield 结果。
 
-        Stage 3.2：结果一律是**结构化信封**（ToolResult）。
-        Stage 3.3：单工具 60s 超时 + 整轮工具阶段 120s 墙钟预算。
+        结果一律是**结构化信封**（ToolResult）。
+        单工具 60s 超时 + 整轮工具阶段 120s 墙钟预算。
         """
         blocked = _INTENT_BLOCKED_TOOLS.get(intent or "", {})
         # 同一工具反复失败的累计次数（由 run() 持有，跨轮次）
@@ -810,7 +810,7 @@ class AgentLoop:
             name = tc["name"] or f"unknown_{i}"
             args = tc["arguments"] or "{}"
 
-            # 整轮工具阶段预算：超了就不再执行新工具（Stage 3.3）
+            # 整轮工具阶段预算：超了就不再执行新工具
             if budget.expired():
                 log.warning("AgentLoop: 工具阶段预算已用尽，跳过 %s", name)
                 return i, name, args, ToolResult(
@@ -916,7 +916,7 @@ class AgentLoop:
         # 按原始顺序 yield 结果
         for i, name, args, env in sorted(results, key=lambda x: x[0]):
             # 工具事件把信封里的**权威状态**一起带出去（ok/error/denied/cancel）：
-            # 界面直接拿它渲染成败标记，不再从结果文本猜成败（Stage 3.5）。
+            # 界面直接拿它渲染成败标记，不再从结果文本猜成败。
             yield "tool", name, args, _result_text(env), _tool_event_status(env)
             # 累计失败次数（供下一轮 _exec_one 的失败闸使用）
             if _tool_result_state(env) == "fail":
@@ -928,7 +928,7 @@ class AgentLoop:
                 "tool_call_id": tool_calls[i]["id"] or f"call_{i}",
                 "content": _result_text(env),
             }
-            # 整轮注入预算（Stage 3.3）：超了保头保尾、中间省略
+            # 整轮注入预算：超了保头保尾、中间省略
             payload.add(msg, env)
             messages.append(msg)
             out_envelopes.append((name, args, env))
@@ -957,7 +957,7 @@ class AgentLoop:
         # 已经成功执行的工具调用 (name, args, 信封)，用于矛盾检测和兜底
         tools_used = 0
         executed_tools: list[tuple[str, str, dict]] = []
-        # Stage 3.3：整轮工具阶段的墙钟预算 + 注入上下文的总预算
+        # 整轮工具阶段的墙钟预算 + 注入上下文的总预算
         budget = _ToolPhaseBudget()
         payload = _ToolPayloadBudget()
         verify_corrections = 0   # 「工具失败却报喜」的纠正次数（最多 1 次）
@@ -967,9 +967,9 @@ class AgentLoop:
         failed_tools: dict[str, int] = {}
         # 模型的原始输出被清洗规则全部剥掉（过度清洗）时置 True
         over_sanitized = False
-        # 「中文占比过低」的重试次数（Stage 1.3，最多 1 次）
+        # 「中文占比过低」的重试次数（最多 1 次）
         low_cjk_retries = 0
-        # 「整轮只有思维链」的重试次数（Stage 2.10，最多 1 次）
+        # 「整轮只有思维链」的重试次数（最多 1 次）
         cot_retries = 0
         # 重问那一轮用的输出预算（None = 用配置里的预算）
         retry_max_tokens: Optional[int] = None
@@ -1008,7 +1008,7 @@ class AgentLoop:
                      intent, len(tools), len(all_tools),
                      [t["function"]["name"] for t in tools])
 
-        # Stage 1.1：system 消息**只由共享层**拼（ReAct 与 standard 两个后端
+        # system 消息**只由共享层**拼（ReAct 与 standard 两个后端
         # 发出去的 system 字符串必须逐字节相同）。
         #   - client.system_prompt = 最终 system 字符串（ReAct 真正发出去的那条）
         #   - messages[0] 若是 system 消息（老调用方 / 测试），也用同一套共享层重拼
@@ -1064,7 +1064,7 @@ class AgentLoop:
                         yield ("meta", {"event": "usage",
                                         **data["usage"]})
                     if isinstance(data, dict):
-                        # Stage 2.10：整轮只有思维链（CoT 吃光输出预算）
+                        # 整轮只有思维链（CoT 吃光输出预算）
                         cot_only = bool(data.get("cot_only"))
                         # 客户端是不是「早期止损」掐断的（思维链吃光预算）
                         wasted = bool(data.get("wasted"))
@@ -1080,7 +1080,7 @@ class AgentLoop:
                 log.info("AgentLoop: 模型输出被清洗规则全部剥离（过度清洗），"
                          "raw=%r", raw_text[:120])
 
-            # Stage 2.10：整轮只有思维链（CoT 把输出预算吃光）→ **重问一次**。
+            # 整轮只有思维链（CoT 把输出预算吃光）→ **重问一次**。
             # 这时候 raw_text 是**空的**（清洗管线逐块把 CoT 剥光了），
             # 低中文占比那条重试判不出来（它要求 raw_text 非空），
             # 所以只能靠客户端给的 cot_only 标记来认。
@@ -1106,7 +1106,7 @@ class AgentLoop:
                 consecutive_tool_only = 0
                 continue
 
-            # Stage 1.3：中文占比过低（几乎全是英文 / 乱码）→ **重问一次**。
+            # 中文占比过低（几乎全是英文 / 乱码）→ **重问一次**。
             # 旧行为是整条丢掉，主人只能看到兜底话术；
             # 现在先让模型重答一次（最多一次，绝不连发），仍失败才走兜底。
             # ⚠️ cot_only 的那轮已经在上面处理掉了 —— 两条重试互斥，

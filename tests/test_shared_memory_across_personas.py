@@ -428,7 +428,7 @@ class TestPersonaSwitchKeepsMemory:
         assert cw.char_cfg.name == "大肥鱼"
         assert "大肥鱼" in cw.windowTitle()
         assert cw.title_label.text() == "和 大肥鱼 的对话"
-        # **长期记忆没变**（一只桌宠一份记忆）—— owner 拍板保留的那部分
+        # **长期记忆没变**（一只桌宠一份记忆）—— 保留的那部分
         assert cw.chat_store.character_name == before_bucket == SHARED_BUCKET
         # **但换人设 = 开新会话**（owner 后来拍板）：
         #   - checkpoint 换一条新线程（旧的仍在盘上，可查）

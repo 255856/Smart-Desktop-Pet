@@ -1,4 +1,4 @@
-"""手写 JSON Schema → pydantic 模型（标准后端的工具契约对齐，Stage 0.1）。
+"""手写 JSON Schema → pydantic 模型（标准后端的工具契约对齐）。
 
 背景
 ----

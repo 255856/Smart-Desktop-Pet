@@ -1,6 +1,6 @@
 """全量审计回归测试：模型说成功但实际未执行 / 未调用 这类问题的回归锁。
 
-Stage 3.2 之后：**工具成败不再靠关键词猜**，工具层把结果翻成结构化信封
+**工具成败不再靠关键词猜**，工具层把结果翻成结构化信封
 （status / data / truncated / error_code），这里断言的也是信封。
 """
 from __future__ import annotations

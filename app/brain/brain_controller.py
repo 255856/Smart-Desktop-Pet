@@ -85,9 +85,9 @@ _FALLBACK_SKILL = """\
 """
 
 
-#: Stage 2.3：每轮都在的【记忆规则】。
+#: 每轮都在的【记忆规则】。
 #:
-#: 对齐 qq-bridge `src/bridge.js` 的 `memoryRuleLine`（记忆规则放唤醒提示里，
+#: qq-bridge `src/bridge.js` 的 `memoryRuleLine`（记忆规则放唤醒提示里
 #: 因为「什么该记、变了怎么改」是**行为规则**，工具描述只能讲清参数）。
 #:
 #: 为什么放**稳定通道**（system prompt）而不是易变通道：
@@ -562,7 +562,7 @@ class BrainController(QObject):
         # **没有第二个记忆后端**：sidecar 不在就是一个都读不到，绝不是「退回老库」。
         self.memory = self.memory_client
 
-        # Stage 1.1：长期记忆块交给共享层（app/brain/prompt_layer.py）。
+        # 长期记忆块交给共享层（app/brain/prompt_layer.py）。
         # 两个后端都从这里拿**同一份**记忆块 —— ReAct 后端没有 memory_store，
         # standard 后端有；不统一的话两边 system prompt 不可能逐字节相同。
         try:
@@ -645,7 +645,7 @@ class BrainController(QObject):
                 skills_dir=getattr(self, "skills_dir", None),
                 cfg=cfg,
             )
-            # Stage 3.1：冻结「存量工具」基线 —— 从这一刻起，白名单外的
+            # 冻结「存量工具」基线，白名单外的
             # 工具在**执行期**一律拒绝（模型硬点名也拦得住）。
             self.tool_registry.seal_baseline()
             log.info("智能中枢：注册 %d 个工具（默认全可见,实际 LLM 可见取决于等级）%s",
@@ -774,15 +774,15 @@ class BrainController(QObject):
         变一次（时间戳！）整块作废（实测缓存命中率 98.9% → 1.5%）。
         易变部分走 chat_context_dynamic() → 本轮的 user 消息。
 
-        长期记忆块**不在**这里（Stage 2.1 + 记忆通道搬家）：记忆块按**本轮
+        长期记忆块**不在**这里（记忆通道搬家）：记忆块按**本轮
         query** 召回 ⇒ 每轮都变 ⇒ 放 system prompt 会打掉前缀缓存，
-        也会让 Stage 2.8 的 agent 指纹每轮变（每轮重建 agent）。
+        也会让 agent 指纹每轮变（每轮重建 agent）。
         它现在走易变通道（chat_context_dynamic(query=...) → 独立 user 消息），
         两个后端拿**同一份**（都由共享层 provider 取）。
 
-        Stage 2.3：但【记忆规则】**在**这里（常量 → 放稳定通道安全）：
-        「什么该记、变了怎么改」是行为规则，每轮都得在场（对齐 qq-bridge
-        的 memoryRuleLine）。规则本身不随 query 变，所以放进 system prompt
+        但【记忆规则】**在**这里（常量 → 放稳定通道安全）
+        「什么该记、变了怎么改」是行为规则，每轮都得在场（qq-bridge
+        memoryRuleLine）。规则本身不随 query 变，所以放进 system prompt
         不会让前缀缓存第一块每轮作废。
 
         ⚠️ 这段块是**最终 system 字符串的一部分**，但它不是最终字符串 ——
@@ -792,12 +792,12 @@ class BrainController(QObject):
         from app.brain.prompt_layer import build_session_block
         tool_list = ""
         if self.tool_registry is not None:
-            # Stage 3.4：按能力分组，不再平铺 68 个工具名
+            # 按能力分组，不再平铺 68 个工具名
             tool_groups = self.tool_registry.grouped_names()
             tool_list = self._tool_usage_instruction(tool_groups)
         return build_session_block(
             skill=self._skill_text,      # SKILL.md 内容（最重要，放在最前）
-            # Stage 2.3：memory= 槽位放的是**常量**的【记忆规则】，
+            # memory= 槽位放的是**常量**的【记忆规则】
             # 不是召回的记忆 —— 召回的记忆按本轮 query 变，走易变通道
             #（chat_context_dynamic → 独立 user 消息）。
             # 规则是常量 → 放稳定通道不会打掉前缀缓存（P0-11 的不变量）。
@@ -810,7 +810,7 @@ class BrainController(QObject):
 
         见 chat_context() 的注释：易变内容不能进 system prompt。
 
-        query: 本轮主人说的话 —— 长期记忆块**按这句话召回**（Stage 2.1）。
+        query: 本轮主人说的话 —— 长期记忆块**按这句话召回**。
         拿不到 query 时记忆块按重要性取（≤ max_inject 条）。
         """
         from app.brain.llm_client import build_dynamic_context
@@ -820,9 +820,9 @@ class BrainController(QObject):
     def _tool_usage_instruction(tool_groups) -> str:
         """按能力分组列出可用工具；「何时调 / 怎么调」规则见上方 SKILL 文档。
 
-        Stage 1.1：文案搬进共享层（app/brain/prompt_layer.py），
+        文案搬进共享层（app/brain/prompt_layer.py）
         两个后端的 system prompt 因此长得一样。
-        Stage 3.4：入参从「平铺的工具名」改成「分组 → 工具名」。
+        入参从「平铺的工具名」改成「分组 → 工具名」。
         """
         from app.brain.prompt_layer import build_tool_list
         return build_tool_list(tool_groups)
@@ -991,7 +991,7 @@ class BrainController(QObject):
         # 内置 voice server：语音从「每条回复都朗读」改成「桌宠自己决定发不发」。
         # 它不走 mcp_servers.yaml —— 那是主人的外部扩展清单；语音是本项目自带的、
         # 用本机已有模型（GPT-SoVITS + RVC）的能力，开关在 companion_config.yaml
-        # 的 voice.mcp_enabled。
+        # voice.mcp_enabled。
         if self._voice_mcp_enabled():
             registry.register(MCPServerConfig(
                 name="voice",

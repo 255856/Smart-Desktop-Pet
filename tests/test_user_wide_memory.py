@@ -2,7 +2,7 @@
 
 memory_store 是跨 session 共享的长期记忆。本测试验证:
 - LangChainAgent 接受 memory_store 参数
-- **记忆块不进 system_prompt**（Stage 2.1 + 记忆通道搬家：它按本轮 query
+- **记忆块不进 system_prompt**（它按本轮 query
   召回 ⇒ 每轮都变 ⇒ 放 system 会打掉 8192-token 前缀缓存，也会让 agent
   指纹每轮变 → 每轮重建 agent）。它走**易变通道**（独立 user 消息）。
 - 记忆块**确实**通过易变通道到达模型

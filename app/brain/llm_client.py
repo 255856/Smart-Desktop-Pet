@@ -84,7 +84,7 @@ THINK_TAG_END = "</think>"
 class ThinkBlockFilter:
     """跨 chunk 的 <think>…</think> 过滤器：思维链不许漏进正文。
 
-    为什么必须有状态（Stage 2.10 实测出来的坑）
+    为什么必须有状态（实测出来的坑）
     ------------------------------------------
     MiniMax-M3 的思维链是**跨好几个 SSE delta** 的英文正文。
     单块清洗里的 `<think>.*$` 规则只能剥掉「带开标签的那一块」，
@@ -161,7 +161,7 @@ class ThinkBlockFilter:
         return tail
 
 
-#: 旧名保留（Stage 2.10 内部用过）—— 两条后端现在都直接用公开名 ThinkBlockFilter
+#: 旧名保留（内部用过）—— 两条后端现在都直接用公开名 ThinkBlockFilter
 _ThinkBlockFilter = ThinkBlockFilter
 
 
@@ -388,14 +388,14 @@ def resolve_output_budget(text: str, needs_tools: bool = False,
 
 # 中文约束片段：以对话示例形式给出，强化但避免被模型当成"待输出文本"复述
 #
-# Stage 1.1：常量搬进共享层 app/brain/prompt_layer.py（两个后端都得有它，
+# 常量搬进共享层 app/brain/prompt_layer.py（两个后端都得有它
 # 否则 ReAct 与 standard 发出去的 system prompt 长得不一样）。
 # 上面那行 import 保留同名导出，老调用方（tests / scripts）不用改。
-# Stage 1.4：末尾的硬上限「回复 1~3 句」已删，换成共享层里的【回复长度】策略。
+# 末尾的硬上限「回复 1~3 句」已删，换成共享层里的【回复长度】策略。
 
 
 # --------------------------------------------------------------------------
-# Stage 3：改写模型散文的那一族正则已移除（业主裁决）
+# 改写模型散文的那一族正则已移除（业主裁决）
 # --------------------------------------------------------------------------
 # 业主原话：「我代码里对模型输出用了很多正则表达式进行限制输出，我觉得没必要硬限制」。
 #
@@ -445,8 +445,8 @@ _SENT_SPLIT_RE = re.compile(r"([。！？!?\n]+)")
 def sanitize_text(text: str, *, is_final: bool = True) -> str:
     """清洗 LLM 输出：去思考痕迹 + 多余空白 + 兜底剥离低中文占比段。
 
-    Stage 1.3 起**不再剥离 emoji / 装饰符号**（回复里带表情才像人发的）。
-    ⚠️ 红线：TTS 走独立管线（app/voice/voice.py），这里改不动音色 / 韵律。
+    **不再剥离 emoji / 装饰符号**（回复里带表情才像人发的）。
+    ⚠️ TTS 走独立管线（app/voice/voice.py），这里改不动音色 / 韵律。
 
     Args:
         text: 待清洗文本
@@ -468,10 +468,10 @@ def sanitize_text(text: str, *, is_final: bool = True) -> str:
     if is_final:
         text = _EMOTION_TAG_ANY_RE.sub(" ", text)
         text = _EMOTION_TAG_OPEN_RE.sub("", text)
-    # 3) emoji 与装饰符号：**不再剥离**（Stage 1.3）
+    # 3) emoji 与装饰符号：**不再剥离**
     #    旧行为全局删 emoji，回复因此「不像人发的」。
-    #    ⚠️ 红线：TTS 是独立管线（app/voice/voice.py），这里不碰音色 / 韵律。
-    # 4) 括号 / 规划 / 元描述：**不再改写模型散文**（Stage 3 删掉整族正则）
+    #    ⚠️ TTS 是独立管线（app/voice/voice.py），这里不碰音色 / 韵律。
+    # 4) 括号 / 规划 / 元描述：**不再改写模型散文**（删掉整族正则）
     # 5) 收紧空白
     text = re.sub(r"[ \t]+", " ", text)
     text = re.sub(r"\n[ \t]+", "\n", text)
@@ -488,7 +488,7 @@ def sanitize_text(text: str, *, is_final: bool = True) -> str:
     text = _drop_leading_low_cjk_paragraphs(text)
     text = _drop_low_cjk_paragraphs(text)
     # 9) 终极兜底：清洗后整段中文占比 < 15% → 整体丢弃
-    #    ⚠️ Stage 1.3：这里不再「静默丢掉」整条回复 ——
+    #    ⚠️ 这里不再「静默丢掉」整条回复
     #    调用方（AgentLoop）用 is_low_cjk_reply() 判定后**重试一次**，仍失败才走兜底。
     cleaned = text.strip()
     if is_final and cleaned:
@@ -501,7 +501,7 @@ def sanitize_text(text: str, *, is_final: bool = True) -> str:
 def _strip_internal_checklist(text: str) -> str:
     """剥掉模型回显的工具执行结果行（如「1. get_weather（成功）：广州 晴 33度」）。
 
-    Stage 3：这里只剩**一种**删行规则 —— 把工具调用的 schema 结果原样复述，
+    这里只剩**一种**删行规则 —— 把工具调用的 schema 结果原样复述
     这种行不可能出现在人话里，属于纯模型工件。
     按「内部过程词」整行删的 _INTERNAL_VOCAB_RE，以及按句删工具独白的
     _NARRATION_SENT_RE，已随过度清洗的那族正则一起删除：它们连
@@ -538,7 +538,7 @@ def _cjk_ratio(text: str) -> float:
 def is_low_cjk_reply(text: str) -> bool:
     """这条回复是不是「几乎全是英文 / 乱码」。
 
-    Stage 1.3：清洗管线对这类文本会**整段丢弃**（中文占比 < 15%），
+    清洗管线对这类文本会**整段丢弃**（中文占比 < 15%）
     丢完等于把主人的话弄没了。调用方（AgentLoop）据此判定：
     **重试一次**，重试仍失败才走空回复兜底。
 
@@ -563,7 +563,7 @@ _THINK_ANY_RE = re.compile(r"</?think\s*>", re.IGNORECASE)
 def is_cot_only_reply(text: str) -> bool:
     """这条回复是不是「只有思维链（CoT），主人看不到任何答案」。
 
-    Stage 2.10：MiniMax-M3 把英文思维链以 <think>...</think> 塞在
+    MiniMax-M3 把英文思维链以 <think>...</think> 塞在
     message.content 里，而 **CoT 的 token 计入 max_tokens**。
     CoT 一旦比输出预算还长，整条回复就在 CoT 中间被截断 ——
     清洗管线把 CoT 剥光之后什么都不剩，主人只看到兜底话术。
@@ -631,7 +631,7 @@ def _drop_low_cjk_paragraphs(text: str, threshold: float = 0.3) -> str:
 def _is_pollution_sentence(core: str) -> bool:
     """这个句子单元是不是**模型工件**（英文 CoT 漏进了可见正文）。
 
-    Stage 3：只留「英文为主的句子」这一条判据。它是推理模型的英文思维链
+    只留「英文为主的句子」这一条判据。它是推理模型的英文思维链
     没带 <think> 标签、直接黏进正文的产物 —— 是模型工件，不是人话。
     「工具独白 / 规划复述 / 规则复读」这些**猜意图**的判据已随正则族删除：
     它们连「主人说今天会下雨」「不要用那个杯子啦」都会当独白删掉。
@@ -668,7 +668,7 @@ def _strip_leading_english_prefix(core: str) -> str:
 def _strip_meta_by_sentence(text: str) -> str:
     """逐句丢掉模型工件（英文 CoT 句），其余句子**原样**保留。
 
-    Stage 3 之后这里只做两件事：
+    之后这里只做两件事
       - 英文 CoT 碎片与中文回答黏在同一句时，剥掉句首英文前缀；
       - 整句都是英文 CoT 的，整句丢掉。
     不再按关键词猜「这句是不是工具独白 / 规划 / 复述 / 规则复读」——
@@ -748,12 +748,12 @@ _MAX_REASONING_ANSWER_CHARS = 300
 
 
 def _build_full_system_prompt(persona: str) -> str:
-    """拼装最终 system 字符串（Stage 1.1：唯一拼装点 = 共享层）。
+    """拼装最终 system 字符串（唯一拼装点 = 共享层）。
 
     这里只拿到「人设 + 上游注入的会话上下文」；中文输出约束 / 说话方式 /
     任务执行协议 / 防幻觉基线 / 长度策略 / style guide / 项目文档+skills
     全部由 app.brain.prompt_layer 统一拼 —— 两个后端因此发出**逐字节相同**
-    的 system 字符串。
+    system 字符串。
 
     ⚠️ 工具手册（【工具解锁】等级提示）需要工具注册表 + 当前等级，
     LLMClient 拿不到 —— ReAct 后端在起跑前用同一套共享层函数重拼一次
@@ -773,7 +773,7 @@ def _build_full_system_prompt(persona: str) -> str:
 # 为什么它不能进 system prompt
 # ----------------------
 #   MiniMax 的 prompt cache 命中的是**最长公共前缀**，粒度是 128-token 页
-#   （Stage 2.11 实测：命中数恒为 128 的整数倍 —— 7808/7936/8064/8192/8960）。
+#   （实测：命中数恒为 128 的整数倍 —— 7808/7936/8064/8192/8960）。
 #   system message 在**最前面**，它里面任何一处每轮变化（时间戳！）都会让
 #   **它后面的一切**不再匹配 —— 实测命中率从 98.9% 掉到 1.5%。
 #   注意：不是「必须凑满 8192 才命中」；真命中时复用的前缀可以只有 7808 token。
@@ -791,12 +791,12 @@ def _build_full_system_prompt(persona: str) -> str:
 def build_dynamic_context(state=None, now=None, query: str = "") -> str:
     """构造本轮易变上下文：当前时间 + 桌宠实时状态 + 状态策略 + 召回的记忆。
 
-    Stage 1.1：真正的拼装在共享层（app.brain.prompt_layer.build_turn_context），
+    真正的拼装在共享层（app.brain.prompt_layer.build_turn_context）
     这里保留旧名 —— brain_controller / chat_window / langchain_agent 都 import 它。
 
     state: 可选的 PetState（有 stats_summary 就附上实时状态）
     now:   可选的 datetime（测试用；默认取当前时间）
-    query: 本轮主人说的话（决定召回哪些长期记忆 —— Stage 2.1）
+    query: 本轮主人说的话（决定召回哪些长期记忆）
     """
     return build_turn_context(state=state, now=now, query=query)
 

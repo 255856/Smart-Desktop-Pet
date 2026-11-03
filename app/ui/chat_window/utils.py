@@ -6,12 +6,12 @@ import re
 from pathlib import Path
 from typing import Tuple
 
-# 工具结果的成败判定**不在本模块自维护词表**（Stage 3.5）：
+# 工具结果的成败判定**不在本模块自维护词表**：
 #   · 成败 / 取消 → 脑层的 _tool_result_state（app/brain/agent.py）——
 #     它读的是工具层那张唯一的判定表（classify_legacy_result + 用户取消标记），
 #     跟工具信封的 status 同一个出处，不会出现「脑层说失败、界面显示成功」。
 #   · 本模块只多认一种：桌宠拒绝（companion 策略的产物，工具层不认）。
-# 权威顺序：**信封 status 优先**（Stage 3.5 修复）——
+# 权威顺序：**信封 status 优先**——
 #   工具事件现在把信封的 status 一起送到界面
 #   （app/brain/agent.py 的 yield "tool", name, args, _result_text(env), status），
 #   界面直接用它渲染成败标记，不再从结果文本猜成败：
@@ -40,7 +40,7 @@ _CONFIRM_TIMEOUT_S = 60.0
 
 # 工具名 -> (中文名, 动作目标参数键，按优先级)
 _TOOL_UI_META = {
-    # 语音 MCP（Stage 6）：桌宠自己决定要不要发语音/唱歌
+    # 语音 MCP：桌宠自己决定要不要发语音/唱歌
     "mcp_voice_speak": ("念一段话", ["text"]),
     "mcp_voice_sing": ("唱几句", ["lyrics"]),
     "mcp_voice_status": ("查本机音色", []),
@@ -127,7 +127,7 @@ def _unpack_tool(t):
     """tools 元组兼容 2 元 (name, summary)、3 元 (name, args, result)
     与 4 元 (name, args, result, status)。
 
-    第 4 元是**信封状态**（ok / error / denied / cancel，Stage 3.5）：
+    第 4 元是**信封状态**（ok / error / denied / cancel）：
     老记录 / 历史回放没有它 → 空串 → 调用方回退到文本判定。
     """
     if len(t) >= 4:
@@ -250,7 +250,7 @@ _STATUS_FROM_ENVELOPE = {
 def _tool_status(result: str, status: str = None) -> str:
     """工具结果状态：'cancel' / 'rejected' / 'fail' / 'ok'。
 
-    status 给了就用它 —— 那是**工具信封里的权威答案**（Stage 3.5）：
+    status 给了就用它 —— 那是**工具信封里的权威答案**：
       · 'ok'      → 成功（哪怕结果文本里出现「错误：」也不改判）
       · 'error'   → 失败
       · 'denied'  → 失败（策略拒绝 ≠ 主人取消）

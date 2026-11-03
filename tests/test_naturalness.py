@@ -1,25 +1,25 @@
 # -*- coding: utf-8 -*-
-"""自然度评测门禁（Stage 0.4）：离线、可复现、不需要 key / 网络 / GUI。
+"""自然度评测门禁：离线、可复现、不需要 key / 网络 / GUI。
 
 背景
 ----
-Stage 0 的原则是「先量基线，再动代码」。Stage 0.4 落地自然度评测集：
+原则是「先量基线，再动代码」。自然度评测集：
 20 条固定输入 + 当时录好的真实回复（golden reply），离线断言结构性质。
 
 四层结构
 --------
 L1 现状刻画（characterization）：锁住「今天」清洗管线 / system prompt 的行为。
-    今天必须绿。Stage 1.3（清洗管线）/ Stage 1.4（system prompt）落地后，
+    今天必须绿。清洗管线 / system prompt 落地后，
     由对应 agent 翻转对应断言 —— 每条断言都注明了是哪一行源码让它成立。
 L2 golden 评测集：每条 case 的 golden reply 过一遍清洗管线，断言结构性质。
-    「期望行为」那部分用 xfail 挂着 —— Stage 1.3 / 1.4 修好后自动转 pass，
+    「期望行为」那部分用 xfail 挂着 —— 修好后自动转 pass，
     不用改代码，也不会把 master 变红。
 L3 录制脚本：scripts/record_naturalness.py（需要 key，只跑一次，不进 CI）。
 L4 live 测试：发版前人工确认用（slow marker + 无 key 跳过），不进硬门禁。
 
 为什么不能直接断言期望行为
 --------------------------
-Stage 1.3 之前，清洗管线会删掉「我来…/让我…」这类过渡语
+此前，清洗管线会删掉「我来…/让我…」这类过渡语
 （app/brain/llm_client.py:343 + :355-366、:454 + :233-237），
 system prompt 里还硬写着「回复 1~3 句」（app/brain/llm_client.py:87）。
 现在直接断言「过渡语要活下来 / prompt 里不能有句数硬上限」会把 master 变红，
@@ -85,7 +85,7 @@ _RECORDER = _load_recorder()
 # 常量
 # --------------------------------------------------------------------------
 
-#: system prompt 里的句数硬上限（Stage 1.4 会删掉它）
+#: system prompt 里的句数硬上限
 HARD_CAP = "回复 1~3 句"
 
 #: AI 味词表（黑名单）：命中即说明回复像「通用助手」而不像桌宠
@@ -110,7 +110,7 @@ _SERVICE_PHRASE_RE = re.compile(
 )
 
 #: 工具独白的**评测口径**（不是清洗规则）。
-#: Stage 3 删掉了清洗管线里的 _META_TOOL_SENT_RE —— 那族正则连人话都吃，
+#: 删掉了清洗管线里的 _META_TOOL_SENT_RE —— 那族正则连人话都吃，
 #: 但「工具独白有没有漏进最终回复」仍然要量：这里保留一份同名口径用来测量。
 _TOOL_MONOLOGUE_RE = re.compile(
     r"(?:调用|使用|借助|运行|执行|通过)\s*[A-Za-z_0-9\u4e00-\u9fff]{0,20}?工具|"
@@ -337,11 +337,11 @@ def _run_agent(text: str) -> list:
 
 
 # --------------------------------------------------------------------------
-# L1：现状刻画（今天绿；Stage 1.3 / 1.4 会改对应断言）
+# L1：现状刻画
 # --------------------------------------------------------------------------
 
 class TestCharacterization:
-    """锁住「今天」的行为。改这里之前先看 Stage 1.3 / 1.4 的任务说明。"""
+    """锁住「今天」的行为。改这里之前先看任务说明。"""
 
     def test_think_block_is_stripped(self):
         """推理模型的 <think>…</think> 不能进最终回复。"""
@@ -355,7 +355,7 @@ class TestCharacterization:
         assert sanitize_text("<think>还在想\n今天天气不错呢~") == ""
 
     def test_tool_meta_narration_is_no_longer_rewritten(self):
-        """Stage 3：清洗管线不再用正则猜「这句在说工具」，一律原样保留。
+        """清洗管线不再用正则猜「这句在说工具」，一律原样保留。
 
         原来靠 _is_pollution_sentence + _META_TOOL_SENT_RE + _META_SELF_PLAN_SENT_RE
         整句删工具独白；但那族正则同时吃掉「让我看看。」「主人说今天会下雨」。
@@ -367,7 +367,7 @@ class TestCharacterization:
             assert sanitize_text(raw) == raw, f"流水线仍在改写模型散文：{raw!r}"
 
     def test_normal_cjk_reply_survives_unchanged(self):
-        """正常中文回复一个字都不能被改 —— Stage 1.3 也不能破这条契约。"""
+        """正常中文回复一个字都不能被改 —— 也不能破这条契约。"""
         # 现状依据：app/brain/llm_client.py:279-317（没有任何规则命中）
         #          + :311-316（中文占比兜底不触发）
         for raw in (
@@ -381,10 +381,10 @@ class TestCharacterization:
     def test_empty_reply_fallback_is_reached(self):
         """清洗把回复剥光时，必须落到空回复兜底话术（不能给主人看空气泡）。
 
-        Stage 1.3：兜底话术从「固定一句」改成**多条轮换**，
+        兜底话术从「固定一句」改成**多条轮换**，
         所以这里断言「轮换池里任意一条出现」，而不是固定那一句。
 
-        Stage 3：删掉「规则复读」那族正则后，「唯一允许的输出语言是简体中文」
+        删掉「规则复读」那族正则后，「唯一允许的输出语言是简体中文」
         不再被剥光（它本来也是人话），所以换两个**真正会空掉**的入口来测：
           - 纯英文（低中文占比兜底 → 空）
           - 只有 <think> 思维链（CoT 全剥 → 空）
@@ -403,18 +403,18 @@ class TestCharacterization:
                 f"兜底话术不在轮换池里：{joined!r}")
 
     def test_emoji_is_kept_now(self):
-        """Stage 1.3：emoji **保留**（原来被全局剥掉，回复因此不像人发的）。
+        """emoji **保留**（原来被全局剥掉，回复因此不像人发的）。
 
-        原名 test_emoji_is_stripped_today —— Stage 1.3 放开 emoji 后翻转断言并改名。
+        原名 test_emoji_is_stripped_today —— 放开 emoji 后翻转断言并改名。
         """
         # 依据：app/brain/llm_client.py 的 sanitize_text 已不再调用 _EMOJI_PATTERN
-        #      （Stage 1.3：emoji 不再全局剥离；TTS 走独立管线，不受影响）
+        #      （emoji 不再全局剥离；TTS 走独立管线，不受影响）
         assert sanitize_text("你好\U0001F600世界") == "你好\U0001F600世界"
         assert sanitize_text("\U0001F389恭喜主人") == "\U0001F389恭喜主人"
         assert "\u2728" in sanitize_text("闪亮\u2728一下")
 
     def test_prompt_no_longer_contains_hard_cap(self):
-        """Stage 1.4 之后：system prompt 里**不再**有「回复 1~3 句」硬上限。
+        """system prompt 里**不再**有「回复 1~3 句」硬上限。
 
         长度改成**策略**（默认短句 / 需要时 2~3 句 / 不要每次一样长），
         落在共享层 app/brain/prompt_layer.py 的 LENGTH_STRATEGY 里。
@@ -501,7 +501,7 @@ def _violations(case: dict) -> list:
         # 剥光了 —— 跟门禁一样，这一轮没东西可评（跳过，不算违规）
         return []
     violations = []
-    # Stage 3：清洗管线不再删工具独白（那族正则连人话都吃），
+    # 清洗管线不再删工具独白（那族正则连人话都吃），
     # 所以「独白漏进最终回复」改由**评测口径**量，命中记 violation。
     if _TOOL_MONOLOGUE_RE.search(cleaned):
         violations.append(f"工具独白漏进了最终回复：{cleaned!r}")
@@ -612,7 +612,7 @@ def test_golden_reply_structure(case):
                     % (_name, len(_known)))
             return
         # 模型这一轮**什么都没产出**（只剩 <think> 思维链）—— 没东西可评，跳过。
-        # 这跟「清洗把一段正常回复剥光了」是两回事：后者才是 Stage 1.3 的回归。
+        # 这跟「清洗把一段正常回复剥光了」是两回事：后者才是回归。
         # （实测：长技术问题会让 MiniMax 的英文思维链吃光 max_tokens=1024，
         #   可见回复被整段截掉 —— 原文里本来就没有可见内容。）
         if not _visible_answer(raw).strip():
@@ -621,7 +621,7 @@ def test_golden_reply_structure(case):
             "清洗把一段普通中文回复剥光了（Stage 1.3 必须保证正常回复不被清空）"
         )
         pytest.skip("该条 golden reply 本身就是元描述 / 工具独白，清洗后为空")
-    # ---- 期望门禁：Stage 1.3 / 1.4 修好后自动转 pass ----
+    # ---- 期望门禁：修好后自动转 pass ----
     violations = _violations(case)
     if violations:
         assert not violations, ("自然度门禁未达标：" + "；".join(violations))
@@ -653,11 +653,11 @@ def test_recorded_replies_are_not_all_questions():
 def test_app_prompt_has_no_hard_cap():
     """期望门禁：system prompt 里不能再有「回复 1~3 句」硬上限。
 
-    Stage 1.4 之前它还在（app/brain/llm_client.py:87），所以今天是 xfail；
-    Stage 1.4 删掉之后自动转 pass。
+    此前它还在（app/brain/llm_client.py:87），所以今天是 xfail；
+    删掉之后自动转 pass。
     """
     assembled = _build_full_system_prompt(PERSONA_SNIPPET)
-    # 硬门禁：system prompt 里不能有「回复 1~3 句」硬上限（Stage 1.4 已删）。
+    # 硬门禁：system prompt 里不能有「回复 1~3 句」硬上限。
     assert HARD_CAP not in assembled
 
 

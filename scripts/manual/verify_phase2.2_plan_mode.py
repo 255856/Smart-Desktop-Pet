@@ -1,4 +1,4 @@
-"""手动验证 Phase 2.2 Plan mode。
+"""手动验证 Plan mode。
 
 用法:
     cd E:\study\desktop-pet

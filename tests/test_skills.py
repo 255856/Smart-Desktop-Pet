@@ -203,10 +203,10 @@ class TestLangChainAgentIntegration:
 
         改的是哪条行为：原来是「没给 skills_dir 就没有 skills」。
         但 ReAct 后端（轻量）根本拿不到 skills_dir —— 保留旧行为的话，
-        两个后端的 system prompt 就会不一样（Stage 1.1 的红线）。
+        两个后端的 system prompt 就会不一样（红线）。
         现在统一成「项目根 / skills」，两个后端拿到同一份。
 
-        Stage 1.8：skills 改成**显式激活**才注入 —— 目录位置照旧回落，
+        skills 改成**显式激活**才注入 —— 目录位置照旧回落，
         但默认（auto_load_skills 为空）一个都不进 prompt。
         """
         agent = self._make_agent()

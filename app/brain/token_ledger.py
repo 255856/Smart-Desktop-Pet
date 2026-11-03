@@ -7,7 +7,7 @@
 三个字段，把缓存信息全丢了 —— 于是「缓存经济性」完全不可见（qq-bridge 能做到
 93% 缓存命中率，就是因为它把三个桶分开记账）。
 
-设计约束（Stage 0.2 评审结论）
+设计约束（评审结论）
 ------------------------------
 1. KEY = (session_id, request_index, backend, retry)
    LangGraph 那条路径没有天然的 (turn, step, retry) 坐标，所以坐标由调用方给：
@@ -35,7 +35,7 @@
 压实后被丢掉的样本会折进一条 "kind":"aggregate" 的行（多一个 "n" 字段表示
 它代表了几条请求），聚合行和保留下来的样本行互不重叠，汇总时不会重复计数。
 
-输入侧预算告警（Stage 4.4）
+输入侧预算告警
 ---------------------------
 `config.yaml` 的 `max_tokens` 只管输出；输入侧原来**没有任何上限**。
 而 `data/traces.db` 里 17 条 error 事件有 7 条是 HTTP 429（token plan 用量上限 /
@@ -83,7 +83,7 @@ _META_FIELDS: tuple[str, ...] = (
 )
 _ROW_FIELDS: tuple[str, ...] = _META_FIELDS + BUCKET_FIELDS
 
-#: 超预算告警字段（Stage 4.4）—— **附加**在请求行上，不新增行类型：
+#: 超预算告警字段 —— **附加**在请求行上，不新增行类型
 #: 现有读法（面板的 _ledger_rows、压实、折叠）都只认自己那几个字段，
 #: 多出来的字段一律忽略，所以台账的行的形状对读者保持不变。
 WARNING_FIELDS: tuple[str, ...] = (
@@ -135,7 +135,7 @@ def default_ledger_path() -> Path:
     """默认台账路径：<项目根>/data/token-usage.jsonl
 
     环境变量 DESKTOP_PET_TOKEN_LEDGER 可以覆盖它 —— 测试期间指向临时文件，
-    免得测试流量写进仓库里的基线测量文件（Stage 0.5 要用它量缓存命中率）。
+    免得测试流量写进仓库里的基线测量文件（要用它量缓存命中率）。
     """
     override = os.environ.get(LEDGER_PATH_ENV)
     if override:
@@ -181,7 +181,7 @@ def current_session() -> str:
 
 
 # ---------------------------------------------------------------------------
-# 输入侧预算的配置（Stage 4.4）
+# 输入侧预算的配置
 # ---------------------------------------------------------------------------
 
 #: 预算配置的进程内缓存 TTL（秒）。
@@ -304,7 +304,7 @@ class TokenLedger:
         self._lock = threading.RLock()
         self._lines = 0
         self._counted = False
-        # 回合状态（Stage 4.4）：session_id -> {"input_tokens", "last_ts", "accounted"}
+        # 回合状态：session_id -> {"input_tokens", "last_ts", "accounted"}
         # 只用来判断「这一轮累计输入有没有超预算」，不参与记账。
         self._turn_state: dict = {}
 
@@ -321,7 +321,7 @@ class TokenLedger:
                                   usage, model, ts)
             if row is None:
                 return False
-            # 输入侧预算（Stage 4.4）：超了就在这行挂告警字段 ——
+            # 输入侧预算：超了就在这行挂告警字段
             # 告警是**附加**在请求行上的，不新增行类型，现有读法不受影响。
             warning = self._check_input_budget(row)
             if warning:
@@ -590,7 +590,7 @@ class TokenLedger:
             return _empty_summary()
 
     # ------------------------------------------------------------------
-    # 输入侧预算（Stage 4.4）
+    # 输入侧预算
     # ------------------------------------------------------------------
     def _check_input_budget(self, row: dict) -> Optional[dict]:
         """判断这一行所属的那一轮是不是超了输入预算。
@@ -678,10 +678,10 @@ class TokenLedger:
 
     def cost_summary(self, *, table=None, now=None, idle_seconds=None,
                      since=None, until=None) -> dict:
-        """读取时算钱（Stage 4.1）。
+        """读取时算钱。
 
         台账只存 token 桶，金额在这里算 —— **价目表变了不用重写历史**。
-        形状对齐 qq-bridge 的 token-ledger.js::summary()：
+        形状 qq-bridge 的 token-ledger.js::summary
         cost / attributedCost vs unattributedCost / byTier.peak|off /
         cacheHitRate / avgCostPerTurn / avgCostPerStep / estimated。
         """
@@ -797,7 +797,7 @@ def record_usage(usage: dict, backend: str = "", model: str = "",
 def cost_summary(path: Optional[str | Path] = None, **kwargs) -> dict:
     """读取时算钱（模块级入口：给面板 / 脚本用）。
 
-    形状对齐 qq-bridge 的 token-ledger.js::summary()，细节见
+    形状 qq-bridge 的 token-ledger.js::summary，细节见
     `TokenLedger.cost_summary()`。
     """
     try:

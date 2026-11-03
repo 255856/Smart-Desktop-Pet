@@ -69,8 +69,8 @@ async def _collect(agen):
 def test_reply_empty_after_cleaning_still_gets_fallback(raw):
     """清洗后真为空时 → 必须给出兜底话术，不能空。
 
-    Stage 1.3：兜底话术改成多条轮换 → 断言「轮换池里任意一条出现」。
-    Stage 3：入口换成「真会空掉」的两类（纯英文 / 只有思维链）——
+    兜底话术改成多条轮换 → 断言「轮换池里任意一条出现」。
+    入口换成「真会空掉」的两类（纯英文 / 只有思维链）——
     原来用的 prompt 复读文本不再被剥光（见下一条测试）。
     """
     evs = _run(GarbageClient(raw))
@@ -83,7 +83,7 @@ def test_reply_empty_after_cleaning_still_gets_fallback(raw):
 
 
 def test_prompt_echo_is_no_longer_emptied():
-    """Stage 3：prompt 复读不再被正则剥光 —— 它原样送达（业主裁决去掉硬限制）。"""
+    """prompt 复读不再被正则剥光 —— 它原样送达（业主裁决去掉硬限制）。"""
     echo = "唯一允许的输出语言是简体中文。1. 不要用 emoji"
     evs = _run(GarbageClient(echo))
     texts = [d for ev, d in evs if ev == "text"]
@@ -91,7 +91,7 @@ def test_prompt_echo_is_no_longer_emptied():
 
 
 def test_tool_monologue_is_no_longer_emptied():
-    """Stage 3：纯工具独白也不再被剥光，原样送达（工具独白交给 prompt 层管）。"""
+    """纯工具独白也不再被剥光，原样送达（工具独白交给 prompt 层管）。"""
     raw = "让我调用工具查一下天气。"
     evs = _run(GarbageClient(raw))
     texts = [d for ev, d in evs if ev == "text"]

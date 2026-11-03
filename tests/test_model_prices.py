@@ -1,4 +1,4 @@
-"""Stage 4.1：价目表 + 金额换算的单元测试。
+"""价目表 + 金额换算的单元测试。
 
 覆盖：
   - 四个**互斥**的计费桶（cacheHit / cacheMiss / cacheWrite / output）
@@ -6,7 +6,7 @@
   - 未知模型兜底 + estimated 标记
   - MiniMax-M3 的官方价（美元表）与国产平台价（人民币表）
   - **读取时算钱**：改价目表 -> 金额变，而台账一个字节都不动
-  - summary() 的形状（对齐 qq-bridge token-ledger.js::summary()）
+  - summary() 的形状（token-ledger.js::summary()）
 
 全部离线：不发请求、不读 config.yaml（那里有 API key）、不碰仓库 data/。
 """
@@ -175,7 +175,7 @@ def test_normalize_usage_keeps_buckets_disjoint_when_miss_includes_write():
 
 
 # ---------------------------------------------------------------------------
-# 读取时算钱（Stage 4.1 的核心设计）
+# 读取时算钱（核心设计）
 # ---------------------------------------------------------------------------
 
 def test_price_change_changes_money_without_rewriting_the_ledger(tmp_path):

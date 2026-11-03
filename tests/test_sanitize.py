@@ -6,7 +6,7 @@ from app.brain.llm_client import sanitize_text, CHINESE_SYSTEM_SUFFIX
 
 class TestSanitize:
     def test_keep_emoji(self):
-        """Stage 1.3：emoji **保留**（原来被全局剥掉，回复因此不像人发的）。"""
+        """emoji **保留**（原来被全局剥掉，回复因此不像人发的）。"""
         assert sanitize_text("你好世界") == "你好世界"
         assert sanitize_text("你好😊世界") == "你好😊世界"
         assert sanitize_text("🎉恭喜🎊主人") == "🎉恭喜🎊主人"
@@ -63,7 +63,7 @@ class TestSanitize:
         assert "你好世界" == result
 
     def test_meta_narration_bracket_is_no_longer_stripped(self):
-        """Stage 3：括号里的自我规划（「（我们刚才说了半天）」）不再被删。
+        """括号里的自我规划（「（我们刚才说了半天）」）不再被删。
 
         原来是 _META_NARRATION_RE 干的；那族「猜模型意图」的正则已整族删除 ——
         它分不清「模型的思考痕迹」和「角色括注 / 拟声」，宁愿漏删也不改写人话。
@@ -72,7 +72,7 @@ class TestSanitize:
         assert sanitize_text(text) == text
 
     def test_long_paren_segment_is_no_longer_stripped(self):
-        """Stage 3：超过 50 字的括号段（_LONG_PAREN_RE）不再被删。"""
+        """超过 50 字的括号段（_LONG_PAREN_RE）不再被删。"""
         long_inside = "我们刚刚说到设置了喝水提醒，现在主人又告诉我他有点累。" * 3
         text = f"（{long_inside}）主人真是可怜呢"
         assert sanitize_text(text) == text
@@ -87,13 +87,13 @@ class TestSanitize:
         """清理后两段独立句子应保留完整。"""
         text = "（思考 30 字的内容）\n\n主人辛苦了。\n\n（又一段 60 字的思考呢）我帮你倒杯水。"
         result = sanitize_text(text)
-        # Stage 3：括号不再剥，整段逐字通过
+        # 括号不再剥，整段逐字通过
         assert result == text
         assert "主人辛苦了" in result
         assert "我帮你倒杯水" in result
 
     def test_tool_talk_is_no_longer_rewritten(self):
-        """Stage 3：工具独白不再被清洗管线改写（业主裁决）。
+        """工具独白不再被清洗管线改写（业主裁决）。
 
         以前「这应该用 open_website 工具…」会被整句删；但同一族正则也会吃掉
         「让我看看。」「主人说今天会下雨」这类人话。工具独白改由 prompt 层
@@ -105,19 +105,19 @@ class TestSanitize:
         assert "打开哔哩哔哩" in result
 
     def test_plan_narration_is_no_longer_rewritten(self):
-        """Stage 3：「根据角色设定 / 我需要以XX角色来回答」不再被删。"""
+        """「根据角色设定 / 我需要以XX角色来回答」不再被删。"""
         text = (
             "鱼娘有什么喜欢做的事情。我需要以小汐的可爱软萌角色来回答，保持自然简短，不要长篇大论。"
             "\n\n根据角色设定：- 外貌：蓝渐变长卷发- 性格：可爱软萌，温柔"
             "\n\n我可以提到一些符合角色的爱好嘿嘿~主人问小汐的爱好呀~我喜欢游泳呢"
         )
         result = sanitize_text(text)
-        # Stage 3：不再改写，只在中文占比兜底层面判断
+        # 不再改写，只在中文占比兜底层面判断
         assert result == text
         assert "我喜欢游泳呢" in result
 
     def test_user_repeat_is_no_longer_rewritten(self):
-        """Stage 3：句首「用户说 / 主人想要」不再被当成复述删掉。
+        """句首「用户说 / 主人想要」不再被当成复述删掉。
 
         这条最伤人：「主人说今天会下雨，我记着呢~」本来是正常回应，
         旧规则按「主人说」整句删。
@@ -134,12 +134,12 @@ class TestSanitize:
         assert "马上帮你打开抖音" in out and "记得刷完早点休息" in out
 
     def test_process_filler_clause_is_no_longer_rewritten(self):
-        """Stage 3：「打开X的方式有很多种呢」不再被剪掉（那是在改模型写的句子）。"""
+        """「打开X的方式有很多种呢」不再被剪掉（那是在改模型写的句子）。"""
         text = "好的主人，马上帮你打开抖音~ 打开抖音的方式有很多种呢。"
         assert sanitize_text(text) == text
 
     def test_quote_analysis_sentence_is_no_longer_stripped(self):
-        """Stage 3：「说「打开X」，这是要…」这种引用分析句不再整句删除。"""
+        """「说「打开X」，这是要…」这种引用分析句不再整句删除。"""
         text = '说"打开星穹铁道"，这是要打开一个游戏应用。好的主人，帮你启动星穹铁道~'
         assert sanitize_text(text) == text
 
@@ -167,7 +167,7 @@ class TestSanitize:
         assert "刚才没打开吗？再试一次" in out
 
     def test_chinese_cot_same_paragraph_is_no_longer_spliced(self):
-        """Stage 3：中文规划与真回答同段时不再被「截断式」改写，整段原样通过。
+        """中文规划与真回答同段时不再被「截断式」改写，整段原样通过。
 
         旧行为：靠 _ANSWER_ANCHOR_RE 找「角色发语锚点」，只留锚点之后 ——
         锚点本身就是猜的（「嘿嘿」「嗯」「主人~」），猜错就把回答砍掉。
@@ -193,7 +193,7 @@ class TestSanitize:
         assert sanitize_text(text) == text
 
     def test_tool_soliloquy_no_longer_takes_the_answer_with_it(self):
-        """Stage 3：工具独白不再删，更重要的是**同段的正常回答绝不能被带走**。"""
+        """工具独白不再删，更重要的是**同段的正常回答绝不能被带走**。"""
         text = "我应该使用 open_website 工具来打开哔哩哔哩。打开哔哩哔哩（B站），让主人看动漫。"
         out = sanitize_text(text)
         assert out == text
@@ -224,9 +224,9 @@ class TestChineseSuffix:
         assert "简体中文" in CHINESE_SYSTEM_SUFFIX
 
     def test_suffix_has_no_global_emoji_ban(self):
-        """Stage 1.1/1.3：全局 prompt 不再带 emoji 禁令。
+        """全局 prompt 不再带 emoji 禁令。
 
-        清洗管线已放开 emoji（Stage 1.3：sanitize_text 保留 emoji 与装饰符号），
+        清洗管线已放开 emoji（sanitize_text 保留 emoji 与装饰符号），
         emoji 策略改由行为层 characters/style-guide.md 承载 —— 中文约束里
         不该再出现「不要用 emoji」这种全局禁止（否则模型和管线互相打脸）。
         """

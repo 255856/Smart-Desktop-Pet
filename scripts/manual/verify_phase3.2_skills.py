@@ -1,4 +1,4 @@
-"""手动验证 Phase 3.2 Skills 系统。
+"""手动验证 Skills 系统。
 
 用法:
     cd E:\study\desktop-pet

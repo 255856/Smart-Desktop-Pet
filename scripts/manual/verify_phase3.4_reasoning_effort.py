@@ -1,4 +1,4 @@
-"""手动验证 Phase 3.4 Reasoning effort 透传。
+"""手动验证 Reasoning effort 透传。
 
 用法:
     cd E:\study\desktop-pet

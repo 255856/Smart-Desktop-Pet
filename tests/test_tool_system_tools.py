@@ -1,4 +1,4 @@
-"""app/engine/tools/_system.py 的回归测试（Stage 3.5）。
+"""app/engine/tools/_system.py 的回归测试。
 
 钉死两件事：
 

@@ -89,7 +89,7 @@ def test_dfy_yaml_exists_and_parses():
 
 
 def test_name_is_da_feiyu():
-    """角色名 = 大肥鱼（owner 拍板；自称统一用它）。"""
+    """角色名 = 大肥鱼（自称统一用它）。"""
     assert _read_name() == "大肥鱼"
 
 

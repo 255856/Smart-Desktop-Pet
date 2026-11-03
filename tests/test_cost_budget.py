@@ -1,4 +1,4 @@
-"""Stage 4.4：输入侧预算 + 可见告警的单元测试。
+"""输入侧预算 + 可见告警的单元测试。
 
 覆盖：
   - 预算配置来自 app/core/companion_config.yaml（**绝不读 config.yaml**）
