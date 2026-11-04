@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import argparse
+from dataclasses import replace
 import json
 import os
 from pathlib import Path
@@ -22,11 +23,15 @@ def verify(output: Path):
     import uvicorn
     from playwright.sync_api import sync_playwright
     from app.brain.trace import TraceRecorder
+    from app.brain.token_ledger import TokenLedger
+    from app.core.companion_config import companion_config
+    from app.core.mail_content import parse_message
     from app.core.notifications import NotificationStore
     from app.core.pet_settings import SettingsService
     from app.core.settings_store import SettingsStore
     from app.web import dashboard
     from fake_sidecar import FakeSidecar
+    from test_mail import mail_bytes
 
     output.mkdir(parents=True, exist_ok=True)
     checks, errors = [], []
@@ -37,7 +42,8 @@ def verify(output: Path):
         (root / 'config.yaml').write_text('llm:\n  model: local-test\n  base_url: http://127.0.0.1:1/v1\ncharacter:\n  name: 小汐\nspeech:\n  enabled: false\n', 'utf-8')
         settings = SettingsService(SettingsStore(root / 'settings.json'), project_root=root)
         values = settings.values()
-        values.update(renderer='live2d', scale=.6, always_on_top=True, mouse_tracking=True, ui_theme='light')
+        values.update(renderer='live2d', scale=.6, always_on_top=True, mouse_tracking=True,
+                      ui_theme='light', current_voice='小汐 · 日常')
         calls = []
         checked = [False]
         reminder_at = time.time() + 720
@@ -76,7 +82,8 @@ def verify(output: Path):
                 if action == 'checkin':
                     checked[0] = True
                 if action == 'voice_profiles':
-                    return {'items': []}
+                    return {'items': [{'name': name, 'engine': 'edge'}
+                                      for name in ['小汐 · 日常', '小汐 · 元气', '系统朗读']]}
                 return {'ok': True, 'message': '本地测试操作完成'}
 
         now = int(time.time() * 1000)
@@ -86,13 +93,34 @@ def verify(output: Path):
         recorder = TraceRecorder(root / 'traces.db')
         for text in ['下雨天适合听什么歌？', '帮我整理一下今天要做的事']:
             rid = recorder.begin_run(text)
-            recorder.end_run(rid, final_answer='测试记录', status='success')
+            recorder.record(rid, 'tool', {'name': 'add_reminder', 'arguments': {'text': '喝水'}, 'result': '已设置提醒'})
+            recorder.end_run(rid, final_answer='先把重要的事做完，再起身喝点水。提醒也已经设好了。', status='success')
         recorder.close()
+        pet = {'level': 12, 'feeling': 86, 'strength_food': 64, 'likability': 72, 'exp': 345, 'money': 100}
+        (root / 'pet_state.json').write_text(json.dumps(pet), 'utf-8')
+        decisions = [{'ts': time.time() - i * 60, 'tool': 'add_reminder', 'decision': '允许执行',
+                      'reason': '你让桌宠安排一个喝水提醒。', 'rule': 'test-rule'} for i in range(18)]
+        (root / 'companion_log.txt').write_text('\n'.join(json.dumps(d, ensure_ascii=False) for d in decisions) + '\n', 'utf-8')
+        job_dir = root / 'voice_out'
+        job_dir.mkdir()
+        job_file = job_dir / 'test.voicejob.json'
+        job_file.write_text(json.dumps({'state': 'pending', 'text': '雨天的小歌', 'stage': '正在转换音色',
+                                        'created': time.time(), 'updated': time.time()}), 'utf-8')
+        ledger = TokenLedger(root / 'token-usage.jsonl')
+        for i in range(24):
+            assert ledger.record('整理今天的事', i + 1, 'lightweight', 0,
+                                 {'prompt_tokens': 1800, 'completion_tokens': 660, 'total_tokens': 2460,
+                                  'cache_hit_tokens': 1200, 'cache_miss_tokens': 600, 'got_real': True},
+                                 model='test-model', ts=time.time() - i * 3600)
         store = NotificationStore(root / 'notifications.db')
         notice = store.publish('休息一下', '起身喝水。', category='reminder')
         with patch.object(dashboard, '_project_root', lambda: root), \
              patch.object(dashboard, '_pet_control', lambda *a, **k: Control()), \
              patch.object(dashboard, '_voice_payload', lambda **k: {'tts': {'up': True}, 'rvc': {'weight_ok': True, 'python_ok': True}}), \
+             patch('app.core.mail_service.MailService.sync', lambda self: None), \
+             patch('app.core.companion_config.companion_config', replace(
+                 companion_config, persistence=replace(companion_config.persistence, file=str(root / 'pet_state.json')),
+                 trace=replace(companion_config.trace, log_file=str(root / 'companion_log.txt')))), \
              patch('app.brain.memory_client._urllib_http', sidecar.handle), \
              patch.dict(os.environ, {'DESKTOP_PET_TOKEN_LEDGER': str(root / 'usage.jsonl')}):
             app = dashboard.create_app(root / 'traces.db')
@@ -159,6 +187,119 @@ def verify(output: Path):
                     page.get_by_text('连接邮箱', exact=True).wait_for()
                     page.screenshot(path=output / 'mail-disconnected.png', full_page=True)
                     checks.append('通知阅读和处理、真实数据库落盘、邮箱未连接页')
+                    mail_service = app.state.mail_service
+                    account = mail_service.save({'provider': 'qq', 'address': 'test@qq.com', 'password': 'local-ui-test'})['account']
+                    raw = mail_bytes('周末的小约定', '周末一起去散步吧。\n\n这是一封隔离验证用的本地邮件。', attachment=True)
+                    metadata = parse_message(raw)
+                    with mail_service.connection() as conn:
+                        conn.execute('INSERT INTO messages VALUES(?,?,?,?,?,?,?,?)',
+                                     ('ui-test-mail', account['id'], '1', 1, json.dumps(metadata), raw, None, time.time()))
+                    page.evaluate('loadMail()')
+                    page.locator('#mailAccountToggle').click()
+                    page.locator('[data-mail-id]').first.click()
+                    page.get_by_role('button', name='回复邮件', exact=True).wait_for()
+                    assert '周末一起去散步吧' in page.locator('.mail-body').inner_text()
+                    assert 'Invalid Date' not in page.locator('#mailDetail').inner_text()
+                    assert '未提供时间' in page.locator('#mailDetail').inner_text()
+                    assert page.locator('.mail-attachments a').count() == 1
+                    page.screenshot(path=output / 'mail-connected.png', full_page=True)
+                    page.get_by_role('button', name='回复邮件', exact=True).click()
+                    page.locator('#mailComposeForm [name="body"]').fill('周末见，这是尚未发送的草稿。')
+                    page.locator('#mailComposeClose').click()
+                    page.locator('#mailCompose').click()
+                    assert '尚未发送的草稿' in page.locator('#mailComposeForm [name="body"]').input_value()
+                    page.screenshot(path=output / 'mail-reply.png', full_page=True)
+                    page.once('dialog', lambda dialog: dialog.accept())
+                    page.locator('#mailDraftClear').click()
+                    checks.append('临时数据库中的邮箱阅读、附件、回复与收起后恢复草稿；未发送邮件')
+                    page.locator('.tab[data-view="voice"]').click()
+                    page.wait_for_selector('.voice-profile-card')
+                    assert page.locator('.voice-profile-card').count() == 3
+                    page.get_by_role('button', name='选用', exact=True).first.click()
+                    assert page.locator('.voice-profile-card.selected').inner_text().startswith('小汐 · 元气')
+                    with page.expect_response('**/api/settings/action') as preview:
+                        page.get_by_role('button', name='试听一句', exact=True).first.click()
+                    assert preview.value.ok
+                    assert 'preview_voice' in calls
+                    page.locator('#voiceSettingsSave').click()
+                    page.wait_for_function('document.querySelector("#voiceSettingsSave").disabled===false')
+                    assert values['current_voice'] == '小汐 · 元气'
+                    with page.expect_response('**/api/voice/jobs/test') as cancellation:
+                        page.get_by_role('button', name='取消合成', exact=True).click()
+                    assert cancellation.value.ok
+                    assert job_file.with_name(job_file.name + '.cancel').exists()
+                    page.locator('.tab[data-view="config"]').click()
+                    model = page.locator('[data-set="model_name"]')
+                    model.wait_for()
+                    model.fill('local-test-updated')
+                    page.locator('[data-set="model_api_key"]').fill('local-test-only-key')
+                    page.locator('.tab[data-view="voice"]').click()
+                    page.locator('.tab[data-view="config"]').click()
+                    page.locator('[data-set="model_name"]').wait_for()
+                    assert page.locator('[data-set="model_api_key"]').input_value() == 'local-test-only-key'
+                    page.locator('#modelSettingsSave').click()
+                    page.wait_for_function('document.querySelector("#modelSettingsSave").disabled===false')
+                    assert values['model_name'] == 'local-test-updated'
+                    checks.append('声音卡片选择、试听请求、分组保存、真实任务取消标记与模型草稿保存')
+                    page.locator('.tab[data-view="tools"]').click()
+                    page.wait_for_selector('.tool-row')
+                    page.locator('#toolSearch').fill('添加提醒')
+                    assert page.locator('.tool-row').count() == 1
+                    page.locator('.tool-info summary').click()
+                    assert 'add_reminder' in page.locator('.tool-info').inner_text()
+                    page.locator('#toolSearch').fill('找不到的工具-测试')
+                    assert page.locator('.tool-row').count() == 0
+                    page.locator('#toolSearch').fill('')
+                    page.locator('[data-tool-category="voice"]').click()
+                    assert page.locator('[data-tool-category="voice"]').get_attribute('aria-pressed') == 'true'
+                    page.locator('[data-tool-category="all"]').click()
+                    page.locator('.tab[data-view="cost"]').click()
+                    page.wait_for_selector('#costTurns tbody tr')
+                    assert page.locator('#costKpis .kpi').count() == 3
+                    assert page.locator('#costTurns th').count() == 5
+                    page.locator('[data-range="7d"]').click()
+                    page.locator('[data-range="7d"].active').wait_for()
+                    page.locator('[data-cost="requests"]').click()
+                    page.locator('[data-cost="spend"]').click()
+                    page.locator('.tab[data-view="runs"]').click()
+                    page.locator('.run-item').first.click()
+                    page.wait_for_selector('.run-reading-title')
+                    assert page.locator('.answer').is_visible()
+                    assert not page.locator('.run-technical').evaluate('(el)=>el.open')
+                    page.locator('.run-technical > summary').click()
+                    page.evaluate('renderDetail(state.detail)')
+                    assert page.locator('.run-technical').evaluate('(el)=>el.open')
+                    page.locator('.run-technical > summary').click()
+                    page.locator('.tab[data-view="decision"]').click()
+                    page.wait_for_selector('.behavior-item')
+                    assert page.locator('.behavior-item').count() == 5
+                    page.locator('#decisionList .pager').get_by_role('button', name='下一页').click()
+                    assert page.locator('#decisionList .pg-info').inner_text().startswith('6-10')
+                    page.locator('#decisionList .pager').get_by_role('button', name='上一页').click()
+                    page.locator('.behavior-item details summary').first.click()
+                    assert 'test-rule' in page.locator('.behavior-item pre').first.inner_text()
+                    page.locator('.tab[data-view="health"]').click()
+                    page.wait_for_selector('.service-card')
+                    assert page.locator('.service-card').count() == 4
+                    assert page.locator('[data-op="backup"]').is_disabled()
+                    page.locator('#maintSwitch').check()
+                    assert page.locator('[data-op="backup"]').is_enabled()
+                    page.locator('#maintSwitch').uncheck()
+                    page.locator('#diagnosticsRetry').click()
+                    page.wait_for_function('document.querySelector("#diagnosticsRetry").disabled===false')
+                    checks.append('工具搜索分类与详情、用量范围和指标、会话回答与展开状态、行为时间线、诊断与维护开关')
+                    page.wait_for_selector('#actionToast', state='hidden')
+                    for view in ['today', 'settings', 'inbox', 'memory', 'voice', 'cost', 'runs', 'tools', 'decision', 'state', 'config', 'health']:
+                        page.locator('.tab[data-view="' + view + '"]').click()
+                        if view == 'inbox':
+                            page.locator('[data-category="all"]').click()
+                        if view == 'memory':
+                            page.locator('#memMode [data-mode="list"]').click()
+                            page.locator('#memorySearch').fill('')
+                            page.locator('#memMode [data-mode="net"]').click()
+                        page.wait_for_timeout(400)
+                        page.evaluate('scrollTo(0,0)')
+                        page.screenshot(path=output / (view + '-light.png'), full_page=True)
                     for width in [1440, 1024, 760, 390]:
                         page.set_viewport_size({'width': width, 'height': 1000})
                         for view in ['today', 'settings', 'inbox', 'memory', 'voice', 'cost', 'runs', 'tools', 'decision', 'state', 'config', 'health']:
@@ -172,6 +313,11 @@ def verify(output: Path):
                     page.evaluate('setThemeMode("dark")')
                     page.wait_for_function('document.documentElement.dataset.theme==="dark"')
                     page.screenshot(path=output / 'today-dark.png', full_page=True)
+                    for view in ['voice', 'config', 'health', 'memory', 'tools', 'cost', 'runs', 'decision', 'inbox']:
+                        page.locator('.tab[data-view="' + view + '"]').click()
+                        page.wait_for_timeout(300)
+                        page.evaluate('scrollTo(0,0)')
+                        page.screenshot(path=output / (view + '-dark.png'), full_page=True)
                     checks.append('12 个页面 × 4 种宽度无横向溢出、浅深主题')
                     from app.core.dashboard_browser import reuse_dashboard
                     with patch('app.core.dashboard_browser.focus_dashboard'):

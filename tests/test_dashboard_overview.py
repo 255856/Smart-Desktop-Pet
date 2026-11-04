@@ -934,7 +934,7 @@ class TestFrontendTabs:
     def test_page_has_top_card_slots(self, panel):
         html = _request(panel["app"], "GET", "/").text
         assert 'id="stats"' in html
-        for label in ("累计 token", "累计花费", "缓存命中率"):
+        for label in ("记录花费", "模型请求", "缓存命中"):
             assert label in html
 
 

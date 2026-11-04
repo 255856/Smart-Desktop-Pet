@@ -1,5 +1,6 @@
 """通过本机 TLS 服务验证标准库的邮件协议交互。"""
 import ipaddress
+import socket
 import socketserver
 import ssl
 import sys
@@ -25,6 +26,7 @@ pytestmark = pytest.mark.skipif(sys.platform != "win32", reason="邮箱账户使
 
 @pytest.fixture
 def tls_mailbox(tmp_path, monkeypatch):
+    monkeypatch.setattr(socket, "getfqdn", lambda *args: "localhost")
     key = rsa.generate_private_key(public_exponent=65537, key_size=2048)
     name = x509.Name([x509.NameAttribute(NameOID.COMMON_NAME, "Local mail test")])
     now = datetime.now(timezone.utc)

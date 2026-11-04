@@ -740,7 +740,7 @@
       <p id="pageDesc">看看桌宠的近况，继续你们的日常。</p>
     </div>
 
-    <div class="stats" id="stats"></div>
+    <div id="stats" hidden></div>
 
   <!-- ============ Tab 运行 ============ -->
   <div class="view active" id="view-today"><div id="todayContent" class="today-grid"><div class="panel today-card">正在读取今日近况…</div></div></div>
@@ -752,7 +752,7 @@
       <button type="button" class="vm-btn" data-category="email" role="tab" aria-selected="false">邮件</button>
       <button type="button" class="vm-btn" data-category="system" role="tab" aria-selected="false">系统</button>
     </div>
-    <div class="panel inbox-shell" id="inboxShell">
+    <div class="panel inbox-shell surface-master-detail" id="inboxShell">
       <div class="inbox-list-pane"><div class="inbox-filters">
         <select id="inboxStatus" aria-label="筛选消息状态"><option value="all">所有状态</option><option value="unread">未读</option><option value="pending">待处理</option></select>
         <label><input type="checkbox" id="inboxArchived"> 已归档</label>
@@ -773,14 +773,14 @@
           <div class="today-actions"><button class="btn primary" type="submit">保存连接</button><button class="btn" type="button" id="mailTest">测试收发登录</button><button class="btn" type="button" id="mailDisconnect">断开并清除本地缓存</button></div><p id="mailAccountResult" role="status"></p>
         </form>
       </section>
-      <div class="panel inbox-shell" id="mailShell"><div class="inbox-list-pane"><div class="inbox-filters"><select id="mailFolder" aria-label="邮件文件夹"><option value="inbox">收件箱</option><option value="outbox">发件记录</option></select><input class="search" id="mailSearch" type="search" placeholder="搜索主题或发件人" aria-label="搜索邮件"></div><div id="mailList" class="inbox-list"></div><div id="mailPager"></div></div><article id="mailDetail" class="inbox-detail"><div class="inbox-empty">连接邮箱后，可同步并阅读真实邮件。</div></article></div>
+      <div class="panel inbox-shell surface-master-detail" id="mailShell"><div class="inbox-list-pane"><div class="inbox-filters"><select id="mailFolder" aria-label="邮件文件夹"><option value="inbox">收件箱</option><option value="outbox">发件记录</option></select><input class="search" id="mailSearch" type="search" placeholder="搜索主题或发件人" aria-label="搜索邮件"></div><div id="mailList" class="inbox-list"></div><div id="mailPager"></div></div><article id="mailDetail" class="inbox-detail"><div class="inbox-empty">连接邮箱后，可同步并阅读真实邮件。</div></article></div>
       <section class="panel mail-compose" id="mailComposePanel" hidden><div class="today-heading"><h3 id="mailComposeTitle">写信</h3><button class="btn" type="button" id="mailComposeClose">收起草稿</button></div><form id="mailComposeForm" class="mail-form"><label>收件人<input name="recipient" type="email" required maxlength="254" autocomplete="off"></label><label>主题<input name="subject" required maxlength="300"></label><label>正文<textarea name="body" rows="9" required maxlength="100000"></textarea></label><p class="hint">点击发送前会显示收件人与主题供你核对。关闭页面前请处理未发送的草稿。</p><div class="today-actions"><button class="btn primary" type="submit" id="mailSend">发送邮件</button><button class="btn" type="button" id="mailDraftClear">放弃草稿</button></div><p id="mailSendResult" role="status"></p></form></section>
     </section>
   </div>
 
   <div class="view" id="view-runs">
-    <div class="sessions">
-      <div class="panel">
+    <div class="sessions panel surface-master-detail">
+      <div class="run-master">
         <div class="list-head">
           <input class="search" id="search" placeholder="搜索对话内容…">
           <div class="filters" id="filters">
@@ -795,57 +795,29 @@
         <div class="run-list" id="runList" tabindex="0"></div>
         <div id="runPager"></div>
       </div>
-      <div class="panel" id="detailPanel">
-        <div class="empty"><div class="big" data-icon="search" data-size="40"></div><div>选择左侧会话，查看完整执行过程</div></div>
+      <div id="detailPanel">
+        <div class="empty"><div class="big" data-icon="search" data-size="40"></div><div>选择一段对话，回头看看聊过的事</div></div>
       </div>
     </div>
   </div>
 
   <!-- ============ Tab 成本 ============ -->
   <div class="view" id="view-cost">
-    <div class="panel" style="padding:18px;">
-      <div class="view-mode">
-        <span class="vm-indicator"></span>
-        <button type="button" class="vm-btn active" data-pane="overview">总览</button>
-        <button type="button" class="vm-btn" data-pane="detail">明细</button>
-      </div>
-      <div class="vm-pane active" data-pane="overview">
-        <div class="sub-head" style="margin-top:0;" data-icon="zap">成本总览 <span id="costSource" class="mini-tag"></span></div>
-        <div class="grid3" id="costKpis"></div>
-        <div id="costErr"></div>
-        <div id="costPriceNote"></div>
-        <div class="sub-head">统计（按时间桶 × 模型）</div>
-        <div class="cost-bar">
-          <div class="cost-tabs">
-            <button type="button" class="cost-btn active" data-cost="volume">调用量</button>
-            <button type="button" class="cost-btn" data-cost="requests">请求数</button>
-            <button type="button" class="cost-btn" data-cost="spend">花费金额</button>
-          </div>
-          <div class="cost-tabs">
-            <button type="button" class="cost-btn active" data-range="24h">24H</button>
-            <button type="button" class="cost-btn" data-range="7d">近7天</button>
-            <button type="button" class="cost-btn" data-range="30d">近30天</button>
-          </div>
-        </div>
-        <div id="costChart"></div>
-      </div>
-      <div class="vm-pane" data-pane="detail">
-        <div class="sub-head" style="margin-top:0;">逐请求明细（最贵的轮次）</div>
-        <div class="tbl-wrap"><table class="tbl" id="costTurns"></table></div>
-        <div id="costTurnsPager"></div>
-        <div class="sub-head">按会话 / 模型 / 后端拆分</div>
-        <div id="costBreak"></div>
-      </div>
-    </div>
+    <section class="panel surface-card cost-overview">
+      <div id="costErr"></div><div class="metric-strip" id="costKpis"></div>
+      <div class="surface-divider"></div>
+      <div class="surface-head"><h2>用量趋势</h2><div class="cost-tabs"><button type="button" class="cost-btn active" data-range="24h">今天</button><button type="button" class="cost-btn" data-range="7d">最近 7 天</button><button type="button" class="cost-btn" data-range="30d">最近 30 天</button></div></div>
+      <div class="cost-bar"><div class="cost-tabs"><button type="button" class="cost-btn active" data-cost="spend">花费金额</button><button type="button" class="cost-btn" data-cost="requests">请求数</button><button type="button" class="cost-btn" data-cost="volume">Token 用量</button></div></div><div id="costChart"></div>
+      <div id="costPriceNote" class="surface-note"></div><span id="costSource" hidden></span>
+    </section>
+    <section class="panel surface-card surface-space"><div class="surface-head"><h2>调用明细</h2><span class="hint">按实际记录统计</span></div><div class="tbl-wrap"><table class="tbl" id="costTurns"></table></div><div id="costTurnsPager"></div></section>
+    <details class="surface-details surface-space"><summary>按会话、模型与后端查看统计</summary><div id="costBreak"></div></details>
   </div>
 
   <!-- ============ Tab 记忆 ============ -->
   <div class="view" id="view-memory">
-    <div class="panel" style="padding:18px;">
-      <div class="sub-head mem-top" style="margin-top:0;" data-icon="brain">长期记忆（sidecar） <span id="memCount" class="mini-tag"></span></div>
-      <div id="memStoreHint" class="mem-top"></div>
-      <div class="grid3 mem-top" id="memKpis" style="margin-top:12px;"></div>
-
+    <div class="panel surface-card memory-surface">
+      <div class="surface-head"><div class="surface-meta"><span class="surface-symbol" data-icon="brain"></span><span id="memorySummary">正在读取记忆…</span></div><button type="button" class="btn ghost" data-memory-switch>查看全部记忆 <span data-icon="arrow-right"></span></button></div>
       <div class="view-mode" id="memMode" role="tablist">
         <span class="vm-indicator"></span>
         <button type="button" class="vm-btn active" data-mode="net" data-pane="net" role="tab" aria-selected="true">网络图</button>
@@ -863,7 +835,7 @@
         <div class="mem-node-detail" id="memNodeDetail" style="display:none;"></div>
       </div>
       <!-- 记忆分区（身份 / 价值 / 程序性）：不在 sidecar 里，但每轮都进 system prompt -->
-      <div class="mem-partitions vm-pane active" data-pane="net" id="memPartitions"></div>
+
 
       <!-- 睡觉：把记忆整理一遍 -->
       <details class="mem-sleep"><summary>记忆整理与定时</summary>
@@ -883,94 +855,40 @@
         <div class="memory-toolbar"><input type="search" id="memorySearch" class="search" placeholder="搜索记忆内容…" aria-label="搜索记忆"><select id="memoryCategory" aria-label="记忆类别"><option value="">全部类别</option></select></div>
         <div class="hint">选择一条记忆可查看完整内容和记录信息。网络图保留旋转、缩放、分类与节点详情。</div>
         <details class="memory-distribution"><summary>类别与重要性分布</summary><div id="memDist"></div></details>
-        <div class="grid2" id="memGrid"></div>
+        <div class="memory-rows" id="memGrid"></div>
         <div id="memGridPager"></div>
       </div>
 
-      <div class="danger" style="border-color:var(--amber);background:var(--amber-bg);">
-        <h3 style="color:var(--amber);">索引重建（危险操作）</h3>
-        <div class="hint">真值永远是 sidecar 的 JSON 卡片；重建只是让它把 Chroma 向量索引和 BM25 索引按卡片重算一遍，卡片本身不会被改动。要执行请到「诊断与维护」页打开维护模式。</div>
-      </div>
+      <div class="surface-note">记忆的关联与来源会保留在网络图中。<button type="button" class="btn ghost" data-go="health">诊断与维护 <span data-icon="arrow-right"></span></button></div>
+      <details class="surface-details memory-technical"><summary>记忆服务与资料分区</summary>      <div class="sub-head mem-top" style="margin-top:0;" data-icon="brain">长期记忆（sidecar） <span id="memCount" class="mini-tag"></span></div>
+      <div id="memStoreHint" class="mem-top"></div>
+      <div class="grid3 mem-top" id="memKpis" style="margin-top:12px;"></div>
+
+<div id="memPartitions"></div></details>
     </div>
   </div>
 
   <!-- ============ Tab 决策 ============ -->
   <div class="view" id="view-decision">
-    <div class="panel" style="padding:18px;">
-      <div class="view-mode">
-        <span class="vm-indicator"></span>
-        <button type="button" class="vm-btn active" data-pane="log">决策日志</button>
-        <button type="button" class="vm-btn" data-pane="result">结果</button>
-      </div>
-      <div class="vm-pane active" data-pane="log">
-        <div class="sub-head" style="margin-top:0;" data-icon="compass">桌宠决策日志 <span id="decisionSource" class="mini-tag"></span></div>
-        <div class="grid3" id="decisionKpis"></div>
-        <div class="sub-head">最近决策</div>
-        <div id="decisionList"></div>
-      </div>
-      <div class="vm-pane" data-pane="result">
-        <div class="sub-head" style="margin-top:0;">最近结果</div>
-        <div id="outcomeList"></div>
-        <div class="sub-head">养成规则（生效配置）</div>
-        <div id="decisionConfig"></div>
-      </div>
-    </div>
+    <section class="panel surface-card"><div class="surface-head"><h2>最近的行为记录</h2><span class="today-pill" id="decisionCount">正在读取</span></div><div id="decisionList" class="behavior-feed"></div></section>
+    <details class="surface-details surface-space"><summary>成长变化与行为规则</summary><span id="decisionSource" class="hint"></span><div class="grid3 surface-space" id="decisionKpis"></div><h3>行为结果</h3><div id="outcomeList"></div><h3>生效规则</h3><div id="decisionConfig"></div></details>
   </div>
 
   <!-- ============ Tab 工具 ============ -->
   <div class="view" id="view-tools">
-    <div class="panel" style="padding:18px;">
-      <div class="view-mode">
-        <span class="vm-indicator"></span>
-        <button type="button" class="vm-btn active" data-pane="list">清单</button>
-        <button type="button" class="vm-btn" data-pane="config">配置</button>
-      </div>
-      <div class="vm-pane active" data-pane="list">
-        <div class="sub-head" style="margin-top:0;" data-icon="wrench">工具统计 · 清单 <span id="toolCount" class="mini-tag"></span></div>
-        <div class="grid3" id="toolKpis"></div>
-        <div id="toolErr"></div>
-        <div class="sub-head">风险等级分布</div>
-        <div id="toolRisk"></div>
-        <div class="sub-head">全部工具</div>
-        <div class="tbl-wrap"><table class="tbl" id="toolTable"></table></div>
-        <div id="toolTablePager"></div>
-      </div>
-      <div class="vm-pane" data-pane="config">
-        <div class="sub-head" style="margin-top:0;">执行期白名单（tool_allowlist）</div>
-        <div id="toolAllowlist"></div>
-        <div class="sub-head">对账结果（文档 ↔ 注册表）</div>
-        <div id="reconBox"></div>
-      </div>
-    </div>
+    <section class="panel surface-card"><div class="surface-head tools-toolbar"><input class="search" id="toolSearch" type="search" placeholder="搜索一个工具或用途…" aria-label="搜索工具"><div class="surface-filters" id="toolCategories" role="group" aria-label="工具类别"><button type="button" class="filter-pill active" data-tool-category="all" aria-pressed="true">全部</button><button type="button" class="filter-pill" data-tool-category="daily" aria-pressed="false">日常</button><button type="button" class="filter-pill" data-tool-category="files" aria-pressed="false">文件</button><button type="button" class="filter-pill" data-tool-category="system" aria-pressed="false">系统</button><button type="button" class="filter-pill" data-tool-category="voice" aria-pressed="false">声音</button></div></div><div id="toolErr"></div><div id="toolCatalog"></div><div id="toolCatalogPager"></div><div class="surface-note">能力解锁与操作授权分别管理。涉及敏感操作时，仍会按现有权限规则确认。</div></section>
+    <details class="surface-details surface-space"><summary>权限边界与工具详情 <span id="toolCount" class="today-pill"></span></summary><div class="grid3" id="toolKpis"></div><h3>执行期白名单</h3><div id="toolAllowlist"></div><h3>风险分布</h3><div id="toolRisk"></div><h3>工具统计</h3><div class="tbl-wrap"><table class="tbl" id="toolTable"></table></div><div id="toolTablePager"></div><h3>文档与注册表对账</h3><div id="reconBox"></div></details>
   </div>
 
   <!-- ============ Tab 语音 ============ -->
   <div class="view" id="view-voice">
-    <div class="panel" style="padding:18px;">
-      <div class="view-mode">
-        <span class="vm-indicator"></span>
-        <button type="button" class="vm-btn" data-pane="service">服务详情</button>
-        <button type="button" class="vm-btn active" data-pane="voice">音色与朗读</button>
-        <button type="button" class="vm-btn" data-pane="jobs">合成任务</button>
-      </div>
-      <div class="vm-pane" data-pane="service">
-        <div class="sub-head" style="margin-top:0;" data-icon="heart">本机语音 <span id="voiceTag" class="mini-tag"></span></div>
-        <div id="voiceErr"></div>
-        <div class="grid3" id="voiceKpis"></div>
-        <div class="sub-head">服务与脚本</div>
-        <div id="voiceServices"></div>
-      </div>
-      <div class="vm-pane active voice-preferences" data-pane="voice">
-        <div id="voiceSettingsErr"></div><div class="voice-preview"><input class="search" id="voicePreviewText" maxlength="200" value="今天也一起度过吧。" aria-label="试听文本"><button type="button" class="btn" id="voicePreviewButton">试听当前音色</button></div><div class="set-grid" id="voiceSettingsGroups"></div><button type="button" class="btn" id="voiceSettingsSave">保存朗读设置</button><div id="voiceModelCards" class="grid2"></div>
-        <div class="sub-head" style="margin-top:0;">音色模型（RVC 权重）</div>
-        <div class="hint">这些 .pth 就是本机桌宠能用的嗓子。面板只读盘点，不会自动下载任何模型。</div>
-        <div class="tbl-wrap"><table class="tbl" id="voiceModels"></table></div>
-        <div id="voiceModelsPager"></div>
-        <div class="sub-head">情绪参考库</div>
-        <div id="voiceEmotions"></div>
-      </div>
-      <div class="vm-pane" data-pane="jobs"><h3>合成任务</h3><div class="hint">任务状态保留真实的排队、合成、取消和失败结果。重试会建立新的任务。</div><div id="voiceJobs"></div></div>
+    <div id="voiceSettingsErr"></div>
+    <div id="voiceModelCards" class="voice-profile-grid"></div>
+    <div class="surface-split surface-space voice-workspace">
+      <section class="panel surface-card"><div class="surface-head"><h2>朗读偏好</h2><span class="surface-symbol" data-icon="voice"></span></div><div class="voice-preview"><label for="voicePreviewText" class="hint">先听一小句</label><div class="surface-input-action"><input class="search" id="voicePreviewText" maxlength="200" value="今天也一起度过吧。" aria-label="试听文本"><button type="button" class="btn" id="voicePreviewButton">试听当前音色</button></div></div><div id="voiceSettingsGroups"></div><div class="surface-actions"><span class="hint">修改后保存，应用到桌宠朗读。</span><button type="button" class="btn primary" id="voiceSettingsSave">保存朗读设置</button></div></section>
+      <section class="panel surface-card"><div class="surface-head"><h2>合成任务</h2><span class="today-pill" id="voiceJobCount">正在读取</span></div><div id="voiceJobs"></div><div class="surface-note">合成可以在后台继续，完成后会留一条通知。</div><button type="button" class="btn ghost" data-go="inbox">查看任务消息 <span data-icon="arrow-right"></span></button></section>
     </div>
+    <details class="surface-details surface-space"><summary>服务、参考音频与唱歌设置 <span id="voiceTag" class="today-pill"></span></summary><div id="voiceErr"></div><div class="grid3" id="voiceKpis"></div><h3>服务与脚本</h3><div id="voiceServices"></div><h3>本机音色模型</h3><div class="tbl-wrap"><table class="tbl" id="voiceModels"></table></div><div id="voiceModelsPager"></div><h3>情绪参考库</h3><div id="voiceEmotions"></div></details>
   </div>
 
   <!-- ============ Tab 设置 ============ -->
@@ -1012,110 +930,41 @@
 
   <!-- ============ Tab 配置 ============ -->
   <div class="view" id="view-config">
-    <div class="panel" style="padding:18px;">
-      <div class="view-mode">
-        <span class="vm-indicator"></span>
-        <button type="button" class="vm-btn active" data-pane="config">配置</button>
-        <button type="button" class="vm-btn" data-pane="appearance">外观</button>
-      </div>
-      <div class="vm-pane active" data-pane="config">
-        <div class="sub-head" style="margin-top:0;" data-icon="info">生效配置 <span id="configPath" class="mini-tag"></span></div>
-        <div id="configErr"></div>
-        <div class="grid2">
-          <div>
-            <div class="sub-head" style="margin-top:8px;">模型</div>
-            <div id="configModel"></div>
-          </div>
-          <div>
-            <div class="sub-head" style="margin-top:8px;">密钥（只显示是否配置与长度）</div>
-            <div id="configKey"></div>
-          </div>
-        </div>
-        <div class="sub-head">聊天模型</div><div id="modelSettingsErr"></div><div class="set-grid" id="modelSettingsGroups"></div><button type="button" class="btn" id="modelSettingsSave">保存模型连接</button><p class="hint">连接设置保存后应用到当前桌宠；以下应用配置按提示重启生效。</p><details class="muted-details"><summary>工具解锁表</summary>
-        <div id="configUnlock"></div></details>
-        <div class="sub-head">配置编辑（写回 config.yaml，重启桌宠主程序后生效）</div>
-        <div id="configEdit"></div>
-      </div>
-      <div class="vm-pane" data-pane="appearance">
-        <div class="sub-head" style="margin-top:0;" data-icon="gauge">外观</div>
-        <div class="appearance-row" id="appearanceRow">
-          <button type="button" class="theme-btn active" data-theme="light">☀ 浅色</button>
-          <button type="button" class="theme-btn" data-theme="dark">🌙 深色</button>
-          <button type="button" class="theme-btn" data-theme="system">💻 跟随系统</button>
-        </div>
-        <h3>通知偏好</h3><p class="hint">普通消息免打扰会收起成长提示与朗读，消息仍保存在收件箱。到点提醒使用独立的声音开关。</p><div id="uiSettingsErr"></div><div class="set-grid" id="uiSettingsGroups"></div><button type="button" class="btn" id="uiSettingsSave">保存通知偏好</button>
-      </div>
+    <div class="surface-split config-workspace">
+      <section class="panel surface-card"><div class="surface-head"><h2>聊天模型</h2><span class="today-pill" id="modelConnectionState">正在读取</span></div><div id="modelSettingsErr"></div><div id="modelSettingsGroups"></div><div class="surface-actions"><span class="hint">保存后应用到当前桌宠。</span><button type="button" class="btn primary" id="modelSettingsSave">保存模型连接</button></div></section>
+      <section class="panel surface-card"><h2>界面与通知</h2><div class="preference-row"><div><b>界面主题</b><p>控制台与桌面窗口保持一致</p></div><div class="appearance-row" id="appearanceRow"><button type="button" class="theme-btn active" data-theme="light">浅色</button><button type="button" class="theme-btn" data-theme="dark">深色</button><button type="button" class="theme-btn" data-theme="system">跟随系统</button></div></div><div id="uiSettingsErr"></div><div id="uiSettingsGroups"></div><div class="surface-note">声音与朗读统一在“声音”页管理。</div><div class="surface-actions"><button type="button" class="btn primary" id="uiSettingsSave">保存通知偏好</button></div></section>
     </div>
+    <details class="surface-details surface-space"><summary>生效配置与高级选项</summary><span id="configPath" class="hint"></span><div id="configErr"></div><div class="surface-split"><div><h3>当前模型</h3><div id="configModel"></div></div><div><h3>密钥状态</h3><div id="configKey"></div></div></div><h3>工具解锁</h3><div id="configUnlock"></div><h3>应用与运行参数</h3><div id="configEdit"></div></details>
   </div>
 
   <!-- ============ Tab 状态 ============ -->
   <div class="view" id="view-state">
-    <div class="panel" style="padding:18px;">
-      <div class="view-mode">
-        <span class="vm-indicator"></span>
-        <button type="button" class="vm-btn active" data-pane="state">状态</button>
-        <button type="button" class="vm-btn" data-pane="unlock">解锁</button>
-      </div>
-      <div class="vm-pane active" data-pane="state">
-        <div class="sub-head" style="margin-top:0;" data-icon="heart">桌宠状态 <span id="statePath" class="mini-tag"></span></div>
-        <div id="stateErr"></div>
-        <div id="stateBars"></div>
-      </div>
-      <div class="vm-pane" data-pane="unlock">
-        <div class="sub-head" style="margin-top:0;">工具解锁进度</div>
-        <div id="stateUnlock"></div>
-      </div>
-    </div>
+    <div class="surface-split"><section class="panel surface-card"><div class="surface-head"><h2>桌宠的小状态</h2><span id="stateLevel" class="today-pill"></span></div><div id="stateErr"></div><div id="stateBars"></div></section><section class="panel surface-card"><h2>一起成长的小本领</h2><p class="hint">成长带来新的能力，操作授权仍由你决定。</p><div id="stateUnlock"></div><div class="surface-actions"><button type="button" class="btn" data-go="tools">查看工具能力 <span data-icon="arrow-right"></span></button></div></section></div><span id="statePath" hidden></span>
   </div>
 
   <!-- ============ Tab 健康与维护 ============ -->
   <div class="view" id="view-health">
-    <section class="panel" aria-label="服务诊断" style="padding:20px;margin-bottom:20px">
-      <div class="today-heading"><h2>服务诊断</h2><button type="button" class="btn" id="diagnosticsRetry" onclick="loadDiagnostics()">重新检查</button></div>
-      <div id="startupDiagnostics" role="status">正在检查本地服务…</div>
-    </section>
+    <div class="surface-head"><span class="hint">了解各项服务的实际状态</span><button type="button" class="btn" id="diagnosticsRetry" onclick="loadDiagnostics()">重新检查</button></div>
+    <div id="startupDiagnostics" class="service-grid" role="status" aria-label="服务诊断">正在检查本地服务…</div>
+    <section class="panel surface-card surface-space"><div class="surface-head"><h2>备份与维护</h2><span class="surface-symbol" data-icon="shield"></span></div>        <div class="maintenance-controls">
 
-    <div class="panel" style="padding:18px;">
-      <div class="view-mode">
-        <span class="vm-indicator"></span>
-        <button type="button" class="vm-btn active" data-pane="process">进程</button>
-        <button type="button" class="vm-btn" data-pane="files">文件</button>
-      </div>
-      <div class="vm-pane active" data-pane="process">
-        <div class="sub-head" style="margin-top:0;" data-icon="alert">进程健康</div>
-        <div class="grid3" id="healthKpis"></div>
-        <div id="healthErr"></div>
-        <div class="sub-head">限流 / 崩溃样本</div>
-        <div id="healthSamples"></div>
-      </div>
-      <div class="vm-pane" data-pane="files">
-        <div class="sub-head" style="margin-top:0;">data/ 文件体检</div>
-        <div class="tbl-wrap"><table class="tbl" id="healthFiles"></table></div>
-        <div id="healthFilesPager"></div>
-        <div class="sub-head">记忆 sidecar 的索引（Chroma 向量 + BM25 + 精排 cross-encoder）</div>
-        <div class="grid3" id="healthVector"></div>
-        <div class="sub-head">危险操作</div>
-        <div class="danger">
-          <h3>默认只读 · 要操作得显式打开维护模式</h3>
           <div class="hint warn">
-            所有危险操作都是 <b>POST</b>，需要 <b>maintenance=1</b> + 显式 confirm 标志，
-            并且<b>动手之前自动备份</b>（备份范围 = 这次操作真正会动的文件；
-            全量备份默认<b>不含</b> ~289MB 的 checkpoint 库）。GET 请求不会触发任何写操作。
+            维护操作执行前会说明影响范围，并自动备份受影响的文件。开启维护模式后可操作。
           </div>
           <div class="ops">
             <label class="switch"><input type="checkbox" id="maintSwitch"> 维护模式</label>
           </div>
           <div class="ops">
-            <button class="btn danger-btn" data-op="backup" data-confirm="backup">备份 data/</button>
-            <label class="switch" title="默认不打进 checkpoint 库（仓库里 ~289MB，应用自己会 prune 它）"><input type="checkbox" id="maintIncludeCkpt"> 备份时包含 checkpoint 库（~289MB）</label>
-            <button class="btn danger-btn" data-op="reset-ledger" data-confirm="reset-ledger">重置 token 账本</button>
-            <button class="btn danger-btn" data-op="reconciliation" data-confirm="rerun-reconciliation">重跑工具对账</button>
+            <button class="btn danger-btn" data-op="backup" data-confirm="backup">创建数据备份</button>
+            <label class="switch" title="会话检查点数据库可能较大，默认不包含"><input type="checkbox" id="maintIncludeCkpt"> 包含会话恢复数据</label>
+            <button class="btn danger-btn" data-op="reset-ledger" data-confirm="reset-ledger">清空用量记录</button>
+            <button class="btn danger-btn" data-op="reconciliation" data-confirm="rerun-reconciliation">检查工具清单</button>
             <button class="btn danger-btn" data-op="rebuild-vector-index" data-confirm="rebuild-vector-index">重建记忆索引</button>
           </div>
           <div id="maintResult"></div>
         </div>
-      </div>
-    </div>
+</section>
+    <details class="surface-details surface-space"><summary>进程、文件与索引检查</summary><h3>进程健康</h3><div class="grid3" id="healthKpis"></div><div id="healthErr"></div><h3>限流与异常记录</h3><div id="healthSamples"></div><h3>本地数据文件</h3><div class="tbl-wrap"><table class="tbl" id="healthFiles"></table></div><div id="healthFilesPager"></div><h3>记忆索引</h3><div class="grid3" id="healthVector"></div></details>
   </div>
   </main>
 </div>
@@ -1579,24 +1428,20 @@ function renderDetail(r){
 
   panel.setAttribute("data-run-id", String(r.id));
   panel.innerHTML='<div class="detail">'
-    + '<div class="d-head"><h2>'+esc(r.goal||"(无内容)")+'</h2>'+badge(st)+'</div>'
-    + '<div class="d-meta">'
-      + '<span class="meta-cell">'+icon("clock")+' '+fmtTime(r.started_at)+'</span>'
-      + '<span class="meta-cell">'+icon("clock")+' 耗时 <b>'+fmtDur(dur)+'</b></span>'
-      + '<span class="meta-cell">模式 <b>'+(MODE_CN[r.mode]||esc(r.mode))+'</b></span>'
-      + '<span class="meta-cell">'+icon("zap")+' '+r.total_steps+' 步 · '+icon("wrench")+' '+r.tool_calls+' 次</span>'
-      + (model?'<span class="meta-cell">模型 <b>'+esc(model)+'</b></span>':"")
-      + (emo?'<span class="meta-cell">情绪 <b>'+esc(emo)+'</b></span>':"")
-    + '</div>'
-    + '<div id="runCompanionBlock">'+renderCompanionForRun(r)+'</div>'
+    + '<div class="run-reading-head">'+badge(st)+'<span>'+fmtTime(r.started_at)+' · '+fmtDur(dur)+'</span></div>'
+    + '<h2 class="run-reading-title">'+esc(r.goal||"(无内容)")+'</h2>'
     + (isFail&&errMsg?'<div class="section-title">'+icon("xcircle")+' 错误信息</div>'
         + '<div class="error-banner"><span>'+icon("alert")+'</span><div>'+esc(errMsg)+'</div></div>':"")
-    + '<div class="section-title">'+icon("chat")+' 最终回答</div>'
     + (answerDupError
         ? '<div class="hint">'+icon("alert")+' 本次生成在出错前未产生有效回答，原因见上方错误信息。</div>'
         : '<div class="answer '+((st==="failed"||st==="interrupted")?"error":"")+'">'+(miniMd(answer)||"(空)")+'</div>')
-    + '<div class="section-title">'+icon("compass")+' 执行过程</div>'
-    + tlHtml+streamHtml+rawHtml
+    + '<div class="today-actions"><button type="button" class="btn primary" data-companion="open_chat">回到聊天 '+icon("arrow-right")+'</button></div>'
+    + '<details class="surface-details run-technical" data-raw="execution"><summary>执行详情 · '+Number(r.tool_calls||0)+' 次工具调用</summary>'
+    + '<div class="d-meta"><span class="meta-cell">模式 <b>'+(MODE_CN[r.mode]||esc(r.mode))+'</b></span>'
+    + '<span class="meta-cell">'+Number(r.total_steps||0)+' 步</span>'
+    + (model?'<span class="meta-cell">模型 <b>'+esc(model)+'</b></span>':"")
+    + (emo?'<span class="meta-cell">情绪 <b>'+esc(emo)+'</b></span>':"")+'</div>'
+    + tlHtml+'<div id="runCompanionBlock">'+renderCompanionForRun(r)+'</div>'+streamHtml+rawHtml+'</details>'
     + '</div>';
   if(sameRun){
     $$("#detailPanel details").forEach(function(d){
@@ -1621,10 +1466,10 @@ async function selectRun(id){
 /* ------------------------------------------------------------------
  * Tab 成本：/api/tokens/summary /api/tokens/series /api/tokens/turns
  * ------------------------------------------------------------------ */
-let costMetric="volume";
+let costMetric="spend";
 let costRange="24h";
 const COST_RANGES={"24h":{ms:3600000,n:24},"7d":{ms:21600000,n:28},"30d":{ms:86400000,n:30}};
-const CC_PALETTE=["#4d6bfe","#10b981","#f59e0b","#ec4899","#8b5cf6","#06b6d4","#f43f5e","#84cc16","#f97316","#64748b"];
+const CC_PALETTE=["#a64d68","#608c81","#c59861","#9181ad","#bf7d6c","#708b9f","#b48c9e","#94a87a","#b5a181","#7b7d8e"];
 function ccLabel(m){ return m==="requests"?"请求数":m==="spend"?"花费金额":"调用量"; }
 function ccTimeLabel(ts,range){
   const d=new Date(ts*1000), p=function(n){return String(n).padStart(2,"0");};
@@ -1772,17 +1617,13 @@ function renderCost(summary, series, turns){
     +' 价目表：<span class="name">'+esc(cost.price_table||"（未标注）")+'</span> · 币种 <b>'
     +esc(cur)+' '+esc(costSymbol(cost))+'</b>'
     +(src?' · 按模型 '+esc(src):'')
-    +(est?' · <b>含估算成分</b>（价目表里没这个模型，用兜底价猜的）':'')
+    +(est?' · <b>含估算</b>：部分模型使用备用费率':'')
     +'</div>';
   const hit=Number(t.cache_hit_tokens||0), miss=Number(t.cache_miss_tokens||0);
   $("#costKpis").innerHTML=[
-    kpi("累计 token", fmtNum(t.total_tokens), "prompt "+fmtNum(t.prompt_tokens)+" / completion "+fmtNum(t.completion_tokens)),
-    kpi("缓存命中率", pct(t.cache_hit_rate), "命中 "+fmtNum(hit)+" / 未命中 "+fmtNum(miss), "green"),
-    kpi("请求数", fmtNum(t.requests), "会话数 "+fmtNum(t.sessions)),
-    kpi("每轮平均 token", fmtNum(t.avg_tokens_per_turn), "按请求平均"),
-    kpi("累计花费", costMoney(cost),
-        cur+" "+(est?"· 含估算成分":"· 准数"), "amber"),
-    kpi("缓存写入 token", fmtNum(t.cache_write_tokens), "cache_write_tokens"),
+    kpi("记录花费 · "+cur, costMoney(cost), est?"含估算金额":"按价目表计算"),
+    kpi("模型请求", fmtNum(t.requests), fmtNum(t.sessions)+" 段会话 · "+fmtNum(t.total_tokens)+" tokens"),
+    kpi("缓存命中", pct(t.cache_hit_rate), "命中 "+fmtNum(hit)+" / 未命中 "+fmtNum(miss)),
   ].join("");
 
   renderCostChart(series, cur);
@@ -1819,28 +1660,16 @@ function renderCost(summary, series, turns){
     $("#costTurns").innerHTML='<tbody><tr><td style="color:var(--faint);">暂无逐请求明细</td></tr></tbody>';
     if(costTurnsPager)costTurnsPager.innerHTML="";
   }else{
-    const rows=turnsItems.slice().sort(function(a,b){return (b.total_tokens||0)-(a.total_tokens||0);}).slice(0,100);
-    const TURN_SIZE=10;
-    $("#costTurns").innerHTML='<colgroup>'
-      + '<col style="width:96px"><col style="width:108px"><col style="width:34px"><col style="width:72px">'
-      + '<col style="width:150px"><col style="width:78px"><col style="width:78px"><col style="width:84px">'
-      + '<col style="width:78px"><col style="width:78px"><col style="width:76px"><col style="width:96px">'
-      + '</colgroup><thead><tr><th class="num">时间</th><th>session</th><th class="num">#</th><th>后端</th><th>模型</th>'
-      + '<th class="num">prompt</th><th class="num">completion</th><th class="num">total</th>'
-      + '<th class="num">命中</th><th class="num">未命中</th><th class="num">命中率</th><th class="num">花费（'+esc(cur)+'）</th></tr></thead>'
+    const rows=turnsItems.slice().sort(function(a,b){return (b.ts||0)-(a.ts||0);});
+    const TURN_SIZE=5;
+    $("#costTurns").innerHTML='<thead><tr><th>时间</th><th>会话 / 模型</th><th>用量</th><th>币种 / 花费</th><th>口径</th></tr></thead>'
       + '<tbody>'+paged(rows,"costTurns",TURN_SIZE).map(function(r){
           return '<tr>'
             + '<td class="num">'+esc(tShort(r.ts))+'</td>'
-            + '<td class="name">'+esc(r.session_id||"")+'</td>'
-            + '<td class="num">'+r.request_index+'</td>'
-            + '<td>'+esc(r.backend||"")+'</td><td>'+esc(r.model||"")+'</td>'
-            + '<td class="num">'+fmtNum(r.prompt_tokens)+'</td>'
-            + '<td class="num">'+fmtNum(r.completion_tokens)+'</td>'
-            + '<td class="num">'+fmtNum(r.total_tokens)+'</td>'
-            + '<td class="num">'+fmtNum(r.cache_hit_tokens)+'</td>'
-            + '<td class="num">'+fmtNum(r.cache_miss_tokens)+'</td>'
-            + '<td class="num hitrate '+hrClass(r.cache_hit_rate)+'">'+pct(r.cache_hit_rate)+'</td>'
-            + '<td class="num cost-money">'+costCell(r.cost)+'</td></tr>';
+            + '<td class="name">'+esc(r.session_id||"未标注会话")+'<small>'+esc(r.model||"未标注模型")+' · '+esc(r.backend||"—")+' · #'+esc(r.request_index)+'</small></td>'
+            + '<td>'+fmtNum(r.total_tokens)+' tokens<small>输入 '+fmtNum(r.prompt_tokens)+' · 输出 '+fmtNum(r.completion_tokens)+'<br>缓存命中 '+fmtNum(r.cache_hit_tokens)+' · 未命中 '+fmtNum(r.cache_miss_tokens)+' · 写入 '+fmtNum(r.cache_write_tokens)+'</small></td>'
+            + '<td class="cost-money">'+esc((r.cost||{}).currency||cur)+' '+costCell(r.cost)+'</td>'
+            + '<td>'+((r.cost||{}).estimated===false?"按价目表计算":"含估算")+'</td></tr>';
         }).join("")+'</tbody>';
     if(costTurnsPager)costTurnsPager.innerHTML=pagerBar(rows.length,"costTurns",TURN_SIZE,true);
   }
@@ -1904,6 +1733,7 @@ function renderMemory(data){
   const sc=(data&&data.sidecar)||{};
   const ok=!!(data&&data.ok);
   $("#memCount").textContent=(data&&data.count!=null?data.count:items.length)+" 条";
+  $("#memorySummary").textContent=ok?"已经记住 "+fmtNum(data.count??allItems.length)+" 件小事":"记忆服务暂未连接";
 
   const byKind=(data&&data.by_kind)||{}, byImp=(data&&data.by_importance)||{};
   $("#memStoreHint").innerHTML = sidecarLine(sc)
@@ -1940,13 +1770,12 @@ function renderMemory(data){
   const MEM_SIZE=12;
   $("#memGrid").innerHTML=paged(items,"memGrid",MEM_SIZE).map(function(m){
     return '<details class="mem"><summary>'
+      + '<span class="cat-tag">'+esc(memoryKindLabel(m.category||m.kind||"未分类"))+'</span>'
       + '<div class="content">'+esc(m.content)+'</div>'
-      + '<div class="foot">'
-      + '<span class="cat-tag">'+esc(m.category||m.kind||"未分类")+'</span>'
+      + '<time title="'+esc(fmtTime(m.created_at))+'">'+esc(timeAgo(m.created_at))+'</time></summary><div class="foot">'
       + '<span>重要性 '+Number(m.importance||0).toFixed(2)+'</span>'
-      + '<span>'+fmtTime(m.created_at)+'</span>'
       + '<span class="mini-tag '+(Number(m.hit_count||0)>0?"ok":"")+'">命中 '+(m.hit_count||0)+'</span>'
-      + '</div></summary><pre>'+esc(JSON.stringify(m,null,2))+'</pre></details>';
+      + '</div><pre>'+esc(JSON.stringify(m,null,2))+'</pre></details>';
   }).join("");
   if(memGridPager)memGridPager.innerHTML=pagerBar(items.length,"memGrid",MEM_SIZE,true);
 }
@@ -2544,10 +2373,10 @@ const MemNet = (function(){
       ? (graphMode==="all"
           ? '位置 = 向量主成分 · 连线 = 全部相似关系'
           : '位置 = 向量主成分 · 连线 = 余弦近邻')
-      : '分类图：按 kind 摆位，连线只表示「同类」，不代表语义 —— '+graphReason;
+      : '分类图：同类记忆相连，不代表语义关系';
     document.getElementById("memLegend").innerHTML=rows
       +'<div class="lg-note">'+note+'<br>拖拽旋转 · 滚轮缩放 · 点击节点看近邻'
-      +'<br>点类型 → 这一类光点连成一张网（其余保持原样）</div>';
+      +'<br>选择类别，突出对应记忆</div>';
     document.querySelectorAll('#memLegend .lg-row').forEach(function(el){
       el.addEventListener('click',function(){
         const k=this.dataset.kind;
@@ -2563,6 +2392,7 @@ const MemNet = (function(){
     if(!badge)return;
     if(!nodes.length){badge.textContent="";badge.style.display="none";return;}
     badge.style.display="";
+    badge.title=layoutKind==="semantic"?"":graphReason;
     if(kindFilter){
       const core=nodes.filter(n=>n.kind===kindFilter).length;
       const ring={};
@@ -2580,7 +2410,7 @@ const MemNet = (function(){
     badge.textContent=layoutKind==="semantic"
       ? ("语义图 · "+nodes.length+" 个节点 · "+edgeLinks.length
          +(graphMode==="all"?" 条连线（全部）":" 条语义关联"))
-      : ("分类图 · 语义图不可用："+graphReason);
+      : "分类图 · 语义图不可用";
   }
   function screenPoints(){
     const w=canvas.clientWidth,h=canvas.clientHeight;
@@ -2648,15 +2478,15 @@ function renderDecision(c){
     kpi("最近结果数", fmtNum((c.outcomes||[]).length), "companion_log.txt"),
   ].join("");
 
-  const decs=c.decisions||[];
-  $("#decisionList").innerHTML = decs.length ? paged(decs,"decision",15).map(function(d){
-    return '<div class="trace-row decision">'
-      + '<div class="ts">'+esc(fmtTime(d.ts))+'</div>'
-      + '<div class="body">'+esc(d.tool||d.action||"")+' · '+esc(d.decision||d.result||"")+' '
-      + (d.rule?'<span class="mini-tag">'+esc(d.rule)+'</span>':"")
-      + (d.thread_id?'<span class="mini-tag">'+esc(d.thread_id)+'</span>':"")+'</div>'
-      + '<div class="arrow">'+esc(d.reason||"")+'</div></div>';
-  }).join("")+pagerBar(decs.length,"decision",15,true) : '<div class="hint">还没有决策记录。</div>';
+  const decs=(c.decisions||[]).slice().sort((a,b)=>Number(b.ts||0)-Number(a.ts||0));
+  $("#decisionCount").textContent=decs.length+" 条记录";
+  $("#decisionList").innerHTML = decs.length ? paged(decs,"decision",5).map(function(d){
+    const action=d.tool||d.action||"行为记录";
+    return '<article class="behavior-item"><time>'+esc(fmtTime(d.ts))+'</time>'
+      + '<h3>'+esc(TOOL_NAME[action]||action)+'</h3><p>'+esc(d.reason||"这条记录没有附加原因。")+'</p>'
+      + '<span class="today-pill">'+esc(d.decision||d.result||"已记录")+'</span>'
+      + '<details><summary>查看原始记录</summary><pre>'+esc(JSON.stringify(d,null,2))+'</pre></details></article>';
+  }).join("")+pagerBar(decs.length,"decision",5,true) : '<div class="hint">还没有决策记录。</div>';
 
   const outs=c.outcomes||[];
   $("#outcomeList").innerHTML = outs.length ? paged(outs,"outcome",15).map(function(o){
@@ -2681,6 +2511,7 @@ function renderDecision(c){
  * ------------------------------------------------------------------ */
 function renderTools(inv, recon){
   const tools=(inv&&inv.tools)||[];
+  renderToolCatalog(inv);
   const servers=(inv&&inv.mcp_by_server)||{};
   $("#toolCount").textContent=((inv&&inv.count)||0)+" 个";
   $("#toolErr").innerHTML = (inv && inv.available===false)
@@ -2828,19 +2659,19 @@ function _setRowControl(item, value, gate){
   }
   if(item.type==="int"||item.type==="float"){
     const step=item.step||1;
-    return '<input type="range" id="'+id+'" data-set="'+esc(item.key)+'"'+
+    return '<span class="range-control"><input type="range" id="'+id+'" data-set="'+esc(item.key)+'"'+
       ' min="'+(item.min!=null?item.min:0)+'" max="'+(item.max!=null?item.max:100)+'"'+
       ' step="'+step+'" value="'+esc(value)+'"'+dis+'>'+
-      '<span class="num" id="'+id+'_n">'+esc(value)+'</span>';
+      '<span class="num" id="'+id+'_n">'+esc(value)+'</span></span>';
   }
   if(item.type==="secret"){
     return '<input type="password" id="'+id+'" data-set="'+esc(item.key)+'"'+
-      ' placeholder="留空 = 不改" value=""'+dis+'>';
+      ' placeholder="留空保留当前值" value="'+esc(SETTINGS.draft[item.key]||"")+'"'+dis+'>';
   }
   if(item.options&&item.options.length){
     return '<select id="'+id+'" data-set="'+esc(item.key)+'"'+dis+'>'+
       item.options.map(function(o){
-        return '<option value="'+esc(o)+'"'+(String(value)===String(o)?" selected":"")+'>'+esc(o)+'</option>';
+        return '<option value="'+esc(o)+'"'+(String(value)===String(o)?" selected":"")+'>'+esc(item.key==="tts_engine"?VOICE_ENGINE_LABEL[o]||o:o)+'</option>';
       }).join("")+'</select>';
   }
   return '<input type="text" id="'+id+'" data-set="'+esc(item.key)+'" value="'+esc(value)+'"'+dis+'>';
@@ -2858,13 +2689,21 @@ function renderSettings(){
   const containers={appearance:"appearanceSettingsGroups",interaction:"interactionSettingsGroups",behavior:"behaviorSettingsGroups",other:"otherRendererGroups",voice:"voiceSettingsGroups",model:"modelSettingsGroups",interface:"uiSettingsGroups"};
   Object.keys(groups).forEach(group=>{
     const items=groups[group];
-    document.getElementById(containers[group]).innerHTML=items.length?'<div class="set-card">'+items.map(item=>{
+    const container=document.getElementById(containers[group]);
+    const expanded=container.querySelector('.settings-more')?.open;
+    const basicKeys=group==="model"?["model_base_url","model_api_key","model_name"]:group==="voice"?["tts_enabled","tts_engine","current_voice"]:null;
+    function rows(list){return list.map(item=>{
       const v=Object.prototype.hasOwnProperty.call(SETTINGS.draft,item.key)?SETTINGS.draft[item.key]:SETTINGS.values[item.key];
       const gate=_rowGateReason(item);
-      return '<div class="set-row"><span class="lbl">'+esc(item.label)+(item.restart&&!item.locked?'<span class="restart">重启生效</span>':'')+'</span>'+_setRowControl(item,v,!!gate)+'</div>'+(gate&&group!=="other"?'<div class="hint">'+esc(gate)+'</div>':'');
-    }).join("")+'</div>':'<div class="hint">当前没有可配置的项目。</div>';
+      const hint=SETTING_HINT[item.key]||"";
+      return '<div class="set-row"><label class="lbl" for="set_'+esc(item.key)+'">'+esc(SETTING_LABEL[item.key]||item.label)+(item.restart&&!item.locked?'<span class="restart">重启生效</span>':'')+(hint?'<small>'+esc(hint)+'</small>':'')+'</label>'+_setRowControl(item,v,!!gate)+'</div>'+(gate&&group!=="other"?'<div class="hint">'+esc(gate)+'</div>':'');
+    }).join("");}
+    const basic=basicKeys?items.filter(i=>basicKeys.includes(i.key)):items;
+    const advanced=basicKeys?items.filter(i=>!basicKeys.includes(i.key)):[];
+    container.innerHTML=items.length?'<div class="set-card">'+rows(basic)+(advanced.length?'<details class="surface-details settings-more"'+(expanded?' open':'')+'><summary>'+(group==="model"?"超时、回复长度与高级参数":"引擎音色与参考音频")+'</summary>'+rows(advanced)+'</details>':"")+'</div>':'<div class="hint">当前没有可配置的项目。</div>';
   });
   updateSettingsDirtyCount();
+  renderVoiceProfiles();
 
   // 外观（Live2D 分类 chip）
   const ap=SETTINGS.appearance||{};
@@ -3227,6 +3066,7 @@ async function settingsAction(action, params){
  * ------------------------------------------------------------------ */
 function renderConfig(cfg){
   if(!cfg){ $("#configModel").innerHTML='<div class="hint warn">配置读取失败。</div>'; return; }
+  $("#modelConnectionState").textContent=cfg.model&&cfg.base_url?"已配置 · 待调用验证":"尚未配置完整";
   $("#configPath").textContent=shortPath(cfg.config_path);
   $("#configErr").innerHTML = cfg.error
     ? '<div class="hint amber" style="margin-bottom:10px;">'+icon("alert")+' '+esc(cfg.error)+'</div>' : "";
@@ -3369,28 +3209,20 @@ function renderState(st){
   $("#stateErr").innerHTML = st.error
     ? '<div class="hint amber" style="margin-bottom:10px;">'+icon("alert")+' '+esc(st.error)+'</div>'
     : (!st.exists ? '<div class="hint amber" style="margin-bottom:10px;">'+icon("alert")+' 还没有 pet_state.json（主程序可能没在跑）。</div>' : "");
-  const rows=[
-    ["饱食", st.strength_food, "satiety", 100],
-    ["心情", st.feeling, "mood", 100],
-    ["好感", st.likability, "favor", 100],
-    ["等级", st.level, "level", Math.max(Number(st.level||1),1)],
-    ["EXP", st.exp, "exp", 100],
-  ];
-  $("#stateBars").innerHTML=rows.map(function(row,i){
-    const name=row[0], v=row[1], cls=row[2], max=row[3];
-    const p=Math.max(0,Math.min(100,Number(v||0)/max*100));
-    return '<div class="cs-row" style="--d:-'+(i*1.1)+'s"><div class="name">'+name+'</div>'
-      + '<div class="track"><div class="fill '+cls+'" style="width:'+p+'%">'
-      + Number(v||0).toFixed(1)+'</div></div>'
-      + '<div class="v">'+Number(v||0).toFixed(1)+'</div></div>';
-  }).join("");
+  if(!st.exists){
+    $("#stateLevel").textContent="尚未生成";
+    $("#stateBars").innerHTML='<div class="inbox-empty">桌宠运行后，会在这里留下成长记录。</div>';
+    $("#stateUnlock").innerHTML='<div class="hint">连接桌宠后查看当前解锁进度。</div>';
+    return;
+  }
+  $("#stateLevel").textContent=st.level==null?"状态尚未生成":"Lv."+st.level;
+  $("#stateBars").innerHTML='<div class="state-metrics"><div><b>'+esc(st.exp??"—")+'</b><small>成长经验</small></div><div><b>'+esc(st.money??"—")+'</b><small>金币</small></div></div>'
+    + [["心情",st.feeling,"var(--accent)"],["饱食",st.strength_food,"#c59861"],["好感",st.likability,"#608c81"]].map(([label,value,color])=>value==null?'<div class="hint">'+label+'暂不可用</div>':todayMeter(label,value,color)).join("");
 
   const up=st.unlock_progress||{};
   $("#stateUnlock").innerHTML=
-      '<div class="cs-row" style="--d:-5.5s"><div class="name">解锁进度</div>'
-    + '<div class="track"><div class="fill level" style="width:'+Number(up.percent||0)+'%">'
-    + Number(up.percent||0).toFixed(1)+'%</div></div>'
-    + '<div class="v">'+(up.unlocked_tools||0)+'/'+(up.total_tools||0)+'</div></div>'
+      '<div class="state-unlock-count">'+esc(up.unlocked_tools??"—")+' <small>/ '+esc(up.total_tools??"—")+' 个能力</small></div>'
+    + todayMeter("解锁进度",Number(up.percent||0),"var(--accent)")
     + '<div class="hint">当前等级 '+esc(up.level||1)+' · 已解锁 '+esc(up.unlocked_tools||0)+' / '+esc(up.total_tools||0)+' 个工具</div>';
 }
 
@@ -3703,11 +3535,14 @@ async function loadDiagnostics(){
     document.getElementById("serviceNotice").hidden=!issues.length||sessionStorage.getItem("pet-dismissed-diagnostics")===JSON.stringify(issues);
     document.getElementById("dismissServiceNotice").onclick=()=>{document.getElementById("serviceNotice").hidden=true;sessionStorage.setItem("pet-dismissed-diagnostics",JSON.stringify(issues));};
     const labels={ready:"可用",configured:"已配置",degraded:"降级",unavailable:"不可用",disabled:"已关闭"};
-    box.innerHTML=(data.items||[]).map(x=>'<p><b>'+esc(x.name)+' · '+esc(labels[x.state]||x.state)
-      +'</b> '+esc(x.reason)+' <button class="btn" data-diagnostic-tab="'+esc(x.tab)+'">查看设置</button></p>').join("");
+    box.innerHTML=(data.items||[]).map(x=>'<section class="service-card"><div class="surface-head"><h2>'+esc(x.name)+'</h2><span class="today-pill '+(["ready","configured"].includes(x.state)?"ok":["degraded","unavailable"].includes(x.state)?"warn":"")+'">'+esc(labels[x.state]||x.state)+'</span></div>'
+      +'<p>'+esc(x.reason)+'</p><button type="button" class="btn ghost" data-diagnostic-tab="'+esc(["朗读","唱歌"].includes(x.name)?"voice":x.tab)+'">查看'+(x.tab==="health"?"检查详情":"设置")+' '+icon("arrow-right")+'</button></section>').join("");
     box.querySelectorAll("[data-diagnostic-tab]").forEach(button=>button.onclick=()=>{
       const tab=document.querySelector('.tab[data-view="'+button.dataset.diagnosticTab+'"]');
       if(tab)tab.click();
+      if(button.dataset.diagnosticTab==="health"){
+        const detail=$("#view-health > .surface-details");detail.open=true;detail.scrollIntoView({behavior:"smooth",block:"start"});
+      }
     });
   }catch(e){box.textContent="检查失败："+e.message;document.getElementById("diagnosticSummary").textContent="诊断不可用";}
   finally{retry.disabled=false;}
@@ -3745,6 +3580,7 @@ const PG_RENDER={
   outcome:()=>{if(state.companion)renderDecision(state.companion);},
   memGrid:()=>{if(state.memory)renderMemory(state.memory);},
   toolTable:()=>{if(state.tools)renderTools(state.tools[0],state.tools[1]);},
+  toolCatalog:()=>{if(state.tools)renderToolCatalog(state.tools[0]);},
   costTurns:()=>{if(state.cost)renderCost(state.cost[0],state.cost[1],state.cost[2]);},
   healthFiles:()=>{if(state.health)renderHealth(state.health);},
   voiceModels:()=>{if(state.voice)renderVoice(state.voice);},
@@ -3785,14 +3621,14 @@ const PAGES={
  settings:["日常","桌宠","外观、互动和日常行为，按你的习惯来。"],
  inbox:["日常","收件箱","错过的提醒、任务结果与系统消息，都在这里。"],
  memory:["日常","记忆","在网络图中探索关联，或搜索你们记住的点滴。"],
- voice:["日常","声音","选择声音，试听与管理朗读偏好。"],
- cost:["日常","用量与花费","真实用量、缓存命中与花费，按实际币种统计。"],
- runs:["高级","会话记录","查找对话，查看回复与执行详情。"],
- tools:["高级","工具与权限","了解可用能力、解锁条件与权限边界。"],
- decision:["高级","行为记录","看看发生了什么，以及行为带来的结果。"],
+ voice:["日常","声音","先听一小句，再选定她的声音。"],
+ cost:["日常","用量与花费","这里的金额来自调用记录，计价口径会单独注明。"],
+ runs:["高级","会话记录","先看回复与结果，需要时再展开执行详情。"],
+ tools:["高级","工具与权限","能力解锁与权限授权分别管理。"],
+ decision:["高级","行为记录","用易懂的记录，解释她为什么这样做。"],
  state:["高级","状态与成长","体力、心情、好感与成长进度。"],
- config:["高级","连接与偏好","管理模型连接与界面外观。"],
- health:["高级","诊断与维护","检查服务状态，处理异常与维护数据。"]
+ config:["高级","连接与偏好","模型连接、界面和通知偏好，各有自己的位置。"],
+ health:["高级","诊断与维护","检查结果与维护操作，放在一起。"]
 };
 function navigatePage(name,updateHash=true){
  if(!PAGES[name])name="today";
@@ -3800,7 +3636,8 @@ function navigatePage(name,updateHash=true){
  $$(".tab").forEach(t=>{const on=t.dataset.view===name;t.classList.toggle("active",on);if(on&&t.closest("details"))t.closest("details").open=true;});
  $$(".view").forEach(v=>v.classList.toggle("active",v.id==="view-"+name));
  state.tab=name; document.body.dataset.view=name;
- const p=PAGES[name];$("#crumbGroup").textContent=p[0]==="日常"?"我的桌宠":p[0];$("#crumbPage").textContent=p[1];$("#pageTitle").textContent=({today:"今天，也一起慢慢来。",settings:"把喜欢的样子，留下来。",inbox:"每一条消息，都有去处。"})[name]||p[1];document.title=p[1]+" · 陪伴手账";$("#pageDesc").textContent=p[2];
+ const p=PAGES[name];$("#crumbGroup").textContent=p[0]==="日常"?"我的桌宠":p[0];$("#crumbPage").textContent=p[1];$("#pageTitle").textContent=PAGE_TITLES[name]||p[1];document.title=p[1]+" · 陪伴手账";$("#pageDesc").textContent=p[2];
+ $(".eyebrow").textContent="陪伴日常 / "+$("#pageTitle").textContent;
  if(name==="memory"&&memMode==="net"&&!document.hidden)MemNet.start();else MemNet.stop();
  vmSyncIndicator($("#view-"+name));
  if(updateHash&&location.hash!=="#"+name)history.replaceState(null,"","#"+name);
@@ -3865,7 +3702,7 @@ $("#liveBox").onclick=function(){
 };
 $("#maintSwitch").addEventListener("change",function(e){
   state.maintOn=!!e.target.checked;
-  $$(".danger .danger-btn").forEach(function(b){b.disabled=!state.maintOn;});
+  $$(".maintenance-controls .danger-btn").forEach(function(b){b.disabled=!state.maintOn;});
 });
 
 /* 设置 Tab：保存 / 重读 / 恢复默认 / 滑块实时数值 */
@@ -3963,6 +3800,7 @@ $$("#memMode .vm-btn").forEach(function(b){
     $$("#memMode .vm-btn").forEach(function(x){x.classList.remove("active");});
     b.classList.add("active");
     memMode=b.dataset.mode;
+    document.querySelector("[data-memory-switch]").innerHTML=(memMode==="net"?"查看全部记忆":"回到网络图")+' '+icon("arrow-right");
     $$("#memMode .vm-btn").forEach(x=>x.setAttribute("aria-selected",String(x===b)));
     if(memMode==="net"&&state.tab==="memory"&&!document.hidden){ MemNet.start(); }
     else{ MemNet.stop(); $("#memNodeDetail").style.display="none"; }
@@ -4070,7 +3908,7 @@ $("#memSleepRun").addEventListener("click",async function(){
   }
 });
 
-$$(".danger .danger-btn").forEach(function(b){
+$$(".maintenance-controls .danger-btn").forEach(function(b){
   b.disabled=true;
   b.onclick=function(){runMaintenance(b.dataset.op,b.dataset.confirm,b.textContent.trim());};
 });
@@ -4081,6 +3919,7 @@ $$("[data-icon]").forEach(function(el){
 });
 
 initCompanion();
+initWorkspaceSurfaces();
 loadDiagnostics();
 refresh();
 navigatePage(location.hash.slice(1)||"today",false);

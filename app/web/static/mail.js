@@ -12,6 +12,7 @@ async function loadMail(){
   MAIL.busy=true;
   try{
     const status=await api("/api/mail/status");MAIL.account=status.account;
+    document.getElementById("mailShell").hidden=!status.configured;
     document.getElementById("mailAccountName").textContent=MAIL.account?MAIL.account.address:"还没有连接邮箱";
     document.getElementById("mailStatus").textContent=status.error|| (status.syncing?"正在同步…":status.last_sync?"最近同步 "+new Date(status.last_sync*1000).toLocaleTimeString():"尚未同步");
     ["mailSync","mailCompose","mailTest","mailDisconnect"].forEach(id=>document.getElementById(id).disabled=!status.configured);
@@ -22,12 +23,19 @@ async function loadMail(){
     const signature=JSON.stringify([query.toString(),MAIL.selected,data]);
     if(signature===MAIL.signature)return;
     MAIL.signature=signature;
-    document.getElementById("mailList").innerHTML=data.items.length?data.items.map(m=>'<button type="button" class="inbox-row'+(m.id===MAIL.selected?' active':'')+'" data-mail-id="'+esc(m.id)+'"><b>'+(!m.read_at&&MAIL.folder==="inbox"?'<span class="inbox-unread" aria-label="未读"></span>':'')+esc(m.subject)+'</b><p>'+esc(m.sender)+'</p><small>'+esc(MAIL.folder==="outbox"?mailState(m.state):m.date)+'</small></button>').join(""):'<div class="inbox-empty">'+(status.syncing?'正在同步邮件…':'没有符合条件的邮件。')+'</div>';
+    document.getElementById("mailList").innerHTML=data.items.length?data.items.map(m=>'<button type="button" class="inbox-row'+(m.id===MAIL.selected?' active':'')+'" data-mail-id="'+esc(m.id)+'"><b>'+(!m.read_at&&MAIL.folder==="inbox"?'<span class="inbox-unread" aria-label="未读"></span>':'')+esc(m.subject)+'</b><p>'+esc(m.sender)+'</p><small>'+esc(MAIL.folder==="outbox"?mailState(m.state):mailDate(m))+'</small></button>').join(""):'<div class="inbox-empty">'+(status.syncing?'正在同步邮件…':'没有符合条件的邮件。')+'</div>';
     document.getElementById("mailPager").innerHTML=data.total>30?'<div class="pager"><span>'+ (MAIL.offset+1)+'–'+Math.min(MAIL.offset+30,data.total)+' / '+data.total+'</span><button class="btn" data-mail-page="-1"'+(!MAIL.offset?' disabled':'')+'>上一页</button><button class="btn" data-mail-page="1"'+(MAIL.offset+30>=data.total?' disabled':'')+'>下一页</button></div>':'';
   }catch(e){mailNotice(e.message);}
   finally{MAIL.busy=false;}
 }
 function mailState(state){return {sending:"正在发送",sent:"服务器已接收",failed:"发送失败",unknown:"发送结果待核对"}[state]||state;}
+function mailDate(item){
+  if(item.date)return String(item.date);
+  const timestamp=Number(item.created);
+  if(!Number.isFinite(timestamp)||timestamp<=0)return "未提供时间";
+  const date=new Date(timestamp*1000);
+  return Number.isNaN(date.getTime())?"未提供时间":date.toLocaleString();
+}
 async function openMail(id){
   const revision=++MAIL.revision,folder=MAIL.folder;MAIL.selected=id;
   const detail=document.getElementById("mailDetail");detail.innerHTML='<div class="inbox-empty">正在读取邮件…</div>';
@@ -35,7 +43,7 @@ async function openMail(id){
     const m=await api("/api/mail/"+(folder==="outbox"?"outbox/":"messages/")+encodeURIComponent(id));
     if(revision!==MAIL.revision)return;
     MAIL.detail=m;
-    detail.innerHTML='<h2>'+esc(m.subject)+'</h2><div class="inbox-meta">'+esc(m.sender||m.recipient)+'<br>'+esc(m.date||new Date(m.created*1000).toLocaleString())+'</div>'+(folder==="outbox"?'<p>'+esc(mailState(m.state))+'</p><p class="hint warn">'+esc(m.error||"")+'</p>':'<button type="button" class="btn" id="mailReply">回复</button>')+'<div class="mail-body">'+esc(m.body)+'</div>'+(m.attachments&&m.attachments.length?'<div class="mail-attachments">'+m.attachments.map(a=>'<a download href="/api/mail/messages/'+encodeURIComponent(id)+'/attachments/'+a.index+'">'+esc(a.name)+' · '+Math.ceil(a.size/1024)+' KB</a>').join("")+'</div>':'')+(folder==="outbox"&&m.state==="failed"?'<button type="button" class="btn" id="mailEditFailed">编辑后重新发送</button>':'');
+    detail.innerHTML='<h2>'+esc(m.subject)+'</h2><div class="inbox-meta">'+esc(m.sender||m.recipient)+'<br>'+esc(mailDate(m))+'</div>'+(folder==="outbox"?'<p>'+esc(mailState(m.state))+'</p><p class="hint warn">'+esc(m.error||"")+'</p>':'')+'<div class="mail-body">'+esc(m.body)+'</div>'+(m.attachments&&m.attachments.length?'<div class="mail-attachments">'+m.attachments.map(a=>'<a download href="/api/mail/messages/'+encodeURIComponent(id)+'/attachments/'+a.index+'">'+esc(a.name)+' · '+Math.ceil(a.size/1024)+' KB</a>').join("")+'</div>':'')+(folder==="inbox"?'<div class="today-actions"><button type="button" class="btn primary" id="mailReply">回复邮件</button></div>':'')+(folder==="outbox"&&m.state==="failed"?'<button type="button" class="btn" id="mailEditFailed">编辑后重新发送</button>':'');
     if(folder==="inbox"){
       document.getElementById("mailReply").onclick=()=>startMailDraft(m);
       try{await mailRequest("messages/"+encodeURIComponent(id)+"/read");}

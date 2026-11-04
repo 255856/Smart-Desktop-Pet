@@ -4,6 +4,66 @@ let companionToastTimer;
 let voiceProfiles=[];
 let voiceJobsLoading=false;
 let voiceJobsSignature="";
+const PAGE_TITLES={today:"今天，也一起慢慢来。",settings:"把喜欢的样子，留下来。",inbox:"每一条消息，都有去处。",memory:"一点一点，记得更清楚。",voice:"让声音，也有熟悉的温度。",cost:"知道花在哪里，用起来更安心。",runs:"聊过的事，都能回头看看。",tools:"她能做什么，你来决定。",decision:"每一次回应，都有来由。",state:"陪伴的日子，慢慢长大。",config:"连接好，剩下的交给陪伴。",health:"有问题，知道从哪里处理。"};
+const SETTING_HINT={model_base_url:"支持兼容 OpenAI 的接口",model_api_key:"留空保留当前密钥",model_name:"填写服务提供的模型名称",tts_enabled:"在支持的回复场景中自动朗读",tts_engine:"选择实际使用的语音服务",current_voice:"也可以在上方音色卡片中选择",notification_quiet:"普通消息保留在收件箱，不弹出提示",reminder_sound:"到点事项播放提示音",reminder_speech:"到点事项同时读给你听"};
+const VOICE_ENGINE_LABEL={edge:"Edge 朗读",gptsovits:"本地 GPT-SoVITS",minimax:"MiniMax 语音"};
+const SETTING_LABEL={tts_enabled:"自动朗读回复",tts_engine:"语音引擎",model_base_url:"服务地址"};
+const TOOL_PRESENTATION={
+  add_reminder:["添加提醒","安排一个时间，到点提醒你"],list_reminders:["查看提醒","看看接下来有哪些待办"],delete_reminder:["取消提醒","删除指定的待办提醒"],
+  countdown:["开始倒计时","为一件小事计时"],list_countdowns:["查看倒计时","查看还在运行的计时"],cancel_countdown:["取消倒计时","停止指定的计时"],
+  get_current_time:["查看时间","了解现在的日期与时间"],get_pet_status:["看看桌宠","查看饱食、心情和成长状态"],
+  web_search:["搜索资料","在网上查找相关信息"],remember_fact:["记住一件事","保存你们聊过的事实与偏好"],recall_memory:["回想往事","从长期记忆里搜索相关点滴"],forget_memory:["忘记一件事","删除符合关键词的记忆"],
+  system_info:["系统信息","查看电脑的运行情况"],open_app:["打开应用","启动你指定的本机应用"],open_website:["打开网址","在浏览器中打开一个页面"],
+  list_desktop_files:["查看桌面文件","查找桌面上的文件"],open_file_explorer:["打开文件夹","在文件管理器中查看允许的位置"],
+  mcp_fs_fs_read_file:["阅读文件","读取允许位置中的文本内容"],mcp_fs_fs_search_files:["搜索文件","在允许位置中按名称查找文件"],mcp_fs_fs_list_dir:["查看文件夹","列出允许位置中的文件"],
+  mcp_voice_speak:["语音朗读","把一句话读出来"],mcp_voice_sing:["唱一小段","使用本地音色合成一段歌声"],mcp_voice_status:["声音服务状态","检查本机语音服务与音色"],
+  browser:["浏览网页","打开页面并与网页内容交互"],query_slang:["查阅常用语","查看已经确认的表达习惯"],submit_slang:["收录常用语","提交一个待确认的表达习惯"],
+  Task:["协作处理任务","把一项工作交给专门的助手"],calculate:["计算一下","安全计算数学表达式"],convert_units:["换算单位","换算长度、重量、温度与速度"],date_info:["查看日期","查询公历、农历与节日"],get_weather:["看看天气","了解指定城市的天气"],
+  change_pet_emotion:["换个表情","切换桌宠的情绪表现"],clear_bubble:["收起气泡","清除桌宠头顶的文字"],feed_self:["吃点东西","让桌宠进食并恢复状态"],play_animation:["做个动作","播放桌宠已有的动作"],say_to_user:["说一句话","在桌宠气泡中显示消息"],send_sticker:["发个表情","在聊天中发送本地表情包"],
+  clipboard_copy:["复制文本","把一段文字放到剪贴板"],get_clipboard:["读取剪贴板","读取当前复制的文本"],get_battery:["查看电量","了解电脑的电池状态"],get_brightness:["查看亮度","读取屏幕亮度"],set_brightness:["调整亮度","按你的要求调整屏幕亮度"],get_volume:["查看音量","读取系统音量"],set_volume:["调整音量","设置系统播放音量"],
+  get_tts_mute_status:["查看朗读静音","了解朗读是否处于静音时间"],set_tts_mute_until:["暂时安静","在指定时间内暂停朗读"],unmute_tts:["恢复朗读","结束朗读静音状态"],
+  fetch_url_text:["阅读网页","提取指定网页的文字"],read_file:["阅读文件","读取文档与其他支持格式的内容"],read_text_file:["阅读文本","读取允许位置中的文本文件"],edit_file:["编辑文件","修改本地文件中的文本"],multi_edit:["批量编辑","在文件中应用多项文本修改"],search_files:["查找文件","按名称搜索本地文件"],grep_files:["搜索文件内容","在文件正文中查找关键词"],glob_files:["按规则找文件","按路径模式匹配文件"],
+  list_installed_apps:["查看已装应用","查找电脑上已经安装的程序"],list_processes:["查看运行程序","列出正在运行的进程"],kill_process:["结束进程","停止指定的运行程序"],lock_screen:["锁定屏幕","锁定当前 Windows 会话"],open_notepad:["打开记事本","打开记事本并填写指定文字"],open_terminal:["打开终端","启动命令行窗口"],run_script:["运行脚本","在现有权限范围内执行脚本"],
+  ocr_image:["识别图片文字","从图片中提取文字内容"],understand_image:["看看图片","理解图片中的内容"],take_screenshot_tool:["截取屏幕","获取当前屏幕画面"],send_notification:["桌面提醒","在桌面显示系统通知"],set_wifi:["无线网络开关","按授权切换无线网络状态"],set_bluetooth:["蓝牙开关","按授权切换蓝牙状态"],
+  generate_image:["生成图片","根据描述制作一张图片"],generate_video:["生成视频","按描述发起视频生成任务"],generate_audio:["生成音频","根据描述制作一段音频"],update_self:["更新陪伴资料","修改桌宠的身份、价值与行为资料"],use_skill:["使用技能","读取并应用已安装的技能"],
+  mcp_aw_aw_get_recent_activities:["回看近期活动","了解最近使用的窗口与应用"],mcp_aw_aw_get_current_window:["查看当前窗口","读取当前活动窗口的信息"],mcp_aw_aw_get_browser_tabs:["回看浏览记录","读取活动感知服务记录的网页"],mcp_aw_aw_status:["活动感知状态","检查活动感知服务是否可用"]
+};
+let toolCategory="all";
+function memoryKindLabel(kind){return ({fact:"事实",preference:"偏好",person:"人物",event:"经历",routine:"习惯"})[kind]||kind;}
+function toolCategoryOf(tool){
+  const name=tool.name||"";
+  if(/voice|speak|sing|tts|audio/.test(name))return "voice";
+  if(/file|directory|folder|desktop|document/.test(name))return "files";
+  if(/system|process|volume|brightness|shutdown|restart|sleep|lock|power|app|window|clipboard|wifi|bluetooth|battery|terminal|script|screenshot|notification|mcp_aw/.test(name))return "system";
+  return "daily";
+}
+function renderToolCatalog(inv){
+  const keyword=(document.getElementById("toolSearch").value||"").trim().toLowerCase();
+  const tools=((inv&&inv.tools)||[]).filter(t=>{
+    const p=TOOL_PRESENTATION[t.name]||[TOOL_NAME[t.name]||t.name,""];
+    return (toolCategory==="all"||toolCategoryOf(t)===toolCategory)&&(!keyword||[t.name,...p,t.server||""].join(" ").toLowerCase().includes(keyword));
+  }).sort((a,b)=>Number(b.calls||0)-Number(a.calls||0)||Number(b.name==="add_reminder")-Number(a.name==="add_reminder")||a.name.localeCompare(b.name));
+  document.getElementById("toolCatalog").innerHTML=tools.length?paged(tools,"toolCatalog",6).map(t=>{
+    const category=toolCategoryOf(t),p=TOOL_PRESENTATION[t.name]||[TOOL_NAME[t.name]||t.name,t.source==="mcp"?"由外部服务提供的工具":"桌宠已登记的工具"];
+    const blocked=t.allowlisted===false,confirmation=Number(t.risk_level)>=2;
+    const status=blocked?"白名单拦截":confirmation?"需要确认":"已登记";
+    return '<article class="tool-row"><span class="today-symbol">'+icon(({daily:"clock",files:"book",system:"gauge",voice:"voice"})[category])+'</span><div class="tool-row-copy"><b>'+esc(p[0])+'</b><p>'+esc(p[1])+'</p></div><span class="today-pill '+(blocked||confirmation?"warn":"")+'">'+status+'</span><details class="tool-info"><summary>详情</summary><div class="surface-note"><b>'+esc(t.name)+'</b><br>来源：'+esc(t.server|| (t.source==="mcp"?"外部服务":"内置工具"))+' · 解锁等级：'+(t.unlock_level==null?"未标注":"Lv."+esc(t.unlock_level))+'<br>风险：'+esc(t.risk_label||"未分类")+' · 白名单：'+(t.allowlisted==null?"未知":t.allowlisted?"允许":"拦截")+'<br>调用 '+fmtNum(t.calls)+' 次 · 失败 '+fmtNum(t.failures)+' 次<br>实际可用性还取决于桌宠等级与对应服务状态。</div></details></article>';
+  }).join(""):'<div class="inbox-empty">'+(keyword||toolCategory!=="all"?"没有找到符合条件的工具。":"暂时没有工具清单。")+'</div>';
+  document.getElementById("toolCatalogPager").innerHTML=pagerBar(tools.length,"toolCatalog",6,true);
+}
+function initWorkspaceSurfaces(){
+  Object.entries(TOOL_PRESENTATION).forEach(([key,p])=>{TOOL_NAME[key]=p[0];});
+  document.getElementById("toolSearch").oninput=()=>{delete pgState.toolCatalog;if(state.tools)renderToolCatalog(state.tools[0]);};
+  document.getElementById("toolCategories").onclick=e=>{
+    const b=e.target.closest("[data-tool-category]");if(!b)return;
+    toolCategory=b.dataset.toolCategory;delete pgState.toolCatalog;
+    document.querySelectorAll("[data-tool-category]").forEach(x=>{x.classList.toggle("active",x===b);x.setAttribute("aria-pressed",String(x===b));});
+    if(state.tools)renderToolCatalog(state.tools[0]);
+  };
+  document.querySelector("[data-memory-switch]").onclick=()=>{
+    document.querySelector('#memMode [data-mode="'+(memMode==="net"?"list":"net")+'"]').click();
+  };
+}
 function companionToast(message){
   const el=document.getElementById("actionToast");
   el.textContent=message;el.hidden=false;
@@ -118,6 +178,7 @@ async function loadVoiceJobs(){
   voiceJobsLoading=true;
   try{
     const data=await api("/api/voice/jobs"),items=data.items||[];
+    document.getElementById("voiceJobCount").textContent=items.filter(j=>j.state==="pending").length+" 项进行中";
     const signature=JSON.stringify(items.map(({updated,...rest})=>rest));
     if(signature===voiceJobsSignature)return;
     if([...document.querySelectorAll("#voiceJobs audio")].some(a=>!a.paused))return;
@@ -133,7 +194,8 @@ async function loadVoiceProfiles(){
 }
 function renderVoiceProfiles(){
   const selected=SETTINGS.draft.current_voice??SETTINGS.values.current_voice;
-  document.getElementById("voiceModelCards").innerHTML=voiceProfiles.map(v=>'<article class="voice-model-card"><b>'+esc(v.name)+'</b><small>'+esc(v.engine||"当前引擎")+'</small><button type="button" class="btn" data-voice-profile="'+esc(v.name)+'"'+(selected===v.name?' disabled':'')+'>'+(selected===v.name?'已选择':'选择音色')+'</button><button type="button" class="btn" data-voice-preview="'+esc(v.name)+'">试听</button></article>').join("");
+  const wave='<div class="voice-wave" aria-hidden="true">'+[12,20,15,30,23,36,18,27,13,24,31,17,26,20,12,24,15,30,18,12].map(h=>'<i style="height:'+h+'px"></i>').join("")+'</div>';
+  document.getElementById("voiceModelCards").innerHTML=voiceProfiles.length?voiceProfiles.map(v=>'<article class="voice-profile-card'+(selected===v.name?' selected':'')+'"><div class="surface-head"><b>'+esc(v.name)+'</b><span class="today-pill">'+(selected===v.name?'当前音色':'可选择')+'</span></div><p>'+esc(VOICE_ENGINE_LABEL[v.engine]||v.engine||"当前引擎")+'</p>'+wave+'<div class="today-actions"><button type="button" class="btn" data-voice-preview="'+esc(v.name)+'">试听一句</button><button type="button" class="btn ghost" data-voice-profile="'+esc(v.name)+'"'+(selected===v.name?' disabled':'')+'>'+(selected===v.name?'已选用':'选用')+'</button></div></article>').join(""):'<div class="inbox-empty">'+icon("voice",32)+'<h3>先连接一个熟悉的声音</h3><p>当前没有可选音色，可在下方选择语音引擎并填写音色。</p></div>';
 }
 function initCompanion(){
   initMail();
