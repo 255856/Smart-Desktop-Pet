@@ -58,8 +58,12 @@ import urllib.error
 import uuid
 import urllib.parse
 import urllib.request
+from contextlib import contextmanager
+from contextvars import ContextVar
 from pathlib import Path
 from typing import Optional
+
+from scripts.rvc.audio_source import http_url, probe_audio
 
 log = logging.getLogger(__name__)
 
@@ -126,8 +130,10 @@ TOOLS = [
         "description": (
             "用本机 RVC 唱歌。两种模式（song 和 lyrics **二选一**）：\n"
             "① **翻唱**（主人说「唱《XXX》」「翻唱某某歌」「来一首某某」）：传 song（歌名，可选 artist）。"
-            "**先自己用 web_search 搜这首歌的音频直链**（搜「歌名 歌手 音频 直链 / mp3」），"
-            "拿到 http(s) 直链就带 url 参数传进来；本机负责下载 → 分离人声 → 用「大肥鱼」的音色做音转音 → "
+            "直接传歌名和歌手，后台会搜索并校验公开音源，无需先调用 web_search 找直链。"
+            "已知音频链接或播放页可以带 url；不要猜测或拼接下载地址。"
+            "找不到时如实说明，不要重复搜索相同失效链接。"
+            "本机负责下载 → 分离人声 → 用「大肥鱼」的音色做音转音 → "
             "把原伴奏混回去（mix 决定混不混）→ 放给主人听。\n"
             "② **按旋律唱一段词**（主人说「唱一句」「唱段歌词」「哼一段」）：传 lyrics。"
             "和 mcp_voice_speak 的区别：speak 是平读（念白），sing 会给每个字配一个音高、"
@@ -170,8 +176,8 @@ TOOLS = [
                 "artist": {"type": "string",
                            "description": "可选：歌手名（例：「邓丽君」）。同名歌多的时候用它消歧。"},
                 "url": {"type": "string",
-                        "description": "可选：已知的音频直链（http/https 开头）。"
-                                       "给了就跳过搜索，直接下载这一段（自己搜到直链时用这个）。"},
+                        "description": "可选：已知的公开音频链接或含音频的播放页（http/https）。"
+                                       "后台验证内容；链接失效且提供 song 时自动换音源。"},
                 "lyrics": {"type": "string",
                            "description": "按旋律唱的歌词。和 song 二选一："
                                           "主人没点具体某首歌、要的是「唱点什么」时才用它。"},
@@ -1765,13 +1771,12 @@ _UA = ("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
 
 #: 网易云公开搜索 / 取直链的地址（免 key）
 _NETEASE_SEARCH = "https://music.163.com/api/search/get/web?csrf_token="
-_NETEASE_OUTER = "http://music.163.com/song/media/outer/url?id=%d.mp3"
+_NETEASE_OUTER = "https://music.163.com/song/media/outer/url?id=%d.mp3"
 
 
 def _norm_text(s: str) -> str:
-    """歌名 / 歌手名归一化：去掉括号内容、空白和标点，只留字母数字汉字。"""
-    s = re.sub(r"[（(\[【《].*?[）)\]】》]", "", str(s or ""))
-    return re.sub(r"[\s\W_]+", "", s, flags=re.UNICODE).lower()
+    """去掉空白和标点，保留歌名中的版本信息。"""
+    return re.sub(r"[\s\W_]+", "", str(s or ''), flags=re.UNICODE).lower()
 
 
 def _safe_stem(text: str, limit: int = 24) -> str:
@@ -1793,20 +1798,39 @@ def _http_text(url: str, data: Optional[bytes] = None,
         return resp.read().decode("utf-8", "replace")
 
 
-def _probe_audio(url: str, timeout: float = 20.0) -> Optional[dict]:
-    """探测一个 URL 是不是真的音频（只取前面几个字节，不下整个文件）。
+_AUDIO_SEARCH = ContextVar('audio_search', default=None)
+_NETEASE_NOTES = ContextVar('netease_notes', default=())
 
-    返回 {"type": content-type, "size": 长度} 或 None（不是音频 / 抓不到）。
-    """
+
+@contextmanager
+def _audio_search_scope(exclude=()):
+    current = _AUDIO_SEARCH.get()
+    if current is not None:
+        current['seen'].update(exclude)
+        yield current
+        return
+    token = _AUDIO_SEARCH.set({'deadline': time.monotonic() + 90.0,
+                               'seen': set(exclude), 'probes': 0})
     try:
-        req = urllib.request.Request(
-            url, headers={"User-Agent": _UA, "Range": "bytes=0-2047"})
-        with urllib.request.urlopen(req, timeout=timeout) as resp:
-            ctype = (resp.headers.get("Content-Type") or "").split(";")[0].strip().lower()
-            resp.read(2048)
-            return {"type": ctype, "size": resp.headers.get("Content-Length")}
-    except Exception as e:  # noqa: BLE001
-        log.debug("探测音频直链失败 %s：%s", url, e)
+        yield _AUDIO_SEARCH.get()
+    finally:
+        _AUDIO_SEARCH.reset(token)
+
+
+def _audio_timeout(cap=8.0):
+    _check_cancelled()
+    state = _AUDIO_SEARCH.get()
+    remaining = state['deadline'] - time.monotonic() if state else cap
+    if remaining <= 0:
+        raise TimeoutError('找音源已达到时间上限')
+    return min(cap, remaining)
+
+
+def _probe_audio(url: str, timeout: float = 8.0) -> Optional[dict]:
+    try:
+        return probe_audio(url, timeout=_audio_timeout(timeout), check=_check_cancelled)
+    except (OSError, ValueError, RuntimeError) as e:
+        log.debug('音源验证失败 %s：%s', url, e)
         return None
 
 
@@ -1876,7 +1900,9 @@ def _project_web_search(query: str, limit: int = 8,
             problems.append("没配 Tavily key")
             return None
         try:
-            res = s._tavily_search(query, limit, key, 15.0)
+            res = s._tavily_search(query, limit, key, _audio_timeout(10.0), days=None)
+        except JobCancelled:
+            raise
         except Exception as e:  # noqa: BLE001
             problems.append("Tavily 失败（%s）" % (str(e) or type(e).__name__))
             return None
@@ -1887,7 +1913,9 @@ def _project_web_search(query: str, limit: int = 8,
 
     def _ddg() -> Optional[list]:
         try:
-            res = s._ddg_search(query, limit, 15.0)
+            res = s._ddg_search(query, limit, _audio_timeout(10.0))
+        except JobCancelled:
+            raise
         except Exception as e:  # noqa: BLE001
             problems.append("DuckDuckGo 不可用（%s）" % (str(e) or type(e).__name__))
             return None
@@ -1910,66 +1938,78 @@ def _project_web_search(query: str, limit: int = 8,
 
 
 def _direct_from_results(res: list, want: str, backend: str,
-                         notes: list, query: str):
-    """在一页搜索结果里挑一条**真的能下**的音频直链（挑不到返回 None）。
-
-    顺手把「返回了几条、有没有直链」写进 notes —— 主人要能看出
-    「是搜不到，还是搜到一堆播放页」。
-    """
+                         notes: list, query: str, artist: str = ''):
+    state = _AUDIO_SEARCH.get()
     cands = []
     for r in res:
-        url = str(r.get("url") or "")
-        if not _is_direct_audio(url):
+        url = http_url(r.get('url') or '')
+        title = _norm_text(r.get('title') or '')
+        content = _norm_text(r.get('content') or '')
+        if not url or (want and want not in title and want not in _norm_text(url)):
             continue
-        score = 1
-        if want and want in _norm_text(url):
-            score = 3
-        elif want and want in _norm_text(r.get("title") or ""):
-            score = 2
+        if artist and artist not in title + content:
+            continue
+        if any(version in title and version not in want for version in (
+                '架子鼓', '伴奏', '纯音乐', 'remix', 'live', 'dj版', '翻唱版',
+                '铃声', '加速版', '降调版', '升调版')):
+            continue
+        host = urllib.parse.urlsplit(url).hostname or ''
+        if any(host == h or host.endswith('.' + h) for h in (
+                'pan.quark.cn', 'pan.baidu.com', 'aliyundrive.com', 'alipan.com')):
+            continue
+        score = (2 if _is_direct_audio(url) else 0) + (2 if want in title else 0)
         cands.append((score, url))
     cands.sort(key=lambda x: -x[0])
-    for _score, url in cands[:3]:
+    for _score, url in cands[:4]:
+        _audio_timeout()
+        if state and (url in state['seen'] or state['probes'] >= 6):
+            continue
+        if state is not None:
+            state['seen'].add(url)
+            state['probes'] += 1
         probe = _probe_audio(url)
-        if probe and (probe["type"].startswith("audio/") or _is_direct_audio(url)):
-            notes.append("直链 %s（%s）" % (url[:80], probe["type"] or "未知类型"))
+        if probe:
+            notes.append('已验证音源：%s' % url[:120])
+            # 保留播放页，下载子进程据此重新解析短效链接并携带 Referer。
             return url
     if res:
-        notes.append("「%s」→ %s 返回 %d 条，**没有音频直链**"
+        notes.append('「%s」→ %s 返回 %d 条，没有音频直链或可用播放页'
                      % (query, backend, len(res)))
     return None
 
 
-def _search_direct_links(song: str, artist: str = "") -> tuple:
-    """走项目自己的搜索后端，找这首歌的**音频直链**。
+def _search_direct_links(song: str, artist: str = '') -> tuple:
+    with _audio_search_scope():
+        return _search_direct_links_impl(song, artist)
 
-    返回 (直链 or None, 用的哪个后端, 过程说明)。
-    「Tavily 搜到一堆结果、但一条直链都没有」时**再问一次 DuckDuckGo**：
-    两个后端索引差很多，早先这里有结果就 return，DuckDuckGo 永远轮不到。
-    """
+
+def _search_direct_links_impl(song: str, artist: str) -> tuple:
     notes = []
+    ddg_unavailable = False
     want = _norm_text(song)
-    base = ("%s %s" % (song, artist)).strip()
-    queries = [base + " mp3", base + " 音频 下载 直链"]
+    base = ('%s %s' % (song, artist)).strip()
+    queries = [base + ' 音频 在线播放', base + ' mp3']
     for q in queries:
-        res, backend, problems = _project_web_search(q, 8)
-        if problems:
-            notes.append("「%s」→ %s" % (q, "；".join(problems)))
-        url = _direct_from_results(res, want, backend, notes, q) if res else None
-        if url:
-            return url, backend, notes
-        if backend and backend != "DuckDuckGo":
-            # Tavily 有结果但都不是直链 → 换 DuckDuckGo 再搜一遍同一条 query
-            res2, backend2, problems2 = _project_web_search(q, 8, backend="ddg")
-            if problems2:
-                notes.append("「%s」(DuckDuckGo) → %s"
-                             % (q, "；".join(problems2)))
-            url = (_direct_from_results(res2, want, backend2, notes, q)
-                   if res2 else None)
+        try:
+            _audio_timeout()
+            res, backend, problems = _project_web_search(q, 8)
+            if problems:
+                notes.append('「%s」→ %s' % (q, '；'.join(problems)))
+            url = _direct_from_results(res, want, backend, notes, q, _norm_text(artist))
             if url:
-                return url, backend2, notes
-    if not notes:
-        notes.append("搜索后端一条结果都没有")
-    return None, "", notes
+                return url, backend, notes
+            if backend and backend != 'DuckDuckGo' and not ddg_unavailable:
+                _audio_timeout()
+                res2, backend2, problems2 = _project_web_search(q, 8, backend='ddg')
+                notes.extend(problems2)
+                ddg_unavailable = not backend2
+                url = _direct_from_results(res2, want, backend2, notes, q, _norm_text(artist))
+                if url:
+                    return url, backend2, notes
+        except TimeoutError:
+            notes.append('找音源已达到时间上限')
+            break
+    return None, '', notes or ['搜索后端没有可用结果']
 
 
 def _netease_candidates(song: str, artist: str = "", limit: int = 8) -> list:
@@ -1980,34 +2020,24 @@ def _netease_candidates(song: str, artist: str = "", limit: int = 8) -> list:
     ).encode("utf-8")
     text = _http_text(_NETEASE_SEARCH, data=body,
                        headers={"User-Agent": _UA, "Referer": "https://music.163.com/"},
-                       timeout=20)
+                       timeout=_audio_timeout(10.0))
     obj = json.loads(text)
     return (obj.get("result") or {}).get("songs") or []
 
 
-#: 上一次网易云挑歌为什么没挑到（给 notes 用 —— 早先这里静默 return None，
-#: 报错只说「没找到」，主人都不知道是「没这首歌」还是「全是 VIP」）
-_NETEASE_LAST_NOTE: dict = {"reasons": []}
-
-
 def _netease_pick(song: str, artist: str = "") -> Optional[dict]:
-    """在网易云结果里挑最像的那首（歌名对得上、且拿得到下载直链）。
-
-    挑不到会把原因记到 _NETEASE_LAST_NOTE 里，上层如实写进 notes。
-    """
-    reasons: list = []
+    reasons = []
     try:
         return _netease_pick_impl(song, artist, reasons)
     finally:
-        _NETEASE_LAST_NOTE["reasons"] = reasons
+        _NETEASE_NOTES.set(tuple(reasons))
 
 
 def _netease_pick_impl(song: str, artist: str, reasons: list) -> Optional[dict]:
     """_netease_pick 的干活的版本：每个落选的候选都往 reasons 里写一句话。"""
     want = _norm_text(song)
     want_artist = _norm_text(artist)
-    best = None
-    best_score = 0
+    picks = []
     candidates = _netease_candidates(song, artist)
     if not candidates:
         reasons.append("搜不到任何结果")
@@ -2019,104 +2049,81 @@ def _netease_pick_impl(song: str, artist: str, reasons: list) -> Optional[dict]:
             continue
         if n == want:
             score = 4
-        elif n.startswith(want) or want.startswith(n):
-            score = 3
-        elif want in n:
-            score = 2
         else:
             continue
-        if want_artist and want_artist in _norm_text(artists):
+        if want_artist:
+            if want_artist not in [_norm_text(a.get('name') or '') for a in (s.get('artists') or [])]:
+                continue
             score += 2
         # fee=1 是 VIP：网易云不给下载直链（会跳 404），跳过
         try:
             fee = int(s.get("fee") or 0)
         except (TypeError, ValueError):
             fee = 0
-        if fee == 1:
+        if fee in (1, 4):
             if len(reasons) < 3:
                 reasons.append("《%s》-%s 是 VIP（fee=1）" % (name, artists))
             continue
-        if score > best_score:
-            best_score = score
-            best = {"id": s.get("id"), "name": name, "artists": artists}
-    if best is None and not reasons:
-        reasons.append("歌名对得上的一个都没有（搜到 %d 首）" % len(candidates))
+        if s.get('id'):
+            picks.append((score, {"id": s['id'], "name": name, "artists": artists}))
+    if not picks:
+        if not reasons:
+            reasons.append("没有歌名和歌手匹配的可用歌曲（搜到 %d 首）" % len(candidates))
+        return None
+    picks.sort(key=lambda p: -p[0])
+    best = dict(picks[0][1])
+    best['alternatives'] = [p[1] for p in picks[1:3]]
     return best
 
 
 def _netease_direct_url(song_id: int) -> Optional[str]:
-    """网易云歌曲 → 音频直链（CDN 上的 mp3）。拿不到就 None。"""
-    class _NoRedirect(urllib.request.HTTPRedirectHandler):
-        def redirect_request(self, *a, **k):
-            return None
-
-    opener = urllib.request.build_opener(_NoRedirect)
-    req = urllib.request.Request(
-        _NETEASE_OUTER % int(song_id),
-        headers={"User-Agent": _UA, "Referer": "https://music.163.com/"})
-    try:
-        resp = opener.open(req, timeout=20)
-        ctype = (resp.headers.get("Content-Type") or "").split(";")[0].strip().lower()
-        resp.read(1024)
-        if ctype.startswith("audio/"):
-            return resp.geturl()
-        return None
-    except urllib.error.HTTPError as e:
-        loc = e.headers.get("Location") or ""
-        if e.code in (301, 302, 303, 307) and _is_direct_audio(loc):
-            return loc
-        return None
-    except Exception as e:  # noqa: BLE001
-        log.debug("取网易云直链失败：%s", e)
-        return None
+    url = _NETEASE_OUTER % int(song_id)
+    result = _probe_audio(url)
+    return result.get('url', url) if result else None
 
 
 
-def _find_audio_url(song: str, artist: str = "") -> tuple:
-    """找一首歌的音频直链。
+def _find_audio_url(song: str, artist: str = '', *, exclude=()) -> tuple:
+    with _audio_search_scope(exclude):
+        return _find_audio_url_impl(song, artist)
 
-    返回 (直链 or None, 音源说明, 过程说明)。
-    找不到就返回 (None, "", 说明) —— 调用方必须**如实说没找到**，
-    绝不拿编的词冒充这首歌。
 
-    只走两条：① 项目自己的搜索后端（Tavily / DuckDuckGo）找现成的音频直链；
-    网易云公开接口（同名歌多是 VIP，拿不到直链要说清为什么）。
-    **找不到不是终点**：上层会把「让主人/模型用 web_search 找直链再带 url 重试」
-    这条路说出来（跟 qq-bridge 的 local_fetch_audio 一个思路 —— 找直链归模型，
-    下载+分离+变声归这里，不在这份代码里养各家音源的解析器）。
-    """
+def _find_audio_url_impl(song: str, artist: str) -> tuple:
     notes = []
     url, backend, n = _search_direct_links(song, artist)
     notes.extend(n)
     if url:
-        return url, "搜索后端（%s）找到的音频直链" % backend, "；".join(notes)
-    # 退到免 key 的公开音源（网易云）
-    _NETEASE_LAST_NOTE["reasons"] = []
-    netease_failed = False
+        return url, '搜索后端（%s）验证的音源' % backend, '；'.join(notes)
+    _NETEASE_NOTES.set(())
     try:
+        _audio_timeout()
         pick = _netease_pick(song, artist)
-    except Exception as e:  # noqa: BLE001
-        pick = None
-        netease_failed = True
-        notes.append("网易云搜索失败（%s）" % (str(e) or type(e).__name__))
-    if pick:
-        direct = _netease_direct_url(pick["id"])
-        if direct:
-            notes.append("网易云匹配到《%s》-%s" % (pick["name"], pick["artists"]))
-            return (direct,
-                    "网易云公开直链（《%s》-%s）" % (pick["name"], pick["artists"]),
-                    "；".join(notes))
-        notes.append("网易云匹配到《%s》-%s，但这首拿不到下载直链（多半是 VIP）"
-                     % (pick["name"], pick["artists"]))
-    elif not netease_failed:
-        why = "；".join(_NETEASE_LAST_NOTE.get("reasons") or []) or "没有同名歌"
-        notes.append("网易云没挑到能下载的《%s》（%s）" % (song, why))
-    return None, "", "；".join(notes)
+        if pick:
+            seen_ids = set()
+            for candidate in [pick] + pick.get('alternatives', []):
+                _audio_timeout()
+                sid = candidate['id']
+                outer = _NETEASE_OUTER % int(sid)
+                state = _AUDIO_SEARCH.get()
+                if sid in seen_ids or outer in state['seen']:
+                    continue
+                seen_ids.add(sid)
+                state['seen'].add(outer)
+                direct = _netease_direct_url(sid)
+                if direct and (direct == outer or direct not in state['seen']):
+                    source = '网易云公开音源（《%s》-%s）' % (candidate['name'], candidate['artists'])
+                    return direct, source, '；'.join(notes)
+                notes.append('网易云《%s》-%s：链接不可用或受访问限制'
+                             % (candidate['name'], candidate['artists']))
+        else:
+            notes.append('网易云没挑到能下载的《%s》（%s）'
+                         % (song, '；'.join(_NETEASE_NOTES.get()) or '没有同名歌'))
+    except JobCancelled:
+        raise
+    except Exception as exc:
+        notes.append('网易云搜索失败（%s）' % exc)
+    return None, '', '；'.join(notes)
 
-
-# ---------------------------------------------------------------------------
-# 翻唱的三步：下载+分离（rvc_fetch.py）/ 音转音（infer.cli）/ 混伴奏（ffmpeg）
-# ---------------------------------------------------------------------------
 
 def _num(value, default: float = 0.0) -> float:
     """把参数里的数字取出来（取不到就用默认值）。"""
@@ -2609,6 +2616,12 @@ def _mix_with_instrumental(cfg: dict, vocal: Path, instrumental: Path,
 
 def _cover_worker(cfg: dict, args: dict, song: str, artist: str,
                    url: str, job_id: str) -> tuple:
+    with _audio_search_scope():
+        return _cover_worker_impl(cfg, args, song, artist, url, job_id)
+
+
+def _cover_worker_impl(cfg: dict, args: dict, song: str, artist: str,
+                        url: str, job_id: str) -> tuple:
     """后台跑整条翻唱链路。返回 (成功?, 信息)。
 
     找歌 → 下载 →（可选）分离人声 → RVC 音转音 →（可选）混伴奏 → 落盘。
@@ -2617,6 +2630,7 @@ def _cover_worker(cfg: dict, args: dict, song: str, artist: str,
     t0 = time.time()
     rvc = _rvc_cfg(cfg)
     report_stage("找音源中")
+    _check_cancelled()
     # 自检放后台线程 —— 和 sing_worker 一样。
     # 实测：应用刚启动时 Defender 可能在扫新进程，RVC venv 的 python.exe
     # 冷启动被拖到 15+ 秒，阻塞 probe 会直接让整条翻唱链路卡住。
@@ -2624,17 +2638,15 @@ def _cover_worker(cfg: dict, args: dict, song: str, artist: str,
     # _run_convert 会报更有用的错（DLL 缺失、torch 没装等）。
     _warm_rvc_check(cfg)
 
-    # 找音源：先项目自己的搜索后端，再退到免 key 的公开音源
     if url:
-        source = "调用方给的音频直链"
+        source = "调用方提供的音源"
     else:
         url, source, notes = _find_audio_url(song, artist)
         if not url:
             return False, {"error": (
                 "没找到《%s》%s的音频直链%s。**不会**用自己编的词冒充这首歌唱 —— "
-                "这一步该你出手：**先自己用 web_search 搜**「歌名 歌手 音频 直链」或"
-                "「歌名 歌手 mp3」，挑一条 http(s) 音频直链，再带 url 参数调一次 sing；"
-                "实在搜不到就问主人要直链，或者换个说法（加上歌手名）重试。"
+                "公开音源可能受会员、登录或站点访问限制。可以补充歌手名、提供可访问的播放页，"
+                "或换一首歌；不要重复搜索相同的失效地址。"
                 % (song, ("（%s）" % artist) if artist else "",
                    ("（%s）" % notes) if notes else ""))}
 
@@ -2655,6 +2667,16 @@ def _cover_worker(cfg: dict, args: dict, song: str, artist: str,
     fetched = _run_fetch(cfg, url, lib_dir, start, end,
                          sep_model if separated else None,
                          sep_model_dir if separated else None)
+    if not fetched["ok"] and fetched['stage'] == '下载' and song:
+        _check_cancelled()
+        report_stage('当前音源不可用，查找其他音源')
+        alternate, alt_source, _notes = _find_audio_url(song, artist, exclude=(url,))
+        if alternate and alternate != url:
+            source = alt_source
+            report_stage('下载中（备用音源）')
+            fetched = _run_fetch(cfg, alternate, lib_dir, start, end,
+                                 sep_model if separated else None,
+                                 sep_model_dir if separated else None)
     if not fetched["ok"]:
         return False, {"error": "%s失败：%s" % (fetched["stage"], fetched["error"])}
     payload = fetched["payload"]

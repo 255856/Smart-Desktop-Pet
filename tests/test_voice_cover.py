@@ -389,7 +389,7 @@ class TestSearchHelpers:
         monkeypatch.setattr(
             vs, "_project_web_search",
             lambda q, limit=8, backend="": (
-                [{"title": "月亮代表我的心.mp3",
+                [{"title": "月亮代表我的心 邓丽君.mp3",
                   "url": "http://example.com/song.mp3",
                   "content": ""}], "Tavily", []))
         monkeypatch.setattr(vs, "_probe_audio",
@@ -431,7 +431,7 @@ class TestSearchHelpers:
         def _fake_search(q, limit=8, backend=""):
             asked.append(backend)
             if backend == "ddg":
-                return ([{"title": "月亮代表我的心.mp3",
+                return ([{"title": "月亮代表我的心 邓丽君.mp3",
                           "url": "http://example.com/song.mp3",
                           "content": ""}], "DuckDuckGo", [])
             return ([{"title": "月亮代表我的心 - 播放页",
@@ -440,7 +440,8 @@ class TestSearchHelpers:
 
         monkeypatch.setattr(vs, "_project_web_search", _fake_search)
         monkeypatch.setattr(vs, "_probe_audio",
-                            lambda url, timeout=20.0: {"type": "audio/mpeg", "size": "1"})
+                            lambda url, timeout=20.0: ({"type": "audio/mpeg", "size": "1"}
+                                                       if url.endswith(".mp3") else None))
         url, backend, notes = vs._search_direct_links("月亮代表我的心")
         assert url and url.endswith(".mp3")
         assert backend == "DuckDuckGo", backend

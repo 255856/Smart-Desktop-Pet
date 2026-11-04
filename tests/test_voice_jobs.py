@@ -763,6 +763,8 @@ class _FakeSource(http.server.BaseHTTPRequestHandler):
                 # 一直吐、但吐得极慢：停滞检测抓不到，得靠总时长上限
                 self.send_response(200)
                 self.end_headers()
+                self.wfile.write(b'ID3' + b'\x00' * 29)
+                self.wfile.flush()
                 for _ in range(400):
                     self.wfile.write(b"x" * 16)
                     self.wfile.flush()
@@ -811,7 +813,7 @@ class TestDownloadStreamsToDisk:
     def test_stall_raises_readable_error_and_leaves_no_part(self, tmp_path, capsys):
         """吐 1KB 后挂住 → 停滞检测自己认账，不等墙钟。"""
         mod = _fetch_mod()
-        url, srv = _fake_source(tmp_path, "stall", b"y" * 8192, hang_s=60)
+        url, srv = _fake_source(tmp_path, "stall", b"ID3" + b"y" * 8189, hang_s=60)
         try:
             dest = tmp_path / "song.raw"
             t0 = time.time()

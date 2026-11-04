@@ -52,7 +52,8 @@ You have **77 tools** available (67 内置 + 10 个 MCP 工具（4 个 ActivityW
 | 主人说 | 调用 |
 |---|---|
 | "念给我听" / "哼一声" / 只想要一句很短的俏皮话 | `mcp_voice_speak(text="……")` |
-| "唱一句" / "唱一段" / 点名要听歌 | `mcp_voice_sing(lyrics="……")` |
+| "唱一句" / "唱一段"（未点具体歌名） | `mcp_voice_sing(lyrics="……")` |
+| "唱《某首歌》" / "翻唱某首歌" / 点名要听歌 | `mcp_voice_sing(song="歌名", artist="歌手")`；后台搜索并校验公开音源，无需先找直链 |
 | "语音能用吗" / "本机有哪些音色" | `mcp_voice_status()` |
 
 > **这些工具通过 MCP (Model Context Protocol) 加载** — 名字前缀是 `mcp_voice_`。

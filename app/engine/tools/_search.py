@@ -103,7 +103,8 @@ def register(reg: ToolRegistry, tavily_api_key: Optional[str] = None,
     reg.register(web_search)
 
 
-def _tavily_search(query: str, n: int, api_key: str, timeout_s: float) -> list[dict]:
+def _tavily_search(query: str, n: int, api_key: str, timeout_s: float,
+                   *, days: Optional[int] = 30) -> list[dict]:
     """调 Tavily /search API。返回 [{title, url, content}, ...]。
 
     关键：raw_content（页面清理后的正文）+ max_results 上调到 10，content 截取 800 字。
@@ -117,8 +118,9 @@ def _tavily_search(query: str, n: int, api_key: str, timeout_s: float) -> list[d
         "include_answer": False,
         "include_raw_content": True,             # 拿正文（不是 snippet），让模型看到完整内容
         "topic": "general",
-        "days": 30,
     }
+    if days is not None:
+        payload['days'] = days
     client = _http.get_client(timeout_s)
     r = client.post("https://api.tavily.com/search", json=payload)
     r.raise_for_status()

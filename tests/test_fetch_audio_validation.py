@@ -1,17 +1,9 @@
 # -*- coding: utf-8 -*-
-"""下载到的到底是不是音频：搜索给的常常是播放页/下载页。
-
-现场事故（2026-11-03 13:48）：点歌后下载回来 4.7KB 的 <!DOCTYPE html>，
-一路走到 ffmpeg 还因为 .raw 后缀被当成 rawvideo，报「Invalid pixel format」
-—— 真正的原因（拿到的是网页）完全看不出来。
-
-现在两条规矩：
-  R1 网页里能捞出音频直链 → 自动改下直链（相对/协议相对/绝对都认）
-  R2 捞不到 → 当场报「下载到的不是音频」，不许进 ffmpeg
-"""
+"""下载器拒绝伪音频，并解析公开播放页中的媒体地址。"""
 from __future__ import annotations
 
-import glob
+import io
+import wave
 import http.server
 import os
 import socketserver
@@ -27,8 +19,6 @@ sys.path.insert(0, str(ROOT))
 
 from scripts.rvc.rvc_fetch import _audio_url_in_html, _sniff_kind, download  # noqa: E402
 
-WAVS = sorted(glob.glob(str(ROOT / "data" / "voice_out" / "*.wav")))
-pytestmark = pytest.mark.skipif(not WAVS, reason="机器上没有现成的 wav 当音源")
 
 
 def _serve(handler_cls):
@@ -39,7 +29,13 @@ def _serve(handler_cls):
 
 @pytest.fixture(scope="module")
 def wav_bytes():
-    return open(WAVS[0], "rb").read()
+    output = io.BytesIO()
+    with wave.open(output, 'wb') as f:
+        f.setnchannels(1)
+        f.setsampwidth(2)
+        f.setframerate(8000)
+        f.writeframes(b'\x00\x00' * 800)
+    return output.getvalue()
 
 
 def test_r1_page_with_link_follows_to_audio(wav_bytes, tmp_path):

@@ -1,17 +1,5 @@
 # -*- coding: utf-8 -*-
-"""下载一段音频 -> 可选裁剪片段 -> 可选分离人声 -> 放进桥接语音库。
-
-给「AI 自己上网找歌并翻唱」用：AI 用 web_search 找到音频直链后调本脚本，
-拿到一个**语音库内相对名**，再交给 local_voice_convert 做 RVC 音转音。
-
-之所以一定要分离人声：RVC 会把整条音频的音高一起改，
-带伴奏直接进去 = 伴奏也跟着变调，听起来是糊的；分离出干声才像翻唱。
-
-**本脚本不写死任何本机路径**：RVC 根目录 / ffmpeg / 设备全由调用方
-（app/mcp/voice_server.py）从 companion_config.yaml 注入，或者走环境变量
-RVC_ROOT / RVC_FFMPEG / RVC_DEVICE。写死 E:/AI/RVC 这种路径的脚本，
-换台机器就废；写死 --device cuda 的脚本，在 CPU 模式下会去碰没有的 CUDA。
-"""
+"""下载公开音频或播放页中的音源，可选裁剪和分离人声，写入语音库。"""
 import argparse
 import json
 import os
@@ -23,7 +11,11 @@ import sys
 import tempfile
 import time
 import urllib.error
-import urllib.request
+
+try:
+    from scripts.rvc.audio_source import audio_urls, open_audio, sniff_kind
+except ModuleNotFoundError:
+    from audio_source import audio_urls, open_audio, sniff_kind
 
 MAX_BYTES = 80 * 1024 * 1024
 
@@ -42,81 +34,27 @@ def _mb(n):
     return n / 1048576.0
 
 
-#: 音频文件头（用来确认下回来的**真的是音频**，不是网页/错误页）
-_AUDIO_MAGIC = (
-    b'ID3', b'\xff\xfb', b'\xff\xf3', b'\xff\xf2',   # mp3
-    b'fLaC', b'OggS', b'RIFF',                            # flac / ogg / wav
-    b'\xff\xf1', b'\xff\xf9',                           # aac (adts)
-    b'\x30\x26\xb2\x75',                                 # wma
-)
-
-
 def _sniff_kind(path):
-    """看下回来的头几个字节：'audio' / 'html' / 'json' / 'unknown'。"""
     try:
         with open(path, 'rb') as f:
-            head = f.read(4096)
+            return sniff_kind(f.read(4096))
     except OSError:
         return 'unknown'
-    if any(head.startswith(m) for m in _AUDIO_MAGIC):
-        return 'audio'
-    if len(head) > 8 and head[4:8] == b'ftyp':      # m4a / mp4 容器
-        return 'audio'
-    low = head[:512].lower()
-    if b'<!doctype' in low or b'<html' in low or b'<?xml' in low:
-        return 'html'
-    if low.lstrip()[:1] in (b'{', b'['):
-        return 'json'
-    return 'unknown'
 
 
 def _audio_url_in_html(path, base=''):
-    """从一个下载页里捞一条音频直链（捞不到返回 ''）。
-
-    搜索给出来的常常是播放页/下载页：服务器 200 返回一坨 HTML。
-    既然已经把它下下来了，就顺手捞一次直链 —— 比直接失败有用。
-    """
-    import re as _re
-    from urllib.parse import urljoin
     try:
         with open(path, 'rb') as f:
-            text = f.read(2 * 1024 * 1024).decode('utf-8', 'replace')
+            urls = audio_urls(f.read(512 * 1024).decode('utf-8', 'replace'), base)
+        return urls[0] if urls else ''
     except OSError:
         return ''
-    # 绝对地址最可信；② 协议相对 //host/x.mp3；③ 站内相对（真实页面最常见）
-    for pat in (r'https?://[^\'"\\ <>]+\.(?:mp3|m4a|flac|wav|aac|ogg)(?:\?[^\'"\\ <>]*)?',
-                r'//[^\'"\\ <>]+\.(?:mp3|m4a|flac|wav|aac|ogg)(?:\?[^\'"\\ <>]*)?',
-                r'["\'(=]\s*(/[^\'"\\ <>]*?\.(?:mp3|m4a|flac|wav|aac|ogg)(?:\?[^\'"\\ <>]*)?)'):
-        m = _re.search(pat, text, _re.I)
-        if not m:
-            continue
-        found = m.group(1) if m.groups() else m.group(0)
-        if found.startswith('//'):
-            return 'https:' + found
-        if found.startswith('/'):
-            return urljoin(base, found) if base else ''
-        return found
-    return ''
 
 
 def download(url, dest, stall_seconds=DEFAULT_STALL_S,
              timeout=DEFAULT_DOWNLOAD_TIMEOUT_S,
              progress_every=PROGRESS_EVERY_S):
-    """把 url **流式**下载到 dest（先写 dest+'.part'，成功后才 rename）→ 字节数。
-
-    老实现是 `r.read(MAX_BYTES + 1)` 把整首**全量读进内存**、最后才
-    `open(dest, 'wb')` 写盘，而 `urlopen(timeout=120)` 只是**单次 socket
-    读超时** —— 服务器慢慢吐字节 / 发 keepalive 就能无限期挂着。
-
-    用户实测的事故（点《起风了》卡在「下载中」16 分钟）：父进程既看不到一行
-    输出（日志 0 字节），也看不到文件增长（那时还没有文件），只能干等 1800
-    秒墙钟。所以现在：
-      · 64KB 一块，边收边写 .part（父进程看得出文件在长）；
-      · **至少**打一行「下载中 已 X MB」，之后每 ~2 秒一行；
-      · 连续 stall_seconds 收不到字节 → 抛「下载停滞 …」（带已下大小）；
-      · 总时长超过 timeout → 抛「下载超时 …」；总量超过 MAX_BYTES → 直接拒绝；
-      · **失败不留半成品**：.part 删掉，只有下完才 rename 成正式文件。
-    """
+    """流式下载已核验的音频，失败时清理半成品。"""
     dest = str(dest)
     part = dest + '.part'
     stall_seconds = max(1.0, float(stall_seconds or DEFAULT_STALL_S))
@@ -125,16 +63,16 @@ def download(url, dest, stall_seconds=DEFAULT_STALL_S,
     # 「停滞」或「超时」之一 —— 这两条必须由**我们自己**认账，不能像老实现
     # 那样把判定权全交给 urlopen(timeout=)。
     sock_timeout = max(1.0, min(stall_seconds, timeout))
-    req = urllib.request.Request(url, headers={'User-Agent': 'Mozilla/5.0'})
     got, total = 0, 0
-    started = last_byte = last_print = time.time()
+    started = last_byte = last_print = time.monotonic()
     printed = False
 
     def _size_txt():
         return ('共 %.1f MB' % _mb(total)) if total else '大小未知'
 
     try:
-        with urllib.request.urlopen(req, timeout=sock_timeout) as r:
+        source = open_audio(url, deadline=started + timeout, timeout=sock_timeout)
+        with source.response as r:
             try:
                 total = int(r.headers.get('Content-Length') or 0)
             except (TypeError, ValueError):
@@ -148,11 +86,13 @@ def download(url, dest, stall_seconds=DEFAULT_STALL_S,
             # 检查一次「停滞 / 超时」。
             read_chunk = getattr(r, 'read1', None) or r.read
             with open(part, 'wb') as f:
+                pending = source.head
                 while True:
                     try:
-                        chunk = read_chunk(CHUNK_BYTES)
+                        chunk = pending or read_chunk(CHUNK_BYTES)
+                        pending = b''
                     except (socket.timeout, TimeoutError):
-                        now = time.time()
+                        now = time.monotonic()
                         if now - started >= timeout:
                             raise RuntimeError(
                                 '下载超时：超过 %d 秒还没下完（已下 %.1f MB，%s）'
@@ -165,7 +105,7 @@ def download(url, dest, stall_seconds=DEFAULT_STALL_S,
                         break
                     f.write(chunk)
                     got += len(chunk)
-                    now = time.time()
+                    now = time.monotonic()
                     last_byte = now
                     if got > MAX_BYTES:
                         raise RuntimeError(
@@ -189,25 +129,9 @@ def download(url, dest, stall_seconds=DEFAULT_STALL_S,
             raise RuntimeError('下载内容为空：服务器一个字节也没给（链接失效或被拦）')
         size = os.path.getsize(part)
         if total and size < total:
-            print('下载不完整：只收到 %.1f MB / 共 %.1f MB'
-                  % (_mb(size), _mb(total)), flush=True)
-        # **校验下回来的确实是音频**：搜索给的常常是播放页/下载页，服务器 200
-        # 返回一坨 HTML（实测 4.7KB 的 <!DOCTYPE html>），以前会一路走到 ffmpeg，
-        # 还因为 .raw 后缀被当成 rawvideo，报「Invalid pixel format」这种看不出
-        # 原因的错。现在当场认账，并且顺手从网页里捞一次直链。
-        kind = _sniff_kind(part)
-        if kind != 'audio':
-            alt = _audio_url_in_html(part, url) if kind == 'html' else ''
-            if alt and alt != url:
-                print('这个链接是网页不是音频，页面里找到直链，改下它：%s' % alt, flush=True)
-                os.unlink(part)
-                return download(alt, dest, stall_seconds=stall_seconds,
-                                timeout=timeout, progress_every=progress_every)
-            os.unlink(part)
-            raise RuntimeError(
-                '下载到的不是音频：%s（%.1f KB）。多半是搜索给的是播放页/下载页，'
-                '不是音频直链 —— 换一条 .mp3/.m4a 结尾的直链再试'
-                % ('网页' if kind == 'html' else '无法识别的内容', _mb(size)))
+            raise RuntimeError('下载不完整：收到 %d / %d 字节' % (size, total))
+        if _sniff_kind(part) != 'audio':
+            raise RuntimeError('下载到的不是音频')
         os.replace(part, dest)      # 下完才改名：中途死掉只会留下 .part
         return got
     except BaseException:
