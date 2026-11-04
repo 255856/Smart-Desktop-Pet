@@ -5797,6 +5797,7 @@ class ChatWindow(QWidget, VoiceJobActions, ToolRendering):
         finally:
             # 失败 / 超时 / 收尾自己炸了 —— 这一轮的 run 一律在这里兜底收掉
             self._end_trace_run("failed", prefix + str(err))
+            self._streaming_anchor_pos = None
             self._release_turn_state()
 
     def _failed_body(self, err: str, prefix: str) -> None:

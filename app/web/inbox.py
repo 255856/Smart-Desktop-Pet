@@ -12,6 +12,8 @@ from app.core.ui_theme import css_variables
 
 def register_inbox_routes(app, *, data_dir: Path, project_root: Path, recorder, control, pet_status, character):
     store = NotificationStore(data_dir / "notifications.db")
+    from app.web.mail import register_mail_routes
+    mail = register_mail_routes(app, data_dir, store)
     from app.web.voice_jobs import VoiceJobs
     jobs = VoiceJobs(data_dir, project_root, store)
 
@@ -113,3 +115,5 @@ def register_inbox_routes(app, *, data_dir: Path, project_root: Path, recorder, 
         if not item or item.get("state") != "done" or not path.is_file() or path.suffix.lower() not in {".wav", ".mp3", ".ogg", ".flac", ".m4a"}:
             raise HTTPException(404, "音频不可用")
         return FileResponse(path, filename=path.name)
+
+    return mail

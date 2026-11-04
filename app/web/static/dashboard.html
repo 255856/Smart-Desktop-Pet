@@ -760,7 +760,22 @@
       </div><div id="inboxList" class="inbox-list" aria-label="消息列表"></div><div id="inboxPager"></div></div>
       <article class="inbox-detail" id="inboxDetail"><div class="inbox-empty">选择一条消息，查看详情</div></article>
     </div>
-    <div id="mailDisconnected" class="panel inbox-empty" hidden><span data-icon="chat"></span><h3>还没有连接邮箱</h3><p>这里将用于查看邮件。当前收件箱保存桌宠的提醒、任务与系统通知。</p><p>邮箱接入后才会显示真实来信。</p></div>
+    <section id="mailDisconnected" hidden aria-label="邮箱">
+      <div class="mail-toolbar"><span id="mailAccountName">还没有连接邮箱</span><span id="mailStatus" role="status"></span><button type="button" class="btn" id="mailSync">同步</button><button type="button" class="btn" id="mailCompose">写信</button><button type="button" class="btn" id="mailAccountToggle" aria-expanded="false">邮箱设置</button></div>
+      <section class="panel mail-account" id="mailAccountPanel" hidden>
+        <h3>连接邮箱</h3><p class="hint">先在邮箱网页开启 IMAP/SMTP，并生成客户端授权码。QQ：设置 → 账号 → POP3/IMAP/SMTP 服务；163：设置 → POP3/SMTP/IMAP。请使用授权码，而非网页登录密码。</p>
+        <form id="mailAccountForm" class="mail-form">
+          <label>服务商<select name="provider" id="mailProvider"><option value="qq">QQ 邮箱</option><option value="163">163 邮箱</option><option value="custom">其他 IMAP 邮箱</option></select></label>
+          <label>邮箱地址<input name="address" type="email" maxlength="254" required autocomplete="username" placeholder="name@qq.com"></label>
+          <label>客户端授权码<input name="password" type="password" maxlength="2048" autocomplete="new-password" placeholder="已连接时留空保留原授权码"></label>
+          <div id="mailCustom" class="mail-custom" hidden><label>IMAP 服务器<input name="imap_host" placeholder="imap.example.com"></label><label>IMAP TLS 端口<input name="imap_port" type="number" min="1" max="65535" value="993"></label><label>SMTP 服务器<input name="smtp_host" placeholder="smtp.example.com"></label><label>SMTP 端口<input name="smtp_port" type="number" min="1" max="65535" value="465"></label><label>发信加密<select name="smtp_tls"><option value="ssl">SSL/TLS</option><option value="starttls">STARTTLS</option></select></label></div>
+          <p class="hint">授权码保存在当前 Windows 用户的加密存储中。每分钟检查新邮件；首次只导入最近 50 封，不通知历史来信。已读状态仅在本应用记录。</p>
+          <div class="today-actions"><button class="btn primary" type="submit">保存连接</button><button class="btn" type="button" id="mailTest">测试收发登录</button><button class="btn" type="button" id="mailDisconnect">断开并清除本地缓存</button></div><p id="mailAccountResult" role="status"></p>
+        </form>
+      </section>
+      <div class="panel inbox-shell" id="mailShell"><div class="inbox-list-pane"><div class="inbox-filters"><select id="mailFolder" aria-label="邮件文件夹"><option value="inbox">收件箱</option><option value="outbox">发件记录</option></select><input class="search" id="mailSearch" type="search" placeholder="搜索主题或发件人" aria-label="搜索邮件"></div><div id="mailList" class="inbox-list"></div><div id="mailPager"></div></div><article id="mailDetail" class="inbox-detail"><div class="inbox-empty">连接邮箱后，可同步并阅读真实邮件。</div></article></div>
+      <section class="panel mail-compose" id="mailComposePanel" hidden><div class="today-heading"><h3 id="mailComposeTitle">写信</h3><button class="btn" type="button" id="mailComposeClose">收起草稿</button></div><form id="mailComposeForm" class="mail-form"><label>收件人<input name="recipient" type="email" required maxlength="254" autocomplete="off"></label><label>主题<input name="subject" required maxlength="300"></label><label>正文<textarea name="body" rows="9" required maxlength="100000"></textarea></label><p class="hint">点击发送前会显示收件人与主题供你核对。关闭页面前请处理未发送的草稿。</p><div class="today-actions"><button class="btn primary" type="submit" id="mailSend">发送邮件</button><button class="btn" type="button" id="mailDraftClear">放弃草稿</button></div><p id="mailSendResult" role="status"></p></form></section>
+    </section>
   </div>
 
   <div class="view" id="view-runs">
@@ -1109,6 +1124,7 @@
   </main>
 </div>
 <div class="toast" id="actionToast" role="status" hidden></div>
+<script src="/static/mail.js"></script>
 <script src="/static/companion.js"></script>
 <script>
 "use strict";

@@ -1188,8 +1188,10 @@ def create_app(trace_db: str | Path,
     async def _lifespan(_app: FastAPI):
         try:
             _sleep_service.start_scheduler()
+            _mail_service.start()
             yield
         finally:
+            _mail_service.stop()
             try:
                 _sleep_service.stop_scheduler()
             except Exception:  # noqa: BLE001
@@ -1217,7 +1219,7 @@ def create_app(trace_db: str | Path,
     _control_url = str(pet_control_url or "")
 
     from app.web.inbox import register_inbox_routes
-    register_inbox_routes(
+    _mail_service = register_inbox_routes(
         app, data_dir=_data_dir, project_root=_root, recorder=_recorder,
         control=lambda: _pet_control(_control_url, timeout=1.5),
         pet_status=lambda: _pet_status(_data_dir),

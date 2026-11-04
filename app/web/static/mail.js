@@ -1,0 +1,125 @@
+const MAIL={account:null,folder:"inbox",search:"",offset:0,selected:null,detail:null,revision:0,busy:false,signature:"",requestId:null,replyId:"",sending:false,uncertain:false,draftDirty:false,poll:null};
+async function mailRequest(path,body){
+  const response=await fetch("/api/mail/"+path,{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify(body||{})});
+  const result=await response.json();
+  if(!response.ok){const error=new Error(result.detail||"邮箱请求失败");error.status=response.status;throw error;}
+  return result;
+}
+function mailNotice(message,target="mailAccountResult"){document.getElementById(target).textContent=message;}
+function mailUuid(){return crypto.randomUUID?crypto.randomUUID():"xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx".replace(/[xy]/g,c=>{const n=Math.floor(Math.random()*16);return(c==="x"?n:(n&3)|8).toString(16);});}
+async function loadMail(){
+  if(MAIL.busy)return;
+  MAIL.busy=true;
+  try{
+    const status=await api("/api/mail/status");MAIL.account=status.account;
+    document.getElementById("mailAccountName").textContent=MAIL.account?MAIL.account.address:"还没有连接邮箱";
+    document.getElementById("mailStatus").textContent=status.error|| (status.syncing?"正在同步…":status.last_sync?"最近同步 "+new Date(status.last_sync*1000).toLocaleTimeString():"尚未同步");
+    ["mailSync","mailCompose","mailTest","mailDisconnect"].forEach(id=>document.getElementById(id).disabled=!status.configured);
+    if(!status.configured){document.getElementById("mailAccountPanel").hidden=false;document.getElementById("mailAccountToggle").setAttribute("aria-expanded","true");document.getElementById("mailList").innerHTML='<div class="inbox-empty">尚未连接邮箱</div>';return;}
+    const query=new URLSearchParams({folder:MAIL.folder,search:MAIL.search,offset:String(MAIL.offset)});
+    const data=await api("/api/mail/messages?"+query);
+    if(MAIL.offset&&MAIL.offset>=data.total){MAIL.offset=0;MAIL.signature="";setTimeout(loadMail,0);return;}
+    const signature=JSON.stringify([query.toString(),MAIL.selected,data]);
+    if(signature===MAIL.signature)return;
+    MAIL.signature=signature;
+    document.getElementById("mailList").innerHTML=data.items.length?data.items.map(m=>'<button type="button" class="inbox-row'+(m.id===MAIL.selected?' active':'')+'" data-mail-id="'+esc(m.id)+'"><b>'+(!m.read_at&&MAIL.folder==="inbox"?'<span class="inbox-unread" aria-label="未读"></span>':'')+esc(m.subject)+'</b><p>'+esc(m.sender)+'</p><small>'+esc(MAIL.folder==="outbox"?mailState(m.state):m.date)+'</small></button>').join(""):'<div class="inbox-empty">'+(status.syncing?'正在同步邮件…':'没有符合条件的邮件。')+'</div>';
+    document.getElementById("mailPager").innerHTML=data.total>30?'<div class="pager"><span>'+ (MAIL.offset+1)+'–'+Math.min(MAIL.offset+30,data.total)+' / '+data.total+'</span><button class="btn" data-mail-page="-1"'+(!MAIL.offset?' disabled':'')+'>上一页</button><button class="btn" data-mail-page="1"'+(MAIL.offset+30>=data.total?' disabled':'')+'>下一页</button></div>':'';
+  }catch(e){mailNotice(e.message);}
+  finally{MAIL.busy=false;}
+}
+function mailState(state){return {sending:"正在发送",sent:"服务器已接收",failed:"发送失败",unknown:"发送结果待核对"}[state]||state;}
+async function openMail(id){
+  const revision=++MAIL.revision,folder=MAIL.folder;MAIL.selected=id;
+  const detail=document.getElementById("mailDetail");detail.innerHTML='<div class="inbox-empty">正在读取邮件…</div>';
+  try{
+    const m=await api("/api/mail/"+(folder==="outbox"?"outbox/":"messages/")+encodeURIComponent(id));
+    if(revision!==MAIL.revision)return;
+    MAIL.detail=m;
+    detail.innerHTML='<h2>'+esc(m.subject)+'</h2><div class="inbox-meta">'+esc(m.sender||m.recipient)+'<br>'+esc(m.date||new Date(m.created*1000).toLocaleString())+'</div>'+(folder==="outbox"?'<p>'+esc(mailState(m.state))+'</p><p class="hint warn">'+esc(m.error||"")+'</p>':'<button type="button" class="btn" id="mailReply">回复</button>')+'<div class="mail-body">'+esc(m.body)+'</div>'+(m.attachments&&m.attachments.length?'<div class="mail-attachments">'+m.attachments.map(a=>'<a download href="/api/mail/messages/'+encodeURIComponent(id)+'/attachments/'+a.index+'">'+esc(a.name)+' · '+Math.ceil(a.size/1024)+' KB</a>').join("")+'</div>':'')+(folder==="outbox"&&m.state==="failed"?'<button type="button" class="btn" id="mailEditFailed">编辑后重新发送</button>':'');
+    if(folder==="inbox"){
+      document.getElementById("mailReply").onclick=()=>startMailDraft(m);
+      try{await mailRequest("messages/"+encodeURIComponent(id)+"/read");}
+      catch(e){mailNotice("正文已打开，但已读状态未保存："+e.message);}
+    }else if(m.state==="failed")document.getElementById("mailEditFailed").onclick=()=>startMailDraft(null,m);
+    MAIL.signature="";await loadMail();
+  }catch(e){if(revision===MAIL.revision)detail.innerHTML='<div class="inbox-empty">'+esc(e.message)+'<button class="btn" type="button" id="mailReadRetry">重试</button></div>';const retry=document.getElementById("mailReadRetry");if(retry)retry.onclick=()=>openMail(id);}
+}
+function mailboxAddress(value){const match=(value||"").match(/<([^<>]+)>/);return(match?match[1]:value||"").trim();}
+function startMailDraft(reply=null,failed=null){
+  if(MAIL.sending){mailNotice("当前邮件仍在发送，请在发件记录中查看状态","mailSendResult");return;}
+  if(MAIL.uncertain&&!confirm("上一封邮件的发送结果不确定。请先核对邮箱网页中的已发送邮件，确认后另写一封？"))return;
+  if(!MAIL.uncertain&&MAIL.draftDirty&&!confirm("放弃当前尚未发送的草稿，改写这封邮件？"))return;
+  const form=document.getElementById("mailComposeForm");form.reset();
+  MAIL.requestId=mailUuid();MAIL.replyId=reply?reply.id:"";MAIL.draftDirty=false;MAIL.uncertain=false;
+  form.elements.recipient.value=failed?failed.recipient:reply?mailboxAddress(reply.reply_to||reply.sender):"";
+  form.elements.subject.value=failed?failed.subject:reply?(/^re:/i.test(reply.subject)?reply.subject:"Re: "+reply.subject):"";
+  form.elements.body.value=failed?failed.body:reply?"\n\n—— 原邮件 ——\n"+reply.sender+"\n"+reply.body.split("\n").map(line=>"> "+line).join("\n"):"";
+  MAIL.replyId=failed?failed.reply_id:MAIL.replyId;
+  MAIL.draftDirty=!!(reply||failed);
+  document.getElementById("mailSend").disabled=false;
+  document.getElementById("mailComposeTitle").textContent=reply?"回复邮件":"写信";
+  document.getElementById("mailComposePanel").hidden=false;
+  mailNotice("","mailSendResult");form.elements[reply?"body":"recipient"].focus();
+}
+async function pollMailSend(id){
+  clearTimeout(MAIL.poll);
+  try{
+    const item=await api("/api/mail/outbox/"+encodeURIComponent(id));
+    mailNotice(mailState(item.state)+(item.error?"："+item.error:""),"mailSendResult");
+    if(item.state==="sending"){MAIL.poll=setTimeout(()=>pollMailSend(id),2000);return;}
+    MAIL.sending=false;
+    MAIL.uncertain=item.state==="unknown";
+    document.getElementById("mailSend").disabled=MAIL.uncertain;
+    if(item.state==="sent"){
+      const form=document.getElementById("mailComposeForm");
+      const unchanged=JSON.stringify(Object.fromEntries(new FormData(form)))===MAIL.sentDraft;
+      if(unchanged){MAIL.draftDirty=false;MAIL.replyId="";form.reset();}
+      MAIL.requestId=mailUuid();
+      mailNotice("邮件服务器已接收。可在发件记录查看；这不代表收件人已经阅读。","mailSendResult");
+    }else if(item.state==="failed"){MAIL.requestId=mailUuid();}
+    await loadMail();
+  }catch(e){mailNotice("暂时无法确认发送结果。请在发件记录核对，勿重复发送。","mailSendResult");MAIL.poll=setTimeout(()=>pollMailSend(id),5000);}
+}
+function initMail(){
+  const accountForm=document.getElementById("mailAccountForm"),compose=document.getElementById("mailComposeForm");
+  document.getElementById("mailAccountToggle").onclick=e=>{
+    const panel=document.getElementById("mailAccountPanel");panel.hidden=!panel.hidden;e.currentTarget.setAttribute("aria-expanded",String(!panel.hidden));
+    if(!panel.hidden&&MAIL.account){Object.entries(MAIL.account).forEach(([k,v])=>{if(accountForm.elements[k])accountForm.elements[k].value=v;});document.getElementById("mailCustom").hidden=MAIL.account.provider!=="custom";}
+  };
+  document.getElementById("mailProvider").onchange=e=>document.getElementById("mailCustom").hidden=e.target.value!=="custom";
+  accountForm.onsubmit=async e=>{
+    e.preventDefault();
+    if(MAIL.sending)return mailNotice("当前邮件仍在发送，请稍后修改账户");
+    if(MAIL.draftDirty&&!confirm("保存连接前放弃当前写信草稿？如正在更换邮箱，本机邮件缓存和发件记录也会清除。"))return;
+    const fields=Object.fromEntries(new FormData(accountForm));
+    if(MAIL.account&&!MAIL.draftDirty&&!confirm("保存邮箱设置？更换账户或服务器会清除本机邮件缓存和发件记录。"))return;
+    const button=e.submitter||accountForm.querySelector('[type="submit"]');button.disabled=true;
+    try{const data=await mailRequest("account",fields);MAIL.account=data.account;MAIL.selected=null;MAIL.detail=null;MAIL.revision++;MAIL.signature="";MAIL.draftDirty=false;MAIL.uncertain=false;MAIL.requestId=null;MAIL.replyId="";compose.reset();document.getElementById("mailComposePanel").hidden=true;document.getElementById("mailDetail").textContent="选择一封邮件查看详情";accountForm.elements.password.value="";mailNotice("连接已保存。可先测试登录，再同步邮件。");await loadMail();}catch(error){mailNotice(error.message);}finally{button.disabled=false;}
+  };
+  document.getElementById("mailTest").onclick=async e=>{e.target.disabled=true;mailNotice("正在测试收件与发信登录…");try{mailNotice((await mailRequest("test")).message);}catch(error){mailNotice(error.message);}finally{e.target.disabled=false;}};
+  document.getElementById("mailSync").onclick=async e=>{e.target.disabled=true;try{await mailRequest("sync");MAIL.signature="";await loadMail();}catch(error){mailNotice(error.message);}finally{e.target.disabled=false;}};
+  document.getElementById("mailDisconnect").onclick=async()=>{
+    if(MAIL.sending)return mailNotice("请等待发信结束后再断开");
+    if(!confirm("断开邮箱并清除本机缓存、授权码和发件记录？服务器上的邮件会保留。"))return;
+    try{await mailRequest("disconnect");MAIL.signature="";MAIL.selected=null;MAIL.detail=null;MAIL.revision++;MAIL.draftDirty=false;MAIL.uncertain=false;MAIL.requestId=null;MAIL.replyId="";compose.reset();document.getElementById("mailComposePanel").hidden=true;accountForm.reset();document.getElementById("mailCustom").hidden=true;document.getElementById("mailPager").textContent="";document.getElementById("mailDetail").textContent="邮箱已断开";await loadMail();}catch(e){mailNotice(e.message);}
+  };
+  document.getElementById("mailFolder").onchange=e=>{MAIL.folder=e.target.value;MAIL.offset=0;MAIL.selected=null;MAIL.revision++;document.getElementById("mailDetail").textContent="选择一封邮件查看详情";loadMail();};
+  let searchTimer;document.getElementById("mailSearch").oninput=e=>{clearTimeout(searchTimer);searchTimer=setTimeout(()=>{MAIL.search=e.target.value;MAIL.offset=0;loadMail();},250);};
+  document.getElementById("mailCompose").onclick=()=>{if(MAIL.draftDirty&&!MAIL.uncertain){document.getElementById("mailComposePanel").hidden=false;compose.elements.body.focus();}else startMailDraft();};
+  document.getElementById("mailComposeClose").onclick=()=>document.getElementById("mailComposePanel").hidden=true;
+  compose.oninput=()=>{MAIL.draftDirty=true;};
+  document.getElementById("mailDraftClear").onclick=()=>{if(MAIL.sending)return;if(MAIL.draftDirty&&!confirm(MAIL.uncertain?"发送结果不确定，放弃草稿不会撤回邮件。请核对已发送邮件后再继续。确认放弃？":"放弃尚未发送的草稿？"))return;compose.reset();MAIL.draftDirty=false;MAIL.uncertain=false;MAIL.requestId=null;MAIL.replyId="";document.getElementById("mailSend").disabled=false;document.getElementById("mailComposePanel").hidden=true;};
+  compose.onsubmit=async e=>{
+    e.preventDefault();if(MAIL.sending||MAIL.uncertain)return;
+    const fields=Object.fromEntries(new FormData(compose));
+    if(!confirm("发送给："+fields.recipient+"\n主题："+fields.subject+"\n\n确认发送这封邮件？"))return;
+    MAIL.sending=true;document.getElementById("mailSend").disabled=true;
+    MAIL.sentDraft=JSON.stringify(fields);
+    MAIL.requestId=MAIL.requestId||mailUuid();
+    try{const result=await mailRequest("send",{...fields,request_id:MAIL.requestId,reply_id:MAIL.replyId});await pollMailSend(result.id);}
+    catch(error){MAIL.sending=false;MAIL.uncertain=!error.status||error.status>=500;mailNotice(error.message+(MAIL.uncertain?"。请求结果不确定，请先核对发件记录和邮箱网页中的已发送邮件。草稿已保留。":"。草稿已保留，可修改后重试。"),"mailSendResult");document.getElementById("mailSend").disabled=MAIL.uncertain;}
+  };
+  document.getElementById("mailList").onclick=e=>{const row=e.target.closest('[data-mail-id]');if(row)openMail(row.dataset.mailId);};
+  document.getElementById("mailPager").onclick=e=>{const b=e.target.closest('[data-mail-page]');if(b){MAIL.offset=Math.max(0,MAIL.offset+Number(b.dataset.mailPage)*30);loadMail();}};
+  window.addEventListener("beforeunload",e=>{if(MAIL.draftDirty||MAIL.sending){e.preventDefault();e.returnValue="";}});
+}

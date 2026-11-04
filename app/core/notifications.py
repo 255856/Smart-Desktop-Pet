@@ -8,8 +8,8 @@ import uuid
 from contextlib import contextmanager
 from pathlib import Path
 
-CATEGORIES = frozenset({"reminder", "task", "system"})
-TARGETS = frozenset({"today", "runs", "settings", "voice", "memory", "state", "health", "config"})
+CATEGORIES = frozenset({"reminder", "task", "system", "email"})
+TARGETS = frozenset({"today", "runs", "settings", "voice", "memory", "state", "health", "config", "inbox"})
 
 
 class NotificationStore:
@@ -102,3 +102,9 @@ class NotificationStore:
         with self._connection() as conn:
             row = conn.execute("SELECT * FROM notifications WHERE id=?", (nid,)).fetchone()
             return self._item(row) if row else None
+
+    def clear_category(self, category: str) -> None:
+        if category not in CATEGORIES:
+            raise ValueError("通知类别无效")
+        with self._connection() as conn:
+            conn.execute("DELETE FROM notifications WHERE category=?", (category,))

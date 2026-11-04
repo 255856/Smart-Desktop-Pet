@@ -137,3 +137,16 @@ main{max-width:1380px;padding:28px 32px 48px}
 @media(max-width:1000px){.sidebar{width:180px;padding:20px 10px}.workspace{margin-left:180px}.brand-text{font-size:14px}.brand-mark{width:30px;height:30px}.topbar{padding:0 20px}main{padding:24px 20px}.inbox-shell{grid-template-columns:290px minmax(0,1fr)}.today-avatar,.today-monogram{display:none}.sessions{grid-template-columns:260px minmax(0,1fr)}}
 @media(max-width:760px){.sidebar{position:relative;width:100%;border-right:0;border-bottom:1px solid var(--border);padding:14px}.brand{padding:0 4px 8px}.brand small,.sidebar-bottom,.nav-label{display:none}.nav{flex-direction:row;flex-wrap:wrap;gap:4px}.tab{width:auto;min-height:36px;padding:6px 10px;font-size:13px}.nav-advanced summary{padding:8px}.nav-advanced{margin:0}.workspace{margin-left:0}.topbar{padding:0 14px;height:52px}.topbar-actions{gap:4px}.live{display:none}main{padding:20px 14px}.today-grid,.sessions,.inbox-shell,.pet-layout{grid-template-columns:1fr}.today-card{padding:20px}.today-hero h2{font-size:23px}.today-avatar,.today-monogram{display:block}.today-monogram{display:grid}.inbox-list-pane{border-right:0;border-bottom:1px solid var(--line)}.inbox-list{max-height:300px}.inbox-detail{padding:20px}.pet-preview{position:static;display:flex;gap:16px;align-items:center}.pet-preview img{width:80px;height:100px}.stats{grid-template-columns:repeat(2,1fr)}.grid3,.grid2{grid-template-columns:1fr}.run-list{max-height:300px}.set-bar{top:52px}.page-heading h1{font-size:24px}.view-mode{flex-wrap:nowrap}.mem-net{height:440px}.mem-node-detail{max-width:90%}.brand-mark::after{display:none}}
 @media(prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important;scroll-behavior:auto!important}}
+.mail-toolbar{display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin-bottom:16px}
+.mail-toolbar #mailStatus{flex:1;color:var(--sub);font-size:12px}
+.mail-account,.mail-compose{padding:24px;margin:16px 0}
+.mail-form{display:grid;gap:16px;max-width:860px}
+.mail-form label{display:grid;gap:6px;font-size:13px;color:var(--sub)}
+.mail-form input,.mail-form select,.mail-form textarea{width:100%;padding:9px 12px;border:1px solid var(--border);border-radius:8px;background:var(--card);color:var(--text);box-sizing:border-box}
+.mail-form textarea{resize:vertical;min-height:160px;line-height:1.8}
+.mail-custom{display:grid;grid-template-columns:2fr 1fr;gap:12px}
+.mail-body{white-space:pre-wrap;overflow-wrap:anywhere;font-size:14px;line-height:1.85;margin:24px 0}
+.mail-attachments{display:flex;gap:8px;flex-wrap:wrap;border-top:1px solid var(--line);padding-top:16px}
+.mail-attachments a{color:var(--accent);padding:8px;border:1px solid var(--border);border-radius:8px}
+#mailAccountResult,#mailSendResult{white-space:pre-wrap;overflow-wrap:anywhere}
+@media(max-width:760px){.mail-custom{grid-template-columns:1fr}.mail-toolbar #mailStatus{flex-basis:100%}.mail-account,.mail-compose{padding:18px}}

@@ -60,7 +60,7 @@ async function loadInbox(){
   const email=INBOX.category==="email";
   document.getElementById("inboxShell").hidden=email;
   document.getElementById("mailDisconnected").hidden=!email;
-  if(email)return;
+  if(email)return loadMail();
   const query=new URLSearchParams({category:INBOX.category,status:INBOX.status,archived:String(INBOX.archived),offset:String(INBOX.offset),limit:"30"});
   const data=await api("/api/inbox?"+query);
   if(revision!==INBOX.revision)return;
@@ -74,7 +74,7 @@ async function loadInbox(){
   renderInboxDetail(selected);
 }
 function renderInboxList(){
-  const labels={reminder:"提醒",task:"任务",system:"系统"};
+  const labels={reminder:"提醒",task:"任务",system:"系统",email:"邮件"};
   document.getElementById("inboxList").innerHTML=INBOX.items.length?INBOX.items.map(n=>'<button type="button" class="inbox-row'+(n.id===INBOX.selected?' active':'')+'" data-notification="'+esc(n.id)+'" aria-pressed="'+String(n.id===INBOX.selected)+'"><b>'+(!n.read_at?'<span class="inbox-unread" aria-label="未读"></span>':'')+esc(n.title)+'</b><p>'+esc(n.body)+'</p><small>'+labels[n.category]+' · '+(n.handled_at?'已处理':'待处理')+' · '+esc(new Date(n.created_at*1000).toLocaleString())+'</small></button>').join(""):'<div class="inbox-empty"><h3>'+ (INBOX.archived?'没有归档消息':'暂无符合条件的消息')+'</h3><p>提醒与任务结果会保存在收件箱。</p></div>';
   document.getElementById("inboxPager").innerHTML=INBOX.total>30?'<div class="pager"><span class="pg-info">'+(INBOX.offset+1)+'–'+Math.min(INBOX.offset+30,INBOX.total)+' / '+INBOX.total+'</span><div class="pg-btns"><button type="button" data-inbox-page="-1"'+(!INBOX.offset?' disabled':'')+'>上一页</button><button type="button" data-inbox-page="1"'+(INBOX.offset+30>=INBOX.total?' disabled':'')+'>下一页</button></div></div>':'';
 }
@@ -84,7 +84,7 @@ function renderInboxDetail(n){
   detail.innerHTML='<h2>'+esc(n.title)+'</h2><div class="inbox-meta">'+esc(n.source)+' · '+esc(new Date(n.created_at*1000).toLocaleString())+' · '+(n.read_at?'已读':'未读')+' · '+(n.handled_at?'已处理':'待处理')+'</div><div class="message-body">'+esc(n.body)+'</div><div class="today-actions">'+
     '<button type="button" class="btn primary" data-inbox-action="'+(n.handled_at?'reopen':'handle')+'">'+(n.handled_at?'重新待处理':'标为已处理')+'</button>'+
     (n.category==='reminder'&&!n.handled_at?'<button type="button" class="btn" data-inbox-action="snooze">5 分钟后提醒</button>':'')+
-    '<button type="button" class="btn" data-go="'+esc(n.target)+'">'+(n.category==='task'?'查看任务':'前往相关页面')+'</button>'+
+    (n.category==='email'&&(n.metadata.mail_id||n.metadata.outbox_id)?'<button type="button" class="btn" data-open-mail="'+esc(n.metadata.mail_id||n.metadata.outbox_id)+'" data-mail-folder="'+(n.metadata.outbox_id?'outbox':'inbox')+'">查看邮件</button>':'<button type="button" class="btn" data-go="'+esc(n.target)+'">'+(n.category==='task'?'查看任务':'前往相关页面')+'</button>')+
     '<button type="button" class="btn" data-inbox-action="'+(n.read_at?'unread':'read')+'">'+(n.read_at?'标为未读':'标为已读')+'</button>'+
     '<button type="button" class="btn" data-inbox-action="'+(n.archived_at?'restore':'archive')+'">'+(n.archived_at?'移回收件箱':'归档')+'</button></div>';
 }
@@ -121,6 +121,7 @@ function renderVoiceProfiles(){
   document.getElementById("voiceModelCards").innerHTML=voiceProfiles.map(v=>'<article class="voice-model-card"><b>'+esc(v.name)+'</b><small>'+esc(v.engine||"当前引擎")+'</small><button type="button" class="btn" data-voice-profile="'+esc(v.name)+'"'+(selected===v.name?' disabled':'')+'>'+(selected===v.name?'已选择':'选择音色')+'</button><button type="button" class="btn" data-voice-preview="'+esc(v.name)+'">试听</button></article>').join("");
 }
 function initCompanion(){
+  initMail();
   document.addEventListener("input",e=>captureSettingsDraft(e.target));
   document.addEventListener("change",e=>{
     captureSettingsDraft(e.target);
@@ -163,6 +164,7 @@ function initCompanion(){
     if(b.dataset.runId){navigatePage("runs");selectRun(b.dataset.runId);}
     if(b.dataset.inboxId){INBOX.category="all";INBOX.status="all";INBOX.archived=false;INBOX.offset=0;INBOX.selected=b.dataset.inboxId;navigatePage("inbox");await loadInbox();await selectNotification(b.dataset.inboxId);}
     if(b.dataset.notification)await selectNotification(b.dataset.notification);
+    if(b.dataset.openMail){INBOX.category="email";MAIL.folder=b.dataset.mailFolder;document.getElementById("mailFolder").value=MAIL.folder;navigatePage("inbox");await loadInbox();await openMail(b.dataset.openMail);}
     if(b.dataset.inboxPage){INBOX.offset=Math.max(0,INBOX.offset+Number(b.dataset.inboxPage)*30);loadTab("inbox");}
     if(b.dataset.inboxAction){
       b.disabled=true;

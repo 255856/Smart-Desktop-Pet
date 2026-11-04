@@ -188,6 +188,8 @@ class PetWindow(QWidget):
                 log.exception("食物库加载失败：%s", foods_path)
 
         # live2d：头部/眼睛跟随鼠标（驱动物理链，角色才"活"）
+        self._look_timer: Optional[QTimer] = None
+        self._idle_mask_stopped = False
         self._setup_look_at()
 
         # live2d 透明区点击穿透：先声明再 setup
