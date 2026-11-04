@@ -314,3 +314,40 @@ class TestSignalRouting:
         controller.alarm.fire.assert_called_once_with(
             "煮面时间到", kind="⏰ 倒计时结束", sound=True, speak=True,
         )
+
+
+def test_alarm_inbox_tracks_completion_and_snooze(controller, tmp_path, monkeypatch):
+    from app.core.notifications import NotificationStore
+    controller.notifications = NotificationStore(tmp_path / "inbox.db")
+    monkeypatch.setattr("app.core.toast.show", lambda *args: None)
+    controller.settings.update({"reminder_sound": False, "reminder_speech": False})
+    try:
+        controller._fire_alarm("喝水")
+        first = controller._alarm_notification_id
+        assert controller.notifications.get(first)["handled_at"] is None
+        controller.alarm.window._on_ok()
+        assert controller.notifications.get(first)["read_at"]
+        assert controller.notifications.get(first)["handled_at"]
+        controller._fire_alarm("休息")
+        second = controller._alarm_notification_id
+        controller.alarm.window.snooze_btn.click()
+        assert controller.alarm.has_pending_snooze()
+        assert controller.notifications.get(second)["handled_at"]
+        controller.alarm._on_snooze_fire()
+        third = controller._alarm_notification_id
+        assert third != second and controller.notifications.get(third)["handled_at"] is None
+        assert not controller.alarm.window._rering.isActive()
+    finally:
+        controller.alarm.shutdown()
+
+
+def test_quiet_growth_notifications_are_saved_without_bubble_or_speech(controller, tmp_path):
+    from app.core.notifications import NotificationStore
+    controller.notifications = NotificationStore(tmp_path / "inbox.db")
+    controller.settings.update({"notification_quiet": True})
+    controller.pet.show_bubble.reset_mock()
+    controller.tts.speak.reset_mock()
+    controller._on_pet_level_up(2)
+    assert controller.notifications.list()["total"] == 1
+    controller.pet.show_bubble.assert_not_called()
+    controller.tts.speak.assert_not_called()

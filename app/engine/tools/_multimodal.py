@@ -90,6 +90,13 @@ def _is_enabled() -> bool:
     return bool(enabled)
 
 
+def available_actions() -> tuple[str, ...]:
+    """只列出已配置的生成能力。"""
+    if not _is_enabled() or not _cfg("base_url") or not _cfg("api_key"):
+        return ()
+    return tuple(kind for kind in ("image", "video", "audio") if _cfg(kind + "_model"))
+
+
 def _base_domain() -> str:
     """base_url 的 hostname 部分, 用来判断走 MiniMax 官方 schema 还是 OpenAI 兼容。"""
     base = _cfg("base_url", "").lower()

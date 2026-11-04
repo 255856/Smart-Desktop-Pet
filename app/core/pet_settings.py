@@ -23,6 +23,11 @@ log = logging.getLogger(__name__)
 #: 设置项定义：key → (标签, 类型, 最小, 最大, 分组)
 #: 类型：bool / int / float / str / secret
 SETTING_SCHEMA: dict[str, dict[str, Any]] = {
+    "ui_theme": {"label": "界面主题", "type": "str", "group": "界面",
+                 "options": ["system", "light", "dark"], "default": "system"},
+    "notification_quiet": {"label": "普通消息免打扰", "type": "bool", "group": "界面"},
+    "reminder_sound": {"label": "提醒提示音", "type": "bool", "group": "界面"},
+    "reminder_speech": {"label": "朗读到点提醒", "type": "bool", "group": "界面"},
     # -- 视觉 ------------------------------------------------------------
     "renderer": {"label": "渲染引擎", "type": "str", "group": "视觉",
                  "options": ["sprite", "live2d"], "restart": True},
@@ -31,15 +36,15 @@ SETTING_SCHEMA: dict[str, dict[str, Any]] = {
     "opacity": {"label": "窗口透明度", "type": "float", "group": "视觉",
                 "min": 0.7, "max": 1.0, "step": 0.05},
     "always_on_top": {"label": "窗口置顶", "type": "bool", "group": "视觉"},
-    "crossfade_enabled": {"label": "切换动画淡入淡出", "type": "bool", "group": "视觉"},
+    "crossfade_enabled": {"label": "切换动画淡入淡出", "type": "bool", "group": "视觉", "applies_to": "sprite"},
     "crossfade_ms": {"label": "淡入淡出时长（ms）", "type": "int", "group": "视觉",
-                     "min": 80, "max": 400, "step": 10},
-    "lock_first_idle": {"label": "永远用第一张 idle", "type": "bool", "group": "视觉"},
+                     "min": 80, "max": 400, "step": 10, "applies_to": "sprite"},
+    "lock_first_idle": {"label": "永远用第一张 idle", "type": "bool", "group": "视觉", "applies_to": "sprite"},
     "hide_watermark": {"label": "隐藏模型水印", "type": "bool", "group": "视觉",
                        "restart": True},
     # -- 帧时长 ----------------------------------------------------------
     "frame_ms": {"label": "帧时长（ms）", "type": "int", "group": "帧时长",
-                 "min": 33, "max": 200, "step": 1},
+                 "min": 33, "max": 200, "step": 1, "applies_to": "sprite"},
     "fps_monitor": {"label": "头顶 FPS 气泡", "type": "bool", "group": "帧时长"},
     "max_fps": {"label": "渲染帧率上限", "type": "int", "group": "帧时长",
                 "min": 5, "max": 60, "step": 1},
@@ -86,7 +91,7 @@ SETTING_SCHEMA: dict[str, dict[str, Any]] = {
     "tts_enabled": {"label": "语音朗读", "type": "bool", "group": "语音"},
     "tts_engine": {"label": "TTS 引擎", "type": "str", "group": "语音",
                    "options": ["edge", "gptsovits", "minimax"]},
-    "tts_voice": {"label": "Edge 音色", "type": "str", "group": "语音"},
+    "tts_voice": {"label": "Edge 音色", "type": "str", "group": "语音", "only_engine": "edge"},
     "current_voice": {"label": "默认音色", "type": "str", "group": "语音"},
     "minimax_voice_id": {"label": "MiniMax Voice ID", "type": "str", "group": "语音"},
     "gptsovits_url": {"label": "GPT-SoVITS 地址", "type": "str", "group": "语音"},
@@ -107,7 +112,7 @@ SETTING_SCHEMA: dict[str, dict[str, Any]] = {
 }
 
 #: 分组的显示顺序
-GROUP_ORDER = ["视觉", "帧时长", "行为", "Live2D", "语音", "模型"]
+GROUP_ORDER = ["视觉", "帧时长", "行为", "Live2D", "语音", "模型", "界面"]
 
 #: 设置项 key → config.yaml 里 llm 段的键（模型名那几项对不上名字）
 MODEL_CONFIG_KEYS = {
@@ -199,6 +204,10 @@ class SettingsService:
         return out
 
     def _default(self, key: str):
+        if key == "ui_theme":
+            return "system"
+        if key in {"reminder_sound", "reminder_speech"}:
+            return True
         spec = SETTING_SCHEMA.get(key) or {}
         kind = spec.get("type")
         if kind == "bool":
@@ -220,7 +229,7 @@ class SettingsService:
                     continue
                 item = {"key": key, "label": spec["label"], "type": spec["type"],
                         "group": group, "restart": bool(spec.get("restart"))}
-                for extra in ("min", "max", "step", "options"):
+                for extra in ("min", "max", "step", "options", "applies_to", "only_engine"):
                     if extra in spec:
                         item[extra] = spec[extra]
                 out.append(item)

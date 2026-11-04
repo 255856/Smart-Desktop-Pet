@@ -24,7 +24,7 @@ def client(tmp_path):
 def test_create_app_has_companion_route(tmp_path):
     app = create_app(trace_db=str(tmp_path / "traces.db"),
                      sidecar_url="http://127.0.0.1:1")
-    paths = [r.path for r in app.routes]
+    paths = [getattr(r, "path", None) for r in app.routes]
     assert "/api/companion" in paths, f"应注册 /api/companion. 实际: {paths}"
 
 

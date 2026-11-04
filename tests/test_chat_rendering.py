@@ -1366,7 +1366,7 @@ def test_v8_skills_deep_link():
 
 
 def test_v8_upload_and_media_buttons():
-    """底部新增 + 上传按钮和多模态下拉, 整窗接 drag&drop。"""
+    """附件入口支持拖放，生成菜单只列出配置和工具均可用的能力。"""
     from app.ui.chat_window import ChatWindow
     from app.core.config import LLMConfig, CharacterConfig
 
@@ -1374,26 +1374,23 @@ def test_v8_upload_and_media_buttons():
                     'assets/sprites', asr_enabled=False)
 
     assert hasattr(cw, "upload_btn"), "chat_window 应有 self.upload_btn"
-    assert cw.upload_btn.text() == "+", (
-        f"upload_btn 文字应是 '+', 实际: {cw.upload_btn.text()!r}"
-    )
+    assert cw.upload_btn.text() == "附件"
     assert hasattr(cw, "media_btn"), "chat_window 应有 self.media_btn"
-    # 多模态按钮的菜单应该有「生成图片」+「生成视频」
     menu = cw.media_btn.menu()
     assert menu is not None, "media_btn 必须挂 QMenu"
     actions = [a.text() for a in menu.actions()]
-    assert any("图片" in a for a in actions), (
-        f"media 菜单缺「生成图片」项: {actions}"
-    )
-    assert any("视频" in a for a in actions), (
-        f"media 菜单缺「生成视频」项: {actions}"
-    )
+    from app.engine.tools._multimodal import available_actions
+    registered = set(cw.registry.names()) if cw.registry else set()
+    expected = [label for kind, label in (("image", "生成图片"), ("video", "生成视频"), ("audio", "生成音频"))
+                if kind in available_actions() and "generate_" + kind in registered]
+    assert actions == expected
+    assert cw.media_btn.isHidden() == (not bool(expected))
 
     # 整个窗接 drag&drop
     assert cw.acceptDrops() is True, (
         "chat_window 必须 setAcceptDrops(True), 否则拖图不接受"
     )
-    print("[OK] v8: + 上传 + 多模态下拉 + drag&drop 已挂上")
+    cw.close()
 
 
 def test_v8_markdown_image_inline():

@@ -907,21 +907,26 @@ class TestDataDirUntouched:
 # 前端：9 个 Tab
 # --------------------------------------------------------------------------
 class TestFrontendTabs:
-    def test_page_has_ten_tabs(self, panel):
+    def test_page_has_daily_and_advanced_tabs(self, panel):
         html = _request(panel["app"], "GET", "/").text
         tabs = re.findall(r'data-tab="([^"]+)"', html)
-        assert tabs == ["runs", "cost", "memory", "decision", "tools", "voice",
-                        "settings", "config", "state", "health"], tabs
+        assert tabs == ["today", "settings", "inbox", "memory", "voice", "cost",
+                        "runs", "tools", "decision", "state", "config", "health"], tabs
 
     def test_page_has_tab_labels(self, panel):
         html = _request(panel["app"], "GET", "/").text
-        for label in ("运行", "成本", "记忆", "决策", "工具", "语音", "设置",
-                      "配置", "状态", "健康与维护"):
+        for label in ("今日", "桌宠", "收件箱", "记忆", "声音", "用量与花费",
+                      "会话记录", "工具与权限", "行为记录", "状态与成长", "连接与偏好", "诊断与维护"):
             assert label in html, label
 
     def test_page_has_no_external_dependencies(self, panel):
         html = _request(panel["app"], "GET", "/").text
-        assert "<script src=" not in html
+        scripts = re.findall(r'<script[^>]+src="([^"]+)"', html)
+        assert scripts
+        for script in scripts:
+            assert script.startswith("/static/")
+            response = _request(panel["app"], "GET", script)
+            assert response.status_code == 200 and response.text
         assert "cdn" not in html.lower()
         assert "https://" not in html
         assert "http://" not in html

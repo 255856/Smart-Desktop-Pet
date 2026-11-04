@@ -1143,7 +1143,8 @@ def _wait_lock(lock, payload: dict, out_dir: Path, job_id: str, stop) -> bool:
 
 
 def _start_job(cfg: dict, kind: str, tool: str, worker, *,
-               job_id: str = "", text: str = "", note: str = "") -> str:
+               job_id: str = "", text: str = "", note: str = "",
+               retry_args: Optional[dict] = None) -> str:
     """登记一个后台合成任务并**立刻**返回任务号。
 
     worker：无参可调用对象 → 返回 (成功?, 信息 dict)。
@@ -1170,6 +1171,7 @@ def _start_job(cfg: dict, kind: str, tool: str, worker, *,
         "state": JOB_PENDING,
         "kind": kind,
         "tool": tool,
+        "retry_args": dict(retry_args or {}),
         "text": str(text or ""),
         "note": str(note or ""),
         "created": now,
@@ -1717,7 +1719,7 @@ def handle_speak(args: dict) -> dict:
     out = _out_dir(cfg) / ("%s.wav" % job_id)
     _start_job(cfg, "speak", "mcp_voice_speak",
                lambda: _speak_worker(cfg, url, payload, out, text),
-               job_id=job_id, text=text, note=note)
+               job_id=job_id, text=text, note=note, retry_args=args)
     extra = ""
     if emo_name:
         extra = "音色：%s。" % EMOTION_LABELS.get(emo_name, emo_name)
@@ -2753,7 +2755,7 @@ def handle_cover(args: dict) -> dict:
     job_id = _job_id("cover")
     _start_job(cfg, "sing", "mcp_voice_sing",
                lambda: _cover_worker(cfg, args, song, artist, url, job_id),
-               job_id=job_id, text=song)
+               job_id=job_id, text=song, retry_args=args)
     head = ("已经受理：开始翻唱《%s》%s。"
             % (song or "这首歌", ("（%s）" % artist) if artist else ""))
     return _accepted(job_id, head,
@@ -2967,7 +2969,7 @@ def handle_sing(args: dict) -> dict:
     out = _out_dir(cfg) / ("%s.wav" % job_id)
     _start_job(cfg, "sing", "mcp_voice_sing",
                lambda: _sing_worker(cfg, lyrics, out, speed, seed, base),
-               job_id=job_id, text=lyrics)
+               job_id=job_id, text=lyrics, retry_args=args)
     return _accepted(job_id, "已经受理：开始按旋律唱这段词（要跑一会儿 RVC）。",
                      hint="「这就开唱」/「我去唱一下，等我一会儿~」/"
                           "「按旋律哼一段，跑完直接发你」，挑一个或者自己写")

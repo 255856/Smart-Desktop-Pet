@@ -68,6 +68,7 @@ class HitZone:
 class PetWindow(QWidget):
     """桌宠本体。"""
     chat_requested = Signal()
+    inbox_requested = Signal()
     quit_requested = Signal()
     # 触摸反应事件（摸头 / 身体）：只表示「被摸了一下」，跟「拍一拍」分开
     reaction_requested = Signal(str)
@@ -1655,139 +1656,22 @@ class PetWindow(QWidget):
             pass
         return "桌宠"
 
+    def _show_pet_panel(self, position: QPoint) -> None:
+        from app.ui.pet_panel import PetPanel
+        panel = getattr(self, "_companion_panel", None)
+        if panel is None:
+            panel = self._companion_panel = PetPanel(self)
+        panel.open_near(position)
+
     def _show_context_menu(self, global_pos: QPoint) -> None:
         menu = QMenu(self)
-
-        rtype = self.renderer.get_renderer_type() if self.renderer else "?"
-        pet_name = self._pet_name()
-        title = QAction(f"🐳 {pet_name} ({rtype})", self)
-        title.setEnabled(False)
-        menu.addAction(title)
-        menu.addSeparator()
-
-        a1 = QAction(f"和{pet_name}聊聊", self)
-        a1.triggered.connect(self.chat_requested.emit)
-        menu.addAction(a1)
-        menu.addSeparator()
-
-        act_console = QAction("控制台", self)
-        act_console.setToolTip("在浏览器打开控制台（设置 / 记忆 / 调试都在里面）")
-        act_console.triggered.connect(self._emit_open_settings)
-        menu.addAction(act_console)
-
-        menu.addSeparator()
-
-        emo_menu = menu.addMenu("切换表情")
-        emotions = self.renderer.get_emotion_options() if self.renderer else [
-            ('happy', '开心'), ('sad', '悲伤'), ('angry', '生气'),
-            ('shy', '害羞'), ('think', '思考'),
-        ]
-        for name, label in emotions:
-            a = QAction(label, self)
-            a.triggered.connect(lambda _=False, n=name: self.animator.set_emotion(n))
-            emo_menu.addAction(a)
-        if not emotions:
-            no_emo = QAction("(当前模型无可用表情)", self)
-            no_emo.setEnabled(False)
-            emo_menu.addAction(no_emo)
-
-        if self.renderer is not None and getattr(self.renderer, "supports_hairstyles",
-                                                 lambda: False)():
-            hairstyles = self.renderer.get_hairstyle_options()
-            if hairstyles:
-                hair_menu = menu.addMenu("切换发型")
-                for name, label in hairstyles:
-                    a = QAction(label, self)
-                    a.triggered.connect(
-                        lambda _=False, n=name: self.animator.set_hairstyle(n))
-                    hair_menu.addAction(a)
-        # 表情/发型已由上面两个子菜单覆盖，这里渲染其余分类
-        menu_groups: list[dict] = []
-        try:
-            menu_groups = self.renderer.get_menu_groups() if self.renderer else []
-        except Exception:  # noqa: BLE001
-            menu_groups = []
-        for g in menu_groups:
-            if g.get("kind") in ("emotion", "hairstyle"):
-                continue
-            sub = menu.addMenu(g["label"])
-            for item_id, label in g["items"]:
-                a = QAction(label, self)
-                a.triggered.connect(
-                    lambda _=False, gid=g["id"], iid=item_id:
-                    self.renderer.activate_menu_item(gid, iid))
-                sub.addAction(a)
-        menu.addSeparator()
-
-        if rtype != "live2d":
-            act_sleep = QAction("睡觉", self)
-            act_sleep.triggered.connect(self.animator.set_sleep)
-            menu.addAction(act_sleep)
-            act_wake = QAction("醒来", self)
-            act_wake.triggered.connect(self.animator.set_wake)
-            menu.addAction(act_wake)
-        menu.addSeparator()
-
-        # sprite：转圈 / 伸懒腰 / 起跳 / 游泳；Live2D：按模型 profile 动态生成
-        play_menu = menu.addMenu("玩一下")
-        if rtype == "live2d":
-            try:
-                play_options = self.renderer.get_play_options()
-            except Exception:  # noqa: BLE001
-                play_options = []
-            if not play_options:
-                play_options = [('tongue', '吐舌头')]
-            play_actions = [
-                (label, lambda _=False, n=name: self.animator.play_animation(n))
-                for name, label in play_options
-            ]
-            # 用户自定义动作
-            try:
-                for _a in self.renderer.get_custom_actions():
-                    _cid = _a.get("id")
-                    play_actions.append(
-                        (_a.get("name", "动作"),
-                         lambda _=False, c=_cid: self.animator.play_custom_action(c)))
-            except Exception:  # noqa: BLE001
-                pass
-        else:
-            play_actions = [
-                ('转圈圈', self.animator.play_spin),
-                ('伸懒腰', self.animator.play_stretch),
-                ('起跳', self.animator.play_jump),
-                ('游泳', self.animator.play_swim),
-            ]
-        for label, fn in play_actions:
-            a = QAction(label, self)
-            a.triggered.connect(fn)
-            play_menu.addAction(a)
-        menu.addSeparator()
-
-        self._build_feed_menu(menu)
-        menu.addSeparator()
-
-        games_menu = menu.addMenu("小游戏")
-        a_gomoku = QAction("五子棋", self)
-        a_gomoku.triggered.connect(
-            lambda _=False: self.game_requested.emit("gomoku"))
-        games_menu.addAction(a_gomoku)
-        a_xiangqi = QAction("中国象棋", self)
-        a_xiangqi.triggered.connect(
-            lambda _=False: self.game_requested.emit("xiangqi"))
-        games_menu.addAction(a_xiangqi)
-        a_werewolf = QAction("狼人杀（多人推理）", self)
-        a_werewolf.triggered.connect(
-            lambda _=False: self.game_requested.emit("werewolf"))
-        games_menu.addAction(a_werewolf)
-        menu.addSeparator()
-
-        _ci_fn = getattr(self, "checkin_status_fn", None)
-        _checked = bool(_ci_fn()) if callable(_ci_fn) else False
-        a_checkin = QAction(
-            "今日已签到 ✓" if _checked else "每日签到  +100 金币", self)
-        a_checkin.setEnabled(not _checked)
-        a_checkin.triggered.connect(self.checkin_requested.emit)
-        menu.addAction(a_checkin)
-
-        ui_style.style_menu(menu)   # 圆角卡片皮肤
+        menu.addAction("聊天", self.chat_requested.emit)
+        menu.addAction("桌宠面板", lambda: self._show_pet_panel(global_pos))
+        menu.addAction("收件箱", self.inbox_requested.emit)
+        more = menu.addMenu("更多")
+        more.addAction("控制台", self._emit_open_settings)
+        more.addAction("隐藏桌宠", self.hide)
+        more.addSeparator()
+        more.addAction("退出", self.quit_requested.emit)
+        ui_style.style_menu(menu)
         menu.exec(global_pos)

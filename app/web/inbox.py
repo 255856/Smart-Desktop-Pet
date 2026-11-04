@@ -1,0 +1,115 @@
+"""控制台首页和应用通知接口。"""
+from __future__ import annotations
+
+from pathlib import Path
+
+from fastapi import HTTPException
+from fastapi.responses import Response
+
+from app.core.notifications import NotificationStore
+from app.core.ui_theme import css_variables
+
+
+def register_inbox_routes(app, *, data_dir: Path, project_root: Path, recorder, control, pet_status, character):
+    store = NotificationStore(data_dir / "notifications.db")
+    from app.web.voice_jobs import VoiceJobs
+    jobs = VoiceJobs(data_dir, project_root, store)
+
+    @app.get("/static/theme.css")
+    def theme():
+        return Response(css_variables(), media_type="text/css")
+
+    @app.get("/static/companion.css")
+    def companion_css():
+        return Response((Path(__file__).parent / "static" / "companion.css").read_text("utf-8"),
+                        media_type="text/css")
+
+    @app.get("/static/companion.js")
+    def companion_js():
+        return Response((Path(__file__).parent / "static" / "companion.js").read_text("utf-8"),
+                        media_type="text/javascript")
+
+    @app.get("/api/inbox")
+    def inbox(category: str = "all", status: str = "all", archived: bool = False,
+              limit: int = 50, offset: int = 0):
+        try:
+            jobs.list()
+            return {"ok": True, **store.list(category=category, status=status,
+                                            archived=archived, limit=limit, offset=offset)}
+        except ValueError as exc:
+            raise HTTPException(400, str(exc)) from exc
+
+    @app.post("/api/inbox/{nid}")
+    def update(nid: str, payload: dict):
+        if payload.get("action") == "snooze":
+            notification = store.get(nid)
+            if not notification:
+                raise HTTPException(404, "通知不存在")
+            if notification["category"] != "reminder":
+                raise HTTPException(400, "只有提醒可以延后")
+            result = control().action("reminder_snooze", text=notification["body"], notification_id=nid)
+            if not result.get("ok"):
+                raise HTTPException(409, result.get("error") or "桌宠未连接")
+            return {"ok": True, "item": store.update(nid, "handle")}
+        try:
+            item = store.update(nid, str(payload.get("action") or ""))
+        except ValueError as exc:
+            raise HTTPException(400, str(exc)) from exc
+        if item is None:
+            raise HTTPException(404, "通知不存在")
+        if payload.get("action") == "handle" and item["category"] == "reminder":
+            control().action("dismiss_alarm", notification_id=nid)
+        return {"ok": True, "item": item}
+
+    @app.get("/api/today")
+    def today():
+        jobs.list()
+        snapshot = control().action("companion_snapshot")
+        connected = bool(snapshot.get("ok"))
+        return {"ok": True, "connected": connected, "character": snapshot.get("name") or character(),
+                "pet": snapshot.get("pet") if connected else pet_status(),
+                "reminders": snapshot.get("reminders", []),
+                "avatar": snapshot.get("avatar", ""),
+                "inbox": store.list(limit=4), "runs": recorder.list_runs(limit=4)}
+
+    @app.get("/api/voice/jobs")
+    def voice_jobs():
+        return {"ok": True, "items": [jobs.public(item) for item in jobs.list()]}
+
+    @app.get("/api/voice/profiles")
+    def voice_profiles():
+        return control().action("voice_profiles")
+
+    @app.post("/api/voice/jobs/{job_id}")
+    def job_action(job_id: str, payload: dict):
+        try:
+            item = jobs.get(job_id)
+        except ValueError as exc:
+            raise HTTPException(400, str(exc)) from exc
+        if not item:
+            raise HTTPException(404, "任务不存在")
+        action = payload.get("action")
+        if action == "cancel" and item.get("state") == "pending":
+            from app.voice.job_control import request_cancel
+            request_cancel(jobs.path(job_id))
+            return {"ok": True, "message": "已请求取消，等待任务停止"}
+        if action == "retry" and item.get("state") in {"failed", "cancelled"} and item.get("retry_args"):
+            result = control().action("voice_job_retry", job_id=job_id,
+                                      tool=item.get("tool"), args=item["retry_args"])
+            if not result.get("ok"):
+                raise HTTPException(409, result.get("error") or "重试未受理")
+            return result
+        raise HTTPException(409, "当前任务状态不支持此操作")
+
+    @app.get("/api/voice/jobs/{job_id}/audio")
+    def job_audio(job_id: str):
+        from fastapi.responses import FileResponse
+        try:
+            item = jobs.get(job_id)
+            path = Path((item or {}).get("path") or "").resolve()
+            path.relative_to(jobs.output_dir())
+        except (ValueError, OSError) as exc:
+            raise HTTPException(404, "音频不可用") from exc
+        if not item or item.get("state") != "done" or not path.is_file() or path.suffix.lower() not in {".wav", ".mp3", ".ogg", ".flac", ".m4a"}:
+            raise HTTPException(404, "音频不可用")
+        return FileResponse(path, filename=path.name)

@@ -365,7 +365,7 @@ class TestChatWindowSwitch:
         root = _make_project(tmp_path)
         monkeypatch.chdir(root)
         cw = self._make_window(root, qapp)
-        assert cw.btn_character.text() == "角色"
+        assert cw.btn_character.text() == "切换角色"
         assert cw.btn_character.toolTip()
 
     def test_switch_failure_keeps_ui_and_history(self, tmp_path, qapp, monkeypatch):

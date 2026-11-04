@@ -12,21 +12,21 @@ _ARROW_URL = (_ICON_DIR / "arrow_down.png").as_posix()
 _ARROW_UP_URL = (_ICON_DIR / "arrow_up.png").as_posix()
 _CHECK_URL = (_ICON_DIR / "check.png").as_posix()
 
-BG        = "#faf6f2"   # 窗口底色（暖米白）
-CARD      = "#fffcf8"   # 卡片（暖白）
-CARD_GRAD = "qlineargradient(x1:0, y1:0, x2:1, y2:1, stop:0 #fffcf8, stop:1 #fdf3ed)"
-BORDER    = "#ebe3d6"   # 卡片描边（暖灰）
-TEXT      = "#4a3d6e"   # 主文字（莓紫, 跟樱粉配）
-TEXT_SUB  = "#8a7f8c"   # 次要文字
-# 主色从紫罗兰改为樱粉 — 摆脱通用 SaaS 感, 跟桌宠养成主题契合
-ACCENT    = "#E89AAE"   # 主色（樱粉）
-ACCENT_DK = "#D17F95"   # 主色 hover（深樱粉）
-ACCENT_BG = "#fceef1"   # 主色浅底（选中/hover 背景）
-ACCENT_LT = "#F5C9D3"   # 主色浅（focus 边框/发光）
-DANGER    = "#ef5f7e"   # 停止/退出
+from app.core.ui_theme import DARK, LIGHT
+
+BG = LIGHT["bg"]
+CARD = LIGHT["card"]
+CARD_GRAD = CARD
+BORDER = LIGHT["card-border"]
+TEXT = LIGHT["text"]
+TEXT_SUB = LIGHT["sub"]
+ACCENT = LIGHT["accent"]
+ACCENT_DK = LIGHT["accent-d"]
+ACCENT_BG = LIGHT["accent-bg"]
+ACCENT_LT = LIGHT["accent-lt"]
+DANGER = LIGHT["red"]
 FONT      = '"Microsoft YaHei UI", "Microsoft YaHei", "PingFang SC", sans-serif'
 
-# 升级解锁 / 状态色三件套 + 柔阴影 (轻抛光)
 GOLD       = "#F59E0B"   # 当前等级 (橘金)
 GOLD_BG    = "#FFF7E6"   # 当前等级浅底
 GOLD_BORDER= "#FCD9A1"   # 当前等级描边
@@ -38,23 +38,19 @@ LOCKED_BG  = "#F4F4F8"   # 未解锁浅底
 LOCKED_BORDER = "#E2E2EA" # 未解锁描边
 SHADOW_RGBA = "rgba(232, 154, 174, 0.10)"  # 卡片柔阴影（粉调）
 
-# 桌宠心情光谱 (signature 元素 — 聊天气泡左侧色边)
-# 跟创新点 2 主题契合: 桌宠心情 LOW/MID/HIGH → 聊天气泡左边色带不同颜色
 # HIGH = 樱粉 (热情), MID = 蜜桃 (温和), LOW = 雾蓝 (低落)
-MOOD_HIGH = "#E89AAE"   # 樱粉
+MOOD_HIGH = "#9D4C63"   # 樱粉
 MOOD_MID  = "#FFB88A"   # 蜜桃
 MOOD_LOW  = "#B8C5D6"   # 雾蓝
 MOOD_NONE = "#D8D2C8"   # 无数据 (暖灰)
 
 # 4 个窗统一的 QGraphicsDropShadowEffect 参数 (QSS 不支持 box-shadow, 编程设)
-# 3 个窗 (chat_window / memory_panel / tool_unlock) 都用这套, 看着一致
-# 阴影色跟主色一致 (樱粉, 不再是紫罗兰)
-WINDOW_SHADOW_BLUR   = 44
-WINDOW_SHADOW_OFFSET = 10
-WINDOW_SHADOW_COLOR_R = 232
-WINDOW_SHADOW_COLOR_G = 154
-WINDOW_SHADOW_COLOR_B = 174
-WINDOW_SHADOW_ALPHA   = 60
+WINDOW_SHADOW_BLUR   = 28
+WINDOW_SHADOW_OFFSET = 6
+WINDOW_SHADOW_COLOR_R = 48
+WINDOW_SHADOW_COLOR_G = 46
+WINDOW_SHADOW_COLOR_B = 45
+WINDOW_SHADOW_ALPHA   = 36
 
 
 #  无边框窗口卡片容器（透明窗口内部的白色圆角卡片）
@@ -69,8 +65,7 @@ QFrame#window_card {{
 # 自绘标题栏（无边框窗口顶部）
 TITLEBAR_QSS = f"""
 QFrame#titlebar {{
-    background: qlineargradient(x1:0, y1:0, x2:1, y2:0,
-        stop:0 #f6f4ff, stop:0.5 #f8f6ff, stop:1 #fdf2f8);
+    background: {CARD};
     border: none;
     border-bottom: 1px solid {BORDER};
     border-top-left-radius: 16px;
@@ -91,22 +86,22 @@ QToolButton#win_btn {{
     border-radius: 9px;
     font-size: 12pt;
     font-weight: 600;
-    color: #6b6b80;
+    color: #716A65;
     padding: 3px 10px;
 }}
-QToolButton#win_btn:hover {{ background: #eceaff; color: {ACCENT_DK}; }}
-QToolButton#win_btn:pressed {{ background: #e2dfff; }}
+QToolButton#win_btn:hover {{ background: #F2E4E7; color: {ACCENT_DK}; }}
+QToolButton#win_btn:pressed {{ background: #F2E4E7; }}
 QToolButton#win_btn_close {{
     background: transparent;
     border: none;
     border-radius: 9px;
     font-size: 12pt;
     font-weight: 600;
-    color: #6b6b80;
+    color: #716A65;
     padding: 3px 10px;
 }}
-QToolButton#win_btn_close:hover {{ background: #ef5f7e; color: #ffffff; }}
-QToolButton#win_btn_close:pressed {{ background: #d64d6b; }}
+QToolButton#win_btn_close:hover {{ background: #B34248; color: #ffffff; }}
+QToolButton#win_btn_close:pressed {{ background: #96363C; }}
 """
 
 # QSpinBox/QDoubleSpinBox 上下箭头（用 PNG 图标）
@@ -150,13 +145,13 @@ QMessageBox QPushButton {{
     min-width: 68px;
 }}
 QMessageBox QPushButton:hover {{ border-color: {ACCENT_LT}; color: {ACCENT_DK}; background: {ACCENT_BG}; }}
-QMessageBox QPushButton:pressed {{ background: #e6e0fd; }}
+QMessageBox QPushButton:pressed {{ background: #E9D6DB; }}
 QMessageBox QPushButton[default="true"] {{
-    background: qlineargradient(x1:0, y1:0, x2:1, y2:1, stop:0 #a78bfa, stop:1 {ACCENT});
+    background: qlineargradient(x1:0, y1:0, x2:1, y2:1, stop:0 #9D4C63, stop:1 {ACCENT});
     color: #fff; border: none;
 }}
 QMessageBox QPushButton[default="true"]:hover {{
-    background: qlineargradient(x1:0, y1:0, x2:1, y2:1, stop:0 #9a7ef8, stop:1 {ACCENT_DK});
+    background: qlineargradient(x1:0, y1:0, x2:1, y2:1, stop:0 #853D52, stop:1 {ACCENT_DK});
 }}
 """
 
@@ -180,12 +175,12 @@ QToolButton {{
     border: 1px solid {BORDER};
     border-radius: 9px;
     padding: 4px 10px;
-    color: #5b4f9c;
+    color: #716A65;
     font-family: {FONT};
     font-size: 9pt;
 }}
 QToolButton:hover {{ background: {ACCENT_BG}; border-color: {ACCENT_LT}; }}
-QToolButton:pressed {{ background: #e6e0fd; }}
+QToolButton:pressed {{ background: #E9D6DB; }}
 QToolButton:disabled {{ color: #c3c1d4; border-color: #f0eff6; background: transparent; }}
 """
 
@@ -201,43 +196,41 @@ QWidget#dialog_body {{ background: transparent; }}
 
 QPushButton {{
     background: #ffffff;
-    border: 1.5px solid #e0e0ee;
+    border: 1.5px solid #D8CEC4;
     border-radius: 12px;
     padding: 8px 18px;
     font-weight: 600;
     font-size: 9pt;
 }}
 QPushButton:hover {{ border-color: {ACCENT_LT}; color: {ACCENT_DK}; background: {ACCENT_BG}; }}
-QPushButton:pressed {{ background: #ede9fe; }}
-QPushButton:disabled {{ color: #b0b0c0; background: #f5f5fa; border-color: #e8e8f0; }}
+QPushButton:pressed {{ background: #E9D6DB; }}
+QPushButton:disabled {{ color: #80756E; background: #EFEAE3; border-color: #E4DDD5; }}
 
 QPushButton#ghost_btn {{
     background: transparent;
-    border: 1px solid #e3e1f0;
+    border: 1px solid #D8CEC4;
     border-radius: 9px;
     padding: 3px 12px;
     font-size: 9pt;
-    color: #5b4f9c;
+    color: #716A65;
 }}
 QPushButton#ghost_btn:hover {{ background: {ACCENT_BG}; border-color: {ACCENT_LT}; }}
 QPushButton#ghost_btn:disabled {{ color: #ccc; border-color: #f0f0f0; }}
 
 QPushButton#accent_btn {{
-    background: qlineargradient(x1:0, y1:0, x2:1, y2:1,
-        stop:0 #a78bfa, stop:1 #7c6cf0);
+    background: {ACCENT};
     color: #fff; border: none; padding: 8px 20px;
 }}
-QPushButton#accent_btn:hover {{ background: qlineargradient(x1:0, y1:0, x2:1, y2:1,
-    stop:0 #9a7ef8, stop:1 #6a58e0); }}
-QPushButton#accent_btn:pressed {{ background: #5d4bd6; }}
+QPushButton#accent_btn:hover {{ background: {ACCENT_DK}; }}
+QPushButton#accent_btn:pressed {{ background: #853D52; }}
 
 /* 危险动作（删除 / 移到回收站）—— 确认态用这个, 跟普通主按钮区分开 */
 QPushButton#danger_btn {{
     background: {DANGER};
     color: #fff; border: none; padding: 8px 20px;
 }}
-QPushButton#danger_btn:hover {{ background: #d64d6b; }}
-QPushButton#danger_btn:pressed {{ background: #c74a63; }}
+QPushButton#danger_btn:hover {{ background: #96363C; }}
+QPushButton#danger_btn:pressed {{ background: #853036; }}
 
 QTabWidget::pane {{
     border: 1px solid {BORDER};
@@ -260,7 +253,7 @@ QScrollBar:vertical {{
     background: transparent; width: 6px; margin: 2px;
 }}
 QScrollBar::handle:vertical {{
-    background: #d5d2e6; border-radius: 3px; min-height: 30px;
+    background: #D8CEC4; border-radius: 3px; min-height: 30px;
 }}
 QScrollBar::handle:vertical:hover {{ background: {ACCENT_LT}; }}
 QScrollBar::add-line:vertical, QScrollBar::sub-line:vertical {{ height: 0; }}
@@ -282,25 +275,25 @@ QWidget#chat_root {{ background: transparent; }}
 
 /* 聊天气泡区 + 输入容器 - 统一为同一套视觉风格 */
 QTextBrowser#chat_view, QFrame#input_container {{
-    background: #fbfbfd;
-    border: 1px solid #e7e3f5;
+    background: #FFFEFB;
+    border: 1px solid #E4DDD5;
     border-radius: 14px;
-    selection-background-color: #dcd4ff;
+    selection-background-color: #F2E4E7;
 }}
 QTextBrowser#chat_view {{
     padding: 10px 8px;
 }}
 /* focus 不改边框颜色，永远中性灰 */
-QTextBrowser#chat_view:focus {{ border-color: #e7e3f5; }}
+QTextBrowser#chat_view:focus {{ border-color: #E4DDD5; }}
 
 /* 输入框 */
 QLineEdit {{
-    background: #fbfbfd;
-    border: 1px solid #e3e1f0;
+    background: #FFFEFB;
+    border: 1px solid #D8CEC4;
     border-radius: 14px;
     padding: 10px 16px;
     font-size: 10pt;
-    selection-background-color: #c4b5fd;
+    selection-background-color: #C792A2;
 }}
 QLineEdit:focus {{ border-color: {ACCENT_LT}; background: #ffffff; }}
 QPlainTextEdit#chat_input {{
@@ -315,19 +308,18 @@ QPlainTextEdit#chat_input:focus {{ background: transparent; }}
 /* 按钮 */
 QPushButton {{
     background: #ffffff;
-    border: 1.5px solid #e0e0ee;
+    border: 1.5px solid #D8CEC4;
     border-radius: 12px;
     padding: 8px 18px;
     font-weight: 600;
     font-size: 9pt;
 }}
 QPushButton:hover {{ border-color: {ACCENT_LT}; color: {ACCENT_DK}; background: {ACCENT_BG}; }}
-QPushButton:pressed {{ background: #ede9fe; }}
-QPushButton:disabled {{ color: #b0b0c0; background: #f5f5fa; border-color: #e8e8f0; }}
+QPushButton:pressed {{ background: #E9D6DB; }}
+QPushButton:disabled {{ color: #80756E; background: #EFEAE3; border-color: #E4DDD5; }}
 
 QPushButton#send_btn {{
-    background: qlineargradient(x1:0, y1:0, x2:1, y2:1,
-        stop:0 #a78bfa, stop:1 #7c6cf0);
+    background: {ACCENT};
     color: #fff;
     border: none;
     padding: 2px 28px;
@@ -335,10 +327,9 @@ QPushButton#send_btn {{
     font-weight: 700;
     border-radius: 14px;
 }}
-QPushButton#send_btn:hover {{ background: qlineargradient(x1:0, y1:0, x2:1, y2:1,
-    stop:0 #9a7ef8, stop:1 #6a58e0); }}
-QPushButton#send_btn:pressed {{ background: #5d4bd6; }}
-QPushButton#send_btn:disabled {{ background: #d4c8f7; color: #fff; }}
+QPushButton#send_btn:hover {{ background: {ACCENT_DK}; }}
+QPushButton#send_btn:pressed {{ background: #853D52; }}
+QPushButton#send_btn:disabled {{ background: #C792A2; color: #fff; }}
 
 QPushButton#stop_btn {{
     color: #f43f5e; border-color: #fecdd3; background: #fff1f3;
@@ -349,11 +340,11 @@ QPushButton#stop_btn:hover {{ background: #ffe4e6; border-color: #f43f5e; }}
 /* 麦克风 / 侧栏按钮（轻量幽灵按钮） */
 QPushButton#ghost_btn {{
     background: transparent;
-    border: 1px solid #e3e1f0;
+    border: 1px solid #D8CEC4;
     border-radius: 9px;
     padding: 3px 12px;
     font-size: 9pt;
-    color: #5b4f9c;
+    color: #716A65;
 }}
 QPushButton#ghost_btn:hover {{ background: {ACCENT_BG}; border-color: {ACCENT_LT}; }}
 QPushButton#ghost_btn:disabled {{ color: #ccc; border-color: #f0f0f0; }}
@@ -363,7 +354,7 @@ QScrollBar:vertical {{
     background: transparent; width: 6px; margin: 2px;
 }}
 QScrollBar::handle:vertical {{
-    background: #d5d2e6; border-radius: 3px; min-height: 30px;
+    background: #D8CEC4; border-radius: 3px; min-height: 30px;
 }}
 QScrollBar::handle:vertical:hover {{ background: {ACCENT_LT}; }}
 QScrollBar::add-line:vertical, QScrollBar::sub-line:vertical {{ height: 0; }}
@@ -383,20 +374,19 @@ QScrollBar:horizontal {{ height: 0; }}
 # 类名必须保留（tests/test_chat_rendering.py 有断言）
 CHAT_BUBBLE_CSS = (
     # 基础排版
-    "body{margin:0;padding:4px 4px;background:#fbfbfd;}"
+    "body{margin:0;padding:8px;background:#FFFEFB;color:#302E2D;}"
     "p{margin:5px 0;}"
     # 表格基础（气泡外层 / 内层都用）
     "table{border-collapse:collapse;}"
     "td{vertical-align:top;}"
     # 消息元信息（名字 + 时间），位于气泡上方小字
-    "span.meta{font-size:8pt;color:#a0a0b4;}"
-    "span.meta .name{font-weight:700;color:#d17f95;margin-right:6px;}"
-    # 气泡左边 3px 心情色带 (signature 元素)
+    "span.meta{font-size:8pt;color:#80756E;}"
+    "span.meta .name{font-weight:700;color:#9D4C63;margin-right:6px;}"
     # 桌宠消息默认樱粉 (心情 HIGH), chat_window._msg_html 解析 message.mood
     # 字段后可内联覆盖为蜜桃/雾蓝/暖灰. 状态联动让 UI 有"桌宠心情" 的视觉表达.
-    "td.bubble{line-height:1.55;font-size:10pt;border-left:3px solid #E89AAE;}"
+    "td.bubble{line-height:1.7;font-size:11pt;border-left:3px solid #9D4C63;}"
     # 用户消息气泡: 右边 3px 主色 (跟主系统樱粉呼应)
-    "td.user_bubble{border-left:none;border-right:3px solid #E89AAE;}"
+    "td.user_bubble{border-left:none;border-right:3px solid #9D4C63;}"
     # 工具调用记录（安静的一行行痕迹，不抢主人回复的戏）
     "div.tools{font-size:8.5pt;color:#6b7280;background-color:transparent;"
     "border:none;border-left:2px solid #e2e8f0;border-radius:0;"
@@ -405,25 +395,24 @@ CHAT_BUBBLE_CSS = (
     "pre{background:#232337;color:#e5e7eb;padding:10px 12px;"
     "border-radius:10px;font-family:Consolas,Monaco,monospace;"
     "font-size:9pt;overflow:auto;margin:6px 0;border:1px solid #2e2e46;}"
-    "code{background:#f0f0f7;padding:1px 6px;border-radius:4px;"
-    "font-family:Consolas,Monaco,monospace;font-size:9pt;color:#5b46e8;}"
+    "code{background:#EFEAE3;padding:1px 6px;border-radius:4px;"
+    "font-family:Consolas,Monaco,monospace;font-size:9pt;color:#9D4C63;}"
     # 系统消息：居中浅灰条
-    "span.system-msg{display:inline-block;background:#ececf4;"
+    "span.system-msg{display:inline-block;background:#EFEAE3;"
     "color:#6b7280;padding:4px 12px;border-radius:10px;font-size:9pt;"
     "margin:6px 0;}"
     # 压缩摘要条目：**不是**主人说的话，用虚线边 + 淡底区分
     "div.msg-summary{margin:8px 0;}"
     "div.msg-summary .msg-label .who{color:#8b8ba3;"
     "font-weight:600;font-size:8.5pt;}"
-    "div.msg-summary .msg-label .ts{color:#a0a0b4;font-size:8pt;}"
+    "div.msg-summary .msg-label .ts{color:#80756E;font-size:8pt;}"
     "div.msg-summary .summary-body{border-left:3px dashed #c9c9de;"
-    "background:#f6f6fb;padding:6px 10px;border-radius:0 4px 4px 0;"
+    "background:#F6F3EE;padding:6px 10px;border-radius:0 4px 4px 0;"
     "color:#6b7280;font-size:9pt;line-height:1.5;}"
-    # 工具步骤的状态 / 附注（跟 CHAT_MD_CSS 一一对应，两套样式不许漂移）
     "div.tools .tools-head-link{color:#9ca3af;text-decoration:none;font-size:8.5pt;}"
-    "div.tools .tool-row .tool-num{color:#a0a0b4;margin-right:5px;}"
-    "div.tools .tool-row .tool-phase{color:#a0a0b4;font-size:8.5pt;margin-right:6px;}"
-    "div.tools .tool-row .tool-cn{color:#a0a0b4;font-size:8pt;margin-left:5px;}"
+    "div.tools .tool-row .tool-num{color:#80756E;margin-right:5px;}"
+    "div.tools .tool-row .tool-phase{color:#80756E;font-size:8.5pt;margin-right:6px;}"
+    "div.tools .tool-row .tool-cn{color:#80756E;font-size:8pt;margin-left:5px;}"
     "div.tools .tool-row .tool-target{color:#9ca3af;margin:0 4px;}"
     "div.tools .tool-row .tool-mark-cell{margin-left:6px;}"
     "div.tools .tool-row.ok .tool-name{color:#475569;}"
@@ -456,7 +445,7 @@ CHAT_BUBBLE_CSS = (
     "border:1px solid #e2e8f0;border-radius:12px;padding:6px 8px 4px 8px;"
     "margin:2px 0 8px 0;}"
     "div.sticker-bubble .sticker-img{border-radius:8px;cursor:zoom-in;}"
-    "div.sticker-bubble .sticker-cap{color:#a0a0b4;font-size:8pt;margin-top:3px;}"
+    "div.sticker-bubble .sticker-cap{color:#80756E;font-size:8pt;margin-top:3px;}"
     "div.msg-notice{color:#6b7280;font-size:10pt;font-style:italic;"
     "border-left:3px solid #a45b2e;padding:2px 10px;margin:4px 0;}"
 )
@@ -571,47 +560,47 @@ div.msg-notice{color:$text_sub;font-size:10pt;font-style:italic;border-left:3px 
 div.plan-card{margin:8px 0 14px 0;padding:10px 12px;background:$bg_plan;border:1px solid $border_plan;border-radius:8px;}
 div.plan-card .plan-card-head{color:$text_plan_head;font-weight:600;margin-bottom:6px;}
 div.plan-card .plan-card-body{white-space:pre-wrap;color:$text_plan_body;line-height:1.55;}
-td.bubble{line-height:1.55;font-size:10pt;}
+td.bubble{line-height:1.7;font-size:11pt;}
 .typing-dot{display:inline-block;width:6px;height:6px;border-radius:50%;margin:0 2px;background:$text_dot;vertical-align:middle;}
 .typing-dot.active{background:$text_dot_active;}"""
 )
 
 #: 亮色主题配色（默认）
 _CHAT_MD_LIGHT = {
-    "bg_page": "#fffcf8",
-    "bg_user": "#faf6f2",
+    "bg_page": "#FFFEFB",
+    "bg_user": "#F6F3EE",
     "bg_panel": "#f1f5f9",
-    "bg_soft": "#f8fafc",
-    "bg_quote": "#f5f7ff",
-    "bg_code_inline": "#eef2ff",
-    "bg_row_alt": "#fafbfc",
+    "bg_soft": "#F6F3EE",
+    "bg_quote": "#F4EFE9",
+    "bg_code_inline": "#F2E4E7",
+    "bg_row_alt": "#F6F3EE",
     "bg_file_edit": "#fef3c7",
-    "bg_plan": "#fbf7ff",
+    "bg_plan": "#F4EFE9",
     "bg_voice": "#f5f3ef",
     "voice_btn_bg": "#ffffff",
     "voice_bar": "#b9b3c9",
     "bg_terminal": "#0f172a",
-    "border_line": "#ebe3d6",
+    "border_line": "#E4DDD5",
     "border_soft": "#e5e7eb",
     "border_panel": "#e2e8f0",
     "border_terminal": "#1e293b",
-    "border_quote": "#c7d2fe",
+    "border_quote": "#C792A2",
     "border_summary": "#cbd5e1",
     "border_file_edit_block": "#f59e0b",
     "border_file_edit_row": "#fbbf24",
-    "border_plan": "#d9c9f5",
+    "border_plan": "#D8CEC4",
     "border_voice": "#e4ded3",
-    "accent": "#E89AAE",
-    "text_body": "#4a3d6e",
+    "accent": "#9D4C63",
+    "text_body": "#302E2D",
     "text_msg": "#1f2937",
     "text_strong": "#111827",
     "text_italic": "#374151",
-    "text_sub": "#8a7f8c",
-    "text_muted": "#a89eaa",
-    "text_label": "#D17F95",
-    "text_accent": "#4f46e5",
-    "text_h2": "#3730a3",
-    "text_h3": "#4338ca",
+    "text_sub": "#716A65",
+    "text_muted": "#80756E",
+    "text_label": "#853D52",
+    "text_accent": "#9D4C63",
+    "text_h2": "#302E2D",
+    "text_h3": "#302E2D",
     "text_quiet": "#475569",
     "text_tool_name": "#0f172a",
     "text_th": "#1f2937",
@@ -632,7 +621,7 @@ _CHAT_MD_LIGHT = {
     "text_summary_ts": "#94a3b8",
     "text_summary_body": "#64748b",
     "text_dot": "#cbd5e1",
-    "text_dot_active": "#6366f1",
+    "text_dot_active": "#9D4C63",
     "text_preview": "#9ca3af",
     "text_mark_ok": "#16a34a",
     "text_mark_fail": "#dc2626",
@@ -640,8 +629,8 @@ _CHAT_MD_LIGHT = {
     "text_mark_rejected": "#a45b2e",
     "text_row_ok": "#15803d",
     "text_row_fail": "#b91c1c",
-    "text_plan_head": "#7c5cf0",
-    "text_plan_body": "#2c2c38",
+    "text_plan_head": "#9D4C63",
+    "text_plan_body": "#302E2D",
 }
 
 #: 暗色主题配色（与亮色**同一份规则表**，只换颜色）
@@ -678,7 +667,7 @@ _CHAT_MD_DARK = {
     "text_muted": "#8f86a3",
     "text_label": "#f0a8bd",
     "text_accent": "#a5b4fc",
-    "text_h2": "#c4b5fd",
+    "text_h2": "#C792A2",
     "text_h3": "#b7a6fb",
     "text_quiet": "#c3bcd6",
     "text_tool_name": "#f1eef8",
@@ -708,9 +697,21 @@ _CHAT_MD_DARK = {
     "text_mark_rejected": "#e0a06a",
     "text_row_ok": "#4ade80",
     "text_row_fail": "#f87171",
-    "text_plan_head": "#c4b5fd",
+    "text_plan_head": "#C792A2",
     "text_plan_body": "#e2ddf0",
 }
+
+for _palette, _tokens in ((_CHAT_MD_LIGHT, LIGHT), (_CHAT_MD_DARK, DARK)):
+    _palette.update({"bg_page": _tokens["card"], "bg_user": _tokens["accent-bg"],
+                     "bg_panel": _tokens["surface-sunken"], "bg_soft": _tokens["bg"],
+                     "bg_quote": _tokens["surface-hover"], "bg_code_inline": _tokens["accent-bg"],
+                     "border_line": _tokens["line"], "border_soft": _tokens["card-border"],
+                     "border_panel": _tokens["border"], "accent": _tokens["accent"],
+                     "text_body": _tokens["text"], "text_msg": _tokens["text"],
+                     "text_strong": _tokens["text-strong"], "text_sub": _tokens["sub"],
+                     "text_muted": _tokens["faint"], "text_label": _tokens["accent"],
+                     "text_accent": _tokens["accent"], "text_h2": _tokens["text"],
+                     "text_h3": _tokens["text"], "text_plan_head": _tokens["accent"]})
 
 #: 聊天正文样式表（亮色，默认）
 CHAT_MD_CSS = _CHAT_MD_TEMPLATE.safe_substitute(**_CHAT_MD_LIGHT)
@@ -751,7 +752,7 @@ QLabel#header_subtitle {{
     background: transparent; border: none;
 }}
 QLabel#progress_text {{
-    color: #4a3d6e; font-size: 11pt; font-weight: 700;
+    color: #302E2D; font-size: 11pt; font-weight: 700;
     background: transparent; border: none;
 }}
 QLabel#progress_bar {{
@@ -792,7 +793,7 @@ QLabel#cnt {{
     color: {TEXT_SUB}; font-size: 9pt; background: transparent; border: none;
 }}
 QLabel#celebrate {{
-    color: #4a3d6e; font-size: 9pt; font-style: italic;
+    color: #302E2D; font-size: 9pt; font-style: italic;
     background: #f7f4ff; border-radius: 6px; padding: 5px 8px;
     border: 1px solid {BORDER};
 }}
@@ -803,13 +804,13 @@ QLabel#chip {{
 }}
 QPushButton#close_btn {{
     background: qlineargradient(x1:0, y1:0, x2:1, y2:1,
-        stop:0 #a78bfa, stop:1 {ACCENT});
+        stop:0 #9D4C63, stop:1 {ACCENT});
     color: #ffffff; border: none;
     border-radius: 8px; padding: 7px 26px; font-weight: 600;
 }}
 QPushButton#close_btn:hover {{
     background: qlineargradient(x1:0, y1:0, x2:1, y2:1,
-        stop:0 #9a7ef8, stop:1 {ACCENT_DK});
+        stop:0 #853D52, stop:1 {ACCENT_DK});
 }}
 QPushButton#close_btn:pressed {{ background: {ACCENT_DK}; }}
 """
@@ -851,6 +852,17 @@ def warn(parent, title: str, text: str) -> None:
     box = QMessageBox(QMessageBox.Icon.Warning, title, text, QMessageBox.StandardButton.Ok, parent)
     box.setStyleSheet(MESSAGE_BOX_QSS)
     box.exec()
+
+
+def chat_color_map(source: str, target: str) -> dict:
+    """已排版消息的颜色映射，不改变字符和流式回复锚点。"""
+    palettes = {"light": _CHAT_MD_LIGHT, "dark": _CHAT_MD_DARK}
+    before, after = palettes[source], palettes[target]
+    mapping = {color.lower(): after[key] for key, color in before.items() if key in after}
+    tokens = {"light": LIGHT, "dark": DARK}
+    mapping.update({color.lower(): tokens[target][key] for key, color in tokens[source].items()})
+    mapping[tokens[source]["text"].lower()] = tokens[target]["text"]
+    return mapping
 
 
 def style_menu(menu: QMenu) -> None:

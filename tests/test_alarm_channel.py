@@ -211,6 +211,42 @@ def test_dismiss_cancels_pending_snooze(qapp):
         p.shutdown()
 
 
+def test_snooze_keeps_sound_preferences_and_distinguishes_confirmation(qapp):
+    spoken, events = [], []
+    p = AlarmPresenter(speak_fn=spoken.append)
+    p.fired.connect(lambda text, kind: events.append((text, kind)))
+    p.confirmed.connect(lambda: events.append("confirmed"))
+    p.deferred.connect(lambda: events.append("deferred"))
+    try:
+        p.fire("休息", kind="提醒", sound=False, speak=False)
+        p.window.snooze_btn.click()
+        assert events == [("休息", "提醒"), "deferred"]
+        assert p.has_pending_snooze()
+        p._on_snooze_fire()
+        assert spoken == [] and not p.window._rering.isActive()
+        p.window._on_ok()
+        assert events[-1] == "confirmed" and not p.is_showing()
+    finally:
+        p.shutdown()
+
+
+def test_long_alarm_keeps_literal_content_and_actions_visible(qapp):
+    from app.core.qt_compat import QLabel, QPushButton, QScrollArea, Qt
+    text = "<b>完整提醒内容</b>\n" + "需要保留的长文本\n" * 60
+    window = AlarmWindow()
+    try:
+        window.show_alarm(text, sound=False)
+        qapp.processEvents()
+        body = window.findChild(QLabel, "alarmText")
+        assert body.text() == text
+        assert body.textFormat() == Qt.TextFormat.PlainText
+        assert window.findChild(QScrollArea).widget() is body
+        for button in window.findChildren(QPushButton):
+            assert window.rect().contains(button.mapTo(window, button.rect().bottomRight()))
+    finally:
+        window.close()
+
+
 # =============================================================================
 # countdown 到点真的走闹钟通道
 # =============================================================================

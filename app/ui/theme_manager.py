@@ -1,0 +1,178 @@
+"""在现有窗口和新建窗口间同步界面主题。"""
+from __future__ import annotations
+
+import re
+import sys
+
+from app.core.qt_compat import QApplication, QColor, QEvent, QObject, QTextCursor, QTimer, QWidget
+from app.core.ui_theme import DARK, LIGHT
+
+
+class ThemeManager(QObject):
+    def __init__(self, app):
+        super().__init__(app)
+        self.app = app
+        self.mode = "system"
+        self.dark = False
+        self._applying = False
+        self._base_palette = app.palette()
+        self._timer = QTimer(self)
+        self._timer.setInterval(30000)
+        self._timer.timeout.connect(self._system_changed)
+        app.installEventFilter(self)
+
+    def _system_dark(self):
+        if sys.platform == "win32":
+            try:
+                import winreg
+                with winreg.OpenKey(winreg.HKEY_CURRENT_USER,
+                                    r"Software\Microsoft\Windows\CurrentVersion\Themes\Personalize") as key:
+                    return not bool(winreg.QueryValueEx(key, "AppsUseLightTheme")[0])
+            except OSError:
+                return False
+        hints = self.app.styleHints()
+        scheme = getattr(hints, "colorScheme", lambda: None)()
+        return "Dark" in str(scheme) if scheme is not None else self._base_palette.window().color().lightness() < 128
+
+    def _system_changed(self):
+        if self.mode == "system" and self.dark != self._system_dark():
+            self.set_mode("system")
+
+    def translate(self, stylesheet):
+        if not self.dark:
+            return stylesheet
+        mapping = {value.lower(): DARK[key] for key, value in LIGHT.items()}
+        mapping[LIGHT["text"].lower()] = DARK["text"]
+        mapping.update({"#ffffff": DARK["card"], "#fff": DARK["bg"],
+                        "#2c2c38": DARK["text"], "#e9d6db": DARK["accent-bg"],
+                        "#8e8e93": DARK["sub"]})
+        return re.sub(r"#[0-9a-fA-F]{6}\b|#[0-9a-fA-F]{3}\b",
+                      lambda m: mapping.get(m[0].lower(), m[0]), stylesheet)
+
+    def _update_widget(self, widget):
+        if self._applying:
+            return
+        self._applying = True
+        try:
+            current = widget.styleSheet()
+            applied = widget.property("petThemeAppliedQss")
+            original = widget.property("petThemeSourceQss")
+            if original is None or current != applied:
+                original = current
+                widget.setProperty("petThemeSourceQss", original)
+            updated = self.translate(original)
+            widget.setProperty("petThemeAppliedQss", updated)
+            if updated != current:
+                widget.setStyleSheet(updated)
+            if widget.objectName() in {"chat_view", "tools_panel"}:
+                self._update_document(widget)
+        finally:
+            self._applying = False
+
+    def _update_document(self, widget):
+        from app.ui.ui_style import chat_color_map, chat_md_css
+        mode = "dark" if self.dark else "light"
+        previous = widget.property("petDocumentTheme") or "light"
+        document = widget.document()
+        document.setDefaultStyleSheet(chat_md_css(mode))
+        widget.setProperty("petDocumentTheme", mode)
+        if previous == mode:
+            return
+        mapping = chat_color_map(previous, mode)
+
+        def recolor(fmt):
+            changed = False
+            for get, set_ in ((fmt.foreground, fmt.setForeground), (fmt.background, fmt.setBackground)):
+                brush = get()
+                target = mapping.get(brush.color().name().lower()) if brush.style() else None
+                if target:
+                    set_(QColor(target))
+                    changed = True
+            for side in ("", "top", "bottom", "left", "right"):
+                name = side + "BorderBrush" if side else "borderBrush"
+                getter = getattr(fmt, name, None)
+                if getter is None:
+                    continue
+                brush = getter()
+                target = mapping.get(brush.color().name().lower()) if brush.style() else None
+                if target:
+                    getattr(fmt, "set" + name[0].upper() + name[1:])(QColor(target))
+                    changed = True
+            return changed
+
+        def recolor_frames(frame):
+            fmt = frame.frameFormat()
+            if recolor(fmt):
+                frame.setFrameFormat(fmt)
+            if hasattr(frame, "cellAt"):
+                visited = set()
+                for row in range(frame.rows()):
+                    for column in range(frame.columns()):
+                        cell = frame.cellAt(row, column)
+                        key = (cell.row(), cell.column())
+                        if key in visited:
+                            continue
+                        visited.add(key)
+                        fmt = cell.format().toTableCellFormat()
+                        if recolor(fmt):
+                            cell.setFormat(fmt)
+            for child in frame.childFrames():
+                recolor_frames(child)
+
+        characters, blocks = [], []
+        block = document.begin()
+        while block.isValid():
+            fmt = block.blockFormat()
+            if recolor(fmt):
+                blocks.append((block.position(), fmt))
+            iterator = block.begin()
+            while not iterator.atEnd():
+                fragment = iterator.fragment()
+                if fragment.isValid():
+                    fmt = fragment.charFormat()
+                    if recolor(fmt):
+                        characters.append((fragment.position(), fragment.length(), fmt))
+                iterator += 1
+            block = block.next()
+        cursor = QTextCursor(document)
+        cursor.beginEditBlock()
+        recolor_frames(document.rootFrame())
+        for position, fmt in blocks:
+            cursor.setPosition(position)
+            cursor.setBlockFormat(fmt)
+        for position, length, fmt in characters:
+            cursor.setPosition(position)
+            cursor.setPosition(position + length, QTextCursor.KeepAnchor)
+            cursor.setCharFormat(fmt)
+        cursor.endEditBlock()
+
+    def set_mode(self, mode):
+        self.mode = mode if mode in {"system", "light", "dark"} else "system"
+        self.dark = self.mode == "dark" or (self.mode == "system" and self._system_dark())
+        self.app.setProperty("petTheme", "dark" if self.dark else "light")
+        palette = self.app.palette()
+        tokens = DARK if self.dark else LIGHT
+        for role, key in (("Window", "bg"), ("Base", "card"), ("AlternateBase", "surface-sunken"),
+                          ("WindowText", "text"), ("Text", "text"), ("Button", "card"),
+                          ("ButtonText", "text"), ("Highlight", "accent"), ("HighlightedText", "bg")):
+            palette.setColor(getattr(palette, role), QColor(tokens[key]))
+        self.app.setPalette(palette)
+        for widget in QApplication.allWidgets():
+            self._update_widget(widget)
+        self._timer.start() if self.mode == "system" else self._timer.stop()
+
+    def eventFilter(self, obj, event):
+        if isinstance(obj, QWidget) and event.type() in (QEvent.Polish, QEvent.Show, QEvent.StyleChange):
+            self._update_widget(obj)
+        return False
+
+
+def install_theme(mode="system"):
+    app = QApplication.instance()
+    if app is None:
+        return None
+    manager = getattr(app, "_pet_theme_manager", None)
+    if manager is None:
+        manager = app._pet_theme_manager = ThemeManager(app)
+    manager.set_mode(mode)
+    return manager

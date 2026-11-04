@@ -1216,6 +1216,14 @@ def create_app(trace_db: str | Path,
     # 桌宠进程的控制端口：设置 Tab 靠它实时驱动运行中的桌宠。
     _control_url = str(pet_control_url or "")
 
+    from app.web.inbox import register_inbox_routes
+    register_inbox_routes(
+        app, data_dir=_data_dir, project_root=_root, recorder=_recorder,
+        control=lambda: _pet_control(_control_url, timeout=1.5),
+        pet_status=lambda: _pet_status(_data_dir),
+        character=lambda: (_yaml_load(_root / "config.yaml").get("character") or {}).get("name", "桌宠"),
+    )
+
     # API key 兜底脱敏：即使某个端点不小心把 key 写进了响应体，
     # 这个中间件也会把它替换掉。
     _secrets = _secret_values(_root)

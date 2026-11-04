@@ -842,8 +842,8 @@ class ChatWindow(QWidget, VoiceJobActions, ToolRendering):
         if _ico.is_file():
             from app.core.qt_compat import QIcon
             self.setWindowIcon(QIcon(str(_ico)))
-        self.resize(720, 540)
-        self.setMinimumSize(560, 400)
+        self.resize(760, 640)
+        self.setMinimumSize(520, 420)
         self.setWindowFlags(Qt.WindowType.FramelessWindowHint | Qt.WindowType.Window)
         self.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground, True)
         self.setObjectName("chat_root")
@@ -1384,51 +1384,49 @@ class ChatWindow(QWidget, VoiceJobActions, ToolRendering):
         dz = QVBoxLayout(drag_zone)
         dz.setContentsMargins(0, 0, 0, 0)
         dz.setSpacing(1)
-        title = ElidedLabel(f"和 {self.char_cfg.name} 的对话")
+        title = ElidedLabel(self.char_cfg.name)
         title.setObjectName("titlebar_title")
         self.title_label = title    # 换角色时要改标题文字
         dz.addWidget(title)
-        self.subtitle_label = ElidedLabel(self._status_text())
+        self.subtitle_label = ElidedLabel("随时聊聊")
+        self.subtitle_label.setToolTip(self._status_text())
         self.subtitle_label.setObjectName("titlebar_subtitle")
         dz.addWidget(self.subtitle_label)
         hl.addWidget(drag_zone, 1)
 
-        # 右侧操作按钮（v24 精简：清空 / 记忆 / 设置 —— Demo 改去任务栏入口,
-        # 头像改放设置面板。chat 顶部不再塞一堆按钮, 更简洁)
-        self.btn_clear = QPushButton("清屏")
-        self.btn_clear.setObjectName("ghost_btn")
-        # 改成"清屏" — 只清 UI, 历史对话留在内存 + DB, 桌宠仍能
-        # 基于全历史回答(不丢"长期对话"能力)。重启 pet 历史会自动加载回来。
-        self.btn_clear.setToolTip("清屏 — 只清聊天窗显示, 历史对话仍保留在内存 + 数据库, 桌宠仍能看到")
-        self.btn_clear.clicked.connect(self._on_clear)
-        hl.addWidget(self.btn_clear)
-
-        self.btn_memory = QPushButton("记忆")
-        self.btn_memory.setObjectName("ghost_btn")
-        self.btn_memory.setToolTip("管理长期记忆（查看 / 新增 / 删除）")
-        self.btn_memory.clicked.connect(self._open_memory)
-        hl.addWidget(self.btn_memory)
-
-        # 工具解锁入口：与设置/清屏同行
-        self.btn_unlock = QPushButton("工具解锁")
-        self.btn_unlock.setObjectName("ghost_btn")
-        self.btn_unlock.setToolTip("查看工具解锁进度（每升 1 级解锁新工具）")
-        self.btn_unlock.clicked.connect(self._open_tool_unlock)
-        hl.addWidget(self.btn_unlock)
-
-        # 角色切换入口 —— 列出 characters/*.yaml 里的角色，换人不用改文件
-        self.btn_character = QPushButton("角色")
-        self.btn_character.setObjectName("ghost_btn")
-        self.btn_character.setToolTip("切换角色（人设来自 characters/*.yaml，切换后立即生效）")
-        self.btn_character.clicked.connect(self._open_character_switcher)
-        hl.addWidget(self.btn_character)
-
-        # 控制台按钮 —— 打开浏览器控制台（设置都在里面）
-        self.btn_settings = QPushButton("控制台")
-        self.btn_settings.setObjectName("ghost_btn")
-        self.btn_settings.setToolTip("在浏览器打开控制台（设置 / 记忆 / 调试都在里面）")
-        self.btn_settings.clicked.connect(self._open_settings)
-        hl.addWidget(self.btn_settings)
+        self.btn_history = QPushButton("历史")
+        self.btn_history.setObjectName("ghost_btn")
+        self.btn_history.setAccessibleName("查看会话历史")
+        self.btn_history.clicked.connect(self._show_conversation_history)
+        hl.addWidget(self.btn_history)
+        self.btn_inbox = QPushButton("消息")
+        self.btn_inbox.setObjectName("ghost_btn")
+        self.btn_inbox.setAccessibleName("打开收件箱")
+        self.btn_inbox.clicked.connect(lambda: self._open_dashboard("inbox"))
+        hl.addWidget(self.btn_inbox)
+        self.btn_more = QToolButton()
+        self.btn_more.setText("更多")
+        self.btn_more.setObjectName("ghost_btn")
+        self.btn_more.setAccessibleName("更多聊天操作")
+        self.btn_more.setPopupMode(QToolButton.ToolButtonPopupMode.InstantPopup)
+        more = QMenu(self.btn_more)
+        for attr, label, callback in (
+            ("btn_clear", "清屏（保留历史）", self._on_clear),
+            ("btn_memory", "管理记忆", self._open_memory),
+            ("btn_unlock", "工具解锁", self._open_tool_unlock),
+            ("btn_character", "切换角色", self._open_character_switcher),
+            ("btn_settings", "打开控制台", self._open_settings),
+        ):
+            action = more.addAction(label)
+            action.triggered.connect(callback)
+            setattr(self, attr, action)
+        more.addSeparator()
+        self._details_action = more.addAction("会话与资源详情")
+        self._details_action.setCheckable(True)
+        self._details_action.toggled.connect(lambda on: self._details_frame.setVisible(on))
+        ui_style.style_menu(more)
+        self.btn_more.setMenu(more)
+        hl.addWidget(self.btn_more)
 
         self.btn_min = QToolButton()
         self.btn_min.setObjectName("win_btn")
@@ -1452,12 +1450,6 @@ class ChatWindow(QWidget, VoiceJobActions, ToolRendering):
         self.btn_close.setToolTip("关闭")
         self.btn_close.clicked.connect(self.close)
         hl.addWidget(self.btn_close)
-
-        # 标题栏文字按钮锁定最小宽度 —— 空间紧张时让标题区省略,而不是把按钮文字裁掉
-        for _tb in (self.btn_clear, self.btn_memory, self.btn_unlock,
-                    self.btn_character,
-                ):
-            _tb.setMinimumWidth(_tb.sizeHint().width())
 
         cl.addWidget(header)
 
@@ -1552,10 +1544,6 @@ class ChatWindow(QWidget, VoiceJobActions, ToolRendering):
         ] + [f"/skills/{n} " for n in skill_names]
         self._cmd_completer = _CommandCompleter(self.input_edit, candidates)
         il.addWidget(self.input_edit)
-        # token/CPU/mem 状态 — 跟发送按钮并排, 不再放输入框底部独占一行。
-        # 用 QStatusBar 但它没并排能力, 直接用 3 个 QLabel 加到 bottom_row 里
-        # (放在 send_btn 前面)。1 Hz 定时刷新 CPU/mem, token 数在 _on_chunk /
-        # _on_done 收 finish event 时立刻更新 (用 LLM API 真实 usage)。
         self._status_timer = QTimer(self)
         self._status_timer.setInterval(1000)
         self._status_timer.timeout.connect(self._refresh_status_bar)
@@ -1590,7 +1578,8 @@ class ChatWindow(QWidget, VoiceJobActions, ToolRendering):
 
         # 底部辅助按钮排:上传 / 多模态 / 语音
         self.upload_btn = QToolButton()
-        self.upload_btn.setText("+")
+        self.upload_btn.setText("附件")
+        self.upload_btn.setAccessibleName("添加附件")
         self.upload_btn.setObjectName("ghost_btn")
         self.upload_btn.setToolTip("上传图片或文件（也支持把图片拖到聊天窗）")
         self.upload_btn.setMinimumHeight(28)
@@ -1601,7 +1590,8 @@ class ChatWindow(QWidget, VoiceJobActions, ToolRendering):
 
         # 多模态下拉：图 / 视频 / 语音（音频用现有 TTS，跳过）
         self.media_btn = QToolButton()
-        self.media_btn.setText("多模态")
+        self.media_btn.setText("生成")
+        self.media_btn.setAccessibleName("生成媒体")
         self.media_btn.setObjectName("ghost_btn")
         self.media_btn.setPopupMode(QToolButton.ToolButtonPopupMode.InstantPopup)
         self.media_btn.setMinimumHeight(28)
@@ -1609,15 +1599,15 @@ class ChatWindow(QWidget, VoiceJobActions, ToolRendering):
         self.media_btn.setToolTip("让 agent 生成图 / 视频（需 model provider 支持）")
         media_menu = QMenu(self.media_btn)
         self._media_menu = media_menu
-        act_img = media_menu.addAction("生成图片")
-        act_img.triggered.connect(lambda: self._on_media_action("image"))
-        act_vid = media_menu.addAction("生成视频")
-        act_vid.triggered.connect(lambda: self._on_media_action("video"))
-        act_aud = media_menu.addAction("生成音效（stub）")
-        act_aud.triggered.connect(lambda: self._on_media_action("audio"))
-        media_menu.addSeparator()
-        act_help = media_menu.addAction("配置多模态 provider（占位）")
-        act_help.triggered.connect(lambda: self._on_media_action("config"))
+        from app.engine.tools._multimodal import available_actions
+        available = available_actions()
+        registered = set(self.registry.names()) if self.registry else set()
+        for kind, label in (("image", "生成图片"), ("video", "生成视频"), ("audio", "生成音频")):
+            if kind in available and f"generate_{kind}" in registered:
+                action = media_menu.addAction(label)
+                action.triggered.connect(lambda _=False, k=kind: self._on_media_action(k))
+        self.media_btn.setVisible(bool(media_menu.actions()))
+        ui_style.style_menu(media_menu)
         self.media_btn.setMenu(media_menu)
         bottom_row.addWidget(self.media_btn)
 
@@ -1635,17 +1625,14 @@ class ChatWindow(QWidget, VoiceJobActions, ToolRendering):
             self.mic_btn.released.connect(self._on_mic_released)
         bottom_row.addWidget(self.mic_btn)
 
-        # 字符计数
-        self.input_status = QLabel("0 / 2000")
-        self.input_status.setStyleSheet("color: #aaa; font-size: 8pt;")
-        self.input_edit.textChanged.connect(
-            lambda: self.input_status.setText(
-                f"{len(self.input_edit.toPlainText())} / 2000"))
+        self.input_status = QLabel()
+        self.input_status.setStyleSheet(f"color:{ui_style.TEXT_SUB};font-size:8pt;")
+        self.input_edit.textChanged.connect(self._update_input_count)
         bottom_row.addWidget(self.input_status)
         bottom_row.addStretch()
 
         # 停止按钮：仅在生成中显示，平时隐藏（避免灰色按钮常驻占位）
-        self.stop_btn = QPushButton("停止")
+        self.stop_btn = QPushButton("停止回复")
         self.stop_btn.setObjectName("stop_btn")
         self.stop_btn.setMinimumHeight(32)
         self.stop_btn.setCursor(Qt.CursorShape.PointingHandCursor)
@@ -1659,15 +1646,23 @@ class ChatWindow(QWidget, VoiceJobActions, ToolRendering):
         self.send_btn.setMinimumHeight(32)
         self.send_btn.setCursor(Qt.CursorShape.PointingHandCursor)
         self.send_btn.clicked.connect(self._on_send)
-        # token/CPU/mem 状态在 send_btn 前面 (跟它并排, 跟之前放输入框底部
-        # 独占一行不一样)。中间用 stretch 隔开, 状态靠右, 发送按钮最右。
-        # 3 个状态点紧凑放, 跟 mic_btn 等高, 不让 input 区下面空一坨
-        bottom_row.addStretch(1)
-        bottom_row.addWidget(self._status_label_token)
-        bottom_row.addWidget(self._status_label_cpu)
-        bottom_row.addWidget(self._status_label_mem)
         bottom_row.addWidget(self.send_btn)
 
+        self._details_frame = QFrame()
+        details_layout = QVBoxLayout(self._details_frame)
+        details_layout.setContentsMargins(16, 4, 16, 4)
+        details_label = QLabel(self._status_text())
+        details_label.setWordWrap(True)
+        details_label.setStyleSheet(f"color:{ui_style.TEXT_SUB};font-size:9pt;")
+        details_layout.addWidget(details_label)
+        resources = QHBoxLayout()
+        for label in (self._status_label_token, self._status_label_cpu, self._status_label_mem):
+            resources.addWidget(label)
+        resources.addStretch()
+        details_layout.addLayout(resources)
+        self._details_frame.hide()
+        cl.insertWidget(1, self._details_frame)
+        self._update_input_count()
         il.addLayout(bottom_row)
         cl.addWidget(input_container)
 
@@ -1677,6 +1672,27 @@ class ChatWindow(QWidget, VoiceJobActions, ToolRendering):
 
         # 旧属性兼容
         self.history_list = None
+
+    def _set_composer_busy(self, busy: bool) -> None:
+        self.send_btn.setEnabled(not busy)
+        self.send_btn.setVisible(not busy)
+        self.stop_btn.setEnabled(True)
+        self.stop_btn.setText("停止回复")
+        self.stop_btn.setVisible(busy)
+
+    def _update_input_count(self) -> None:
+        count = len(self.input_edit.toPlainText())
+        self.input_status.setText(f"{count} / 2000" if count >= 1600 else "")
+        self.input_status.setToolTip("单条消息最多 2000 字")
+
+    def _show_conversation_history(self) -> None:
+        from .history_dialog import ConversationHistory
+        dialog = getattr(self, "_history_dialog", None)
+        if dialog is None:
+            dialog = self._history_dialog = ConversationHistory(self)
+        dialog.refresh()
+        dialog.show()
+        dialog.raise_()
 
     def _status_text(self) -> str:
         """副标题：模型 + 工具数 + 记忆数（无 emoji）。"""
@@ -1863,18 +1879,18 @@ class ChatWindow(QWidget, VoiceJobActions, ToolRendering):
         else:
             self._append_system_msg("Live2D Demo 启动失败，查看 data/demo.log")
 
-    def _open_dashboard(self) -> None:
+    def _open_dashboard(self, page: str = "") -> None:
         """打开开发者控制台（8766）：设置 / 记忆 / 调试都在里面。"""
         app = self._find_app()
         if app is not None and hasattr(app, "open_dashboard"):
-            app.open_dashboard()
+            app.open_dashboard(page=page) if page else app.open_dashboard()
             return
         from app.main import (start_dashboard_subprocess, wait_dashboard_ready,
                               open_in_browser, TRACE_PORT)
         from pathlib import Path
         pid = start_dashboard_subprocess(Path.cwd(), port=TRACE_PORT)
         if pid is not None and wait_dashboard_ready(port=TRACE_PORT, timeout=8.0):
-            open_in_browser(f"http://127.0.0.1:{TRACE_PORT}")
+            open_in_browser(f"http://127.0.0.1:{TRACE_PORT}" + ("#inbox" if page == "inbox" else ""))
             self._append_system_msg("控制台已打开 (http://127.0.0.1:8766)")
         else:
             self._append_system_msg("控制台启动失败，查看 data/dashboard.log")
@@ -2336,8 +2352,7 @@ class ChatWindow(QWidget, VoiceJobActions, ToolRendering):
                 role="assistant", content="plan 模式不可用:仅 standard / LangChain 后端支持"))
             return
         self._generating = True
-        self.send_btn.setEnabled(False)
-        self.stop_btn.setVisible(True)
+        self._set_composer_busy(True)
         self.thinking_started.emit()
         self._start_turn()   # plan 也是「一轮」，同样受整轮预算约束
         # 只把 user_text 作为单一消息喂给 plan(避免污染主 chat 历史)
@@ -2663,7 +2678,8 @@ class ChatWindow(QWidget, VoiceJobActions, ToolRendering):
         self._user_stopped = True
         if self._worker is not None:
             self._worker.request_stop()
-            self.stop_btn.setVisible(False)
+            self.stop_btn.setEnabled(False)
+            self.stop_btn.setText("正在停止…")
         # 主人叫停 = 这一轮结束了，预算闸也得撤（不然它到点还会再来收一次尾）
         try:
             self._turn_budget_timer.stop()
@@ -3584,8 +3600,7 @@ class ChatWindow(QWidget, VoiceJobActions, ToolRendering):
             pass
         self._generating = False
         try:
-            self.send_btn.setEnabled(True)
-            self.stop_btn.setVisible(False)
+            self._set_composer_busy(False)
         except Exception:  # noqa: BLE001
             pass
 
@@ -3729,8 +3744,7 @@ class ChatWindow(QWidget, VoiceJobActions, ToolRendering):
         # 工具步骤折叠状态:按消息分别记(dict),新一轮 chat 起始不 reset
 
         self._generating = True
-        self.send_btn.setEnabled(False)
-        self.stop_btn.setVisible(True)
+        self._set_composer_busy(True)
         self.thinking_started.emit()
         # 整轮预算从这里开始算（standard / 轻量两条路径都要，standard 才是
         # 原来完全没有闸的那条 —— 见模块头 _TURN_FIRST_TOKEN_DEFAULT_S）。
@@ -5847,11 +5861,11 @@ class ChatWindow(QWidget, VoiceJobActions, ToolRendering):
     # 气泡内联样式（Qt 富文本对多 class 选择器 / td border-radius 支持不稳定，
     # 直接内联最可靠）
     _BUBBLE_STYLE_USER = (
-        "background:#8b7cf6;border:1px solid #7c6cf0;padding:9px 13px;"
-        "color:#ffffff;font-size:10pt;line-height:1.55;")
+        "background:#F2E4E7;border:1px solid #E4DDD5;padding:10px 14px;"
+        "color:#302E2D;font-size:11pt;line-height:1.7;")
     _BUBBLE_STYLE_BOT = (
-        "background:#ffffff;border:1px solid #e9e6f7;padding:9px 13px;"
-        "color:#2c2c38;font-size:10pt;line-height:1.55;")
+        "background:#FFFEFB;border:1px solid #E4DDD5;padding:10px 14px;"
+        "color:#302E2D;font-size:11pt;line-height:1.7;")
 
     # -------------------- 窗口位置持久化 --------------------
 
@@ -6372,10 +6386,19 @@ class ChatWindow(QWidget, VoiceJobActions, ToolRendering):
             msg_style = msg_style[:-1] + f' text-align:{align};"'
         else:
             msg_style = f' style="text-align:{align};"'
+        content_html = f'{label_html}<div class="msg-body">{body_html}</div>'
+        if is_user:
+            bubble_style = self._BUBBLE_STYLE_USER
+            app = QApplication.instance()
+            manager = getattr(app, "_pet_theme_manager", None) if app else None
+            if manager is not None:
+                bubble_style = manager.translate(bubble_style)
+            content_html = (
+                '<table align="right" width="85%" cellspacing="0" cellpadding="0"><tr>'
+                f'<td style="{bubble_style}">{content_html}</td></tr></table>')
         return (
             f'<div class="msg {role_class}"{msg_style}>'
-            f'{label_html}'
-            f'<div class="msg-body">{body_html}</div>'
+            f'{content_html}'
             f'</div>'
         )
 

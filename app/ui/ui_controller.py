@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import logging
+import json
 import time
 from pathlib import Path
 
@@ -72,6 +73,10 @@ class UIController(QObject):
         self.tts = tts
         self.brain = brain
         self.motion = motion
+        from app.core.notifications import NotificationStore
+        self.notifications = NotificationStore(root / "data" / "notifications.db")
+        self.pet.companion_snapshot_fn = self._companion_snapshot
+        self.pet.notification_summary_fn = lambda: self.notifications.list(limit=3)
         # 开发者模式开关：dashboard / chat_window 可查 —— 默认关闭，
         # 面板的 _set_developer_mode emit developer_mode_changed 会在 _on_developer_mode_changed 同步过来
         self.developer_mode = False
@@ -104,6 +109,8 @@ class UIController(QObject):
         self.settings = SettingsService(self.settings_store, cfg=self.cfg,
                                         project_root=root)
         self.settings.apply_hook = self._apply_settings_changed
+        from app.ui.theme_manager import install_theme
+        self.theme_manager = install_theme(self.settings_store.get("ui_theme", "system"))
         self.pet.food_money_fn = lambda: self.state.money
         self.pet.pet_name_fn = lambda: self.cfg.character.name
 
@@ -214,6 +221,7 @@ class UIController(QObject):
         self.tray.act_hide.triggered.connect(self.pet.hide)
         self.tray.act_show.triggered.connect(self.pet.show)
         self.tray.act_chat.triggered.connect(self._show_chat_window)
+        self.tray.act_inbox.triggered.connect(self._open_inbox)
         self.tray.act_console.triggered.connect(self._open_dashboard)
         self.tray.act_demo.triggered.connect(self._open_demo)
         self.tray.act_trace.triggered.connect(self._open_trace)
@@ -226,6 +234,7 @@ class UIController(QObject):
         self.pet.lock_first_idle_toggled.connect(
             self.pet.animator.set_lock_first_idle)
         self.pet.chat_requested.connect(self._show_chat_window)
+        self.pet.inbox_requested.connect(self._open_inbox)
         self.pet.reaction_requested.connect(
             lambda _: self.state.on_interact(feeling_gain=5))
         self.pet.chat_requested.connect(
@@ -246,6 +255,10 @@ class UIController(QObject):
         # 闹钟 / 倒计时到点的统一出口：置顶窗 + 循环提示音 + TTS 播报
         from app.ui.alarm_window import AlarmPresenter
         self.alarm = AlarmPresenter(speak_fn=self._speak_alarm)
+        self._alarm_notification_id = None
+        self.alarm.fired.connect(self._record_alarm_notification)
+        self.alarm.confirmed.connect(self._ack_alarm_notification)
+        self.alarm.deferred.connect(self._ack_alarm_notification)
 
         from app.core.qt_compat import QApplication
         at_quit = QApplication.instance()
@@ -364,6 +377,10 @@ class UIController(QObject):
                 msg = f"主人,我已经 Lv.{new_level} 了!"
             if title:
                 msg = f"{msg}\n[解锁 {title}]"
+            self._publish_notification(
+                f"成长到 Lv.{new_level}", msg, target="state", key=f"pet:level:{new_level}")
+            if self._setting("notification_quiet", False):
+                return
             # 通过桌宠气泡 + TTS 播报
             try:
                 self.pet.show_bubble(msg)
@@ -390,7 +407,10 @@ class UIController(QObject):
         alarm = getattr(self, "alarm", None)
         if alarm is not None:
             # speak=True：让桌宠朗读提醒内容
-            alarm.fire(text, kind=kind, sound=True, speak=True)
+            alarm.fire(text, kind=kind, sound=bool(self._setting("reminder_sound", True)),
+                       speak=bool(self._setting("reminder_speech", True)))
+        else:
+            self._record_alarm_notification(text, kind)
         # 系统通知（桌宠自己的置顶窗已是可靠通道，失败也无所谓）
         from app.core import toast
         toast.show(kind, text)
@@ -891,7 +911,7 @@ class UIController(QObject):
         self._rescale_sprite_pixmaps()
         self.settings_store.set("scale", float(new_scale))
 
-    def _on_preview_voice_requested(self, text: str) -> None:
+    def _on_preview_voice_requested(self, text: str, profile=None) -> bool:
         """试听：用**当前引擎的真实 TTS 实例**播。
 
         面板之前自己 new 了一个 edge-tts，引擎是 gptsovits/minimax 时，
@@ -900,19 +920,20 @@ class UIController(QObject):
         tts = getattr(self, "tts", None)
         if tts is None:
             log.warning("试听失败：语音引擎还没初始化")
-            return
+            return False
         # speak() 在关闭状态下会直接丢弃 —— 试听时临时打开一下
         was_on = bool(getattr(tts, "enabled", False))
         try:
             if not was_on:
                 tts.set_enabled(True)
-            tts.speak(text)
+            tts.speak_as(text, profile) if profile is not None else tts.speak(text)
         except Exception as e:  # noqa: BLE001
             log.warning("试听失败: %s", e)
-            return
+            return False
         finally:
             if not was_on:
                 tts.set_enabled(False)
+        return True
 
     def _on_crossfade_changed(self, enabled: bool, ms: int) -> None:
         """淡入淡出设置变化。"""
@@ -1107,16 +1128,51 @@ class UIController(QObject):
             cw._quick_send(text)
 
     #  控制台
+    def _publish_notification(self, title: str, body: str, **kwargs) -> dict | None:
+        try:
+            store = _attr(self, "notifications")
+            if store is not None:
+                return store.publish(title, body, **kwargs)
+        except Exception:
+            log.warning("保存收件箱消息失败", exc_info=True)
+        return None
+
+    def _record_alarm_notification(self, text: str, kind: str) -> None:
+        item = self._publish_notification(kind, text, category="reminder", target="today")
+        self._alarm_notification_id = item["id"] if item else None
+
+    def _ack_alarm_notification(self) -> None:
+        nid = _attr(self, "_alarm_notification_id")
+        if nid:
+            try:
+                self.notifications.update(nid, "read")
+                self.notifications.update(nid, "handle")
+            except Exception:
+                log.warning("保存提醒处理状态失败", exc_info=True)
+            self._alarm_notification_id = None
+
+    def _companion_snapshot(self) -> dict:
+        fields = ("strength", "strength_food", "strength_drink", "feeling", "health",
+                  "money", "exp", "level", "likability")
+        reminders = getattr(self.state_mgr, "reminders", None)
+        return {"ok": True, "name": self.cfg.character.name, "pet": {key: getattr(self.state, key, 0) for key in fields},
+                "avatar": getattr(self.cfg.character, "bot_avatar_path", ""),
+                "reminders": [{"id": r.id, "text": r.text, "fire_at": r.fire_at}
+                              for r in (reminders.list() if reminders else []) if not r.done]}
+
+    def _open_inbox(self) -> None:
+        self._open_dashboard("inbox")
+
     def _show_settings(self) -> None:
         """打开控制台（设置搬进浏览器控制台了，这里直接开页面）。"""
         self._open_dashboard()
 
-    def _open_dashboard(self) -> None:
+    def _open_dashboard(self, page: str = "") -> None:
         """在浏览器打开开发者控制台（设置都在里面）。"""
         app = self._find_app()
         if app is not None and hasattr(app, "open_dashboard"):
             try:
-                app.open_dashboard()
+                app.open_dashboard(page=page) if isinstance(page, str) and page else app.open_dashboard()
                 return
             except Exception:  # noqa: BLE001
                 log.debug("app.open_dashboard 失败", exc_info=True)
@@ -1126,7 +1182,8 @@ class UIController(QObject):
         pid = start_dashboard_subprocess(_P(self.root), port=TRACE_PORT)
         if pid is not None and wait_dashboard_ready(port=TRACE_PORT, timeout=8.0):
             import webbrowser
-            webbrowser.open(f"http://127.0.0.1:{TRACE_PORT}")
+            suffix = "#inbox" if page == "inbox" else ""
+            webbrowser.open(f"http://127.0.0.1:{TRACE_PORT}{suffix}")
 
     def _wait_port_async(self, port: int, timeout: float, slot) -> None:
         """在 worker 线程里等端口就绪。
@@ -1604,6 +1661,10 @@ class UIController(QObject):
         if not changes:
             return
 
+        if "ui_theme" in changes:
+            from app.ui.theme_manager import install_theme
+            self.theme_manager = install_theme(changes["ui_theme"])
+
         # -- 视觉 --------------------------------------------------------
         if "scale" in changes:
             self._on_pet_scale_changed(float(changes["scale"]))
@@ -1720,6 +1781,46 @@ class UIController(QObject):
         """控制台点的那些「一次性动作」。"""
         action = str(action or "")
         params = params or {}
+        if action == "companion_snapshot":
+            return self._companion_snapshot()
+        if action == "open_chat":
+            self._show_chat_window()
+            return {"ok": True, "message": "聊天窗口已打开"}
+        if action == "voice_job_retry":
+            tool = params.get("tool")
+            args = params.get("args")
+            job_id = str(params.get("job_id") or "")
+            if tool not in {"mcp_voice_speak", "mcp_voice_sing"} or not isinstance(args, dict):
+                return {"ok": False, "error": "任务不支持重试"}
+            self._show_chat_window()
+            cw = self._chat_window
+            if job_id in getattr(cw, "_voice_retry_busy", set()):
+                return {"ok": False, "error": "此任务正在重试，请稍候"}
+            if cw.registry is None or tool not in cw.registry.names():
+                return {"ok": False, "error": "语音工具未连接"}
+            from app.ui.chat_window.utils import read_voice_job
+            if read_voice_job(job_id).get("state") not in {"failed", "cancelled"}:
+                return {"ok": False, "error": "任务当前不能重试"}
+            if not hasattr(cw, "_voice_retry_entries"):
+                cw._voice_retry_entries = {}
+            cw._voice_retry_entries[job_id] = (tool, json.dumps(args, ensure_ascii=False))
+            cw._voice_job_action("retry", job_id)
+            return {"ok": True, "message": "已提交重新合成请求"}
+        if action == "reminder_snooze":
+            text = str(params.get("text") or "").strip()[:16000]
+            if not text:
+                return {"ok": False, "error": "提醒内容为空"}
+            reminders = self.state_mgr.reminders
+            reminders.add(300, text)
+            if reminders.last_save_ok and params.get("notification_id") and params.get("notification_id") == _attr(self, "_alarm_notification_id"):
+                self.alarm.dismiss()
+                self._alarm_notification_id = None
+            return {"ok": True} if reminders.last_save_ok else {"ok": False, "error": "提醒未能保存"}
+        if action == "dismiss_alarm":
+            if params.get("notification_id") and params.get("notification_id") == _attr(self, "_alarm_notification_id"):
+                self.alarm.dismiss()
+                self._alarm_notification_id = None
+            return {"ok": True}
         if action == "live2d_activate":
             group_id = str(params.get("group_id") or "")
             item_id = str(params.get("item_id") or "")
@@ -1739,8 +1840,17 @@ class UIController(QObject):
             if not text:
                 name = getattr(self.cfg.character, "name", "") or "桌宠"
                 text = f"你好呀，我是{name}，很高兴见到你。"
-            self._on_preview_voice_requested(text)
-            return {"ok": True, "text": text}
+            profile_name = str(params.get("voice") or "")
+            profile = self._voice_profile_by_name(profile_name) if profile_name else None
+            if profile_name and profile is None:
+                return {"ok": False, "error": "音色不存在，请重新读取"}
+            accepted = self._on_preview_voice_requested(text[:200], profile)
+            return {"ok": accepted, "message": "试听已加入朗读队列" if accepted else "",
+                    "error": "" if accepted else "语音引擎暂不可用"}
+        if action == "voice_profiles":
+            profiles = [{"name": v.name, "engine": getattr(v, "engine", "")}
+                        for v in (getattr(self.cfg.character, "voices", []) or [])]
+            return {"ok": True, "items": profiles}
         if action == "set_avatar":
             path = str(params.get("path") or "")
             if not path:

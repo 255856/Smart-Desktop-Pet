@@ -794,9 +794,10 @@ class App:
             self.banner.warn("控制台启动超时", "查看 data/dashboard.log")
             return False
 
-    def open_dashboard(self) -> bool:
+    def open_dashboard(self, page: str = "") -> bool:
         """给 UI 调用的『打开控制台』：先看是否已启动，没启动就拉一个。"""
         port = TRACE_PORT
+        suffix = "#" + page if page in {"today", "settings", "inbox", "memory", "voice", "runs", "health"} else ""
         import socket
         try:
             with socket.create_connection(("127.0.0.1", port), timeout=0.3):
@@ -804,14 +805,17 @@ class App:
                 control_url = getattr(self.ui, "control_url", "") if self.ui else ""
                 if control_url and not self._control_port_alive(control_url):
                     log.info("控制台在跑但没连上桌宠控制端口，重启它")
-                    self._restart_dashboard()
-                    return True
-                open_in_browser(f"http://127.0.0.1:{port}")
+                    if not self._restart_dashboard():
+                        return False
+                open_in_browser(f"http://127.0.0.1:{port}{suffix}")
                 return True
         except OSError:
             pass
         # 没启动：拉一个
-        return self._start_dashboard()
+        if not self._start_dashboard():
+            return False
+        open_in_browser(f"http://127.0.0.1:{port}{suffix}")
+        return True
 
     @staticmethod
     def _control_port_alive(control_url: str) -> bool:

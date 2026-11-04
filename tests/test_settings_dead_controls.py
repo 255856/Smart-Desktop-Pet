@@ -494,11 +494,12 @@ def test_status_progressbar_uses_ellipse_radius():
 # ---------- 删控制模块的快捷入口和切换表情 ----------
 
 def test_control_tab_dropped_shortcut_and_emotion_panel():
-    """设置面板已删 —— 桌宠的快捷操作都在右键菜单里。"""
+    """模型动作留在桌宠面板，不混入持久化设置。"""
     src = _src("app/ui/pet_window.py")
-    for name in ("切换表情", "切换发型"):
-        assert name in src, f"右键菜单少了「{name}」—— 面板删了得在这儿能用"
-    # 设置项清单里不该有这些动作型的东西（它们是右键菜单的事）
+    assert "PetPanel" in src
+    panel = _src("app/ui/pet_panel.py")
+    for method in ("get_emotion_options", "get_hairstyle_options", "get_menu_groups"):
+        assert method in panel
     from app.core.pet_settings import SETTING_SCHEMA
     for name in ("btn_chat", "btn_sleep", "emo_btns"):
         assert name not in SETTING_SCHEMA, f"设置项清单混进了 {name}"

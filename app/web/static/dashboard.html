@@ -477,7 +477,7 @@
   .cs-block b{color:var(--accent-d);}
 
   /* 危险操作区 */
-  .danger{border:1.5px dashed #f0b4b4;border-radius:14px;padding:15px 17px;background:var(--surface)afa;}
+  .danger{border:1.5px dashed var(--red);border-radius:14px;padding:15px 17px;background:var(--red-bg);}
   .danger h3{margin:0 0 6px;font-size:14px;color:#b42318;}
   .danger .ops{display:flex;gap:10px;flex-wrap:wrap;margin:12px 0;}
   button.btn{border:1px solid var(--border);background:var(--surface);color:var(--text);border-radius:10px;
@@ -702,58 +702,68 @@
   .stat.violet::after{background:radial-gradient(circle,var(--accent-bg) 0%,transparent 70%);}
   .panel:hover{box-shadow:var(--shadow);}
 </style>
+<link rel="stylesheet" href="/static/theme.css">
+<link rel="stylesheet" href="/static/companion.css">
 </head>
-<body data-view="runs">
+<body data-view="today">
 <aside class="sidebar" aria-label="控制台导航">
-  <div class="brand">
-    <span class="brand-mark">🐳</span>
-    <span class="brand-text">桌宠智能体控制台<small>项目总览 · 文件观测器</small></span>
-  </div>
-  <div class="nav-label">数据总览</div>
-  <nav class="nav">
-    <button type="button" class="tab active" data-tab="runs" data-view="runs" data-icon="chat" title="会话记录：最近会话 / 最近错误 / 工具调用分布 / 耗时分布">运行</button>
-    <button type="button" class="tab" data-tab="cost" data-view="cost" data-icon="zap">成本</button>
-    <button type="button" class="tab" data-tab="memory" data-view="memory" data-icon="brain" title="长期记忆：sidecar 的 JSON 卡片 / kind 与 importance 分布 / 命中数 / 逐条内容">记忆</button>
-    <button type="button" class="tab" data-tab="decision" data-view="decision" data-icon="compass">决策</button>
-  </nav>
-  <div class="nav-label">系统</div>
-  <nav class="nav">
-    <button type="button" class="tab" data-tab="tools" data-view="tools" data-icon="wrench" title="工具统计：内置 + MCP 清单 / 风险等级 / 解锁等级 / 执行期白名单 / 文档对账差异">工具</button>
-    <button type="button" class="tab" data-tab="voice" data-view="voice" data-icon="heart" title="本机语音：音色权重 / 情绪参考库 / TTS 与 RVC 服务状态">语音</button>
-    <button type="button" class="tab" data-tab="settings" data-view="settings" data-icon="zap" title="Live2D 设置：视觉 / 行为 / 语音 / 模型（改完立刻生效）">Live2D 设置</button>
-    <button type="button" class="tab" data-tab="config" data-view="config" data-icon="info">配置</button>
-    <button type="button" class="tab" data-tab="state" data-view="state" data-icon="heart">状态</button>
-    <button type="button" class="tab" data-tab="health" data-view="health" data-icon="alert">健康与维护</button>
-  </nav>
-  <div class="sidebar-bottom">
-    <span class="local-dot"></span>
-    <span class="sb-text">只读 data/ · 独立子进程</span>
-  </div>
+  <div class="brand"><span class="brand-mark" data-icon="heart"></span><span class="brand-text">陪伴手账<small>和桌宠一起，过好今天</small></span></div>
+  <div class="nav-label">日常</div><nav class="nav"><button type="button" class="tab active" data-tab="today" data-view="today" data-icon="compass">今日</button>
+<button type="button" class="tab" data-tab="settings" data-view="settings" data-icon="heart">桌宠</button>
+<button type="button" class="tab" data-tab="inbox" data-view="inbox" data-icon="chat">收件箱<span class="inbox-badge" id="inboxBadge" hidden></span></button>
+<button type="button" class="tab" data-tab="memory" data-view="memory" data-icon="brain">记忆</button>
+<button type="button" class="tab" data-tab="voice" data-view="voice" data-icon="heart">声音</button>
+<button type="button" class="tab" data-tab="cost" data-view="cost" data-icon="zap">用量与花费</button></nav>
+  <details class="nav-advanced"><summary class="nav-label">高级</summary><nav class="nav"><button type="button" class="tab" data-tab="runs" data-view="runs" data-icon="chat">会话记录</button>
+<button type="button" class="tab" data-tab="tools" data-view="tools" data-icon="wrench">工具与权限</button>
+<button type="button" class="tab" data-tab="decision" data-view="decision" data-icon="compass">行为记录</button>
+<button type="button" class="tab" data-tab="state" data-view="state" data-icon="heart">状态与成长</button>
+<button type="button" class="tab" data-tab="config" data-view="config" data-icon="info">连接与偏好</button>
+<button type="button" class="tab" data-tab="health" data-view="health" data-icon="alert">诊断与维护</button></nav></details>
+  <div class="sidebar-bottom"><span class="local-dot"></span><span class="sb-text">桌宠 · 本地工作区</span></div>
 </aside>
 
 <div class="workspace">
   <header class="topbar">
-    <div class="breadcrumb" id="crumb"><span id="crumbGroup">数据总览</span> <span class="sep">/</span> <span id="crumbPage">运行</span></div>
+    <div class="breadcrumb" id="crumb"><span id="crumbGroup">日常</span> <span class="sep">/</span> <span id="crumbPage">今日</span></div>
     <div class="topbar-actions">
+      <button type="button" class="btn" id="diagnosticSummary" data-go="health">检查服务中</button>
+      <button type="button" class="btn" data-go="inbox" aria-label="打开收件箱">收件箱 <span id="headerUnread"></span></button>
       <div class="live" id="liveBox"><span class="dot pulse"></span><span id="liveText">自动刷新中</span></div>
     </div>
   </header>
   <main id="mainContent">
-    <section class="panel" aria-label="启动诊断" style="padding:16px;margin-bottom:16px">
-      <b>启动诊断</b>
-      <button type="button" class="btn" id="diagnosticsRetry" onclick="loadDiagnostics()">重新检查</button>
-      <div id="startupDiagnostics" role="status" aria-live="polite">正在检查本地服务…</div>
-    </section>
+    <div id="serviceNotice" hidden><span id="serviceNoticeText"></span><button type="button" class="btn" data-go="health">查看诊断</button><button type="button" class="btn" id="dismissServiceNotice" aria-label="收起服务提示">×</button></div>
     <div class="page-heading">
-      <div class="eyebrow">SMART DESKTOP PET / CONSOLE</div>
-      <h1 id="pageTitle">桌宠智能体控制台</h1>
-      <p id="pageDesc">项目总览面板 · 文件观测器（只读 data/，独立子进程）</p>
+      <div class="eyebrow">陪伴手账 · 每一天都值得记住</div>
+      <h1 id="pageTitle">今日</h1>
+      <p id="pageDesc">看看桌宠的近况，继续你们的日常。</p>
     </div>
 
     <div class="stats" id="stats"></div>
 
   <!-- ============ Tab 运行 ============ -->
-  <div class="view active" id="view-runs">
+  <div class="view active" id="view-today"><div id="todayContent" class="today-grid"><div class="panel today-card">正在读取今日近况…</div></div></div>
+  <div class="view" id="view-inbox">
+    <div class="view-mode" id="inboxCategories" role="tablist" aria-label="消息类别">
+      <button type="button" class="vm-btn active" data-category="all" role="tab" aria-selected="true">全部</button>
+      <button type="button" class="vm-btn" data-category="reminder" role="tab" aria-selected="false">提醒</button>
+      <button type="button" class="vm-btn" data-category="task" role="tab" aria-selected="false">任务</button>
+      <button type="button" class="vm-btn" data-category="email" role="tab" aria-selected="false">邮件</button>
+      <button type="button" class="vm-btn" data-category="system" role="tab" aria-selected="false">系统</button>
+    </div>
+    <div class="panel inbox-shell" id="inboxShell">
+      <div class="inbox-list-pane"><div class="inbox-filters">
+        <select id="inboxStatus" aria-label="筛选消息状态"><option value="all">所有状态</option><option value="unread">未读</option><option value="pending">待处理</option></select>
+        <label><input type="checkbox" id="inboxArchived"> 已归档</label>
+        <button type="button" class="btn" id="inboxRefresh">刷新</button>
+      </div><div id="inboxList" class="inbox-list" aria-label="消息列表"></div><div id="inboxPager"></div></div>
+      <article class="inbox-detail" id="inboxDetail"><div class="inbox-empty">选择一条消息，查看详情</div></article>
+    </div>
+    <div id="mailDisconnected" class="panel inbox-empty" hidden><span data-icon="chat"></span><h3>还没有连接邮箱</h3><p>这里将用于查看邮件。当前收件箱保存桌宠的提醒、任务与系统通知。</p><p>邮箱接入后才会显示真实来信。</p></div>
+  </div>
+
+  <div class="view" id="view-runs">
     <div class="sessions">
       <div class="panel">
         <div class="list-head">
@@ -823,8 +833,8 @@
 
       <div class="view-mode" id="memMode" role="tablist">
         <span class="vm-indicator"></span>
-        <button type="button" class="vm-btn active" data-mode="net" data-pane="net">网络</button>
-        <button type="button" class="vm-btn" data-mode="list" data-pane="list">列表</button>
+        <button type="button" class="vm-btn active" data-mode="net" data-pane="net" role="tab" aria-selected="true">网络图</button>
+        <button type="button" class="vm-btn" data-mode="list" data-pane="list" role="tab" aria-selected="false">全部记忆</button>
       </div>
 
       <!-- 3D 神经网络（深色画布卡片） -->
@@ -839,10 +849,9 @@
       </div>
       <!-- 记忆分区（身份 / 价值 / 程序性）：不在 sidecar 里，但每轮都进 system prompt -->
       <div class="mem-partitions vm-pane active" data-pane="net" id="memPartitions"></div>
-      <div class="mem-node-detail" id="memNodeDetail" style="display:none;"></div>
 
       <!-- 睡觉：把记忆整理一遍 -->
-      <div class="mem-sleep">
+      <details class="mem-sleep"><summary>记忆整理与定时</summary>
         <div class="sub-head" style="margin-top:20px;" data-icon="hourglass">睡觉 · 整理记忆 <span id="memSleepTag" class="mini-tag">没开定时</span></div>
         <div class="hint">睡觉做三件事：意思相近的几条合并成一条；不重要又久没碰的变模糊；不重要而且久到没救的直接忘掉。</div>
         <div class="mem-sleep-bar">
@@ -852,20 +861,20 @@
           <button type="button" class="btn" id="memSleepRun">现在睡一觉</button>
         </div>
         <div id="memSleepOut" class="mem-sleep-out"></div>
-      </div>
+      </details>
 
       <!-- 列表 / 分布 -->
       <div class="mem-list-wrap vm-pane" id="memListWrap" data-pane="list">
-        <div class="sub-head">按 kind / importance 分布</div>
-        <div id="memDist"></div>
-        <div class="sub-head">逐条内容（JSON 记忆卡）</div>
+        <div class="memory-toolbar"><input type="search" id="memorySearch" class="search" placeholder="搜索记忆内容…" aria-label="搜索记忆"><select id="memoryCategory" aria-label="记忆类别"><option value="">全部类别</option></select></div>
+        <div class="hint">选择一条记忆可查看完整内容和记录信息。网络图保留旋转、缩放、分类与节点详情。</div>
+        <details class="memory-distribution"><summary>类别与重要性分布</summary><div id="memDist"></div></details>
         <div class="grid2" id="memGrid"></div>
         <div id="memGridPager"></div>
       </div>
 
-      <div class="danger" style="border-color:#f0d3a0;background:var(--surface)df7;">
-        <h3 style="color:#a36500;">索引重建（危险操作）</h3>
-        <div class="hint">真值永远是 sidecar 的 JSON 卡片；重建只是让它把 Chroma 向量索引和 BM25 索引按卡片重算一遍，卡片本身不会被改动。要执行请到「健康与维护」Tab 打开维护模式。</div>
+      <div class="danger" style="border-color:var(--amber);background:var(--amber-bg);">
+        <h3 style="color:var(--amber);">索引重建（危险操作）</h3>
+        <div class="hint">真值永远是 sidecar 的 JSON 卡片；重建只是让它把 Chroma 向量索引和 BM25 索引按卡片重算一遍，卡片本身不会被改动。要执行请到「诊断与维护」页打开维护模式。</div>
       </div>
     </div>
   </div>
@@ -925,17 +934,19 @@
     <div class="panel" style="padding:18px;">
       <div class="view-mode">
         <span class="vm-indicator"></span>
-        <button type="button" class="vm-btn active" data-pane="service">服务</button>
-        <button type="button" class="vm-btn" data-pane="voice">音色</button>
+        <button type="button" class="vm-btn" data-pane="service">服务详情</button>
+        <button type="button" class="vm-btn active" data-pane="voice">音色与朗读</button>
+        <button type="button" class="vm-btn" data-pane="jobs">合成任务</button>
       </div>
-      <div class="vm-pane active" data-pane="service">
+      <div class="vm-pane" data-pane="service">
         <div class="sub-head" style="margin-top:0;" data-icon="heart">本机语音 <span id="voiceTag" class="mini-tag"></span></div>
         <div id="voiceErr"></div>
         <div class="grid3" id="voiceKpis"></div>
         <div class="sub-head">服务与脚本</div>
         <div id="voiceServices"></div>
       </div>
-      <div class="vm-pane" data-pane="voice">
+      <div class="vm-pane active voice-preferences" data-pane="voice">
+        <div id="voiceSettingsErr"></div><div class="voice-preview"><input class="search" id="voicePreviewText" maxlength="200" value="今天也一起度过吧。" aria-label="试听文本"><button type="button" class="btn" id="voicePreviewButton">试听当前音色</button></div><div class="set-grid" id="voiceSettingsGroups"></div><button type="button" class="btn" id="voiceSettingsSave">保存朗读设置</button><div id="voiceModelCards" class="grid2"></div>
         <div class="sub-head" style="margin-top:0;">音色模型（RVC 权重）</div>
         <div class="hint">这些 .pth 就是本机桌宠能用的嗓子。面板只读盘点，不会自动下载任何模型。</div>
         <div class="tbl-wrap"><table class="tbl" id="voiceModels"></table></div>
@@ -943,41 +954,47 @@
         <div class="sub-head">情绪参考库</div>
         <div id="voiceEmotions"></div>
       </div>
+      <div class="vm-pane" data-pane="jobs"><h3>合成任务</h3><div class="hint">任务状态保留真实的排队、合成、取消和失败结果。重试会建立新的任务。</div><div id="voiceJobs"></div></div>
     </div>
   </div>
 
   <!-- ============ Tab 设置 ============ -->
   <div class="view" id="view-settings">
-    <div class="panel" style="padding:18px;">
-      <div class="view-mode">
-        <span class="vm-indicator"></span>
-        <button type="button" class="vm-btn active" data-pane="live2d">Live2D</button>
-        <button type="button" class="vm-btn" data-pane="behavior">行为</button>
+    <div class="panel" style="padding:20px">
+      <div class="today-heading"><h2>你的桌宠</h2><span id="settingsTag" class="mini-tag"></span></div>
+      <div id="settingsErr"></div>
+      <div class="set-bar">
+        <button type="button" class="btn" id="settingsSave">保存桌宠设置</button>
+        <button type="button" class="btn" id="settingsReload">重新读取</button>
+        <span class="hint" id="settingsDirtyCount">没有未保存的修改</span>
+        <details class="muted-details"><summary>恢复设置</summary><button type="button" class="btn" id="settingsReset">恢复全部默认设置</button></details>
       </div>
-      <div class="vm-pane active" data-pane="live2d">
-        <div class="sub-head" style="margin-top:0;" data-icon="zap">桌宠设置 <span id="settingsTag" class="mini-tag"></span></div>
-        <div id="settingsErr"></div>
-        <div class="set-bar">
-          <button type="button" class="btn" id="settingsSave">保存全部</button>
-          <button type="button" class="btn" id="settingsReset">恢复默认</button>
-          <button type="button" class="btn" id="settingsReload">重新读取</button>
-          <span class="hint" style="margin:0;">改动点「保存」后立刻在桌宠上生效。</span>
+      <div class="view-mode" id="petSettingsTabs" role="tablist" aria-label="桌宠设置分类">
+        <button type="button" class="vm-btn active" data-pet-pane="appearance" role="tab" aria-selected="true">外观</button>
+        <button type="button" class="vm-btn" data-pet-pane="interaction" role="tab" aria-selected="false">互动</button>
+        <button type="button" class="vm-btn" data-pet-pane="behavior" role="tab" aria-selected="false">行为</button>
+        <button type="button" class="vm-btn" data-pet-pane="growth" role="tab" aria-selected="false">状态与成长</button>
+      </div>
+      <div class="pet-layout">
+        <aside id="petPreview" class="pet-preview"><p>正在读取当前角色…</p></aside>
+        <div id="settingsGroups">
+          <section class="settings-section" data-pet-section="appearance">
+            <div class="set-grid" id="appearanceSettingsGroups"></div>
+            <h3>模型</h3><div id="settingsModels"></div>
+            <h3>当前装扮</h3><div id="settingsAppearance"></div>
+            <h3>头像</h3><div id="settingsAvatars"></div>
+          </section>
+          <section class="settings-section" data-pet-section="interaction" hidden>
+            <div class="set-grid" id="interactionSettingsGroups"></div>
+            <details class="muted-details"><summary>其他渲染器设置</summary><div class="hint">切换到对应渲染器后，这些设置才会生效。</div><div id="otherRendererGroups"></div></details>
+          </section>
+          <section class="settings-section" data-pet-section="behavior" hidden>
+            <div class="set-grid" id="behaviorSettingsGroups"></div>
+            <h3>触发场景</h3><p class="hint">给摸头、提醒等场景搭配专属外观。</p><div id="settingsScenes"></div>
+            <h3>自定义动作</h3><p class="hint">为动作命名、选择外观，并关联触发方式。</p><div id="settingsActions"></div>
+          </section>
+          <section class="settings-section" data-pet-section="growth" hidden><h3>状态与成长</h3><p class="hint">查看体力、饱食、饮水、心情、健康与好感，以及等级解锁进度。</p><button type="button" class="btn" data-go="state">查看完整状态</button></section>
         </div>
-        <div id="settingsGroups" class="set-grid"></div>
-        <div class="sub-head">Live2D 模型</div>
-        <div id="settingsModels"></div>
-        <div class="sub-head">Live2D 外观</div>
-        <div id="settingsAppearance"></div>
-      </div>
-      <div class="vm-pane" data-pane="behavior">
-        <div class="sub-head" style="margin-top:0;">触发场景配置</div>
-        <div class="hint">给某个场景配一套外观 —— 触发时自动换上（如「摸头」时脸红 + 比心）。每个模型各配各的。</div>
-        <div id="settingsScenes"></div>
-        <div class="sub-head">自定义动作</div>
-        <div class="hint">自己命名一个动作、配上外观，可以绑到钩子（工具动作或模型自带动作），也会出现在右键「玩一下」里。</div>
-        <div id="settingsActions"></div>
-        <div class="sub-head">桌宠头像</div>
-        <div id="settingsAvatars"></div>
       </div>
     </div>
   </div>
@@ -1003,8 +1020,8 @@
             <div id="configKey"></div>
           </div>
         </div>
-        <div class="sub-head">工具解锁表</div>
-        <div id="configUnlock"></div>
+        <div class="sub-head">聊天模型</div><div id="modelSettingsErr"></div><div class="set-grid" id="modelSettingsGroups"></div><button type="button" class="btn" id="modelSettingsSave">保存模型连接</button><p class="hint">连接设置保存后应用到当前桌宠；以下应用配置按提示重启生效。</p><details class="muted-details"><summary>工具解锁表</summary>
+        <div id="configUnlock"></div></details>
         <div class="sub-head">配置编辑（写回 config.yaml，重启桌宠主程序后生效）</div>
         <div id="configEdit"></div>
       </div>
@@ -1015,6 +1032,7 @@
           <button type="button" class="theme-btn" data-theme="dark">🌙 深色</button>
           <button type="button" class="theme-btn" data-theme="system">💻 跟随系统</button>
         </div>
+        <h3>通知偏好</h3><p class="hint">普通消息免打扰会收起成长提示与朗读，消息仍保存在收件箱。到点提醒使用独立的声音开关。</p><div id="uiSettingsErr"></div><div class="set-grid" id="uiSettingsGroups"></div><button type="button" class="btn" id="uiSettingsSave">保存通知偏好</button>
       </div>
     </div>
   </div>
@@ -1041,6 +1059,11 @@
 
   <!-- ============ Tab 健康与维护 ============ -->
   <div class="view" id="view-health">
+    <section class="panel" aria-label="服务诊断" style="padding:20px;margin-bottom:20px">
+      <div class="today-heading"><h2>服务诊断</h2><button type="button" class="btn" id="diagnosticsRetry" onclick="loadDiagnostics()">重新检查</button></div>
+      <div id="startupDiagnostics" role="status">正在检查本地服务…</div>
+    </section>
+
     <div class="panel" style="padding:18px;">
       <div class="view-mode">
         <span class="vm-indicator"></span>
@@ -1085,6 +1108,8 @@
   </div>
   </main>
 </div>
+<div class="toast" id="actionToast" role="status" hidden></div>
+<script src="/static/companion.js"></script>
 <script>
 "use strict";
 const $ = (s, el=document) => el.querySelector(s);
@@ -1214,7 +1239,7 @@ function emptyBox(text, ico){
 
 const state = {
   stats:null, runs:[], selectedId:null, filter:"all", kw:"",
-  detail:null, auto:true, companion:null, tab:"runs",
+  detail:null, auto:true, companion:null, tab:"today",
   maintOn:false, memory:null, health:null, voice:null,
 };
 
@@ -1226,15 +1251,19 @@ function applyTheme(){
   document.documentElement.setAttribute("data-theme",dark?"dark":"light");
   $$("#appearanceRow .theme-btn").forEach(function(b){b.classList.toggle("active",b.dataset.theme===themeMode);});
 }
-function setThemeMode(mode){
+async function setThemeMode(mode){
   themeMode=mode;
   try{localStorage.setItem("dash-theme",mode);}catch(_){}
   applyTheme();
+  try{
+    const result=await apiRaw("/api/settings",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({changes:{ui_theme:mode}})});
+    if(!result.ok)companionToast("控制台主题已切换；桌面主题未同步："+(result.error||"桌宠未连接"));
+  }catch(e){companionToast("控制台主题已切换；桌面主题未同步："+e.message);}
 }
 $$("#appearanceRow .theme-btn").forEach(function(b){b.onclick=function(){setThemeMode(b.dataset.theme);};});
 if(themeMedia&&themeMedia.addEventListener)themeMedia.addEventListener("change",function(){if(themeMode==="system")applyTheme();});
 applyTheme();
-let memMode="net"; // 记忆视图：net 神经网络 / list 列表
+let memMode="net";
 
 /* ============ 通用分页（零依赖，只切显示不改数据） ============ */
 const PG_DEFAULT_SIZE=15;
@@ -1846,7 +1875,10 @@ function renderMemPartitions(data){
 }
 
 function renderMemory(data){
-  const items=(data&&data.items)||[];
+  const allItems=(data&&data.items)||[];
+  const kw=(document.getElementById("memorySearch").value||"").toLowerCase();
+  const category=document.getElementById("memoryCategory").value;
+  const items=allItems.filter(m=>(!kw||String(m.content||"").toLowerCase().includes(kw))&&(!category||(m.category||m.kind||"未分类")===category));
   const sc=(data&&data.sidecar)||{};
   const ok=!!(data&&data.ok);
   $("#memCount").textContent=(data&&data.count!=null?data.count:items.length)+" 条";
@@ -1856,7 +1888,7 @@ function renderMemory(data){
     + '<div class="hint" style="margin-top:8px;">'+icon("info")+' '+esc((data&&data.note)||"")+'</div>';
 
   $("#memKpis").innerHTML=[
-    kpi("活跃卡片", fmtNum(items.length), "JSON 卡片（唯一真值）", ok?"green":"warn"),
+    kpi("活跃卡片", fmtNum(allItems.length), "JSON 卡片（唯一真值）", ok?"green":"warn"),
     kpi("被召回过的卡片", fmtNum((data&&data.access_hits)||0), "hitCount > 0", "green"),
     kpi("向量索引", fmtNum(((data&&data.stats||{}).vector||{}).count||0), "Chroma 行数（派生）"),
     kpi("BM25 文档", fmtNum(((data&&data.stats||{}).bm25||{}).docs||0), "关键词腿（派生）"),
@@ -1879,20 +1911,20 @@ function renderMemory(data){
 
   const memGridPager=$("#memGridPager");
   if(!items.length){
-    $("#memGrid").innerHTML=emptyBox(ok?"还没有记住任何事":"记忆 sidecar 没在跑","brain");
+    $("#memGrid").innerHTML=emptyBox(allItems.length?"没有符合条件的记忆":ok?"还没有记住任何事":"记忆 sidecar 没在跑","brain");
     if(memGridPager)memGridPager.innerHTML="";
     return;
   }
   const MEM_SIZE=12;
   $("#memGrid").innerHTML=paged(items,"memGrid",MEM_SIZE).map(function(m){
-    return '<div class="mem">'
+    return '<details class="mem"><summary>'
       + '<div class="content">'+esc(m.content)+'</div>'
       + '<div class="foot">'
       + '<span class="cat-tag">'+esc(m.category||m.kind||"未分类")+'</span>'
       + '<span>重要性 '+Number(m.importance||0).toFixed(2)+'</span>'
       + '<span>'+fmtTime(m.created_at)+'</span>'
       + '<span class="mini-tag '+(Number(m.hit_count||0)>0?"ok":"")+'">命中 '+(m.hit_count||0)+'</span>'
-      + '</div></div>';
+      + '</div></summary><pre>'+esc(JSON.stringify(m,null,2))+'</pre></details>';
   }).join("");
   if(memGridPager)memGridPager.innerHTML=pagerBar(items.length,"memGrid",MEM_SIZE,true);
 }
@@ -1945,6 +1977,7 @@ async function loadSleep(note){
  * 每条记忆 = 一个发光神经元；连线 = 余弦近邻；点节点看它和谁挨着
  * ------------------------------------------------------------------ */
 const MemNet = (function(){
+  const reducedMotion=window.matchMedia("(prefers-reduced-motion: reduce)");
   const KIND_ORDER=["identity","value","fact","procedural","topic","event","impression"];
   const KIND={
     identity:   {c:[0.42,0.72,1.00],t:"身份"},
@@ -2309,7 +2342,8 @@ const MemNet = (function(){
     gl.bindBuffer(gl.ARRAY_BUFFER,b);gl.enableVertexAttribArray(loc);
     gl.vertexAttribPointer(loc,sz,gl.FLOAT,false,0,0);}
   function frame(){
-    rotYv+=0.0016;resize();
+    if(!reducedMotion.matches&&!dragging)rotYv+=0.0016;
+    resize();
     gl.clearColor(0,0,0,0);gl.clear(gl.COLOR_BUFFER_BIT);
     gl.enable(gl.BLEND);gl.disable(gl.DEPTH_TEST);
     let m=ident();m=rotY(m,rotYv);m=rotX(m,rotXv);
@@ -2537,7 +2571,13 @@ const MemNet = (function(){
     canvas=document.getElementById("memCanvas");
     try{gl=canvas.getContext("webgl",{alpha:true,antialias:true,premultipliedAlpha:false});}
     catch(e){gl=null;}
-    if(!gl)return false;
+    if(!gl){
+      const empty=document.getElementById("memNetEmpty");
+      empty.style.display="flex";
+      empty.innerHTML='<div>当前环境无法显示网络图，仍可查看全部记忆。</div><button type="button" class="btn">查看全部记忆</button>';
+      empty.querySelector("button").onclick=()=>document.querySelector('#memMode [data-mode="list"]').click();
+      return false;
+    }
     prog=program(VS,FS);lprog=program(LVS,LFS);
     uploadNodes();uploadEdges();
     legend();bind();ready=true;return true;
@@ -2741,49 +2781,68 @@ function renderTools(inv, recon){
 /* ------------------------------------------------------------------
  * Tab 设置：/api/settings（走桌宠进程的控制端口，改完立刻生效）
  * ------------------------------------------------------------------ */
-const SETTINGS = {schema:[], values:{}, appearance:{}, avatars:[], editing:""};
+const SETTINGS = {schema:[], values:{}, appearance:{}, avatars:[], editing:"", draft:{}};
 
-function _setRowControl(item, value){
+function _rowGateReason(item){
+  /* 门控：值存了但对当前渲染器/引擎不生效的项，界面上要置灰并说明，
+     不能让人以为拖了滑块就改了画面。 */
+  const renderer=String(SETTINGS.values["renderer"]||"sprite");
+  if(item.applies_to&&item.applies_to!==renderer){
+    return "当前是 "+renderer+" 渲染器，此项只对帧动画（sprite）生效，改了不影响画面";
+  }
+  const engine=String(SETTINGS.draft.tts_engine??SETTINGS.values["tts_engine"]??"");
+  if(item.only_engine&&engine!==item.only_engine){
+    return "当前 TTS 引擎是 "+engine+"，此项只在 "+item.only_engine+" 引擎下有效";
+  }
+  if(item.locked) return item.lock_reason||"此项只读，需改配置文件";
+  return "";
+}
+
+function _setRowControl(item, value, gate){
   const id="set_"+item.key;
+  const dis=gate?' disabled':'';
   if(item.type==="bool"){
-    return '<label class="switch"><input type="checkbox" id="'+id+'" data-set="'+esc(item.key)+'"'+(value?" checked":"")+'></label>';
+    return '<label class="switch"><input type="checkbox" id="'+id+'" data-set="'+esc(item.key)+'"'+(value?" checked":"")+dis+'></label>';
   }
   if(item.type==="int"||item.type==="float"){
     const step=item.step||1;
     return '<input type="range" id="'+id+'" data-set="'+esc(item.key)+'"'+
       ' min="'+(item.min!=null?item.min:0)+'" max="'+(item.max!=null?item.max:100)+'"'+
-      ' step="'+step+'" value="'+esc(value)+'">'+
+      ' step="'+step+'" value="'+esc(value)+'"'+dis+'>'+
       '<span class="num" id="'+id+'_n">'+esc(value)+'</span>';
   }
   if(item.type==="secret"){
     return '<input type="password" id="'+id+'" data-set="'+esc(item.key)+'"'+
-      ' placeholder="留空 = 不改" value="">';
+      ' placeholder="留空 = 不改" value=""'+dis+'>';
   }
   if(item.options&&item.options.length){
-    return '<select id="'+id+'" data-set="'+esc(item.key)+'">'+
+    return '<select id="'+id+'" data-set="'+esc(item.key)+'"'+dis+'>'+
       item.options.map(function(o){
         return '<option value="'+esc(o)+'"'+(String(value)===String(o)?" selected":"")+'>'+esc(o)+'</option>';
       }).join("")+'</select>';
   }
-  return '<input type="text" id="'+id+'" data-set="'+esc(item.key)+'" value="'+esc(value)+'">';
+  return '<input type="text" id="'+id+'" data-set="'+esc(item.key)+'" value="'+esc(value)+'"'+dis+'>';
 }
 
 function renderSettings(){
-  const groups={};
-  SETTINGS.schema.forEach(function(item){
-    (groups[item.group]=groups[item.group]||[]).push(item);
+  const groups={appearance:[],interaction:[],behavior:[],other:[],voice:[],model:[],interface:[]};
+  SETTINGS.schema.forEach(item=>{
+    if(item.key==="ui_theme")return;
+    let target=item.group==="界面"?"interface":item.group==="语音"?"voice":item.group==="模型"?"model":item.group==="行为"?"behavior":item.group==="Live2D"||item.group==="帧时长"?"interaction":"appearance";
+    const renderer=SETTINGS.values.renderer||"sprite";
+    if(item.applies_to&&item.applies_to!==renderer)target="other";
+    groups[target].push(item);
   });
-  const order=[];
-  SETTINGS.schema.forEach(function(item){ if(order.indexOf(item.group)<0)order.push(item.group); });
-  $("#settingsGroups").innerHTML=order.map(function(g){
-    const rows=(groups[g]||[]).map(function(item){
-      const v=SETTINGS.values[item.key];
-      return '<div class="set-row"><span class="lbl">'+esc(item.label)+
-        (item.restart?'<span class="restart">重启生效</span>':'')+'</span>'+
-        _setRowControl(item,v)+'</div>';
-    }).join("");
-    return '<div class="set-card"><h4>'+esc(g)+'</h4>'+rows+'</div>';
-  }).join("");
+  const containers={appearance:"appearanceSettingsGroups",interaction:"interactionSettingsGroups",behavior:"behaviorSettingsGroups",other:"otherRendererGroups",voice:"voiceSettingsGroups",model:"modelSettingsGroups",interface:"uiSettingsGroups"};
+  Object.keys(groups).forEach(group=>{
+    const items=groups[group];
+    document.getElementById(containers[group]).innerHTML=items.length?'<div class="set-card">'+items.map(item=>{
+      const v=Object.prototype.hasOwnProperty.call(SETTINGS.draft,item.key)?SETTINGS.draft[item.key]:SETTINGS.values[item.key];
+      const gate=_rowGateReason(item);
+      return '<div class="set-row"><span class="lbl">'+esc(item.label)+(item.restart&&!item.locked?'<span class="restart">重启生效</span>':'')+'</span>'+_setRowControl(item,v,!!gate)+'</div>'+(gate&&group!=="other"?'<div class="hint">'+esc(gate)+'</div>':'');
+    }).join("")+'</div>':'<div class="hint">当前没有可配置的项目。</div>';
+  });
+  updateSettingsDirtyCount();
 
   // 外观（Live2D 分类 chip）
   const ap=SETTINGS.appearance||{};
@@ -3018,17 +3077,26 @@ function _bundleOf(key){
   return out;
 }
 
-function _collectSettings(){
+function _collectSettings(scope="pet"){
   const out={};
-  $$("[data-set]").forEach(function(el){
-    const key=el.dataset.set;
-    // 开关要一直发（包括 false）—— 只发 true 的话，关掉的开关永远改不掉
-    if(el.type==="checkbox"){ out[key]=el.checked; return; }
-    if(el.type==="range"){ out[key]=Number(el.value); return; }
-    if(el.type==="password"){ if(el.value)out[key]=el.value; return; }
-    out[key]=el.value;
+  SETTINGS.schema.forEach(item=>{
+    const match=scope==="voice"?item.group==="语音":scope==="model"?item.group==="模型":scope==="interface"?item.group==="界面":!["语音","模型","界面"].includes(item.group);
+    if(match&&Object.prototype.hasOwnProperty.call(SETTINGS.draft,item.key)&&!_rowGateReason(item))out[item.key]=SETTINGS.draft[item.key];
   });
   return out;
+}
+function updateSettingsDirtyCount(){
+  const count=Object.keys(SETTINGS.draft).length;
+  document.getElementById("settingsDirtyCount").textContent=count?count+" 项修改未保存":"没有未保存的修改";
+}
+function captureSettingsDraft(el){
+  if(!el.dataset.set||el.disabled)return;
+  const key=el.dataset.set;
+  const value=el.type==="checkbox"?el.checked:el.type==="range"||el.type==="number"?Number(el.value):el.value;
+  const old=SETTINGS.values[key];
+  if(String(value)===String(old)||(el.type==="password"&&!value))delete SETTINGS.draft[key];
+  else SETTINGS.draft[key]=value;
+  updateSettingsDirtyCount();
 }
 
 async function loadSettings(note){
@@ -3037,6 +3105,7 @@ async function loadSettings(note){
     const data=await api("/api/settings");
     SETTINGS.schema=data.schema||[];
     SETTINGS.values=data.values||{};
+    if(data.connected&&["light","dark","system"].includes(SETTINGS.values.ui_theme)){themeMode=SETTINGS.values.ui_theme;applyTheme();}
     SETTINGS.appearance=data.appearance||{};
     SETTINGS.avatars=data.avatars||[];
     tag.textContent=data.connected?"桌宠已连上":"桌宠没连上";
@@ -3049,6 +3118,7 @@ async function loadSettings(note){
       $("#settingsErr").innerHTML=note?'<div class="hint ok" style="margin-bottom:10px;">'+icon("check")+' '+esc(note)+'</div>':"";
     }
     renderSettings();
+    document.getElementById("voicePreviewButton").disabled=!data.connected;
   }catch(e){
     tag.textContent="读取失败";
     tag.className="mini-tag warn";
@@ -3056,22 +3126,53 @@ async function loadSettings(note){
   }
 }
 
-async function saveSettings(){
-  const btn=$("#settingsSave");
+async function watchTtsRebuild(targetId="settingsErr"){
+  /* TTS 重建是桌宠后台线程做的：轮询几次状态，
+     失败时把原因显示出来，别只显示「已生效」。 */
+  for(let i=0;i<16;i++){
+    await new Promise(function(res){setTimeout(res,500);});
+    let data;
+    try{ data=await api("/api/settings"); }catch(e){ return; }
+    SETTINGS.values=data.values||{};
+    const rs=SETTINGS.values["_tts_rebuild"]||{};
+    if(rs.state==="rebuilding") continue;
+    if(rs.state==="failed"){
+      document.getElementById(targetId).innerHTML='<div class="hint warn">'+icon("alert")+
+        ' 设置已保存，但语音引擎重建失败：'+esc(rs.error||"未知原因")+
+        '（继续使用原引擎）</div>';
+    }else if(rs.state==="ok"){
+      document.getElementById(targetId).innerHTML='<div class="hint ok">'+icon("check")+
+        ' 设置已生效（语音引擎已切换）</div>';
+    }
+    return;
+  }
+}
+
+async function saveSettings(scope="pet"){
+  const btn=document.getElementById(scope==="voice"?"voiceSettingsSave":scope==="model"?"modelSettingsSave":scope==="interface"?"uiSettingsSave":"settingsSave");
+  const errorBox=document.getElementById(scope==="voice"?"voiceSettingsErr":scope==="model"?"modelSettingsErr":scope==="interface"?"uiSettingsErr":"settingsErr");
+  const submitted=_collectSettings(scope);
   btn.disabled=true;
   try{
     const r=await apiRaw("/api/settings",{method:"POST",
       headers:{"content-type":"application/json"},
-      body:JSON.stringify({changes:_collectSettings()})});
+      body:JSON.stringify({changes:submitted})});
     if(r&&r.ok){
+      (r.applied||[]).forEach(key=>{if(Object.is(SETTINGS.draft[key],submitted[key]))delete SETTINGS.draft[key];});
       const restart=(r.restart||[]).length;
       await loadSettings("已生效"+(restart?("（"+restart+" 项要重启桌宠才生效）"):""));
+      const applied=(r.applied||[]);
+      const ttsTouched=applied.some(function(k){
+        return k.indexOf("tts_")===0||k.indexOf("gptsovits_")===0||
+          k==="minimax_voice_id"||k==="current_voice";});
+      errorBox.textContent="设置已保存并应用"+(restart?"（部分项目需重启）":"");
+      if(ttsTouched) watchTtsRebuild(errorBox.id);
     }else{
-      $("#settingsErr").innerHTML='<div class="hint warn">'+icon("alert")+' '+
+      errorBox.innerHTML='<div class="hint warn">'+icon("alert")+' '+
         esc((r&&(r.error||"保存失败"))||"保存失败")+'</div>';
     }
   }catch(e){
-    $("#settingsErr").innerHTML='<div class="hint warn">'+icon("alert")+' '+esc(e.message)+'</div>';
+    errorBox.innerHTML='<div class="hint warn">'+icon("alert")+' '+esc(e.message)+'</div>';
   }finally{
     btn.disabled=false;
   }
@@ -3083,6 +3184,9 @@ async function settingsAction(action, params){
       headers:{"content-type":"application/json"},
       body:JSON.stringify({action:action,params:params||{}})});
     if(r&&r.ok){
+      if(action==="reset_defaults"){
+        SETTINGS.schema.filter(item=>item.group!=="模型").forEach(item=>delete SETTINGS.draft[item.key]);
+      }
       // 配置类动作做完就收起编辑器（场景/动作保存后不用再手动关）
       if(action.indexOf("live2d_scene_")===0||action.indexOf("live2d_action_")===0){
         SETTINGS.editing="";
@@ -3501,12 +3605,17 @@ const TAB_LOADERS = {
     state.cost=res;
     renderCost(res[0],res[1],res[2]);
   },
+  async today(){ await loadToday(); },
+  async inbox(){ await loadInbox(); },
   async memory(){
     const data=await api("/api/memory");
     state.memory=data;
+    const select=document.getElementById("memoryCategory"), selected=select.value;
+    select.innerHTML='<option value="">全部类别</option>'+Array.from(new Set((data.items||[]).map(m=>m.category||m.kind||"未分类"))).sort().map(c=>'<option>'+esc(c)+'</option>').join("");
+    select.value=selected;
     renderMemory(data);
     MemNet.setData(data);
-    if(memMode==="net")MemNet.start();
+    if(state.tab==="memory"&&memMode==="net"&&!document.hidden)MemNet.start();
     await loadSleep();
     /* 记忆分区单独取：它不在 sidecar 里，取不到也不能拖垮整个 Tab */
     try{ renderMemPartitions(await api("/api/memory/partitions")); }
@@ -3525,9 +3634,11 @@ const TAB_LOADERS = {
     const cfg=await api("/api/config");
     renderConfig(cfg);
     renderConfigEdit(cfg.edit);
+    await loadSettings();
   },
   async settings(){
     await loadSettings();
+    await loadToday();
   },
   async state(){
     renderState(await api("/api/state"));
@@ -3536,6 +3647,9 @@ const TAB_LOADERS = {
     const v=await api("/api/voice");
     state.voice=v;
     renderVoice(v);
+    await loadSettings();
+    await loadVoiceJobs();
+    await loadVoiceProfiles();
   },
   async health(){
     const h=await api("/api/health");
@@ -3559,6 +3673,13 @@ async function loadDiagnostics(){
   retry.disabled=true;
   try{
     const data=await api("/api/diagnostics");
+    const issues=(data.items||[]).filter(x=>["degraded","unavailable"].includes(x.state));
+    const summary=document.getElementById("diagnosticSummary");
+    summary.textContent=issues.length?issues.length+" 项服务需关注":"服务可用";
+    summary.dataset.warning=String(issues.length>0);
+    document.getElementById("serviceNoticeText").textContent=issues.map(x=>x.name+"："+x.reason).join("；");
+    document.getElementById("serviceNotice").hidden=!issues.length||sessionStorage.getItem("pet-dismissed-diagnostics")===JSON.stringify(issues);
+    document.getElementById("dismissServiceNotice").onclick=()=>{document.getElementById("serviceNotice").hidden=true;sessionStorage.setItem("pet-dismissed-diagnostics",JSON.stringify(issues));};
     const labels={ready:"可用",configured:"已配置",degraded:"降级",unavailable:"不可用",disabled:"已关闭"};
     box.innerHTML=(data.items||[]).map(x=>'<p><b>'+esc(x.name)+' · '+esc(labels[x.state]||x.state)
       +'</b> '+esc(x.reason)+' <button class="btn" data-diagnostic-tab="'+esc(x.tab)+'">查看设置</button></p>').join("");
@@ -3566,7 +3687,7 @@ async function loadDiagnostics(){
       const tab=document.querySelector('.tab[data-view="'+button.dataset.diagnosticTab+'"]');
       if(tab)tab.click();
     });
-  }catch(e){box.textContent="检查失败："+e.message;}
+  }catch(e){box.textContent="检查失败："+e.message;document.getElementById("diagnosticSummary").textContent="诊断不可用";}
   finally{retry.disabled=false;}
 }
 
@@ -3620,7 +3741,9 @@ async function refresh(){
     state.stats=res[1]; state.runs=res[2];
     renderCards(res[0]);
     renderRunList();
+    $("#liveBox").classList.remove("off");
     $("#liveText").textContent="更新于 "+new Date().toLocaleTimeString();
+    if(state.tab==="today")loadToday();else if(state.tab==="inbox")loadInbox();else{refreshUnread();if(state.tab==="voice")loadVoiceJobs().catch(()=>{});}
     const cur=state.runs.find(r=>r.id===state.selectedId);
     if(cur && runLive(cur)) selectRun(state.selectedId);
     if(state.detail) renderDetail(state.detail);
@@ -3635,43 +3758,36 @@ async function refreshCompanion(){
   if(state.detail) renderDetail(state.detail);
 }
 
-// 事件绑定
-$$(".tab").forEach(function(t){
-  t.onclick=function(){
-    $$(".tab").forEach(function(x){x.classList.remove("active");});
-    t.classList.add("active");
-    $$(".view").forEach(function(v){v.classList.remove("active");});
-    $("#view-"+t.dataset.view).classList.add("active");
-    vmSyncIndicator($("#view-"+t.dataset.view));
-    state.tab=t.dataset.view;
-    // 同步顶栏面包屑（分组 + 页面名）
-    var _groups = {runs:"数据总览",cost:"数据总览",memory:"数据总览",decision:"数据总览",
-                   tools:"系统",voice:"系统",config:"系统",state:"系统",health:"系统"};
-    var _names = {runs:"运行",cost:"成本",memory:"记忆",decision:"决策",
-                  tools:"工具",voice:"语音",config:"配置",state:"状态",health:"健康与维护"};
-    var _titles = {runs:"运行总览",cost:"成本分析",memory:"长期记忆",decision:"决策日志",
-                   tools:"工具清单",voice:"本机语音",config:"生效配置",state:"桌宠状态",health:"健康与维护"};
-    var _descs = {
-      runs:"会话记录、成功率与工具调用概览",
-      cost:"Token 用量、缓存命中与花费（人民币计价）",
-      memory:"记忆卡片、语义图与 sidecar 状态",
-      decision:"工具决策、风险拦截与养成结果",
-      tools:"内置与 MCP 工具、风险等级、解锁与执行期白名单",
-      voice:"本机音色权重、情绪参考库与 TTS / RVC 服务状态",
-      config:"模型、密钥与工具解锁配置",
-      state:"养成数值、等级与解锁进度",
-      health:"进程健康、文件体检与维护操作"};
-    $("#crumbGroup").textContent = _groups[t.dataset.view];
-    $("#crumbPage").textContent = _names[t.dataset.view];
-    $("#pageTitle").textContent = _titles[t.dataset.view];
-    $("#pageDesc").textContent = _descs[t.dataset.view];
-    document.body.setAttribute("data-view", t.dataset.view);
-    // 神经网络只在记忆视图 + net 模式时渲染，其余一律停止
-    if(t.dataset.view==="memory"){ if(memMode==="net")MemNet.start(); }
-    else MemNet.stop();
-    loadTab(state.tab);
-  };
-});
+const PAGES={
+ today:["日常","今日","看看桌宠的近况，继续你们的日常。"],
+ settings:["日常","桌宠","外观、互动和日常行为，按你的习惯来。"],
+ inbox:["日常","收件箱","错过的提醒、任务结果与系统消息，都在这里。"],
+ memory:["日常","记忆","在网络图中探索关联，或搜索你们记住的点滴。"],
+ voice:["日常","声音","选择声音，试听与管理朗读偏好。"],
+ cost:["日常","用量与花费","真实用量、缓存命中与花费，按实际币种统计。"],
+ runs:["高级","会话记录","查找对话，查看回复与执行详情。"],
+ tools:["高级","工具与权限","了解可用能力、解锁条件与权限边界。"],
+ decision:["高级","行为记录","看看发生了什么，以及行为带来的结果。"],
+ state:["高级","状态与成长","体力、心情、好感与成长进度。"],
+ config:["高级","连接与偏好","管理模型连接与界面外观。"],
+ health:["高级","诊断与维护","检查服务状态，处理异常与维护数据。"]
+};
+function navigatePage(name,updateHash=true){
+ if(!PAGES[name])name="today";
+ $$(".tab").forEach(t=>{const on=t.dataset.view===name;t.classList.toggle("active",on);if(on&&t.closest("details"))t.closest("details").open=true;});
+ $$(".view").forEach(v=>v.classList.toggle("active",v.id==="view-"+name));
+ state.tab=name; document.body.dataset.view=name;
+ const p=PAGES[name];$("#crumbGroup").textContent=p[0];$("#crumbPage").textContent=p[1];$("#pageTitle").textContent=p[1];$("#pageDesc").textContent=p[2];
+ if(name==="memory"&&memMode==="net"&&!document.hidden)MemNet.start();else MemNet.stop();
+ vmSyncIndicator($("#view-"+name));
+ if(updateHash&&location.hash!=="#"+name)history.replaceState(null,"","#"+name);
+ loadTab(name);
+}
+$$(".tab").forEach(t=>t.onclick=()=>navigatePage(t.dataset.view));
+document.addEventListener("click",e=>{const b=e.target.closest("[data-go]");if(b)navigatePage(b.dataset.go);});
+window.addEventListener("hashchange",()=>navigatePage(location.hash.slice(1),false));
+$("#memorySearch").oninput=()=>{delete pgState.memGrid;if(state.memory)renderMemory(state.memory);};
+$("#memoryCategory").onchange=()=>{delete pgState.memGrid;if(state.memory)renderMemory(state.memory);};
 $("#runList").addEventListener("click",function(e){
   const item=e.target.closest(".run-item");
   if(item) selectRun(item.dataset.id);
@@ -3729,8 +3845,8 @@ $("#maintSwitch").addEventListener("change",function(e){
 });
 
 /* 设置 Tab：保存 / 重读 / 恢复默认 / 滑块实时数值 */
-$("#settingsSave").addEventListener("click",saveSettings);
-$("#settingsReload").addEventListener("click",function(){loadSettings();});
+$("#settingsSave").addEventListener("click",()=>saveSettings("pet"));
+$("#settingsReload").addEventListener("click",function(){if(Object.keys(SETTINGS.draft).length&&!confirm("放弃尚未保存的修改并重新读取？"))return;SETTINGS.draft={};loadSettings();});
 $("#settingsReset").addEventListener("click",function(){
   if(!window.confirm("把所有设置恢复成默认？\n\n（模型配置不动 —— 那是特意填的）"))return;
   settingsAction("reset_defaults");
@@ -3823,7 +3939,8 @@ $$("#memMode .vm-btn").forEach(function(b){
     $$("#memMode .vm-btn").forEach(function(x){x.classList.remove("active");});
     b.classList.add("active");
     memMode=b.dataset.mode;
-    if(memMode==="net"){ MemNet.start(); }
+    $$("#memMode .vm-btn").forEach(x=>x.setAttribute("aria-selected",String(x===b)));
+    if(memMode==="net"&&state.tab==="memory"&&!document.hidden){ MemNet.start(); }
     else{ MemNet.stop(); $("#memNodeDetail").style.display="none"; }
   });
 });
@@ -3939,11 +4056,12 @@ $$("[data-icon]").forEach(function(el){
   el.insertAdjacentHTML("afterbegin", icon(el.dataset.icon, sz));
 });
 
+initCompanion();
 loadDiagnostics();
 refresh();
-loadTab("runs");
-setInterval(function(){ if(state.auto) refresh(); },5000);
-setInterval(function(){ if(state.auto) refreshCompanion(); },15000);
+navigatePage(location.hash.slice(1)||"today",false);
+setInterval(function(){ if(state.auto&&!document.hidden) refresh(); },5000);
+setInterval(function(){ if(state.auto&&!document.hidden) refreshCompanion(); },15000);
 
 // 初始化 3D 神经网络（WebGL 不可用则静默降级，不影响其它功能）
 MemNet.init();

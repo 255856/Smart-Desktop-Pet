@@ -5,10 +5,10 @@ import logging
 
 from app.core.qt_compat import (
     QFrame, QHBoxLayout, QLabel, QObject, QPushButton, QTimer, QVBoxLayout,
-    QWidget, Qt, Signal,
+    QScrollArea, QWidget, Qt, Signal,
 )
-from app.ui.ui_style import ACCENT, ACCENT_BG, BORDER, CARD, FONT, TEXT, TEXT_SUB
-from app.voice.alarm_sound import AlarmSound, available as sound_available
+from app.ui.ui_style import ACCENT, ACCENT_BG, ACCENT_DK, BORDER, CARD, FONT, TEXT, TEXT_SUB
+from app.voice.alarm_sound import AlarmSound
 
 log = logging.getLogger(__name__)
 
@@ -52,8 +52,8 @@ QPushButton#alarmPrimary {{
     border-radius: 9px;
     padding: 9px 22px;
 }}
-QPushButton#alarmPrimary:hover {{ background: #6a58e0; }}
-QPushButton#alarmPrimary:pressed {{ background: #5a49c8; }}
+QPushButton#alarmPrimary:hover {{ background: {ACCENT_DK}; }}
+QPushButton#alarmPrimary:pressed {{ background: {ACCENT_DK}; }}
 QPushButton#alarmGhost {{
     font-family: {FONT};
     font-size: 13px;
@@ -70,7 +70,7 @@ QPushButton#alarmGhost:hover {{ color: {TEXT}; }}
 class AlarmWindow(QWidget):
     """到点弹出的置顶提醒窗。"""
 
-    dismissed = Signal()          # 主人点了「知道了」/ 关掉
+    dismissed = Signal()          # 确认完成
     snoozed = Signal(int)         # 稍后提醒，参数是延后毫秒数
 
     def __init__(self, text: str = "", kind: str = "提醒", parent=None):
@@ -116,8 +116,15 @@ class AlarmWindow(QWidget):
 
         body = QLabel(text or "（没有内容）")
         body.setObjectName("alarmText")
+        body.setTextFormat(Qt.TextFormat.PlainText)
         body.setWordWrap(True)
-        col.addWidget(body)
+        body.setAlignment(Qt.AlignmentFlag.AlignTop)
+        message = QScrollArea()
+        message.setWidgetResizable(True)
+        message.setFrameShape(QFrame.Shape.NoFrame)
+        message.setStyleSheet("QScrollArea{background:transparent;}")
+        message.setWidget(body)
+        col.addWidget(message, 1)
         head.addLayout(col, 1)
         root.addLayout(head)
 
@@ -128,15 +135,12 @@ class AlarmWindow(QWidget):
 
         btns = QHBoxLayout()
         btns.setSpacing(10)
-        if sound_available():
-            self.snooze_btn = QPushButton("稍后提醒 5 分钟")
-            self.snooze_btn.setObjectName("alarmGhost")
-            self.snooze_btn.clicked.connect(self._on_snooze)
-            btns.addWidget(self.snooze_btn)
-        else:
-            self.snooze_btn = None
+        self.snooze_btn = QPushButton("5 分钟后")
+        self.snooze_btn.setObjectName("alarmGhost")
+        self.snooze_btn.clicked.connect(self._on_snooze)
+        btns.addWidget(self.snooze_btn)
         btns.addStretch(1)
-        ok = QPushButton("知道了")
+        ok = QPushButton("完成")
         ok.setObjectName("alarmPrimary")
         ok.setDefault(True)
         ok.clicked.connect(self._on_ok)
@@ -159,7 +163,6 @@ class AlarmWindow(QWidget):
 
         self.show()
         self.raise_()
-        self.activateWindow()
         if sound:
             self._sound.start()
             # 开着窗就周期性再响
@@ -198,6 +201,10 @@ class AlarmWindow(QWidget):
 class AlarmPresenter(QObject):
     """到点提醒的总入口：管窗口 + 提示音 + 语音播报。"""
 
+    fired = Signal(str, str)
+    confirmed = Signal()
+    deferred = Signal()
+
     def __init__(self, speak_fn=None, parent=None):
         super().__init__(parent)
         self._speak = speak_fn          # type: ignore[assignment]
@@ -230,6 +237,8 @@ class AlarmPresenter(QObject):
             self._win.snoozed.connect(self._on_snooze)
         # 记下本次内容
         self._pending = (0, text, kind)
+        self._sound_enabled, self._speech_enabled = sound, speak
+        self.fired.emit(text, kind)
         self._win.show_alarm(text, kind, sound=sound)
         if speak and callable(self._speak):
             try:
@@ -241,6 +250,7 @@ class AlarmPresenter(QObject):
         """稍后提醒：原样再响一次。"""
         if not self._pending:
             return
+        self.deferred.emit()
         self._schedule_snooze(ms, self._pending[1], self._pending[2])
 
     def _schedule_snooze(self, ms: int, text: str, kind: str) -> None:
@@ -259,7 +269,7 @@ class AlarmPresenter(QObject):
         log.info("稍后提醒到点：%s", text)
         self._snooze = None
         self._pending = None
-        self.fire(text, kind=kind, sound=True, speak=True)
+        self.fire(text, kind=kind, sound=self._sound_enabled, speak=self._speech_enabled)
 
     def _cancel_snooze(self) -> None:
         if self._snooze is not None:
@@ -273,6 +283,7 @@ class AlarmPresenter(QObject):
             self._win.close()
 
     def _on_dismissed(self) -> None:
+        self.confirmed.emit()
         log.info("报警窗已被主人确认")
 
     def shutdown(self) -> None:

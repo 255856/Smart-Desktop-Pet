@@ -28,7 +28,7 @@ def test_diagnostic_card_is_served_and_retry_reports_offline(tmp_path, monkeypat
     monkeypatch.setattr(dashboard, "_sidecar_status", lambda *_: {})
     with TestClient(dashboard.create_app(tmp_path / "traces.db")) as client:
         html = client.get("/").text
-        assert 'aria-label="启动诊断"' in html and 'id="diagnosticsRetry"' in html
+        assert 'aria-label="服务诊断"' in html and 'id="diagnosticsRetry"' in html
         first = client.get("/api/diagnostics").json()
         assert first["items"][0]["state"] == "unavailable"
         assert first["items"][3]["state"] == "unavailable"
