@@ -1,4 +1,4 @@
-"""v58: TTS 情绪 prosody (rate / pitch / volume)。
+"""TTS 情绪 prosody (rate / pitch / volume)。
 
 覆盖:
 - `emotion_to_prosody(None)` 返空 dict

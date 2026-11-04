@@ -3,12 +3,12 @@
 
 钉死三件事:
 
-1. **覆盖率**: live 注册表里的每个内置工具都在 TOOL_RISK_LEVEL 里有等级。
+**覆盖率**: live 注册表里的每个内置工具都在 TOOL_RISK_LEVEL 里有等级。
    漏一个 -> risk_for_tool 回落默认 MEDIUM (2) -> 风险表不再是单源真相,
    新工具会**悄悄**改变 confirm 行为 (要么多弹窗, 要么漏拦)。
-2. **危险工具不漏 / 不降级**: agent.py 的 DANGEROUS_TOOLS (ReAct 后端自己认的
+**危险工具不漏 / 不降级**: agent.py 的 DANGEROUS_TOOLS (ReAct 后端自己认的
    危险名单) 里的工具, 在风险表里必须 >= HIGH (3), 一个都不能低于 HIGH。
-3. **物理不可逆的两个名字**: shutdown_computer / delete_file 必须是
+**物理不可逆的两个名字**: shutdown_computer / delete_file 必须是
    IRREVERSIBLE (4), 并且必须出现在 hallucination_guard._RISKY_TOOLS 里
    (这两个是**预留名**, 工具函数还没实现, 但等级先定死, 模型真调这两个
    名字时一律走 confirm 流程)。

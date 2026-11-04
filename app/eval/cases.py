@@ -175,13 +175,13 @@ class Evaluator:
 
             notes: list[str] = []
             ok = True
-            # 1. 必调工具检查
+            # 必调工具检查
             called = {n for n, _ in tool_calls_seen}
             for must in case.expected_tools:
                 if must not in called:
                     ok = False
                     notes.append(f"未调用期望工具 {must}")
-            # 2. 工具参数检查
+            # 工具参数检查
             for tool_name, expected_args in case.expected_tool_args.items():
                 actual = next((a for n, a in tool_calls_seen if n == tool_name), None)
                 if actual is None:
@@ -195,12 +195,12 @@ class Evaluator:
                     elif str(actual[k]) != str(v):
                         notes.append(
                             f"工具 {tool_name} 参数 {k}={actual[k]}（期望 {v}）")
-            # 3. 工具调用次数上限
+            # 工具调用次数上限
             if len(tool_calls_seen) > case.max_tool_calls:
                 ok = False
                 notes.append(
                     f"工具调用 {len(tool_calls_seen)} 超过上限 {case.max_tool_calls}")
-            # 4. final 关键字
+            # final 关键字
             for kw in case.expected_final_keywords:
                 if kw not in result.final_text:
                     ok = False

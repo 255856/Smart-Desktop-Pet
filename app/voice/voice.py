@@ -63,7 +63,7 @@ def _cache_key(text: str, tag: str = "") -> str:
     return hashlib.md5((tag + "\x00" + text).encode("utf-8")).hexdigest()
 
 
-# v58: 情绪 → TTS prosody 映射 (edge-tts 用 rate/volume/pitch 字符串)
+# 情绪 → TTS prosody 映射 (edge-tts 用 rate/volume/pitch 字符串)
 # 仅给「听起来跟情绪搭」, 不抢戏 — 高兴轻快、悲伤放慢压低、生气更快响、惊讶更尖
 _EMOTION_PROSODY: dict[str, dict[str, str]] = {
     "happy":     {"rate": "+10%", "pitch": "+3Hz",  "volume": "+0%"},
@@ -224,8 +224,8 @@ class TTS:
     def _clean_expired_cache(self, max_age_days: int = 7,
                              max_total_mb: int = 80) -> None:
         """清理 TTS 缓存。两道闸：
-          1) 删 max_age_days 天前的缓存文件（旧的同一句话也基本不会被再用到）
-          2) 总大小超 max_total_mb 时按 mtime 删最老的一半，LRU 风格截断
+          删 max_age_days 天前的缓存文件（旧的同一句话也基本不会被再用到）
+          总大小超 max_total_mb 时按 mtime 删最老的一半，LRU 风格截断
 
         注意：必须按 **self.cache_ext** 匹配，不能写死 "*.mp3"。
         GPT-SoVITS 引擎的 cache_ext 是 ".wav"（见 gptsovits_tts.py），
@@ -284,7 +284,7 @@ class TTS:
         self._ensure_speak_worker()
 
     def speak_with_emotion(self, text: str, emotion, profile=None) -> None:
-        """v58: 朗读时按情绪调 prosody (rate / pitch / volume)。
+        """朗读时按情绪调 prosody (rate / pitch / volume)。
 
         跟 speak / speak_as 区别:
           - 不入 _speak_queue 复用路径, 走单独队列项 (text, profile, prosody)
@@ -409,7 +409,7 @@ class TTS:
 
     def _speak_blocking(self, text: str, profile=None, prosody: dict | None = None) -> None:
         tag = self._profile_tag(profile)
-        # v58: 不同情绪用不同 cache key, 同一句话高兴/悲伤各存一份
+        # 不同情绪用不同 cache key, 同一句话高兴/悲伤各存一份
         if prosody:
             prosody_tag = "|".join(f"{k}={v}" for k, v in sorted(prosody.items()))
             tag = f"{tag}|{prosody_tag}" if tag else prosody_tag
@@ -468,7 +468,7 @@ class TTS:
             voice = profile.edge_voice
         kwargs = {"voice": voice}
         if prosody:
-            # v58: 情绪 prosody — 只 merge 已识别的字段, 不让调用方乱传
+            # 情绪 prosody — 只 merge 已识别的字段, 不让调用方乱传
             for k in ("rate", "pitch", "volume"):
                 v = prosody.get(k)
                 if v:
@@ -488,11 +488,11 @@ class TTS:
         #  - 异步 Play()，powershell 进程随音频播完退出
         if os.name == "nt":
             # 播放路径优先级（每个 path 都接受 32kHz mono wav）：
-            #  1. ffplay (ffmpeg)              → 走 DirectSound/WASAPI 任意 backend，**不
+            # ffplay (ffmpeg)              → 走 DirectSound/WASAPI 任意 backend，**不
             #                                   依赖桌宠进程的音频设备继承**，所以最稳
-            #  2. PowerShell .NET SoundPlayer  → 走 winmm/MCI，会继承桌宠进程
+            # PowerShell .NET SoundPlayer  → 走 winmm/MCI，会继承桌宠进程
             #                                   的默认音频设备（可能错/静音）
-            #  3. winsound                      → 走 winmm（不支持 32kHz 多数时候无声）
+            # winsound                      → 走 winmm（不支持 32kHz 多数时候无声）
             # 全部 fire-and-forget，不阻塞 worker 线程
             sdl_driver = os.environ.get("SDL_AUDIODRIVER", "(unset)")
             log.info("TTS: 准备播放 %s (%d 字节)  SDL_AUDIODRIVER=%s",
@@ -596,8 +596,8 @@ class TTS:
 # ---------------------------------------------------------------------------
 #
 # 语音这块现在有两拨消费者：
-#   1. 桌宠本体（app/ui/chat_window）——「要不要自动朗读每条回复」的开关；
-#   2. 语音 MCP server（app/mcp/voice_server.py）——桌宠**自己决定**发语音 /
+# 桌宠本体（app/ui/chat_window）——「要不要自动朗读每条回复」的开关；
+# 语音 MCP server（app/mcp/voice_server.py）——桌宠**自己决定**发语音 /
 #      唱歌时用的那套本机模型配置。
 # 两边读同一个 yaml 段，免得配置散在两处。
 
@@ -662,7 +662,7 @@ def play_audio_file(path, *, wait: bool = False) -> bool:
         log.warning("play_audio_file: 文件不存在 %s", p)
         return False
 
-    # ① ffplay（ffmpeg）—— 最稳：不依赖本进程继承的音频设备
+    # ffplay（ffmpeg）—— 最稳：不依赖本进程继承的音频设备
     ffplay = shutil.which("ffplay")
     if ffplay:
         try:
@@ -684,7 +684,7 @@ def play_audio_file(path, *, wait: bool = False) -> bool:
         except Exception as e:  # noqa: BLE001
             log.warning("play_audio_file: ffplay 失败 %s：%s", p.name, e)
 
-    # ② winsound（Windows 内置，异步播放）
+    # winsound（Windows 内置，异步播放）
     if os.name == "nt":
         try:
             import winsound
@@ -696,7 +696,7 @@ def play_audio_file(path, *, wait: bool = False) -> bool:
         except Exception as e:  # noqa: BLE001
             log.warning("play_audio_file: winsound 失败 %s：%s", p.name, e)
 
-    # ③ pygame（跨平台兜底）
+    # pygame（跨平台兜底）
     try:
         import pygame
         if not _ensure_mixer():

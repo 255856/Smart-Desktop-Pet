@@ -71,7 +71,7 @@ def test_tts_speak_queue_serialization():
             self._lock = threading.Lock()
 
         def _speak_blocking(self, text, profile=None, prosody=None):  # type: ignore[override]
-            # v58: prosody 是情绪 prosody 参数, 这里只测入队顺序不关心
+            # prosody 是情绪 prosody 参数, 这里只测入队顺序不关心
             with self._lock:
                 self.played.append(text)
 
@@ -105,7 +105,7 @@ def test_chat_window_tts_drain_no_duplicate_queue(monkeypatch):
     from app.engine.tools._search import _format_results_md
     # 直接用 ChatWindow 类但只测它的 _tts_drain_sentences 方法（mock char_cfg + tts）
     import sys
-    sys.path.insert(0, '.local-packages')
+    pass
     from PyQt5.QtWidgets import QApplication
     app = QApplication.instance() or QApplication(sys.argv)
 
@@ -243,7 +243,7 @@ def test_prepare_worker_signal_signature_matches_slot():
 def test_chat_window_drain_speak_queue_preserves_order():
     """并发 prepare 完成时, _drain_speak_queue 必须按 seq 升序 speak, 不能颠倒。"""
     import sys, threading
-    sys.path.insert(0, '.local-packages')
+    pass
     from PyQt5.QtWidgets import QApplication
     app = QApplication.instance() or QApplication(sys.argv)
 

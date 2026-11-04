@@ -123,6 +123,7 @@ class TestFilesystemServerSandbox:
                              {"path": str(Path(self.tmpdir, "outside.txt"))},
                              roots)
         assert "不在沙箱" in result["content"][0]["text"]
+        assert result["isError"] is True
 
     def test_handle_fs_list_dir(self):
         from app.mcp.filesystem_server import handle_call

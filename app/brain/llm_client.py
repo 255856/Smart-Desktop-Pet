@@ -214,8 +214,8 @@ COT_ONLY_RETRY_MAX_TOKENS = 4096
 # **思维链把预算吃光、正文一个字没出** —— 那时候整条回复被丢掉重问一遍。
 #
 # 这里做两件事：
-#   1) 分档：按场景选一份输出预算（短闲聊用小档，长回答/工具密集用满档）；
-#   2) 早期止损：思维链用掉预算的一大半、还没吐出任何可见正文 →
+# 分档：按场景选一份输出预算（短闲聊用小档，长回答/工具密集用满档）；
+# 早期止损：思维链用掉预算的一大半、还没吐出任何可见正文 →
 #      **停掉这次请求**（剩下的预算不再烧），交给上层用满档重问一次。
 #
 # 配置在 app/core/companion_config.yaml 的 output_budget 段
@@ -461,11 +461,11 @@ def sanitize_text(text: str, *, is_final: bool = True,
     """
     if not text:
         return text
-    # 1) 推理段 <think>...</think>（含未闭合 / 孤立结束标签）
+    # 推理段 <think>...</think>（含未闭合 / 孤立结束标签）
     text = re.sub(r"<think>.*?</think>", "", text, flags=re.DOTALL)
     text = re.sub(r"<think>.*$", "", text, flags=re.DOTALL)
     text = _THINK_CLOSE_TAG_RE.sub("", text)
-    # 2) 情绪标签（仅最终阶段；流式 chunk 不剥，单 chunk 可能是被拆开的）
+    # 情绪标签（仅最终阶段；流式 chunk 不剥，单 chunk 可能是被拆开的）
     if is_final:
         text = _EMOTION_TAG_ANY_RE.sub(" ", text)
         text = _EMOTION_TAG_OPEN_RE.sub("", text)
@@ -485,26 +485,26 @@ def sanitize_text(text: str, *, is_final: bool = True,
                 protected[token] = candidate if is_final else paragraph
                 paragraphs[index] = token
         text = "\n\n".join(paragraphs)
-    # 3) emoji 与装饰符号：**不再剥离**
+    # emoji 与装饰符号：**不再剥离**
     #    旧行为全局删 emoji，回复因此「不像人发的」。
     #    ⚠️ TTS 是独立管线（app/voice/voice.py），这里不碰音色 / 韵律。
-    # 4) 括号 / 规划 / 元描述：**不再改写模型散文**（删掉整族正则）
-    # 5) 收紧空白
+    # 括号 / 规划 / 元描述：**不再改写模型散文**（删掉整族正则）
+    # 收紧空白
     text = re.sub(r"[ \t]+", " ", text)
     text = re.sub(r"\n[ \t]+", "\n", text)
-    # 6) 最终阶段：只删模型工件（schema 回显行 + 英文 CoT 句），不改人话
+    # 最终阶段：只删模型工件（schema 回显行 + 英文 CoT 句），不改人话
     if is_final:
         text = _strip_internal_checklist(text)
         prev_text = None
         while prev_text != text:
             prev_text = text
             text = _strip_meta_by_sentence(text)
-    # 7) 多余空行收紧
+    # 多余空行收紧
     text = re.sub(r"\n{3,}", "\n\n", text)
-    # 8) 低中文占比段落剥离
+    # 低中文占比段落剥离
     text = _drop_leading_low_cjk_paragraphs(text)
     text = _drop_low_cjk_paragraphs(text)
-    # 9) 终极兜底：清洗后整段中文占比 < 15% → 整体丢弃
+    # 终极兜底：清洗后整段中文占比 < 15% → 整体丢弃
     #    ⚠️ 这里不再「静默丢掉」整条回复
     #    调用方（AgentLoop）用 is_low_cjk_reply() 判定后**重试一次**，仍失败才走兜底。
     cleaned = text.strip() if is_final else text
@@ -595,9 +595,9 @@ def is_cot_only_reply(text: str) -> bool:
     清洗管线把 CoT 剥光之后什么都不剩，主人只看到兜底话术。
 
     判据（跟 is_low_cjk_reply 同一层语义，只是判的是「有没有可见正文」）：
-      1. 原文非空 —— 模型确实吐了东西；
-      2. 原文里出现过 think 标签 —— 不是普通英文回复（那种走低中文占比重试）；
-      3. 剥掉 think 块之后**没有可见正文**。
+      原文非空 —— 模型确实吐了东西；
+      原文里出现过 think 标签 —— 不是普通英文回复（那种走低中文占比重试）；
+      剥掉 think 块之后**没有可见正文**。
 
     ⚠️ 必须传**原始**输出：清洗管线逐块剥 think 块，传清洗后的文本
     永远判不出来（这正是这个 bug 当初漏网的原因）。
@@ -917,18 +917,7 @@ def inject_dynamic_context(messages: list, context: str | None = None,
 # 认不出来的形状 -> 全 0 + got_real=False（上层回退到字符估算）。
 
 
-def _usage_int(value) -> int:
-    """usage 字段转 int（认不出来的当 0，绝不抛）。"""
-    try:
-        if isinstance(value, bool):
-            return int(value)
-        if isinstance(value, (int, float)):
-            return int(value)
-        if isinstance(value, str):
-            return int(float(value.strip()))
-        return 0
-    except Exception:  # noqa: BLE001
-        return 0
+from app.brain.value_normalization import usage_int as _usage_int
 
 
 def _usage_first(raw: dict, keys: tuple[str, ...]) -> int:
@@ -1190,7 +1179,7 @@ class LLMClient:
         effort = getattr(self.cfg, "reasoning_effort", None)
         if effort:
             payload["reasoning_effort"] = effort
-        # v31: 让 API 在最后 chunk 返回真实 token usage (miniMax 标准协议
+        # 让 API 在最后 chunk 返回真实 token usage (miniMax 标准协议
         # 支持, OpenAI 兼容). stream=True 时默认不返, 加这个选项 server 才发。
         # 状态栏精确显示 token 数, 不再走 "字符数/4" 粗估。
         payload["stream_options"] = {"include_usage": True}
@@ -1290,7 +1279,7 @@ class LLMClient:
 
         saw_content = False
         reasoning_parts: list[str] = []   # 推理模型的思考痕迹（不 yield 给 UI）
-        # v31: 攒 LLM API 返回的 usage 字段 (prompt/completion/total + 缓存三桶)。
+        # 攒 LLM API 返回的 usage 字段 (prompt/completion/total + 缓存三桶)。
         # 多个 chunk 里同一字段会重复, 后到的覆盖先到的 (流式协议最后一条 SSE
         # 通常带累计总量, 前面的可能只有部分增量)。
         # 这里存**原始载荷**, 收完统一交给 normalize_usage() 归一化 ——
@@ -1319,7 +1308,7 @@ class LLMClient:
                         obj = json.loads(data)
                     except json.JSONDecodeError:
                         continue
-                    # v31: 攒 usage 字段 — 必须在 choices 检查之前!
+                    # 攒 usage 字段 — 必须在 choices 检查之前!
                     # 流式协议最后一条 chunk (MiniMax / OpenAI) 通常是
                     # `{"choices":[], "usage":{...}}` —— 跳 choices 检查会吞掉 usage
                     # 捕获, got_real 永远 False, 状态栏 token 数一直 0。
@@ -1382,7 +1371,7 @@ class LLMClient:
                 except Exception:  # noqa: BLE001
                     pass
 
-        # v31: usage 归一化 + 落台账 + 抛 usage 事件。
+        # usage 归一化 + 落台账 + 抛 usage 事件。
         # 以前 usage_acc 只写不 yield —— 无工具的纯聊天路径
         # (chat_window/worker._StreamWorker 直接调 chat_stream) 收不到任何
         # usage 事件, 状态栏 token 数永远是 0。
@@ -1436,8 +1425,8 @@ class LLMClient:
                 【降级策略】
                 服务端不识别 tool_choice="required" 时会返回 4xx。
                 此时本方法自动 fallback：
-                    1) 用不带 tool_choice 的 payload 重试一次；
-                    2) 把"必须调工具"作为 user 提示注入到 messages 末尾
+                    用不带 tool_choice 的 payload 重试一次；
+                    把"必须调工具"作为 user 提示注入到 messages 末尾
                        （模型至少看到这条提示，命中率大幅提升）。
                 整个过程对外只产出一份事件流，调用方无感。
         """
@@ -1518,7 +1507,7 @@ class LLMClient:
         effort = getattr(self.cfg, "reasoning_effort", None)
         if effort:
             payload["reasoning_effort"] = effort
-        # v31: 让 API 在最后 chunk 返回真实 token usage (miniMax 标准协议
+        # 让 API 在最后 chunk 返回真实 token usage (miniMax 标准协议
         # 支持, OpenAI 兼容). _build_payload 也加了, 但本方法自己构造
         # payload 不走 _build_payload, 这里要再加一次。
         payload["stream_options"] = {"include_usage": True}
@@ -1611,7 +1600,7 @@ class LLMClient:
     async def _stream_once(self, url, payload, headers, cancel_check=None):
         """真正发一次流式请求（不含重试逻辑）。"""
         saw_content = False
-        # v31: usage 累加器 — 多个 chunk 里 usage 会重复, 后到的覆盖先到的。
+        # usage 累加器 — 多个 chunk 里 usage 会重复, 后到的覆盖先到的。
         # 存**原始载荷**, 收完统一 normalize_usage() —— 缓存桶的字段名各家
         # provider 不一样 (cached_tokens / prompt_cache_hit_tokens /
         # cache_read_input_tokens ...), 在这里硬读字段名必然漏。
@@ -1667,7 +1656,7 @@ class LLMClient:
                         obj = json.loads(data)
                     except json.JSONDecodeError:
                         continue
-                    # v31: 攒 usage 字段 — 必须在 choices 检查之前!
+                    # 攒 usage 字段 — 必须在 choices 检查之前!
                     # 流式协议最后一条 chunk (MiniMax / OpenAI) 通常是
                     # `{"choices":[], "usage":{...}}` —— 跳 choices 检查会吞掉 usage
                     # 捕获, got_real 永远 False, 状态栏 token 数一直 0。
@@ -1682,7 +1671,7 @@ class LLMClient:
                         continue
                     delta = choices[0].get("delta") or {}
 
-                    # 1) 思考内容（reasoning_content / reasoning）—— 不给 UI，给 Trace
+                    # 思考内容（reasoning_content / reasoning）—— 不给 UI，给 Trace
                     reasoning_chunk = (
                         delta.get("reasoning_content")
                         or delta.get("reasoning")
@@ -1694,7 +1683,7 @@ class LLMClient:
                         yield ("meta", {"event": "reasoning_delta",
                                         "content": reasoning_chunk})
 
-                    # 2) 最终回复（content）—— 给 UI
+                    # 最终回复（content）—— 给 UI
                     content_chunk = delta.get("content") or ""
                     if content_chunk:
                         saw_content = True
@@ -1710,7 +1699,7 @@ class LLMClient:
                         content_parts.append(clean)
                         yield ("text", clean)
 
-                    # 3) tool_calls 增量
+                    # tool_calls 增量
                     for tc in delta.get("tool_calls") or []:
                         idx = tc.get("index", 0)
                         acc = tc_acc.setdefault(
@@ -1765,7 +1754,7 @@ class LLMClient:
             # content 做一次最终规范（is_final=True）：保证任何不经过上层
             # _on_done 的消费方（子 agent / 路由之外的文本出口）拿到的也是干净文本。
             final_content = sanitize_text("".join(content_parts), is_final=True)
-            # v31: usage 归一化（多了缓存命中 / 未命中 / 写入三个桶）+ 落台账。
+            # usage 归一化（多了缓存命中 / 未命中 / 写入三个桶）+ 落台账。
             # 形状跟 chat_stream 和 LangChain 那条路径完全一致。
             usage = normalize_usage(usage_acc)
             if wasted and not usage.get("got_real"):
@@ -1792,7 +1781,7 @@ class LLMClient:
                 "tool_calls": tool_calls,
                 "content": final_content,
                 "reasoning": "".join(reasoning_parts),   # 给 Trace 用，不给 UI
-                # v31: API 返回的真实 token usage (got_real=True 时) — chat_window
+                # API 返回的真实 token usage (got_real=True 时) — chat_window
                 # 用这个在状态栏精确显示, 不再走 "字符数 / 4" 粗估。某些 API
                 # (老 ollama / 本地) 不返 usage, got_real=False, 上层 fallback
                 "usage": usage,

@@ -12,6 +12,9 @@
 
 安全边界（很重要）
 ------------------
+还须验证创建时写入的项目根目录、所属进程 PID 和启动时间。
+所属服务仍存活、归属不明或无标记的旧进程均保留。
+
 只杀**命令行匹配我们自己的 RVC/语音辅助脚本**的 python 进程：
 - §infer.cli§（RVC 音转音）
 - §rvc_sing.py§（按旋律唱）
@@ -24,10 +27,12 @@
 from __future__ import annotations
 
 import logging
+import json
 import os
 import subprocess
 import sys
 from typing import Iterable, List
+from pathlib import Path
 
 log = logging.getLogger(__name__)
 
@@ -36,6 +41,46 @@ _ORPHAN_PATTERNS = ("infer.cli", "rvc_sing.py", "rvc_fetch.py")
 
 #: 这些**不能**碰（常驻服务 / 基础设施）。
 _PROTECT_PATTERNS = ("api_v2.py", "memory_sidecar", "app.mcp.", "main.py", "pytest")
+
+_OWNER_ENV = "DESKTOP_PET_PROCESS_OWNER"
+_ROOT = Path(__file__).resolve().parents[2]
+
+
+def owned_process_env(env=None) -> dict:
+    """标记本轮创建的语音子进程，供下次启动确认归属。"""
+    result = dict(os.environ if env is None else env)
+    result.pop(_OWNER_ENV, None)
+    try:
+        import psutil
+        created = psutil.Process(os.getpid()).create_time()
+        result[_OWNER_ENV] = json.dumps({
+            "root": str(_ROOT), "pid": os.getpid(), "created": created,
+        })
+    except Exception:
+        pass
+    return result
+
+
+def _owned_orphan(pid: int):
+    try:
+        import psutil
+        process = psutil.Process(pid)
+        marker = json.loads(process.environ().get(_OWNER_ENV, "{}"))
+        if not isinstance(marker, dict) or Path(marker.get("root", "")).resolve() != _ROOT:
+            return None
+        owner_pid = int(marker.get("pid", 0))
+        owner_created = float(marker.get("created", 0))
+        if owner_pid <= 0 or owner_created <= 0 or not owner_created < process.create_time():
+            return None
+        try:
+            owner = psutil.Process(owner_pid)
+            if owner.is_running() and abs(owner.create_time() - owner_created) < 0.01:
+                return None
+        except psutil.NoSuchProcess:
+            pass
+        return process
+    except Exception:
+        return None
 
 
 def _iter_python_processes() -> Iterable[tuple[int, str]]:
@@ -89,7 +134,8 @@ def find_orphans() -> List[tuple[int, str]]:
         low = cmd.lower()
         if any(p in low for p in _PROTECT_PATTERNS):
             continue
-        if any(p.lower() in low for p in _ORPHAN_PATTERNS):
+        if (any(p.lower() in low for p in _ORPHAN_PATTERNS)
+                and _owned_orphan(pid) is not None):
             out.append((pid, cmd))
     return out
 
@@ -102,11 +148,14 @@ def sweep_orphan_processes() -> List[int]:
     killed: List[int] = []
     for pid, cmd in find_orphans():
         try:
-            if sys.platform == "win32":
-                subprocess.run(["taskkill", "/F", "/T", "/PID", str(pid)],
-                               capture_output=True, timeout=15)
-            else:
-                os.kill(pid, 9)
+            process = _owned_orphan(pid)
+            if process is None:
+                continue
+            for child in reversed(process.children(recursive=True)):
+                owned_child = _owned_orphan(child.pid)
+                if owned_child is not None:
+                    owned_child.kill()
+            process.kill()
             killed.append(pid)
             log.info("清理孤儿进程 %s: %s", pid, cmd[:90])
         except Exception as e:  # noqa: BLE001
@@ -116,4 +165,4 @@ def sweep_orphan_processes() -> List[int]:
     return killed
 
 
-__all__ = ["find_orphans", "sweep_orphan_processes"]
+__all__ = ["find_orphans", "sweep_orphan_processes", "owned_process_env"]

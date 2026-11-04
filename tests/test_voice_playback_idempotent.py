@@ -20,7 +20,6 @@ from pathlib import Path
 import pytest
 
 ROOT = Path(__file__).resolve().parent.parent
-sys.path.insert(0, str(ROOT / ".local-packages"))
 sys.path.insert(0, str(ROOT))
 
 from app.core.qt_compat import QApplication

@@ -34,11 +34,7 @@ jobs:
       - name: Install Python deps
         run: |
           python -m pip install --upgrade pip
-          # requirements.txt 已分四层（必需/建议/Windows/可选/开发）：
-          # PyQt5、pydantic-settings、numpy 等必需项都在里面
-          pip install -r requirements.txt
-          # 建议层：Live2D 渲染，不装会自动降级为 PNG 帧动画
-          pip install PyQtWebEngine
+          pip install -r requirements/dev.lock
 
       - name: Run tests (fast, default)
         env:
@@ -112,8 +108,7 @@ jobs:
       - name: Install Python deps
         run: |
           python -m pip install --upgrade pip
-          pip install -r requirements.txt
-          pip install PyQtWebEngine
+          pip install -r requirements/dev.lock
 
       - name: Run all tests including @pytest.mark.slow
         env:

@@ -23,6 +23,8 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from typing import Optional
 from urllib.parse import urlparse
 
+from app.core.local_http import local_request_error
+
 log = logging.getLogger(__name__)
 
 DEFAULT_HOST = "127.0.0.1"
@@ -149,6 +151,10 @@ class PetControlServer:
                 return data if isinstance(data, dict) else {}
 
             def do_GET(self):
+                error = local_request_error(self.headers)
+                if error:
+                    self._json({"ok": False, "error": error}, 403)
+                    return
                 path = urlparse(self.path).path.rstrip("/") or "/"
                 try:
                     if path in ("/health", "/healthz"):
@@ -171,6 +177,10 @@ class PetControlServer:
                     self._json({"ok": False, "error": "%s: %s" % (type(e).__name__, e)}, 500)
 
             def do_POST(self):
+                error = local_request_error(self.headers)
+                if error:
+                    self._json({"ok": False, "error": error}, 403)
+                    return
                 path = urlparse(self.path).path.rstrip("/") or "/"
                 try:
                     payload = self._read_json()

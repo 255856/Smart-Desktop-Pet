@@ -207,11 +207,6 @@ class PetRenderer(ABC):
         """Live2D 模型专用：直接切到 expression 文件。"""
         # 默认 no-op
 
-    def set_emotion_reaction(self, emotion: str) -> None:
-        """播放一次性情绪反应 + 回到 idle（默认实现 = set_emotion）。"""
-        # sprite 默认实现调 set_emotion；Live2D 可重写
-        self.set_emotion(emotion)
-
     @abstractmethod
     def get_widget(self) -> QWidget:
         """返回要嵌入到 PetWindow 的子 QWidget。"""

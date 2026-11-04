@@ -15,13 +15,13 @@ LangChainAgent（app/ui/chat_window/__init__.py:3300）、它跑工具、它写 
   全部照 ui_controller._show_chat_window 的实参传
 
 偏离点（报告里必须写明）：
-1. 不造 BrainController 本体 —— 它的 __init__ 会 win_alarm.cleanup_stale()
+不造 BrainController 本体 —— 它的 __init__ 会 win_alarm.cleanup_stale()
    （会把主人在用的系统闹钟任务 disarm 掉，绝对不能在自己的测试进程里跑）。
    所以那几行接线在这里逐行复刻，registry / MCP / 记忆 provider 走的仍是生产函数。
-2. tts=None：不真的往音箱放（主人正在用机器），语音能力用 mcp_voice_* 工具
+tts=None：不真的往音箱放（主人正在用机器），语音能力用 mcp_voice_* 工具
    直接验证（GPT-SoVITS :9880 是真服务）。
-3. asr_enabled=False：不加载 whisper（跟聊天链路无关）。
-4. trace / checkpoint / sessions / token 台账 / reminders 全部指到 tests/_artifacts/，
+asr_enabled=False：不加载 whisper（跟聊天链路无关）。
+trace / checkpoint / sessions / token 台账 / reminders 全部指到 tests/_artifacts/，
    不写主人的 data/（唯一例外：唱歌产物落在 data/voice_out，那里只增不删）。
 """
 from __future__ import annotations

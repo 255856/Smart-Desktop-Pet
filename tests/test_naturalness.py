@@ -690,12 +690,13 @@ def _has_real_key() -> bool:
 
 
 @pytest.mark.slow
+@pytest.mark.real_model
 @pytest.mark.skipif(not _has_real_key(),
                     reason="没有配置 API Key，跳过 live 自然度测试")
 def test_live_reply_is_natural():
     """真调一次模型，人工确认回复自然度（不进硬门禁）。
 
-    默认不跑：slow marker 由 tests/conftest.py 在没有 --run-slow 时跳过。
+    需同时指定 --run-slow 和 --run-real-models。
     """
     from app.brain.llm_client import ChatMessage, LLMClient
     from app.core.config import load_config

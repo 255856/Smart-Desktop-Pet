@@ -17,7 +17,6 @@ from pathlib import Path
 import httpx
 
 ROOT = Path(__file__).resolve().parent.parent
-sys.path.insert(0, str(ROOT / ".local-packages"))
 sys.path.insert(0, str(ROOT))
 
 from app.core.qt_compat import QApplication  # noqa: E402
@@ -164,7 +163,7 @@ def test_plain_chat_ledger_row_carries_window_session_id(tmp_path, monkeypatch):
     row = rows[-1]
     assert row["backend"] == "lightweight"
     assert row["session_id"] == win._session_id
-    # v58: 人设不再派生 session_id —— 三个人设共用一条（一个钱包），
+    # 人设不再派生 session_id —— 三个人设共用一条（一个钱包），
     # 所以台账行里不能带人设名。
     from app.ui.chat_window import SHARED_SESSION_ID
     assert row["session_id"] == SHARED_SESSION_ID == "char:pet:main"

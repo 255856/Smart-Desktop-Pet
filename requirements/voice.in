@@ -1,0 +1,3 @@
+-r runtime.in
+faster-whisper>=1,<2
+sounddevice>=0.4.6,<1

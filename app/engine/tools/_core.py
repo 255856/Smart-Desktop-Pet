@@ -8,7 +8,10 @@ import logging
 import threading
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any, Callable, Optional
+from typing import Any, Callable, Optional, TYPE_CHECKING, Union
+
+if TYPE_CHECKING:
+    from ._decorator import _DecoratedTool
 from urllib.parse import urlparse
 
 log = logging.getLogger(__name__)
@@ -416,11 +419,11 @@ def wrap_tool_fn(name: str, fn: Callable[..., Any],
     """把同步工具函数包成「带结果契约」的调用（标准后端交给 LangChain 用）。
 
     每次调用依次经过：
-      1. 单工具墙钟超时（TOOL_CALL_TIMEOUT_SECONDS）—— 超时按失败报，
+      单工具墙钟超时（TOOL_CALL_TIMEOUT_SECONDS）—— 超时按失败报，
          不再让一个卡死的工具把整轮对话拖住；
-      2. 异常 → 失败文案（带「失败：」前缀）；
-      3. 失败统一加「失败：」前缀（界面按前缀判失败 → 显示 ✕ 而不是 ✓）；
-      4. 统一裁剪 trim_tool_result（50000 / 45000 / 2000，与 ReAct 同款）。
+      异常 → 失败文案（带「失败：」前缀）；
+      失败统一加「失败：」前缀（界面按前缀判失败 → 显示 ✕ 而不是 ✓）；
+      统一裁剪 trim_tool_result（50000 / 45000 / 2000，与 ReAct 同款）。
 
     成功且不超预算时**原样返回工具的文本**（不改写、不加前缀）。
     """
@@ -671,11 +674,11 @@ class ToolRegistry:
         """白名单检查 → (是否放行, 拒绝时的 error_code)。
 
         三种情形：
-          1. 生产注册表（seal 过）+ yaml 有 tool_allowlist 段 → yaml 说了算
+          生产注册表（seal 过）+ yaml 有 tool_allowlist 段 → yaml 说了算
              （yaml 里没有的工具一律拒绝）；
-          2. 生产注册表 + yaml 没该段 → 基线快照说了算（= 当前注册表全量）
+          生产注册表 + yaml 没该段 → 基线快照说了算（= 当前注册表全量）
              —— 这就是「初始白名单 = 当前注册表快照」；
-          3. 未 seal 的注册表（单测 / 临时注册表）→ 基线快照兜底。
+          未 seal 的注册表（单测 / 临时注册表）→ 基线快照兜底。
 
         capture=False：只查不放行（列工具清单时用，不落盘快照）。
         """
@@ -809,9 +812,9 @@ class ToolRegistry:
                 "truncated": bool, "error_code": str}
 
         三道闸的顺序（任一不过都**不执行**工具）：
-          1. 白名单闸 —— 未登记的工具一律拒绝
-          2. 等级闸（tool_unlock）—— 等级不够就拒绝；
-          3. 危险工具人工确认在 agent 层（app/brain/agent.py）。
+          白名单闸 —— 未登记的工具一律拒绝
+          等级闸（tool_unlock）—— 等级不够就拒绝；
+          危险工具人工确认在 agent 层（app/brain/agent.py）。
         """
         tool = self._tools.get(name)
         if tool is None:

@@ -161,8 +161,8 @@ class ActivityWatchConfig(BaseModel):
     """ActivityWatch 集成。
 
     AW 是开源本地时间追踪工具。主人装 aw-server + aw-watcher-window 后桌宠可：
-      1) 通过 MCP 工具 (aw_get_*) 回答主人「我刚才在干嘛」类问题
-      2) 给 ProactiveBrain 注入最近活动 context → 主动搭话更贴切
+      通过 MCP 工具 (aw_get_*) 回答主人「我刚才在干嘛」类问题
+      给 ProactiveBrain 注入最近活动 context → 主动搭话更贴切
 
     enabled 默认 False — 主人先装 AW 再手动开。未启用时静默跳过，不影响 ProactiveBrain。
     """

@@ -44,7 +44,7 @@ class _FakeGraph:
 def main():
     print("=== Phase 2.2 Plan mode 手动验证 ===\n")
 
-    # 1) plan() 是 async generator
+    # plan() 是 async generator
     agent = LangChainAgent(
         llm_cfg=LLMConfig(), registry=ToolRegistry(),
         persona="p", thread_id="t",
@@ -55,7 +55,7 @@ def main():
     gen.aclose()
     print("[OK] plan() 是 async generator")
 
-    # 2) plan-mode 提示附加 + config metadata + multimodal 保留
+    # plan-mode 提示附加 + config metadata + multimodal 保留
     captured = {}
     agent._agent = _FakeGraph(captured)
 
@@ -84,7 +84,7 @@ def main():
     assert cfg["configurable"]["thread_id"] == "t"
     print("[OK] config metadata 标记 plan_mode='1'")
 
-    # 3) 空 messages 不崩
+    # 空 messages 不崩
     captured2 = {}
     agent._agent = _FakeGraph(captured2)
     async def go2():

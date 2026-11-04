@@ -4,7 +4,6 @@ from pathlib import Path
 import unittest.mock as mock
 
 ROOT = Path(__file__).resolve().parent.parent
-sys.path.insert(0, str(ROOT / ".local-packages"))
 sys.path.insert(0, str(ROOT))
 
 from app.engine.tools._system import register

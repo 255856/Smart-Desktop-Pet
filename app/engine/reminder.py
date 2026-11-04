@@ -189,7 +189,7 @@ class ReminderStore(QObject):
         return len(loaded)
 
     def _load(self) -> None:
-        # 0) JSON 迁 DB
+        # JSON 迁 DB
         if not self.data_file.is_file():
             self._migrate_from_json()
             if not self.data_file.is_file():

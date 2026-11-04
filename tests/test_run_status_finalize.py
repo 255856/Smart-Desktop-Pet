@@ -1,12 +1,12 @@
 """run 状态收尾：每条出口都必须留下终态，绝不许永远「进行中」。
 
 覆盖：
-  ① 正常回复            → success
-  ② 收尾过程抛异常      → failed
-  ③ 主人中断            → cancelled（不是 running）
-  ④ 整轮预算超时        → failed（失败收尾自己炸了也要 failed）
-  ⑤ 语音任务 done/failed → 对应状态，**且只收等它的那一轮**（不许收错下一轮）
-  ⑥ 上一个进程遗留的 running 行 → 启动回收变 failed，正在跑的那条不受影响
+  正常回复            → success
+  收尾过程抛异常      → failed
+  主人中断            → cancelled（不是 running）
+  整轮预算超时        → failed（失败收尾自己炸了也要 failed）
+  语音任务 done/failed → 对应状态，**且只收等它的那一轮**（不许收错下一轮）
+  上一个进程遗留的 running 行 → 启动回收变 failed，正在跑的那条不受影响
 
 这一组测试全部用 tmp 库（主人的 data/traces.db 是活的，绝不碰）。
 用到 ChatWindow 的地方一律「借方法不建窗口」：只把要测的那几个收尾函数
@@ -82,7 +82,7 @@ def _parsed(text="唱好啦", emotion=None):
 
 
 # ---------------------------------------------------------------------------
-# ① 正常回复 → success
+# 正常回复 → success
 # ---------------------------------------------------------------------------
 
 def test_normal_reply_finishes_run_as_success(tmp_path):
@@ -101,7 +101,7 @@ def test_normal_reply_finishes_run_as_success(tmp_path):
 
 
 # ---------------------------------------------------------------------------
-# ② 收尾过程抛异常 → failed
+# 收尾过程抛异常 → failed
 # ---------------------------------------------------------------------------
 
 def test_exception_while_finalizing_still_ends_run(tmp_path):
@@ -135,7 +135,7 @@ def test_exception_while_finalizing_still_ends_run(tmp_path):
 
 
 # ---------------------------------------------------------------------------
-# ③ 主人中断 → cancelled
+# 主人中断 → cancelled
 # ---------------------------------------------------------------------------
 
 def test_user_stop_finishes_run_as_cancelled(tmp_path):
@@ -154,7 +154,7 @@ def test_user_stop_finishes_run_as_cancelled(tmp_path):
 
 
 # ---------------------------------------------------------------------------
-# ④ 整轮预算超时 → failed（失败收尾自己再炸也照样 failed）
+# 整轮预算超时 → failed（失败收尾自己再炸也照样 failed）
 # ---------------------------------------------------------------------------
 
 def test_turn_budget_timeout_finishes_run_as_failed(tmp_path):
@@ -196,7 +196,7 @@ def test_turn_budget_timeout_finishes_run_as_failed(tmp_path):
 
 
 # ---------------------------------------------------------------------------
-# ⑤ 语音任务 done / failed → 对应状态；且只收「等它的那一轮」
+# 语音任务 done / failed → 对应状态；且只收「等它的那一轮」
 # ---------------------------------------------------------------------------
 
 def _voice_round(rec: TraceRecorder) -> (_RunHost, str):
@@ -272,7 +272,7 @@ def test_leftover_voice_run_is_not_left_running(tmp_path):
 
 
 # ---------------------------------------------------------------------------
-# ⑥ 孤儿回收：上一个进程留下的 running 行
+# 孤儿回收：上一个进程留下的 running 行
 # ---------------------------------------------------------------------------
 
 def test_orphan_run_from_dead_process_is_reclaimed(tmp_path):

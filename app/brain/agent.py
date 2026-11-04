@@ -860,8 +860,15 @@ class AgentLoop:
             #
             # ⚠️ 用 shield：超时时**不等**那个跑不动的线程（线程没法杀），
             # agent 立刻拿到「超时」的信封继续往下走；线程在后台跑完即弃。
-            task = asyncio.ensure_future(asyncio.to_thread(
-                self.registry.execute, name, args))
+            def execute_tool():
+                from app.core.file_scan import cancel_check as scan_cancel
+                token = scan_cancel.set(cancel_check)
+                try:
+                    return self.registry.execute(name, args)
+                finally:
+                    scan_cancel.reset(token)
+
+            task = asyncio.ensure_future(asyncio.to_thread(execute_tool))
             try:
                 raw = await asyncio.wait_for(
                     asyncio.shield(task), timeout=TOOL_CALL_TIMEOUT_SECONDS)
@@ -941,9 +948,9 @@ class AgentLoop:
         """ReAct 循环：意图识别 → force_tool_use → 工具执行 → 结果核实 → 最终答复。
 
         抗幻觉三层：
-          1) 第 1 轮 force_tool_use
-          2) 没调工具 + 有工具意图 → 重试
-          3) 连续多轮纯调工具无文字 → 强制 final
+          第 1 轮 force_tool_use
+          没调工具 + 有工具意图 → 重试
+          连续多轮纯调工具无文字 → 强制 final
         """
         if not self.registry.names():
             all_tools = None
@@ -1057,7 +1064,7 @@ class AgentLoop:
                     if data:
                         yield ("meta", {"kind": "thought", "text": str(data)})
                 elif ev == "finish":
-                    # v31: 抓 LLM API 真实 token usage (精确值, 替代 "字符数/4" 估算),
+                    # 抓 LLM API 真实 token usage (精确值, 替代 "字符数/4" 估算),
                     # meta 事件透传给 chat_window 状态栏显示。某些 API (老 ollama
                     # / 某些本地) 不返 usage → 上层 got_real=False 走 fallback。
                     if isinstance(data, dict) and data.get("usage"):

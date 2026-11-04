@@ -1,10 +1,10 @@
 """【抗推理污染】区分 reasoning_content 和 content，确保思考痕迹不污染 UI。
 
 测试场景：
-    1. 推理模型先输出 reasoning_content（思考痕迹），然后输出 content（最终回复）
-    2. UI 应只看到 content（最终回复），不应看到 reasoning_content（思考痕迹）
-    3. reasoning_content 应通过 meta 事件（reasoning_delta）转发给 Trace
-    4. `` 标签包裹的思考内容也应被剥离
+    推理模型先输出 reasoning_content（思考痕迹），然后输出 content（最终回复）
+    UI 应只看到 content（最终回复），不应看到 reasoning_content（思考痕迹）
+    reasoning_content 应通过 meta 事件（reasoning_delta）转发给 Trace
+    `` 标签包裹的思考内容也应被剥离
 """
 from __future__ import annotations
 
@@ -16,7 +16,6 @@ from pathlib import Path
 import pytest
 
 ROOT = Path(__file__).resolve().parent.parent
-sys.path.insert(0, str(ROOT / ".local-packages"))
 sys.path.insert(0, str(ROOT))
 
 

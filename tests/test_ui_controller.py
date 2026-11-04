@@ -126,16 +126,42 @@ def controller(qapp, tmp_path):
     yield ctrl
 
 
+def test_lightweight_chat_opens_without_langchain(controller, tmp_path, monkeypatch):
+    import builtins
+    from app.brain.langchain_config import LangChainAgentConfig
+    from app.ui import ui_controller
+
+    controller.root = tmp_path
+    controller._chat_window = None
+    controller.cfg.brain.backend = "lightweight"
+    controller.cfg.brain.langchain.checkpoint_db = "data/checkpoints.db"
+    chat = MagicMock()
+    monkeypatch.setattr(ui_controller, "ChatWindow", chat)
+    monkeypatch.setattr("app.brain.trace.TraceRecorder", MagicMock())
+    original_import = builtins.__import__
+
+    def import_without_langchain(name, *args, **kwargs):
+        if name == "app.brain.langchain_agent" or name.startswith(("langchain", "langgraph")):
+            raise ModuleNotFoundError(name)
+        return original_import(name, *args, **kwargs)
+
+    monkeypatch.setattr(builtins, "__import__", import_without_langchain)
+    controller._show_chat_window()
+    assert controller._chat_window is chat.return_value
+    assert isinstance(chat.call_args.kwargs["langchain_cfg"], LangChainAgentConfig)
+    chat.return_value.show.assert_called_once()
+
+
 # =============================================================================
-# 1. _fire_alarm —— 闹钟/提醒到点统一处理（覆盖置顶窗 + 提示音 + 系统通知）
+# _fire_alarm —— 闹钟/提醒到点统一处理（覆盖置顶窗 + 提示音 + 系统通知）
 # =============================================================================
 
 class TestFireAlarm:
     """闹钟到点要做的四件事：
-        1) 桌宠气泡（顺带播 reminder 动画）
-        2) 置顶闹钟窗（alarm.fire）
-        3) 循环系统提示音（alarm.sound=True 已经包含）
-        4) Windows 系统通知（toast.show）
+        桌宠气泡（顺带播 reminder 动画）
+        置顶闹钟窗（alarm.fire）
+        循环系统提示音（alarm.sound=True 已经包含）
+        Windows 系统通知（toast.show）
 
         测试要穿透到 alarm.fire 和 toast.show 的实际调用，
         防止「其中任意一件漏做」（实测 2026-09-23 countdown 静默无声就是这条漏了）。
@@ -152,21 +178,21 @@ class TestFireAlarm:
 
         controller._fire_alarm("吃药", kind="⏰ 提醒")
 
-        # 1) 桌宠气泡
+        # 桌宠气泡
         controller.pet.show_bubble.assert_called_once()
         bubble_text = controller.pet.show_bubble.call_args[0][0]
         assert "吃药" in bubble_text
         assert "提醒" in bubble_text
 
-        # 2) 动画触发（reminder 场景）
+        # 动画触发（reminder 场景）
         controller.pet.animator.trigger_scene.assert_called_with("reminder")
 
-        # 3) 置顶闹钟窗（关键：sound=True；speak=True 让桌宠朗读提醒）
+        # 置顶闹钟窗（关键：sound=True；speak=True 让桌宠朗读提醒）
         controller.alarm.fire.assert_called_once_with(
             "吃药", kind="⏰ 提醒", sound=True, speak=True,
         )
 
-        # 4) 系统通知
+        # 系统通知
         assert len(toast_calls) == 1
         assert toast_calls[0] == ("⏰ 提醒", "吃药")
 
@@ -183,7 +209,7 @@ class TestFireAlarm:
 
 
 # =============================================================================
-# 2. _on_eat_requested / _on_food_selected —— 投喂流程
+# _on_eat_requested / _on_food_selected —— 投喂流程
 # =============================================================================
 
 class TestFeeding:
@@ -221,7 +247,7 @@ class TestFeeding:
 
 
 # =============================================================================
-# 3. _speak_alarm —— 闹钟 TTS 播报（TTS 不可用 / 失败兜底）
+# _speak_alarm —— 闹钟 TTS 播报（TTS 不可用 / 失败兜底）
 # =============================================================================
 
 class TestSpeakAlarm:
@@ -252,7 +278,7 @@ class TestSpeakAlarm:
 
 
 # =============================================================================
-# 4. 信号路由 —— 直接调内部 handler，验证真实副作用
+# 信号路由 —— 直接调内部 handler，验证真实副作用
 # =============================================================================
 
 class TestSignalRouting:

@@ -66,7 +66,7 @@ def register(reg: ToolRegistry, tavily_api_key: Optional[str] = None,
         except (TypeError, ValueError):
             return f"错误：max_n 必须是 1~10 的整数，收到 {max_n!r}"
         tried: list[str] = []
-        # 1) Tavily
+        # Tavily
         if tavily_api_key:
             tried.append("Tavily")
             try:
@@ -75,7 +75,7 @@ def register(reg: ToolRegistry, tavily_api_key: Optional[str] = None,
                     return _format_results_md(results, backend="Tavily")
             except Exception as e:  # noqa: BLE001
                 log.warning("Tavily 搜索失败，降级到 DuckDuckGo：%s", e)
-        # 2) DuckDuckGo 降级
+        # DuckDuckGo 降级
         tried.append("DuckDuckGo")
         try:
             results = _ddg_search(query.strip(), n, request_timeout_s)

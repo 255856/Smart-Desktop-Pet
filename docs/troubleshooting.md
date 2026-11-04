@@ -16,7 +16,7 @@
    所以分享日志前请先重启一次桌宠，或手工检查路径。崩溃发生前一刻的位置会记成 `[crash-mark] 正在…`，
    这条比栈更好定位（例如 `[crash-mark] 正在创建 live2d: live2d:construct`）。
 2. 跑 `python scripts/verify_features.py` 看哪步异常
-3. 删 `data/chat_history.json` / `data/traces.db` 重试
+3. 怀疑历史记录损坏时，先在控制台备份数据并退出桌宠，再把疑似损坏的文件移到备份目录后重试；保留原文件以便恢复
 4. Live2D 模式下 PyQtWebEngine 没装 → 自动 fallback sprite；想用 Live2D：`pip install PyQtWebEngine`
 
 ### 唱歌一直「进行中」/ 卡在下载

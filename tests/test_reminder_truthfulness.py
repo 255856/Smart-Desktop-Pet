@@ -3,10 +3,10 @@
 实测 bug：add_reminder 的回复写着「已加系统级兜底：即使我关掉，到点 Windows
 也会响」，但 schtasks 里根本查不到 desktop-pet-alarm-* 任务。查下来两处原因：
 
-  1. win_alarm 挂了 @atexit.register 的 cleanup_stale()：**任何** import 了它的
+  win_alarm 挂了 @atexit.register 的 cleanup_stale()：**任何** import 了它的
      进程一退出，就把所有 desktop-pet-alarm-* 任务删掉——包括还没到点的兜底。
      工具刚说完「关掉也会响」，进程一退任务就被自己删了。
-  2. 工具层在「非 Windows / schtasks 失败 / 抛异常」时返回空串，模型看不到任何
+  工具层在「非 Windows / schtasks 失败 / 抛异常」时返回空串，模型看不到任何
      提示，容易替工具把话说满；arm() 也只看 schtasks 的返回码，不做核实。
 
 本文件锁住：只有**真的注册成功**才允许说「已加系统级兜底」，其余情况一律
@@ -58,7 +58,7 @@ def add_reminder():
 
 
 # ---------------------------------------------------------------------------
-# 1) 只有真注册成功才许说「已加系统级兜底」
+# 只有真注册成功才许说「已加系统级兜底」
 # ---------------------------------------------------------------------------
 
 def test_arm_success_names_the_real_task(add_reminder, monkeypatch):
@@ -128,7 +128,7 @@ def test_at_time_path_is_also_honest(add_reminder, monkeypatch):
 
 
 # ---------------------------------------------------------------------------
-# 2) win_alarm.arm() 必须核实任务真的存在，不许报假成功
+# win_alarm.arm() 必须核实任务真的存在，不许报假成功
 # ---------------------------------------------------------------------------
 
 def test_arm_returns_empty_when_task_cannot_be_verified(monkeypatch):
@@ -174,7 +174,7 @@ def test_task_exists_is_read_only_query(monkeypatch):
 
 
 # ---------------------------------------------------------------------------
-# 3) 退出时不许删掉还没到点的兜底任务（「关掉也会响」的前提）
+# 退出时不许删掉还没到点的兜底任务（「关掉也会响」的前提）
 # ---------------------------------------------------------------------------
 
 def test_no_exit_hook_that_wipes_live_alarms():

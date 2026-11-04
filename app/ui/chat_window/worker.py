@@ -75,6 +75,8 @@ class _AgentWorker(QThread):
         self.cancel_event.set()
 
     def run(self) -> None:
+        from app.core.file_scan import cancel_check
+        cancel_check.set(self.cancel_event.is_set)
         """在 QThread 里跑 agent 循环。"""
         try:
             full: list[str] = []
@@ -214,6 +216,8 @@ class _StreamWorker(QThread):
         self.cancel_event.set()
 
     def run(self) -> None:
+        from app.core.file_scan import cancel_check
+        cancel_check.set(self.cancel_event.is_set)
         try:
             loop = asyncio.new_event_loop()
             asyncio.set_event_loop(loop)
@@ -227,7 +231,7 @@ class _StreamWorker(QThread):
                     ):
                         full.append(tok)
                         self.chunk.emit(tok)
-                        # v31: usage 事件（UsageEvent 是「空文本的 str 子类」，
+                        # usage 事件（UsageEvent 是「空文本的 str 子类」，
                         # 老消费方只当空串 → UI 一个字都不变）。这里把它单独
                         # 摘出来走 meta 通道, 让状态栏和 Trace 也能拿到真实
                         # token 数 —— 以前无工具的纯聊天路径 usage 整个丢了。
@@ -273,6 +277,8 @@ class _PlanWorker(QThread):
         self.cancel_event.set()
 
     def run(self) -> None:
+        from app.core.file_scan import cancel_check
+        cancel_check.set(self.cancel_event.is_set)
         full: list[str] = []
         done_fallback: str = ""
         try:

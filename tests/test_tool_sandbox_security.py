@@ -18,7 +18,7 @@ def _args(**kw) -> str:
 
 
 # --------------------------------------------------------------------------
-# 1) is_under_any：路径语义比较
+# is_under_any：路径语义比较
 # --------------------------------------------------------------------------
 
 def test_is_under_any_accepts_true_descendant(tmp_path):
@@ -79,7 +79,7 @@ def test_is_under_any_multiple_roots(tmp_path):
 
 
 # --------------------------------------------------------------------------
-# 2) _file._is_safe_path
+# _file._is_safe_path
 # --------------------------------------------------------------------------
 
 def test_file_safe_path_blocks_sibling_prefix(monkeypatch, tmp_path):
@@ -113,7 +113,7 @@ def test_file_read_tool_rejects_outside_home(monkeypatch, tmp_path):
 
 
 # --------------------------------------------------------------------------
-# 3) _runner._is_under_sandbox
+# _runner._is_under_sandbox
 # --------------------------------------------------------------------------
 
 def test_runner_sandbox_blocks_sibling_prefix(monkeypatch, tmp_path):
@@ -158,7 +158,7 @@ def test_run_script_rejects_sandbox_escape(monkeypatch, tmp_path):
 
 
 # --------------------------------------------------------------------------
-# 4) open_app shell 元字符注入
+# open_app shell 元字符注入
 # --------------------------------------------------------------------------
 
 @pytest.mark.parametrize("payload", [
@@ -243,7 +243,7 @@ def test_open_app_popen_never_uses_shell(monkeypatch):
 
 
 # --------------------------------------------------------------------------
-# 5) _filesearch 第三处沙箱绕过 + 遍历上限（防阻塞 Agent）
+# _filesearch 第三处沙箱绕过 + 遍历上限（防阻塞 Agent）
 # --------------------------------------------------------------------------
 
 def test_filesearch_sandbox_blocks_sibling_prefix(monkeypatch, tmp_path):

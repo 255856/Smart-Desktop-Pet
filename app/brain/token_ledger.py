@@ -9,16 +9,16 @@
 
 设计约束（评审结论）
 ------------------------------
-1. KEY = (session_id, request_index, backend, retry)
+KEY = (session_id, request_index, backend, retry)
    LangGraph 那条路径没有天然的 (turn, step, retry) 坐标，所以坐标由调用方给：
    request_index 是调用方给的单调递增序号，backend 区分 lightweight / standard，
    retry 区分同一次请求的第几次重试。
-2. 只存 token 桶，**绝不存金额** —— 价格表会随时间变，台账不该被重写。
-3. 幂等折叠：同一个 key 重复到达 → 后到的覆盖先到的（**不累加**），
+只存 token 桶，**绝不存金额** —— 价格表会随时间变，台账不该被重写。
+幂等折叠：同一个 key 重复到达 → 后到的覆盖先到的（**不累加**），
    跟 qq-bridge 的「later seq overwrites」规则一致。
-4. 文件有上限：行数超过 max_lines 就压实 —— 把老的样本行折进「聚合行」，
+文件有上限：行数超过 max_lines 就压实 —— 把老的样本行折进「聚合行」，
    只保留最近的样本行；聚合行保证总量不丢。
-5. 所有方法吞异常降级 —— 台账是观测设施，绝不能把异常抛进聊天链路。
+所有方法吞异常降级 —— 台账是观测设施，绝不能把异常抛进聊天链路。
 
 路径
 ----
@@ -110,18 +110,7 @@ _LEDGER_LOCK = threading.Lock()
 _SINGLETON: Optional["TokenLedger"] = None
 
 
-def _safe_int(value: Any) -> int:
-    """尽最大努力转 int；转不了就 0（绝不抛）。"""
-    try:
-        if isinstance(value, bool):
-            return int(value)
-        if isinstance(value, (int, float)):
-            return int(value)
-        if isinstance(value, str):
-            return int(float(value.strip()))
-        return 0
-    except Exception:  # noqa: BLE001
-        return 0
+from app.brain.value_normalization import usage_int as _safe_int
 
 
 def _safe_float(value: Any) -> float:

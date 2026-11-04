@@ -290,12 +290,12 @@ class UIController(QObject):
         """滑块改动发来 → 改 PetState + 同步 RiskyToolConfirm。
 
         流程:
-          1. snapshot 每项 (attr, value) setattr 到 self.state
-          2. self.state.normalize() 把数值钳到合法范围
-          3. 同步给 LangChainAgent 的 confirm_ctrl
-          4. 回灌 settings UI（progress bar + lbl_summary）
-          5. 触发 state.on_change 让 pet_window / live2d 表情同步
-          6. 立即 write_sync（不走 5s 防抖，dev mode 下主程序期望滑块每次拖动立刻落盘）
+          snapshot 每项 (attr, value) setattr 到 self.state
+          self.state.normalize() 把数值钳到合法范围
+          同步给 LangChainAgent 的 confirm_ctrl
+          回灌 settings UI（progress bar + lbl_summary）
+          触发 state.on_change 让 pet_window / live2d 表情同步
+          立即 write_sync（不走 5s 防抖，dev mode 下主程序期望滑块每次拖动立刻落盘）
         """
         try:
             for attr, val in (snapshot or {}).items():
@@ -1040,7 +1040,7 @@ class UIController(QObject):
         if cw is None or not cw.isVisible():
             # 创建 trace recorder（聊天每次会写一条 run 到 SQLite，Dashboard 显示）
             from app.brain.trace import TraceRecorder
-            from app.brain.langchain_agent import LangChainAgentConfig
+            from app.brain.langchain_config import LangChainAgentConfig
             trace = TraceRecorder(self.root / "data" / "traces.db")
             # 上一个进程留下的 status=running 行只有这里能判死（见 trace.py
             # reclaim_orphan_runs）：不判的话控制台永远显示「进行中」
@@ -1414,7 +1414,7 @@ class UIController(QObject):
         lookback = max(1, int(cfgd.get("proactive_lookback_minutes", 30) or 30))
         max_events = max(1, int(cfgd.get("proactive_max_events", 15) or 15))
 
-        # 1) 持久化: settings_store + config.yaml
+        # 持久化: settings_store + config.yaml
         try:
             store = self.settings_store
             store.set("activitywatch_enabled", enabled)
@@ -1430,7 +1430,7 @@ class UIController(QObject):
         except Exception:
             log.exception("persist aw config")
 
-        # 2) 推给 ProactiveBrain
+        # 推给 ProactiveBrain
         p = getattr(self.brain, "proactive", None)
         if p is None:
             log.info("主动关心未启用, AW 配置已存, 重启后生效")
@@ -1459,7 +1459,7 @@ class UIController(QObject):
         self.settings_store.set("hide_watermark", bool(on))
         log.info("水印设置已保存，重启桌宠后生效")
 
-    # v30: _on_character_changed 已删 — 人设改读 characters/<file>.yaml,
+    # _on_character_changed 已删 — 人设改读 characters/<file>.yaml,
     # 不在设置面板运行时改。重启用 load_config 读最新 yaml。
 
     def _on_always_on_top_changed(self, enabled: bool) -> None:
@@ -1577,7 +1577,7 @@ class UIController(QObject):
                 setter = getattr(self.pet.animator, "set_lock_first_idle", None)
                 if callable(setter):
                     setter(bool(lock_idle))
-            # v30: 角色名 / 人设 不再从 settings.json 读, 改从 characters/<file>.yaml
+            # 角色名 / 人设 不再从 settings.json 读, 改从 characters/<file>.yaml
             # load_config 启动时已读 yaml 覆盖 cfg.character, 不需要这里再补。
         except Exception:  # noqa: BLE001
             log.exception("启动应用已保存设置失败")
@@ -1974,7 +1974,7 @@ class UIController(QObject):
             return
         self.__class__._cleanup_done = True
         log.info("=== 退出清理开始 ===")
-        # ① 闹钟 + 提示音
+        # 闹钟 + 提示音
         alarm = getattr(self, "alarm", None)
         if alarm is not None:
             try:
@@ -1987,7 +1987,7 @@ class UIController(QObject):
         except Exception:  # noqa: BLE001
             pass
 
-        # ② 渲染器（Live2D HTTP server + sprite 动画线程）
+        # 渲染器（Live2D HTTP server + sprite 动画线程）
         renderer = getattr(self.pet, "renderer", None)
         if renderer is not None:
             try:
@@ -1996,7 +1996,7 @@ class UIController(QObject):
             except Exception:  # noqa: BLE001
                 log.warning("  renderer.shutdown 失败", exc_info=True)
 
-        # ③ 桌宠控制 HTTP server
+        # 桌宠控制 HTTP server
         csrv = getattr(self, "control_server", None)
         if csrv is not None:
             try:
@@ -2005,14 +2005,14 @@ class UIController(QObject):
             except Exception:  # noqa: BLE001
                 log.warning("  control_server.stop 失败", exc_info=True)
 
-        # ④ Brain MCP server 子进程
+        # Brain MCP server 子进程
         try:
             self.brain.shutdown_mcp()
             log.info("  brain.shutdown_mcp OK")
         except Exception:  # noqa: BLE001
             log.warning("  brain.shutdown_mcp 失败", exc_info=True)
 
-        # ⑤ Dashboard / Demo 子进程 terminate（在 App 上）
+        # Dashboard / Demo 子进程 terminate（在 App 上）
         try:
             from app.core.qt_compat import QApplication
             app_ref = getattr(QApplication.instance(), "_desktop_pet_app", None)
@@ -2037,7 +2037,7 @@ class UIController(QObject):
         except Exception:  # noqa: BLE001
             log.debug("  App ref 清理跳过", exc_info=True)
 
-        # ⑥ 状态最终存档
+        # 状态最终存档
         try:
             self.state_mgr.on_about_to_quit()
             log.info("  state_mgr.on_about_to_quit OK")

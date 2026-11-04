@@ -1,7 +1,7 @@
 # -*- coding: utf-8 -*-
 """桌宠内置小游戏（纯逻辑在各模块，UI 在 app/ui 下）。"""
 from .gomoku import (
-    BLACK, WHITE, EMPTY, SIZE, DIFFICULTIES,
+    BLACK as GOMOKU_BLACK, WHITE, SIZE, DIFFICULTIES as GOMOKU_DIFFICULTIES,
     GomokuGame, GomokuAI, evaluate_point, analyze_move,
 )
 from .werewolf import (
@@ -16,11 +16,12 @@ from .xiangqi import (
 
 __all__ = [
     "BLACK", "WHITE", "EMPTY", "SIZE", "DIFFICULTIES",
+    "GOMOKU_BLACK", "GOMOKU_DIFFICULTIES",
     "GomokuGame", "GomokuAI", "evaluate_point", "analyze_move",
     # 狼人杀（纯逻辑；多 Agent / 窗口在 app.games.werewolf_director、app.ui.werewolf_window）
     "WerewolfGame", "WOLF", "SEER", "WITCH", "HUNTER", "VILLAGER",
     "CAMP_WOLF", "CAMP_GOOD", "ROLESET_9", "ROLE_LABEL",
     # 中国象棋（纯逻辑；UI 在 app.ui.xiangqi_window）
     "XiangqiGame", "XiangqiAI", "Move",
-    "RED", "BLACK", "COLS", "ROWS", "DIFF_DEPTH", "name_of",
+    "RED", "COLS", "ROWS", "DIFF_DEPTH", "name_of",
 ]

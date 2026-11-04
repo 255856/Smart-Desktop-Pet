@@ -14,7 +14,6 @@
 
 不消耗 token,纯本地。
 """
-import asyncio
 import base64
 import os
 import struct

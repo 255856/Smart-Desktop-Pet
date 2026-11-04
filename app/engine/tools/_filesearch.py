@@ -6,10 +6,11 @@ edit_file / multi_edit 都调它，不再出现「同一个注册表、两套白
 """
 from __future__ import annotations
 
+from app.core.file_scan import walk, glob_matches, scan_summary
+
 import logging
 import os
 import re
-import time
 from pathlib import Path
 
 from ._core import ToolRegistry, is_under_any
@@ -181,12 +182,7 @@ def _iter_text_files(base: Path, include: str, state: dict):
     以前把 truncated 塞进 yield 的元组里，退出前的最后一次 yield 永远是
     False，于是 grep 在扫到 20000 条目上限时照样宣布「未找到」——假结论。
     """
-    deadline = time.monotonic() + _TIME_BUDGET_S
-    for p in base.rglob("*"):
-        state["visited"] += 1
-        if state["visited"] > _MAX_VISIT or time.monotonic() > deadline:
-            state["truncated"] = True
-            return
+    for p in walk(base, state, max_entries=_MAX_VISIT, seconds=_TIME_BUDGET_S):
         if not p.is_file():
             continue
         if include and not _matches_include(p.name, include):
@@ -236,25 +232,23 @@ def register(reg: ToolRegistry) -> None:
         limit = max(1, min(int(limit if limit else 50), 500))
         matches = []
         kw = keyword.lower()
-        visited = 0
-        deadline = time.monotonic() + _TIME_BUDGET_S
+        scan_state = {"visited": 0, "truncated": False}
         truncated = False
         try:
-            for p in base.rglob("*"):
-                visited += 1
-                if visited > _MAX_VISIT or time.monotonic() > deadline:
-                    truncated = True
-                    break
+            for p in walk(base, scan_state, max_entries=_MAX_VISIT, seconds=_TIME_BUDGET_S):
                 if not p.is_file():
                     continue
                 if kw in p.name.lower():
                     matches.append(p)
                     if len(matches) >= limit:
+                        scan_state["truncated"] = True
                         break
         except PermissionError as e:
             return f"错误：无权限扫描：{e}"
         except Exception as e:  # noqa: BLE001
             return f"错误：扫描失败：{e}"
+        visited = scan_state["visited"]
+        truncated = scan_state["truncated"]
         if not matches:
             if truncated:
                 return (f"错误：在 {base} 扫描了 {visited} 个条目后就达到上限（已截断："
@@ -273,7 +267,7 @@ def register(reg: ToolRegistry) -> None:
         if truncated:
             lines.append(f"（已截断：只扫描了前 {visited} 个条目就达到上限，结果可能不完整。"
                          f"建议指定更具体的 directory）")
-        return "\n".join(lines)
+        return "\n".join(lines) + "\n" + scan_summary(scan_state)
 
     @tool(
         description="在指定目录（默认当前项目根）下递归按正则匹配文件内容，输出 file:行号:内容 形式。"
@@ -368,7 +362,7 @@ def register(reg: ToolRegistry) -> None:
         body = "\n".join(hits)
         if footer_parts:
             return f"{header}\n{body}\n" + "\n".join(footer_parts)
-        return f"{header}\n{body}"
+        return f"{header}\n{body}\n" + scan_summary(scan_state)
 
     reg.register(search_files)
     reg.register(grep_files)
@@ -402,21 +396,14 @@ def register(reg: ToolRegistry) -> None:
             return f"目录不存在：{base}"
         max_results = max(1, min(int(max_results if max_results else 200), 2000))
 
-        # glob 模式里用户写正斜杠很正常（"src/**/*.py"），但 pathlib 在 Windows 上
-        # 严格按 OS 分隔符来；统一替换成 OS 的分隔符，行为可预测。
-        import os as _os
-        norm_pattern = pattern.replace("/", _os.sep)
-
-        visited = 0
-        deadline = time.monotonic() + _TIME_BUDGET_S
+        scan_state = {"visited": 0, "truncated": False}
         truncated = False
         matches: list[tuple[Path, float]] = []
         try:
-            for p in base.glob(norm_pattern):
-                visited += 1
-                if visited > _MAX_VISIT or time.monotonic() > deadline:
-                    truncated = True
-                    break
+            glob_matches("", pattern)
+            for p in walk(base, scan_state, max_entries=_MAX_VISIT, seconds=_TIME_BUDGET_S):
+                if not glob_matches(p.relative_to(base).as_posix(), pattern):
+                    continue
                 if not include_dirs and not p.is_file():
                     continue
                 try:
@@ -433,6 +420,8 @@ def register(reg: ToolRegistry) -> None:
         except Exception as e:  # noqa: BLE001
             return f"错误：扫描失败：{e}"
 
+        visited = scan_state["visited"]
+        truncated = scan_state["truncated"]
         if not matches:
             if truncated:
                 return (f"错误：在 {base} 用「{pattern}」扫描了 {visited} 个条目后就达到上限"
@@ -457,7 +446,7 @@ def register(reg: ToolRegistry) -> None:
             lines.append(f"  {p}{kind}  ({size_str})")
         if truncated:
             lines.append(f"（已截断：扫描/结果达到上限，部分匹配目录未遍历，建议缩小 directory）")
-        return "\n".join(lines)
+        return "\n".join(lines) + "\n" + scan_summary(scan_state)
 
     reg.register(glob_files)
 

@@ -1,4 +1,4 @@
-"""v56: 共同经历（shared）类别记忆 + proactive 注入。
+"""共同经历（shared）类别记忆 + proactive 注入。
 
 覆盖（全部走记忆 sidecar 客户端，用 tests/fake_sidecar.py 顶替网络）:
 - 客户端把 category="shared" 落成 sidecar 的 topic 卡（category 字段原样带着）

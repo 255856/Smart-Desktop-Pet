@@ -7,7 +7,6 @@ from pathlib import Path
 import pytest
 
 ROOT = Path(__file__).resolve().parent.parent
-sys.path.insert(0, str(ROOT / ".local-packages"))
 sys.path.insert(0, str(ROOT))
 
 import time
@@ -547,27 +546,6 @@ def test_preview_voice_uses_char_name():
     print("[OK] preview voice uses character name from char_cfg")
 
 
-if __name__ == "__main__":
-    test_html_escape()
-    test_format_time_short()
-    test_msg_html_user_alignment()
-    test_msg_html_bot_alignment()
-    test_render_markdown_list()
-    test_render_markdown_ordered_list()
-    test_streaming_indicator()
-    test_system_message()
-    test_tool_calls_display()
-    test_user_emoji_in_content_escaped()
-    test_input_key_press_enter_sends()
-    test_input_key_press_shift_enter_newline()
-    test_input_key_press_ctrl_enter_newline()
-    test_preview_voice_uses_char_name()
-    test_custom_avatar_loaded_from_path()
-    test_custom_avatar_fallback_when_missing()
-    test_set_custom_avatar_copies_and_persists()
-    print()
-
-
 def test_custom_avatar_loaded_from_path():
     """chat_cfg.bot_avatar_path 有值时,_make_avatar_pixmap('bot') 真的去读这个图。
 
@@ -1091,31 +1069,31 @@ def test_chat_view_no_cmd_nav_subclass():
     from app.ui.chat_window import _NoCmdNavQTextBrowser
     cw = ChatWindow(LLMConfig(), CharacterConfig(name='test'),
                     'assets/sprites', asr_enabled=False)
-    # 1) chat_view 必须是 _NoCmdNavQTextBrowser 实例
+    # chat_view 必须是 _NoCmdNavQTextBrowser 实例
     assert isinstance(cw.chat_view, _NoCmdNavQTextBrowser), (
         "chat_view 必须是 _NoCmdNavQTextBrowser 子类, "
         "否则 cmd: 链接点下去会触发 QTextBrowser 默认 doSetSource, "
         "把 view 替换成空文档 → 白屏"
     )
-    # 2) chat_view 必须是 QTextBrowser (subclass 关系, 走 IS-A 路径)
+    # chat_view 必须是 QTextBrowser (subclass 关系, 走 IS-A 路径)
     from app.core.qt_compat import QTextBrowser
     assert isinstance(cw.chat_view, QTextBrowser)
-    # 3) openLinks 必须保持 True (默认) —— 否则 v3 bug 重现
+    # openLinks 必须保持 True (默认) —— 否则 v3 bug 重现
     assert cw.chat_view.openLinks() is True, (
         "openLinks 必须是 True (默认) —— 上一版改成 False 后, "
         "PyQt5 5.x 直接禁用了 click 行为, 用户实测「点击没反应」"
     )
-    # 4) openExternalLinks 仍 False (http 链接不让 OS 自动开)
+    # openExternalLinks 仍 False (http 链接不让 OS 自动开)
     assert cw.chat_view.openExternalLinks() is False
-    # 5) anchorClicked 信号仍连着
+    # anchorClicked 信号仍连着
     assert cw.chat_view.receivers(cw.chat_view.anchorClicked) > 0, (
         "anchorClicked 必须仍连接 _on_chat_anchor_clicked"
     )
-    # 6) 调 doSetSource 时 cmd: 应 no-op (不抛异常, 不替换 view)
+    # 调 doSetSource 时 cmd: 应 no-op (不抛异常, 不替换 view)
     from app.core.qt_compat import QUrl
     qurl = QUrl("cmd:toggle_tools")
     cw.chat_view.doSetSource(qurl)  # 必须不抛, 必须 no-op
-    # 7) 调 doSetSource 时 http 也 no-op (走父类也走不到, 因 setOpenExternalLinks=False)
+    # 调 doSetSource 时 http 也 no-op (走父类也走不到, 因 setOpenExternalLinks=False)
     cw.chat_view.doSetSource(QUrl("https://example.com"))  # 不抛即可
     print("[OK] chat_view 是 _NoCmdNavQTextBrowser (cmd: 不再让 QTextBrowser 替换 view)")
 
@@ -1177,9 +1155,9 @@ def test_v5_rebuild_chat_view_from_history_preserves_content():
     聊天窗口信息清空」)。
 
     验证 rebuild 后:
-    1. 用户消息 + 历史 bot 消息都还在
-    2. streaming 占位仍在 (如果有)
-    3. _tools_collapsed 状态切换
+    用户消息 + 历史 bot 消息都还在
+    streaming 占位仍在 (如果有)
+    _tools_collapsed 状态切换
     """
     from PyQt5.QtCore import QUrl
     from app.ui.chat_window import ChatWindow
@@ -1190,7 +1168,7 @@ def test_v5_rebuild_chat_view_from_history_preserves_content():
     cw = ChatWindow(LLMConfig(), CharacterConfig(name='测试'),
                     'assets/sprites', asr_enabled=False)
 
-    # 1. 加历史
+    # 加历史
     cw.history = []
     cw.history.append(Message(role='user', content='你好'))
     cw.history.append(Message(role='assistant', content='已设置', emotion=Emotion.HAPPY,
@@ -1199,12 +1177,12 @@ def test_v5_rebuild_chat_view_from_history_preserves_content():
     cw.history.append(Message(role='assistant', content='晴 25 度', emotion=Emotion.HAPPY,
                               tools=[('get_weather', '{}', '晴 25 度')]))
 
-    # 2. 渲染
+    # 渲染
     cw.chat_view.clear()
     for m in cw.history:
         cw._render_message(m)
 
-    # 3. 流式中
+    # 流式中
     cw._current_bot_msg = Message(role='assistant', content='正在处理...', emotion=Emotion.HAPPY,
                                   tools=[('add_reminder', '{}', '已设置')])
     cw._streaming_anchor_pos = cw._insert_placeholder(cw._current_bot_msg)
@@ -1216,7 +1194,7 @@ def test_v5_rebuild_chat_view_from_history_preserves_content():
     assert "晴 25 度" in before
     assert "正在处理" in before
 
-    # 4. 反复点 3 次
+    # 反复点 3 次
     for _ in range(3):
         cw._on_chat_anchor_clicked(QUrl("cmd:toggle_tools"))
         after = cw.chat_view.toPlainText()
@@ -1227,7 +1205,7 @@ def test_v5_rebuild_chat_view_from_history_preserves_content():
         # streaming 占位也在
         assert "正在处理" in after, f"streaming '正在处理' 在 toggle 后消失: {after!r}"
 
-    # 5. _on_done 后再点
+    # _on_done 后再点
     cw._current_bot_msg = None
     cw._streaming_anchor_pos = None
     cw._on_chat_anchor_clicked(QUrl("cmd:toggle_tools"))
@@ -1473,15 +1451,15 @@ def test_v8_handle_uploaded_files_saves_and_renders():
         before_h = len(cw.history)
         before_text = cw.chat_view.toPlainText()
         cw._handle_uploaded_files([tmp_path])
-        # 1) history 不变 (没按发送就不进 chat)
+        # history 不变 (没按发送就不进 chat)
         assert len(cw.history) == before_h, (
             f"v10 上传后 history 不应变, before={before_h}, after={len(cw.history)}"
         )
-        # 2) chat_view 不变
+        # chat_view 不变
         assert cw.chat_view.toPlainText() == before_text, (
             "v10 上传后 chat_view 不应变, 应该等主人按发送才入 chat"
         )
-        # 3) _pending_attachments 长度 +1, 缩略图条可见
+        # _pending_attachments 长度 +1, 缩略图条可见
         assert len(cw._pending_attachments) == 1, (
             f"_pending_attachments 应有 1 个, 实际: {len(cw._pending_attachments)}"
         )
@@ -1489,7 +1467,7 @@ def test_v8_handle_uploaded_files_saves_and_renders():
         # (setVisible(True) 已被调, 真实桌面 show() 之后会显示)
         assert len(cw._pending_thumb_widgets) == 1
         assert cw._pending_strip_layout.count() >= 2  # 缩略图 + stretch
-        # 4) 文件真的复制到 assets/uploads 下
+        # 文件真的复制到 assets/uploads 下
         uploads = cw._uploads_dir()
         files = list(uploads.glob(f"*{tmp_path.name}"))
         assert files, (
@@ -1613,7 +1591,7 @@ def test_v9_skills_list_marks_active():
                     'assets/sprites', asr_enabled=False,
                     skills_dir='skills')
 
-    # 1) 没激活时, /skills 列表应提到「激活方式」
+    # 没激活时, /skills 列表应提到「激活方式」
     cw._handle_command("/skills")
     text = cw.chat_view.toPlainText()
     assert "激活方式" in text, (
@@ -1627,7 +1605,7 @@ def test_v9_skills_list_marks_active():
         f"/skills 列表项应给 /skills/<name> 这种入口。 实际: {text!r}"
     )
 
-    # 2) 激活后, 列表里 poem 后要带「← 当前激活」标记
+    # 激活后, 列表里 poem 后要带「← 当前激活」标记
     cw._activate_skill("poem")
     cw.chat_view.clear()
     cw._handle_command("/skills")
@@ -1717,7 +1695,7 @@ def test_v10_pending_send_consumes_to_chat():
         pix.fill(QColor("#aaccff"))
         pix.save(str(png), "PNG")
 
-        # 1) 上传 → 待发送
+        # 上传 → 待发送
         cw._handle_uploaded_files([png])
         assert len(cw._pending_attachments) == 1
         # 测试时 ChatWindow 没 show, isVisible() 始终 False; 检查
@@ -1727,7 +1705,7 @@ def test_v10_pending_send_consumes_to_chat():
         # strip 的 widget 已挂上 (内部 _pending_strip_layout 不再空)
         assert cw._pending_strip_layout.count() >= 2  # 缩略图 + stretch
 
-        # 2) 模拟主人在输入框写文字后按发送
+        # 模拟主人在输入框写文字后按发送
         # 不实际触发 _quick_send (会 kickoff llm), 而走 _on_send 内部核心
         # 逻辑: _consume_pending_attachments() + 拼 user text + 走 _quick_send
         pending = cw._consume_pending_attachments()
@@ -1814,7 +1792,7 @@ def test_v10_skills_completer_dynamic():
 
 
 def test_v10_multimodal_tool_registered():
-    """v10/v12: build_default_tools 后, registry 应有 generate_image / video / audio。
+    """build_default_tools 后, registry 应有 generate_image / video / audio。
     v12 升级: tool fn 走 config.yaml multimodal 段直接发 HTTP, 不再走
     multimodal_router (v11 router 抽象代码保留, 但本测试验证 tool 注册链路)。
     """
@@ -1854,7 +1832,7 @@ def test_v12_button_inserts_prefix():
     cw = ChatWindow(LLMConfig(), CharacterConfig(name='test'),
                     'assets/sprites', asr_enabled=False)
 
-    # 1) 点 image → input_edit 文本以 "/image " 开头, focus 在 input_edit
+    # 点 image → input_edit 文本以 "/image " 开头, focus 在 input_edit
     cw.input_edit.clear()
     cw.input_edit.setPlainText("")
     cw._on_media_action("image")
@@ -1863,7 +1841,7 @@ def test_v12_button_inserts_prefix():
         f"点 image 后 input_edit 应以 /image 开头。 实际: {text!r}"
     )
 
-    # 2) 点 video → input_edit 文本以 "/video " 开头
+    # 点 video → input_edit 文本以 "/video " 开头
     cw.input_edit.clear()
     cw._on_media_action("video")
     text2 = cw.input_edit.toPlainText()
@@ -1871,7 +1849,7 @@ def test_v12_button_inserts_prefix():
         f"点 video 后 input_edit 应以 /video 开头。 实际: {text2!r}"
     )
 
-    # 3) 点 audio → input_edit 文本以 "/audio " 开头
+    # 点 audio → input_edit 文本以 "/audio " 开头
     cw.input_edit.clear()
     cw._on_media_action("audio")
     text3 = cw.input_edit.toPlainText()
@@ -1879,7 +1857,7 @@ def test_v12_button_inserts_prefix():
         f"点 audio 后 input_edit 应以 /audio 开头。 实际: {text3!r}"
     )
 
-    # 4) 重复点 image → 不重复插前缀 (已经有 /image 时只 focus 回去)
+    # 重复点 image → 不重复插前缀 (已经有 /image 时只 focus 回去)
     cw.input_edit.clear()
     cw.input_edit.setPlainText("/image 橘猫")
     cw._on_media_action("image")
@@ -1923,7 +1901,7 @@ def test_v12_image_command_runs_tool():
     ))
     cw.registry = reg
 
-    # 1) /image prompt 走 _handle_command —— QTextBrowser 的 image 是 inline
+    # /image prompt 走 _handle_command —— QTextBrowser 的 image 是 inline
     #    resource, 不会出现在 toPlainText() 里; 直接看 history 里的 msg.content。
     cw.chat_view.clear()
     cw._handle_command("/image 一只橘猫")
@@ -1946,7 +1924,7 @@ def test_v12_image_command_runs_tool():
     )
     assert "橘猫" in msg1, "/image 应把 prompt 写入 markdown alt"
 
-    # 2) /video 同样（等异步完成）
+    # /video 同样（等异步完成）
     _base_len = len(cw.history)
     cw._handle_command("/video 猫走路")
     _deadline = _t.time() + 3.0
@@ -1962,7 +1940,7 @@ def test_v12_image_command_runs_tool():
         f"/video 应写 URL。 实际: {msg2!r}"
     )
 
-    # 3) /audio 同样（等异步完成）
+    # /audio 同样（等异步完成）
     _base_len = len(cw.history)
     cw._handle_command("/audio 猫叫声")
     _deadline = _t.time() + 3.0
@@ -2040,7 +2018,7 @@ def test_v12_per_message_skill_only_affects_one_msg():
     original_kickoff = cw._kickoff_llm
     cw._kickoff_llm = lambda: kicked_with.append(cw.history[-1].skill if cw.history else None)  # noqa: E731
 
-    # 1) /skills/poem 写一首诗 → 当条 msg.skill = "poem"
+    # /skills/poem 写一首诗 → 当条 msg.skill = "poem"
     cw.input_edit.setPlainText("/skills/poem 写一首诗")
     cw._on_send()
     assert cw.history[-1].skill == "poem", (
@@ -2049,7 +2027,7 @@ def test_v12_per_message_skill_only_affects_one_msg():
     assert kicked_with == ["poem"], f"kickoff 应被调一次且 skill=poem, 实际: {kicked_with}"
     kicked_with.clear()
 
-    # 2) 下一条 user msg 不传 skill → msg.skill 应为 None
+    # 下一条 user msg 不传 skill → msg.skill 应为 None
     cw.input_edit.setPlainText("帮我打开 Notepad")
     cw._on_send()
     assert cw.history[-1].skill is None, (
@@ -2060,7 +2038,7 @@ def test_v12_per_message_skill_only_affects_one_msg():
         f"实际: {kicked_with}"
     )
 
-    # 3) v12 主线: _kickoff_llm 优先读 msg.skill, _active_skill 字段
+    # v12 主线: _kickoff_llm 优先读 msg.skill, _active_skill 字段
     #    仍由 _activate_skill 兜底 set (v9 老路径兼容, 测试通过兜底用)。
     #    但 per-message 下一条 msg.skill=None 时, _kickoff_llm 应走
     #    _active_skill_prompt 兜底 (而不是 _skill_prompt_for)。
@@ -2088,7 +2066,7 @@ def test_v12_kickoff_uses_msg_skill_not_session_skill():
     # 给 llm_cfg 设非 placeholder api_key, 否则 _kickoff_llm 第一行就 return
     cw.llm_cfg.api_key = "sk-v12-test"
 
-    # 1) 验证 _skill_prompt_for 跟 _active_skill_prompt 输出格式一致
+    # 验证 _skill_prompt_for 跟 _active_skill_prompt 输出格式一致
     sp_active = cw._active_skill_prompt()  # 没 active, 应为 ""
     assert sp_active == "", (
         f"没 _active_skill 时应为空串, 实际: {sp_active!r}"
@@ -2102,7 +2080,7 @@ def test_v12_kickoff_uses_msg_skill_not_session_skill():
         f"_skill_prompt_for 应包含 [/Active Skill] 闭合。 实际: {sp_poem[:200]!r}"
     )
 
-    # 2) 手动造一个 history, 当条 msg 带 skill, 验证 _kickoff_llm 走 _skill_prompt_for
+    # 手动造一个 history, 当条 msg 带 skill, 验证 _kickoff_llm 走 _skill_prompt_for
     #    而不是 _active_skill_prompt
     cw.history = [
         Message(role="user", content="写诗", skill="poem"),
@@ -2163,7 +2141,7 @@ def test_v12_no_api_command_in_handle_command():
 
     body_src = _ast.get_source_segment(src, handle_cmd) or ""
 
-    # 1) 不应再出现 /api/ 命令匹配 (text == "/api" or text.startswith("/api/"))
+    # 不应再出现 /api/ 命令匹配 (text == "/api" or text.startswith("/api/"))
     assert 'text == "/api"' not in body_src, (
         "/api 命令段不应还在 _handle_command 里"
     )
@@ -2171,7 +2149,7 @@ def test_v12_no_api_command_in_handle_command():
         "/api/ 前缀段不应还在 _handle_command 里"
     )
 
-    # 2) 不应再 import multimodal_router / multimodal_providers
+    # 不应再 import multimodal_router / multimodal_providers
     for stmt in _ast.walk(handle_cmd):
         if isinstance(stmt, _ast.ImportFrom):
             mod = stmt.module or ""
@@ -2182,7 +2160,7 @@ def test_v12_no_api_command_in_handle_command():
                 f"_handle_command 不应再 import {mod}"
             )
 
-    # 3) _active_api 字段不应在 ChatWindow 里出现 (除了注释)
+    # _active_api 字段不应在 ChatWindow 里出现 (除了注释)
     #    简单 grep 源码, 排除注释行
     for line in src.splitlines():
         stripped = line.strip()
@@ -3210,12 +3188,12 @@ def test_v25_ast_guard_multimodal_trace_decision_not_gated():
                 or node.name != "_run_multimodal_action"):
             continue
         body_src = ' '.join(_ast.dump(s) for s in node.body)
-        # 1. 必须有 trace_decision 调用
+        # 必须有 trace_decision 调用
         assert "trace_decision" in body_src, (
             "_run_multimodal_action 必须调 trace_decision 一次, "
             "multimodal 路径决策可观察性靠这条 trace"
         )
-        # 2. 看每个 If 节点, 找出包 trace_decision 的 if 条件, 不能是
+        # 看每个 If 节点, 找出包 trace_decision 的 if 条件, 不能是
         # state is not None 这种 (会随主程序启动状态而跳过 trace)
         for sub in _ast.walk(node):
             if not isinstance(sub, _ast.If):
@@ -3235,7 +3213,7 @@ def test_v25_ast_guard_multimodal_trace_decision_not_gated():
                 "v25 regression: trace_decision 不能被 companion_state "
                 "条件 gate 住. 守卫 AST: " + test_src
             )
-        # 3. multimodal_path source 字符串也必须在 (dashboard / 调试可识别)
+        # multimodal_path source 字符串也必须在 (dashboard / 调试可识别)
         # AST dump 不直接展示字符串字面量, 走一遍 Constant 节点 value 字段
         # 比字面量匹配可靠.
         def _collect_string_consts(n: "_ast.AST") -> list[str]:
@@ -3286,28 +3264,28 @@ def test_v26_tool_status_recognizes_companion_rejected():
     from app.ui.chat_window.utils import (
         _tool_status, _unpack_status_mark, _COMPANION_REJECT_MARKERS,
     )
-    # 1. 直接的 rejected_by_companion 字符串
+    # 直接的 rejected_by_companion 字符串
     s = _tool_status('{"status": "rejected", "rejected_by_companion": true}')
     assert s == "rejected", (
         f"rejected_by_companion JSON 应判 rejected. 实际: {s}"
     )
-    # 2. status=rejected (中间没有 'rejected_by_companion' 串)
+    # status=rejected (中间没有 'rejected_by_companion' 串)
     s2 = _tool_status('{"status": "rejected", "tool": "set_brightness"}')
     assert s2 == "rejected", (
         f"status=rejected 应判 rejected. 实际: {s2}"
     )
-    # 3. 桌宠当前状态拒绝执行
+    # 桌宠当前状态拒绝执行
     s3 = _tool_status(
         "桌宠当前状态拒绝执行 set_brightness, 请照顾一下桌宠再试。"
     )
     assert s3 == "rejected", (
         f"中文拒绝文案应判 rejected. 实际: {s3}"
     )
-    # 4. 普通 ok (无 reject marker) 不应误判
+    # 普通 ok (无 reject marker) 不应误判
     assert _tool_status("操作成功") == "ok"
-    # 5. 失败仍判 fail
+    # 失败仍判 fail
     assert _tool_status("错误: 文件不存在") == "fail"
-    # 6. _unpack_status_mark 对 rejected 返"桌宠拒绝"标记
+    # _unpack_status_mark 对 rejected 返"桌宠拒绝"标记
     mark = _unpack_status_mark('{"status": "rejected"}')
     assert "桌宠拒绝" in mark, (
         f"rejected 应渲染'桌宠拒绝' 标记. 实际: {mark}"
@@ -3321,12 +3299,12 @@ def test_v26_state_to_emotion_mapping():
     量化 LOW 至少应映射到 sad/tired (不是 'natural' 静默).
     """
     from app.ui.pet_window import PetWindow
-    # 1. 全 LOW → tired (累垮)
+    # 全 LOW → tired (累垮)
     e = PetWindow._map_state_to_emotion({
         "mood": "LOW", "satiety": "LOW", "level": "LOW", "favor": "LOW",
     })
     assert e == "tired", f"全 LOW 应映射 tired. 实际: {e}"
-    # 2. 单 LOW → sad
+    # 单 LOW → sad
     e = PetWindow._map_state_to_emotion({
         "satiety": "LOW", "mood": "MID", "level": "MID", "favor": "MID",
     })
@@ -3339,17 +3317,17 @@ def test_v26_state_to_emotion_mapping():
         "satiety": "MID", "mood": "MID", "level": "MID", "favor": "LOW",
     })
     assert e == "sad", f"favor=LOW 应映射 sad. 实际: {e}"
-    # 3. mood HIGH → happy
+    # mood HIGH → happy
     e = PetWindow._map_state_to_emotion({
         "satiety": "MID", "mood": "HIGH", "level": "MID", "favor": "MID",
     })
     assert e == "happy", f"mood=HIGH 应映射 happy. 实际: {e}"
-    # 4. mood HIGH + favor HIGH → happy (双好)
+    # mood HIGH + favor HIGH → happy (双好)
     e = PetWindow._map_state_to_emotion({
         "satiety": "MID", "mood": "HIGH", "level": "MID", "favor": "HIGH",
     })
     assert e == "happy", f"mood+favor 双 HIGH 应映射 happy. 实际: {e}"
-    # 5. 全 MID → natural (走默认, 不强切)
+    # 全 MID → natural (走默认, 不强切)
     e = PetWindow._map_state_to_emotion({
         "satiety": "MID", "mood": "MID", "level": "MID", "favor": "MID",
     })
@@ -3363,7 +3341,7 @@ def test_v26_ast_guard_settings_trace_has_thread_combo():
     设置面板已删，控制台「决策」Tab 负责看 trace —— 那里要能按 thread_id 显示。
     """
     src_path = (Path(__file__).resolve().parent.parent
-                / "app" / "web" / "dashboard.py")
+                / "app" / "web" / "static" / "dashboard.html")
     src = src_path.read_text(encoding="utf-8")
     assert "function renderDecision(" in src, "控制台的决策视图找不到"
     assert "thread_id" in src, (
@@ -3379,7 +3357,7 @@ def test_v27_ast_guard_chat_window_has_state_provider_param():
                 / "app" / "ui" / "chat_window" / "__init__.py")
     src = src_path.read_text(encoding="utf-8")
     tree = _ast.parse(src)
-    # 1. __init__ 必须有 state_provider 形参
+    # __init__ 必须有 state_provider 形参
     found_init = None
     for node in _ast.walk(tree):
         if not isinstance(node, _ast.FunctionDef):
@@ -3397,7 +3375,7 @@ def test_v27_ast_guard_chat_window_has_state_provider_param():
         "v27 regression: ChatWindow.__init__ 必须有 state_provider 形参. "
         f"实际: {init_args}"
     )
-    # 2. self._state_provider 必须在 __init__ 里被赋值
+    # self._state_provider 必须在 __init__ 里被赋值
     # AST dump 把 self._state_provider 拆成 Attribute(value=Name(id='self'),
     # attr='_state_provider') — 直接 substring 匹配 'self._state_provider'
     # 找不到点, 改用 '_state_provider' 字符段
@@ -3406,7 +3384,7 @@ def test_v27_ast_guard_chat_window_has_state_provider_param():
         "v27 regression: ChatWindow.__init__ 必须存 self._state_provider. "
         f"__init__ 体内: {init_src[:300]}"
     )
-    # 3. _kickoff_llm 必须在创建 LangChainAgent 后调
+    # _kickoff_llm 必须在创建 LangChainAgent 后调
     # self._state_provider() 拉 state 注入
     kickoff_fn = next(
         (n for n in _ast.walk(tree)
@@ -3438,14 +3416,14 @@ def test_v27_companion_state_None_in_middleware_means_no_state():
     """
     from app.brain.hallucination_guard import RiskyToolConfirm
     from app.engine.state import PetState
-    # 1. 无 state: 返 None
+    # 无 state: 返 None
     ctrl = RiskyToolConfirm()
     assert ctrl._companion_state is None
     assert ctrl._get_companion_decision("lock_screen") is None, (
         "无 _companion_state 时 _get_companion_decision 必须返 None. "
         "middleware 走 fallback 弹窗确认 (v27 待修)."
     )
-    # 2. 注入 state=0/0/0/0 + IRREVERSIBLE: 返 REFUSE
+    # 注入 state=0/0/0/0 + IRREVERSIBLE: 返 REFUSE
     ps = PetState()
     ps.feeling = 0; ps.strength = 0; ps.strength_food = 0; ps.strength_drink = 0
     ps.likability = 0; ps.health = 0; ps.exp = 0
@@ -3481,22 +3459,22 @@ def test_v28_langchain_agent_set_companion_state_propagates_to_confirm_ctrl():
     state.strength_drink = 0; state.likability = 0; state.health = 0; state.exp = 0
     state.normalize()
 
-    # 1. 调用 set_companion_state
+    # 调用 set_companion_state
     agent.set_companion_state(state)
-    # 2. 必须同步到 _confirm_ctrl._companion_state
+    # 必须同步到 _confirm_ctrl._companion_state
     assert agent._confirm_ctrl._companion_state is state, (
         "v28 regression: LangChainAgent.set_companion_state 必须同步给 "
         "_confirm_ctrl. 不然 middleware 永远 state=None, 工具被静默放行. "
         f"实际 _confirm_ctrl._companion_state = "
         f"{agent._confirm_ctrl._companion_state}"
     )
-    # 3. 决策要真的能查 (state=0 + lock_screen → REFUSE)
+    # 决策要真的能查 (state=0 + lock_screen → REFUSE)
     dec = agent._confirm_ctrl._get_companion_decision("lock_screen")
     assert dec == "REFUSE", (
         f"v28 regression: state 同步后 _get_companion_decision 必须能查到 "
         f"REFUSE (state=全 LOW + IRREVERSIBLE). 实际: {dec}"
     )
-    # 4. 解除 (set None) 也得同步
+    # 解除 (set None) 也得同步
     agent.set_companion_state(None)
     assert agent._confirm_ctrl._companion_state is None, (
         "v28 regression: set_companion_state(None) 也得清 _confirm_ctrl, "
@@ -3569,7 +3547,7 @@ def test_v30_strategy_guidance_directs_refuse_dangerous_tools_when_state_bad():
     from app.brain.hallucination_guard import build_state_strategy, _RISKY_TOOLS
     from app.engine.state import PetState
 
-    # 1. state=全 LOW: 必须有「直接拒绝」指令
+    # state=全 LOW: 必须有「直接拒绝」指令
     state = PetState()
     state.feeling = 0; state.strength = 0; state.strength_food = 0
     state.strength_drink = 0; state.likability = 0; state.health = 0
@@ -3599,7 +3577,7 @@ def test_v30_strategy_guidance_directs_refuse_dangerous_tools_when_state_bad():
     assert "继续拒绝" not in guidance
     assert "preemptive" not in guidance
 
-    # 2. state 全 HIGH: 不应有「直接拒绝」指令 (状态好, 仍可走 confirm 流程)
+    # state 全 HIGH: 不应有「直接拒绝」指令 (状态好, 仍可走 confirm 流程)
     state2 = PetState()
     state2.feeling = 100; state2.strength_food = 100; state2.likability = 100
     state2.normalize()
@@ -3609,7 +3587,7 @@ def test_v30_strategy_guidance_directs_refuse_dangerous_tools_when_state_bad():
         "实际: " + guidance2
     )
 
-    # 3. state 心情 LOW 但其它 HIGH: 仍应有拒绝指令 (bad_state = 任一 LOW)
+    # state 心情 LOW 但其它 HIGH: 仍应有拒绝指令 (bad_state = 任一 LOW)
     state3 = PetState()
     state3.feeling = 0; state3.strength_food = 100; state3.likability = 100
     state3.normalize()
@@ -3649,7 +3627,7 @@ def test_v31_state_strategy_moved_out_of_system_prompt():
     request = FakeRequest(thread_id, "你是一个有用的桌面助手。")
     sp = grounding_dynamic_prompt(request)
 
-    # 1. final override / 顶部 directive 都没了 (三份副本合并成一份)
+    # final override / 顶部 directive 都没了 (三份副本合并成一份)
     assert "本轮最高优先级" not in sp, (
         "v31→Stage1.5: final override 已删除. 实际: " + sp[-300:]
     )
@@ -3658,14 +3636,14 @@ def test_v31_state_strategy_moved_out_of_system_prompt():
         "Stage1.5: 状态策略属于易变通道, 不能进 system prompt. "
         f"实际: {sp[-300:]}"
     )
-    # 2. 稳定部分照旧在 system prompt 里
+    # 稳定部分照旧在 system prompt 里
     assert "防幻觉基线" in sp
     assert "高风险工具 confirm 协议" in sp
-    # 3. 状态策略由 build_state_strategy 产出 (易变通道)
+    # 状态策略由 build_state_strategy 产出 (易变通道)
     strategy = build_state_strategy(state)
     assert "直接拒绝" in strategy, f"实际: {strategy}"
     assert "不要走 confirm 流程" in strategy, f"实际: {strategy}"
-    # 4. 边界: state 全 HIGH 时策略里也不该有「直接拒绝」
+    # 边界: state 全 HIGH 时策略里也不该有「直接拒绝」
     clear_all()
     state2 = PetState()
     state2.feeling = 100; state2.strength_food = 100; state2.likability = 100
@@ -3679,7 +3657,7 @@ def test_v31_state_strategy_moved_out_of_system_prompt():
     assert "直接拒绝" not in build_state_strategy(state2), (
         "v31: state 全 HIGH 时策略里不该有「直接拒绝」"
     )
-    # 5. system prompt 跟状态无关 —— 逐字节稳定 (缓存能命中)
+    # system prompt 跟状态无关 —— 逐字节稳定 (缓存能命中)
     assert sp == sp2, "state 变了 system prompt 也变了 → 缓存块会作废"
     clear_all()
     print("[OK] v31→Stage1.5: 状态策略移出 system prompt, 走动态上下文")
@@ -3708,20 +3686,20 @@ def test_v31_grounding_dynamic_prompt_does_not_override_when_state_none():
 def test_v32_risky_prompt_fragment_no_longer_teaches_preemptive_ask():
     """_RISKY_PROMPT_FRAGMENT 不能教 LLM preemptive 问 '要执行 X 吗' / '要确认一下'。"""
     from app.brain.hallucination_guard import _RISKY_PROMPT_FRAGMENT
-    # 1. 老的 '向主人复述参数并询问' 必须消失
+    # 老的 '向主人复述参数并询问' 必须消失
     assert "向主人复述参数并询问" not in _RISKY_PROMPT_FRAGMENT, (
         "v32 regression: _RISKY_PROMPT_FRAGMENT 不能教 LLM "
         "preemptively 问'要执行 X 吗'. 实际: " + _RISKY_PROMPT_FRAGMENT
     )
-    # 2. 新指令: 直接调 tool
+    # 新指令: 直接调 tool
     assert "直接调 tool" in _RISKY_PROMPT_FRAGMENT, (
         "v32: 必须明确告诉 LLM '直接调 tool, 不要 preemptive 问'"
     )
-    # 3. 显式禁止 preemptive 问
+    # 显式禁止 preemptive 问
     assert "不要 preemptive 问" in _RISKY_PROMPT_FRAGMENT, (
         "v32: 必须显式说'不要 preemptive 问'"
     )
-    # 4. 仍保留 confirmation 协议 (不是删 confirm 流程, 是改行为)
+    # 仍保留 confirmation 协议 (不是删 confirm 流程, 是改行为)
     assert "awaiting_confirmation" in _RISKY_PROMPT_FRAGMENT, (
         "v32: 还是需要 LLM 知道中间件会返 awaiting_confirmation 提示"
     )
@@ -3799,7 +3777,7 @@ def test_v33_state_bad_top_directive_in_prompt():
     strategy = build_state_strategy(state)
     clear_all()
 
-    # 1. system prompt 里不再有顶部 directive (易变内容不能进缓存块)
+    # system prompt 里不再有顶部 directive (易变内容不能进缓存块)
     assert "第一原则" not in sp, (
         "v33→Stage1.5: 顶部 directive 已删 (走动态上下文). "
         f"实际开头 200 字: {sp[:200]}"
@@ -3807,15 +3785,15 @@ def test_v33_state_bad_top_directive_in_prompt():
     assert "我状态不好" not in sp, (
         "v33→Stage1.5: 模板化拒绝话术不进 system prompt"
     )
-    # 2. 收窄后的语义在策略文本里: 只挡高风险工具, 普通请求照常回答
+    # 收窄后的语义在策略文本里: 只挡高风险工具, 普通请求照常回答
     assert "直接拒绝" in strategy, f"实际: {strategy}"
     assert "不要走 confirm 流程" in strategy, f"实际: {strategy}"
     assert "普通请求一律照常回答" in strategy, f"实际: {strategy}"
     assert "不要因为状态差就拒绝帮忙" in strategy, f"实际: {strategy}"
-    # 3. 旧的「什么都拒」措辞全部消失
+    # 旧的「什么都拒」措辞全部消失
     for kw in ["禁止 preemptive 问", "继续拒绝", "preemptive", "不调工具"]:
         assert kw not in strategy, f"v33→Stage1.5: 策略文本不该含 '{kw}'"
-    # 4. 边界: state 全 HIGH 时不能误伤
+    # 边界: state 全 HIGH 时不能误伤
     clear_all()
     state2 = PetState()
     state2.feeling = 100; state2.strength_food = 100; state2.likability = 100
@@ -3874,7 +3852,7 @@ def test_v34_post_llm_guard_refuses_preemptive_when_state_bad():
     切到 post-LLM 拦截: state=全 LOW + LLM 输出含 '要确认一下' →
     改写为 REFUSAL_TEXT, 清掉 tool_calls.
 
-    v34-fix: handler 返回 ModelResponse (result[0]=AIMessage), 中间件
+    fix: handler 返回 ModelResponse (result[0]=AIMessage), 中间件
     必须改写 ModelResponse.result[0] (AIMessage) 才能传到下游. 之前
     v34 错改 response.content (ModelResponse 没这字段) 被 try/except
     吞掉, LLM 还是输出 preemptive 文案.
@@ -4044,7 +4022,7 @@ def test_v34_langchain_agent_wires_post_llm_guard():
                 return True
         return False
 
-    # 1. __init__ 必须建 _post_llm_guard
+    # __init__ 必须建 _post_llm_guard
     init = next((n for n in cls.body
                  if isinstance(n, _ast.FunctionDef) and n.name == "__init__"), None)
     assert init is not None
@@ -4052,7 +4030,7 @@ def test_v34_langchain_agent_wires_post_llm_guard():
         "v34: __init__ 必须建 self._post_llm_guard"
     )
 
-    # 2. set_companion_state 必须调 _post_llm_guard.set_companion_state
+    # set_companion_state 必须调 _post_llm_guard.set_companion_state
     setter = next((n for n in cls.body
                    if isinstance(n, _ast.FunctionDef)
                    and n.name == "set_companion_state"), None)
@@ -4061,7 +4039,7 @@ def test_v34_langchain_agent_wires_post_llm_guard():
         "v34: set_companion_state 必须调 _post_llm_guard.set_companion_state"
     )
 
-    # 3. _ensure_agent 必须调 _post_llm_guard.as_middleware()
+    # _ensure_agent 必须调 _post_llm_guard.as_middleware()
     ensure = next((n for n in cls.body
                    if isinstance(n, (_ast.FunctionDef, _ast.AsyncFunctionDef))
                    and n.name == "_ensure_agent"), None)

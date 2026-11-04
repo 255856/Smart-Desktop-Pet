@@ -2,15 +2,15 @@
 
 钉死几件事：
 
-1. live 工具数 = 77（67 个内置 + 10 个 MCP：aw 4 + fs 3 + voice 3）；
-2. 两份文档都声明 77（且拆成 67 内置 + 10 MCP = 4 ActivityWatch + 3 filesystem + 3 voice）；
-3. 没有 mcp_servers.yaml 时（CI 场景，本机文件被 gitignore）默认表也给出 10 个 MCP 工具；
-4. **五个文件里的 8 处名字来源都被对账**（文档 / SKILL.md / _risk.py / agent.py /
+live 工具数 = 77（67 个内置 + 10 个 MCP：aw 4 + fs 3 + voice 3）；
+两份文档都声明 77（且拆成 67 内置 + 10 MCP = 4 ActivityWatch + 3 filesystem + 3 voice）；
+没有 mcp_servers.yaml 时（CI 场景，本机文件被 gitignore）默认表也给出 10 个 MCP 工具；
+**五个文件里的 8 处名字来源都被对账**（文档 / SKILL.md / _risk.py / agent.py /
    companion_config.yaml 的 tool_allowlist 段），注入一个假名字进去必须被报出来，
    且报告要写明差异来自哪个来源；
-5. **执行期白名单跟注册表双向对账**：注册表里有、白名单没覆盖 = 阻断；
+**执行期白名单跟注册表双向对账**：注册表里有、白名单没覆盖 = 阻断；
    白名单里有、注册表没有 = 死策略条目（只报告）；
-6. **脚本不许把 Qt 拉进来**（对账是纯文本活儿）。
+**脚本不许把 Qt 拉进来**（对账是纯文本活儿）。
 
 数量一变（加/删内置工具、改 MCP server 列表、文档忘了同步），这里就红。
 不需要 API key / 网络 / GUI。

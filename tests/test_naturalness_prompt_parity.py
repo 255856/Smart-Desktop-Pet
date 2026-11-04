@@ -3,13 +3,13 @@
 
 钉死三件事：
 
-1. scripts/record_naturalness.py 拼出来的 system prompt，跟两个后端
+scripts/record_naturalness.py 拼出来的 system prompt，跟两个后端
    **真正发出去**的那条 system 消息逐字节相同 ——
    录制用的必须是生产 prompt（删掉硬上限之后，评测集就过期了，
    必须拿生产 prompt 重录）；
-2. 评测集里记的 system_prompt_fragments 是生产 prompt 的**逐字子串**
+评测集里记的 system_prompt_fragments 是生产 prompt 的**逐字子串**
    —— 录制脚本的 staleness 检查不能报 mismatch；
-3. 片段里**必须**有中文输出约束（CHINESE_SYSTEM_SUFFIX）全文 ——
+片段里**必须**有中文输出约束（CHINESE_SYSTEM_SUFFIX）全文 ——
    句数硬上限「回复 1~3 句」原来住在那儿。少了它，用例里那条 HARD_CAP
    检查就成了空转：谁把硬上限加回 suffix 都不会被发现。
 

@@ -1,9 +1,9 @@
 """LangChain 标准后端测试。
 
 不发起真实 LLM 请求（避免依赖外部服务 / 消耗 token），只验证：
-1. Tool → StructuredTool 转换正确
-2. agent 构造流程无异常
-3. event 协议兼容（yield tuple 类型匹配）
+Tool → StructuredTool 转换正确
+agent 构造流程无异常
+event 协议兼容（yield tuple 类型匹配）
 """
 from __future__ import annotations
 
@@ -233,7 +233,7 @@ def test_run_propagates_error():
 
     async def fake_astream(payload, config=None, stream_mode=None):
         raise RuntimeError("boom")
-        yield  # noqa: never reached
+        yield
 
     fake_graph.astream = fake_astream
     agent._agent = fake_graph

@@ -2,12 +2,12 @@
 
 为什么这些断言长这样
 --------------------
-1. MiniMax 按 8192-token 块做前缀缓存，system message 落在**第一块**里。
+MiniMax 按 8192-token 块做前缀缓存，system message 落在**第一块**里。
    块里每轮变一次的内容（时间戳、桌宠状态）都会让整块作废 ——
    实测缓存命中率 98.9% → 1.5%。
    ⇒ 状态策略（随心情/饱食/好感变化）属于**易变通道**：
    每轮动态上下文（user 消息），**不是** system prompt。
-2. 此前 hallucination_guard.py 里有**三份**同样的
+此前 hallucination_guard.py 里有**三份**同样的
    「状态差 → 直接拒绝」指令（_strategy_guidance 的【重要】块 +
    grounding_dynamic_prompt 的 top_directive + final_override），
    都写着「直接说不, 不调用工具」+「禁止 preemptive 问」+
@@ -80,18 +80,18 @@ def test_a1_state_text_has_exactly_one_source():
 
     src = inspect.getsource(hg)
 
-    # 1) 三份副本的特征串全部消失
+    # 三份副本的特征串全部消失
     for gone in ("第一原则", "本轮最高优先级", "final_override",
                  "top_directive", "继续拒绝", "禁止 preemptive 问"):
         assert gone not in src, f"旧副本残留: {gone!r}"
 
-    # 2) 新文本的特征串在**整个模块里只出现一次**（只有 build_state_strategy）
+    # 新文本的特征串在**整个模块里只出现一次**（只有 build_state_strategy）
     marker = "只对下列高风险工具**直接拒绝**"
     assert src.count(marker) == 1, (
         f"状态差指令必须只有一处, 实际 {src.count(marker)} 处"
     )
 
-    # 3) grounding_dynamic_prompt 不再**调用**状态策略（它不产出状态文本）
+    # grounding_dynamic_prompt 不再**调用**状态策略（它不产出状态文本）
     import ast
     tree = ast.parse(inspect.getsource(grounding_dynamic_prompt))
     called = {
@@ -103,7 +103,7 @@ def test_a1_state_text_has_exactly_one_source():
     )
     assert "_strategy_guidance" not in called
 
-    # 4) 旧私有名只是别名，不是第二份实现
+    # 旧私有名只是别名，不是第二份实现
     alias_tree = ast.parse(inspect.getsource(_strategy_guidance))
     alias_calls = [
         n for n in ast.walk(alias_tree)
@@ -188,17 +188,17 @@ def test_a5_state_strategy_is_not_in_the_stable_system_prompt():
 
         sp_low = grounding_dynamic_prompt(_Req(tid))
 
-        # 1) system prompt 里没有状态策略
+        # system prompt 里没有状态策略
         assert "桌宠状态策略" not in sp_low
         assert "状态差" not in sp_low
 
-        # 2) 稳定部分（防幻觉基线 + confirm 协议）还在
+        # 稳定部分（防幻觉基线 + confirm 协议）还在
         assert "PERSONA" in sp_low
         assert "防幻觉基线" in sp_low
         assert "高风险工具 confirm 协议" in sp_low
         assert sp_low.endswith(_ANTI_HALLUCINATION_SUFFIX)
 
-        # 3) state 变了 system prompt 不能变（逐字节稳定 → 缓存能命中）
+        # state 变了 system prompt 不能变（逐字节稳定 → 缓存能命中）
         set_state_for_thread(tid, _healthy_state())
         sp_high = grounding_dynamic_prompt(_Req(tid))
         assert sp_low == sp_high, (

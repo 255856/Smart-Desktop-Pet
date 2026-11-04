@@ -1,4 +1,4 @@
-"""v57: RoutineProfiler — 规律学习。
+"""RoutineProfiler — 规律学习。
 
 覆盖:
 - `_normalize_app_name` 路径/扩展名归一化

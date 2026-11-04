@@ -3,7 +3,7 @@
 [![Python](https://img.shields.io/badge/Python-3.10%2B-blue?logo=python&logoColor=white)](https://www.python.org)
 [![PyQt5](https://img.shields.io/badge/UI-PyQt5%2BWebEngine-41CD52?logo=qt&logoColor=white)](https://riverbankcomputing.com)
 [![License](https://img.shields.io/badge/license-MIT-green)](LICENSE)
-[![Tests](https://img.shields.io/badge/tests-2400%20passed%20%2F%2015%20skipped-brightgreen?logo=pytest)](tests/)
+[![Tests](https://img.shields.io/badge/tests-pytest-brightgreen?logo=pytest)](tests/)
 
 [Live2D 在线 Demo](https://255856.github.io/Smart-Desktop-Pet/) · [完整文档](docs/)
 
@@ -16,7 +16,7 @@
 | **聊天** | 双后端（LangChain / 自研 ReAct）· 逐句上屏 · 语音条 · 表情包 |
 | **记忆** | 独立 sidecar（向量 + BM25 + 精排）· 自我认知 / 价值观 / 程序性分区 |
 | **主动** | 定时冒泡：按记忆 / 最近对话 / 你在做什么 / 自己的念头轮换选话题 |
-| **工具** | 75 个（提醒 / 文件 / 应用 / 搜索 / 天气 / 截图 / 语音 / 记忆…） |
+| **工具** | 77 个（67 个内置 + 10 个基础 MCP 工具；可额外接入 MCP 服务） |
 | **养成** | 等级 / 心情 / 饱食 / 好感度 —— 状态会真的影响它怎么答你 |
 | **游戏** | 五子棋 / 中国象棋 / 狼人杀 |
 
@@ -24,11 +24,16 @@
 
 ```bash
 git clone <repo> && cd desktop-pet
-pip install -r requirements.txt
+python -m venv .venv
+# Windows PowerShell: .venv\Scripts\Activate.ps1
+# macOS/Linux: source .venv/bin/activate
+python -m pip install -r requirements.txt
 cp config.example.yaml config.yaml     # Windows: copy config.example.yaml config.yaml
 # 填 llm.api_key（MiniMax / OpenAI 兼容），然后：
 python main.py
 ```
+
+依赖分层、开发环境和旧环境兼容方式见 [requirements/README.md](requirements/README.md)。双击启动入口优先使用 `.venv`；再次启动会唤醒现有窗口。
 
 启动会顺带拉起**记忆 sidecar**（:8788）与 **控制台**（:8766）。
 
@@ -91,7 +96,7 @@ tests/               测试
 ## 常用命令
 
 ```bash
-python -m pytest -q                      # 跑全部测试（约 4 分钟）
+python -m pytest -q                      # 跑默认测试，slow 用例需加 --run-slow
 python scripts/verify_features.py         # 特性自检（82 项）
 python scripts/check_tool_docs.py         # 工具清单与文档对账
 python scripts/measure_turn_latency.py    # 真 API 端到端计时
@@ -104,7 +109,7 @@ python scripts/eval_memory_recall.py      # 记忆召回评测
 |---|---|
 | 快速上手 | [docs/quickstart.md](docs/quickstart.md) |
 | 架构总览 | [docs/architecture.md](docs/architecture.md) |
-| 工具清单（75 个） | [docs/tools-reference.md](docs/tools-reference.md) |
+| 工具清单 | [docs/tools-reference.md](docs/tools-reference.md) |
 | 长期记忆 | [docs/memory-sidecar.md](docs/memory-sidecar.md) |
 | 配置字段 | [docs/config-reference.md](docs/config-reference.md) |
 | Live2D 接入 | [docs/live2d-integration.md](docs/live2d-integration.md) |

@@ -82,7 +82,7 @@ def _request(app, method: str, url: str, **kwargs):
     async def _go():
         transport = httpx.ASGITransport(app=app)
         async with httpx.AsyncClient(transport=transport,
-                                     base_url="http://panel.test") as client:
+                                     base_url="http://127.0.0.1") as client:
             return await client.request(method, url, **kwargs)
     return asyncio.run(_go())
 

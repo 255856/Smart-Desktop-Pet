@@ -51,7 +51,7 @@ if str(ROOT / "scripts") not in sys.path:
     sys.path.insert(0, str(ROOT / "scripts"))
 
 DEFAULT_CONFIG = ROOT / "config.yaml"
-DEFAULT_RESULTS = ROOT / "scripts" / "measure_cot_standard_results.json"
+DEFAULT_RESULTS = ROOT / "tests" / "_artifacts" / "measurements" / "cot_standard.json"
 CASES_FIXTURE = ROOT / "tests" / "fixtures" / "naturalness_cases.json"
 
 #: 思维链里最常见的英文碎片 —— 正文里出现它们就说明 CoT 漏了
@@ -357,6 +357,7 @@ async def run(args) -> int:
                 await asyncio.sleep(args.sleep)
 
     out = Path(args.results)
+    out.parent.mkdir(parents=True, exist_ok=True)
     out.write_text(json.dumps(results, ensure_ascii=False, indent=1),
                    encoding="utf-8")
     print(f"\n结果写入 {out}")

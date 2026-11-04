@@ -95,7 +95,6 @@ QPushButton#del_btn {{
 QPushButton#del_btn:hover {{ color: {ui_style.DANGER}; background: #fee2e2; border-radius: 8px; }}
 QScrollArea#mem_scroll {{ background: transparent; border: none; }}
 QWidget#mem_list_host {{ background: transparent; }}
-/* v37: 卡片加 1.5px padding + 边框更明显, 看着有「悬浮」感 */
 QFrame#mem_row {{
     background: #ffffff;
     border: 1.5px solid #e7e3f5;
@@ -103,7 +102,6 @@ QFrame#mem_row {{
     padding: 1.5px;
 }}
 QFrame#mem_row:hover {{ border-color: {ui_style.ACCENT_LT}; background: #fcfbff; }}
-/* v37: add_card 用 token 化渐变, 跟主系统紫罗兰一致 */
 QFrame#add_card {{
     background: qlineargradient(x1:0, y1:0, x2:1, y2:1,
         stop:0 {ui_style.ACCENT_BG}, stop:1 #fdf4fb);
@@ -190,7 +188,7 @@ class MemoryDialog(QDialog):
         card.setObjectName("window_card")
         card.setStyleSheet(ui_style.WINDOW_CARD_QSS)
         shadow = QGraphicsDropShadowEffect(card)
-        # v37: 4 个窗统一阴影 token (跟 chat / settings 一致)
+        # 4 个窗统一阴影 token (跟 chat / settings 一致)
         shadow.setBlurRadius(ui_style.WINDOW_SHADOW_BLUR)
         shadow.setOffset(0, ui_style.WINDOW_SHADOW_OFFSET)
         shadow.setColor(QColor(
@@ -302,6 +300,13 @@ class MemoryDialog(QDialog):
         row2.addWidget(btn_add)
         av.addLayout(row2)
         body.addWidget(add_card)
+        self.change_feedback = QLabel("")
+        self.change_feedback.setWordWrap(True)
+        body.addWidget(self.change_feedback)
+        self.undo_delete = QPushButton("恢复刚删除的记忆")
+        self.undo_delete.hide()
+        self.undo_delete.clicked.connect(self._on_restore_deleted)
+        body.addWidget(self.undo_delete)
 
     # -------------------------------------------------------------- 数据
     def _filtered_items(self):
@@ -386,16 +391,33 @@ class MemoryDialog(QDialog):
             return
         cat = self.new_cat.currentData() or "fact"
         imp = float(self.new_imp.currentData() or 0.5)
-        before = self.memory.count()
-        self.memory.add(text, category=cat, importance=imp)
-        if self.memory.count() == before:
-            # 完全相同内容已存在
-            self.new_edit.setPlaceholderText("这条内容已经记住啦～")
+        added = self.memory.add(text, category=cat, importance=imp)
+        if not added:
+            self.change_feedback.setText("写入失败：" + str(getattr(self.memory, "last_error", "") or "服务没有确认写入"))
+            return
+        self.change_feedback.setText("已记住：" + text)
         self.new_edit.clear()
         self.refresh()
         self.changed.emit()
 
     def _on_delete(self, mid: str) -> None:
-        self.memory.remove(mid)
+        removed = self.memory.remove(mid)
+        if not removed:
+            self.change_feedback.setText("删除失败：" + str(getattr(self.memory, "last_error", "") or "记忆不存在"))
+            return
+        self._delete_recovery = getattr(self.memory, "last_delete_recovery", "")
+        self.change_feedback.setText(f"已删除 {removed} 条记忆。" +
+                                    ("恢复副本已保留。" if self._delete_recovery else "当前服务未提供恢复入口。"))
+        self.undo_delete.setVisible(bool(self._delete_recovery))
+        self.refresh()
+        self.changed.emit()
+
+    def _on_restore_deleted(self):
+        restored = self.memory.restore_deleted(self._delete_recovery)
+        if not restored:
+            self.change_feedback.setText("恢复失败：" + str(self.memory.last_error))
+            return
+        self.change_feedback.setText(f"已恢复 {restored} 条记忆。")
+        self.undo_delete.hide()
         self.refresh()
         self.changed.emit()

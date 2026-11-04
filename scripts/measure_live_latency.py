@@ -2,8 +2,8 @@
 """真实链路计时：LLM 一轮要多久 / voice MCP 卡在哪。
 
 回答两个问题：
-  1. MiniMax-M3 出一段回复**本身**要多久（这是下限，比不了就别比）；
-  2. voice MCP server 的 tools/call 会不会卡（单线程 server 一次调用能占多久）。
+  MiniMax-M3 出一段回复**本身**要多久（这是下限，比不了就别比）；
+  voice MCP server 的 tools/call 会不会卡（单线程 server 一次调用能占多久）。
 
 用法：
     python scripts/measure_live_latency.py            # 全测
@@ -14,7 +14,6 @@ from __future__ import annotations
 import argparse
 import json
 import os
-import select
 import subprocess
 import sys
 import time

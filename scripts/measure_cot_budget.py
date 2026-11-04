@@ -30,7 +30,7 @@ max_tokens**。CoT 过长 → 预算在 CoT 中间用完 → 清洗管线把整�
 安全
 ----
 - **API key 只从 config.yaml 读进内存**，不打印、不落盘、不进日志。
-- 结果写到 scripts/measure_cot_budget_results.json（不含 key）。
+- 结果写到 tests/_artifacts/measurements/cot_budget.json（不含 key）。
 """
 from __future__ import annotations
 
@@ -60,7 +60,7 @@ if str(ROOT / "scripts") not in sys.path:
     sys.path.insert(0, str(ROOT / "scripts"))
 
 DEFAULT_CONFIG = ROOT / "config.yaml"
-DEFAULT_RESULTS = ROOT / "scripts" / "measure_cot_budget_results.json"
+DEFAULT_RESULTS = ROOT / "tests" / "_artifacts" / "measurements" / "cot_budget.json"
 CASES_FIXTURE = ROOT / "tests" / "fixtures" / "naturalness_cases.json"
 
 #: 追问（重试）用的提示：只要答案，不要思考过程。
@@ -644,6 +644,7 @@ async def run(args) -> int:
                     await asyncio.sleep(args.sleep)
 
     out = Path(args.results)
+    out.parent.mkdir(parents=True, exist_ok=True)
     out.write_text(json.dumps(results, ensure_ascii=False, indent=1), encoding="utf-8")
     print(f"\n结果写入 {out}")
     _print_table(results)

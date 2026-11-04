@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import logging
 import os
+import tempfile
 from pathlib import Path
 
 from ._core import ToolRegistry, is_under_any
@@ -122,7 +123,9 @@ def _locate_doc(question: str) -> tuple[Path | None, list[Path]]:
     if not kw:
         return None, []
     budget = {"left": _SCAN_BUDGET}
-    scanned: list[Path] = []
+    class SearchedRoots(list):
+        truncated = False
+    scanned = SearchedRoots()
 
     def _probe(dirpath: str, filenames) -> Path | None:
         """在一个目录的文件名里找关键词；预算耗尽返回 _BUDGET_EXHAUSTED。"""
@@ -139,23 +142,20 @@ def _locate_doc(question: str) -> tuple[Path | None, list[Path]]:
         return None
 
     def _walk(root: Path) -> Path | None:
-        """递归（剪枝 + 预算）搜一棵树。"""
-        try:
-            for dirpath, dirnames, filenames in os.walk(root):
-                dirnames[:] = [
-                    d for d in dirnames
-                    if not d.startswith(".") and d.lower() not in _SKIP_DIR_NAMES
-                ]
-                hit = _probe(dirpath, filenames)
-                if hit is _BUDGET_EXHAUSTED:
-                    return _BUDGET_EXHAUSTED
+        from app.core.file_scan import walk, SKIP_DIRS
+        state = {}
+        for candidate in walk(root, state, max_entries=max(0, budget["left"]),
+                              skip_dirs=SKIP_DIRS | _SKIP_DIR_NAMES):
+            if candidate.is_file():
+                hit = _probe(str(candidate.parent), [candidate.name])
                 if hit is not None:
                     return hit
-        except (PermissionError, OSError):
-            return None
+        budget["left"] -= state["visited"]
+        if state["truncated"]:
+            return _BUDGET_EXHAUSTED
         return None
 
-    # 1) 当前项目根（cwd / 主程序追加的项目目录）——先找自己的项目
+    # 当前项目根（cwd / 主程序追加的项目目录）——先找自己的项目
     for root in project_roots():
         try:
             exists = Path(root).is_dir()
@@ -166,23 +166,25 @@ def _locate_doc(question: str) -> tuple[Path | None, list[Path]]:
         scanned.append(Path(root))
         hit = _walk(Path(root))
         if hit is _BUDGET_EXHAUSTED:
+            scanned.truncated = True
             return None, scanned
         if hit is not None:
             return hit, scanned
 
-    # 2) 家目录顶层（只看文件，不递归）
+    # 家目录顶层（只看文件，不递归）
     scanned.append(_HOME)
     try:
         top_files = [n for n in os.listdir(_HOME) if os.path.isfile(_HOME / n)]
         hit = _probe(str(_HOME), top_files)
         if hit is _BUDGET_EXHAUSTED:
+            scanned.truncated = True
             return None, scanned
         if hit is not None:
             return hit, scanned
     except OSError:
         pass
 
-    # 3) 常见文档目录递归（剪枝 + 预算）
+    # 常见文档目录递归（剪枝 + 预算）
     seen: set[str] = set()
     for name in _DOC_DIR_NAMES:
         d = _HOME / name
@@ -195,6 +197,7 @@ def _locate_doc(question: str) -> tuple[Path | None, list[Path]]:
         scanned.append(d)
         hit = _walk(d)
         if hit is _BUDGET_EXHAUSTED:
+            scanned.truncated = True
             return None, scanned
         if hit is not None:
             return hit, scanned
@@ -279,16 +282,6 @@ def _read_image_ocr(p: Path) -> str:
     return _ocr_simple(str(p))
 
 
-def _read_md(p: Path) -> str:
-    try:
-        raw = p.read_text(encoding="utf-8", errors="replace")
-    except Exception as e:  # noqa: BLE001
-        return f"错误：读取失败：{e}"
-    if len(raw) > _MAX_BYTES:
-        return raw[:_MAX_BYTES] + f"\n\n... (截断)"
-    return raw
-
-
 def _read_html(p: Path) -> str:
     try:
         from bs4 import BeautifulSoup
@@ -306,7 +299,8 @@ def _read_html(p: Path) -> str:
 
 def _read_plain(p: Path) -> str:
     try:
-        raw = p.read_text(encoding="utf-8", errors="replace")
+        with p.open(encoding="utf-8", errors="replace") as stream:
+            raw = stream.read(_MAX_BYTES + 1)
     except Exception as e:  # noqa: BLE001
         return f"错误：读取失败：{e}"
     if len(raw) > _MAX_BYTES:
@@ -405,6 +399,8 @@ def read_file(path: str = "", question: str = "") -> str:
         found, scanned = _locate_doc(question)
         if found is None:
             where = "\n".join(f"  - {r}" for r in scanned) or "  （没有可用的根目录）"
+            if getattr(scanned, "truncated", False):
+                where += "\n尚未搜索完：遍历预算耗尽或已取消，不代表其他目录没有匹配。"
             return (f"错误：未找到文件名含「{question}」的文档。"
                     f"实际找过这些根目录：\n{where}\n"
                     f"可以直接给我绝对路径，或用 search_files / glob_files 指定目录再找。")
@@ -423,6 +419,8 @@ def read_file(path: str = "", question: str = "") -> str:
     if not _is_safe_path(p):
         return _deny_msg(p)
     ext = p.suffix.lower()
+    if p.stat().st_size > 20 * 1024 * 1024:
+        return "错误：文件超过 20 MB，请拆分后读取"
     try:
         if ext == ".pdf":
             return note + _read_pdf(p)
@@ -434,11 +432,9 @@ def read_file(path: str = "", question: str = "") -> str:
             return note + _read_csv(p)
         if ext in (".png", ".jpg", ".jpeg", ".bmp", ".gif", ".webp"):
             return note + _read_image_ocr(p)
-        if ext in (".md", ".markdown"):
-            return note + _read_md(p)
         if ext in (".html", ".htm"):
             return note + _read_html(p)
-        if ext in (".txt", ".json", ".yaml", ".yml", ".csv", ".tsv"):
+        if ext in (".md", ".markdown", ".txt", ".json", ".yaml", ".yml", ".tsv"):
             return note + _read_plain(p)
         return note + f"错误：暂不支持该格式（{ext}）。已知：txt/md/pdf/docx/xlsx/csv/图片/HTML"
     except Exception as e:  # noqa: BLE001
@@ -453,15 +449,15 @@ def read_file(path: str = "", question: str = "") -> str:
 
 
 def _atomic_write_text(path: Path, text: str) -> None:
-    """原子写文件:先写临时文件 + rename,避免写到一半被打断导致文件截断。
-
-    rename 在同一文件系统下是原子操作(POSIX 保证)。
-    Windows 上 Python 的 os.replace 跨目录也安全(只要 dst 不存在)。
-    """
-    import os
-    tmp = path.with_suffix(path.suffix + ".tmp_edit")
+    """通过同目录的独占临时文件原子替换目标。"""
+    descriptor, temporary = tempfile.mkstemp(prefix=".edit-", dir=str(path.parent))
+    tmp = Path(temporary)
     try:
-        tmp.write_text(text, encoding="utf-8")
+        with os.fdopen(descriptor, "w", encoding="utf-8", newline="") as stream:
+            stream.write(text)
+            stream.flush()
+            os.fsync(stream.fileno())
+        os.chmod(tmp, path.stat().st_mode)
         os.replace(tmp, path)
     except Exception:
         # 失败时清掉临时文件,避免污染目录
@@ -550,12 +546,14 @@ def edit_file(path: str, old_string: str, new_string: str,
     if dry_run:
         return f"[dry_run] 不会写盘,只是预览 diff:\n{_make_diff(str(p), before, after)}"
     try:
+        from app.core.recovery import backup_file
+        backup = backup_file(p)
         _atomic_write_text(p, after)
     except Exception as e:  # noqa: BLE001
         log.exception("edit_file write failed: %s", p)
         return f"错误：写盘失败：{e}"
     actual = count if replace_all else 1
-    return f"已修改 {p}(替换 {actual} 处)\n{_make_diff(str(p), before, after)}"
+    return f"已修改 {p}(替换 {actual} 处)；恢复副本：{backup}（复制回原路径可恢复）\n{_make_diff(str(p), before, after)}"
 
 
 @tool(
@@ -609,7 +607,7 @@ def multi_edit(path: str, edits: list, dry_run: bool = False) -> str:
         before = p.read_text(encoding="utf-8")
     except Exception as e:  # noqa: BLE001
         return f"错误：读取失败：{e}"
-    # 第一遍:在副本上顺序校验 + 应用,任一失败立即报错
+    # 在副本上校验全部替换，失败时保持原文件。
     working = before
     applied: list[tuple[int, str, str, str]] = []  # (count, old, new, kind)
     for i, e in enumerate(edits):
@@ -632,6 +630,8 @@ def multi_edit(path: str, edits: list, dry_run: bool = False) -> str:
     if dry_run:
         return f"[dry_run] 不会写盘,只是预览 diff:\n{_make_diff(str(p), before, working)}"
     try:
+        from app.core.recovery import backup_file
+        backup = backup_file(p)
         _atomic_write_text(p, working)
     except Exception as e:  # noqa: BLE001
         log.exception("multi_edit write failed: %s", p)
@@ -648,7 +648,7 @@ def multi_edit(path: str, edits: list, dry_run: bool = False) -> str:
         + "\n".join(per_edit_lines)
         + "\n[--- diff ---]"
     )
-    return f"{summary_header}\n{_make_diff(str(p), before, working)}"
+    return f"{summary_header}\n恢复副本：{backup}（复制回原路径可恢复）\n{_make_diff(str(p), before, working)}"
 
 
 def register(reg: ToolRegistry) -> None:

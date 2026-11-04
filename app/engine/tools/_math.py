@@ -2,7 +2,10 @@
 from __future__ import annotations
 
 import datetime as dt
+import ast
 import json
+import math
+import operator
 
 from ._core import ToolRegistry
 from ._decorator import tool
@@ -10,113 +13,110 @@ from ._decorator import tool
 
 def _calc(expression: str) -> str:
     """安全计算数学表达式。支持 + - * / ( ) . ** sqrt sin cos tan log。"""
-    import math
     allowed = {
         "sqrt": math.sqrt, "sin": math.sin, "cos": math.cos,
         "tan": math.tan, "log": math.log, "log10": math.log10,
         "pi": math.pi, "e": math.e, "abs": abs, "round": round,
-        "pow": pow,
+        "pow": _bounded_pow,
     }
     try:
-        expr = expression.replace("^", "**")
-        for ch in expr:
-            if not (ch.isalnum() or ch in " +-*/().,%_sqrtsinco tlgepbqrl"):
-                return f"错误：表达式包含非法字符 {ch}"
-        result = eval(expr, {"__builtins__": {}}, allowed)  # noqa: S307
+        if not isinstance(expression, str) or len(expression) > 512:
+            raise ValueError("表达式最长 512 字符")
+        tree = ast.parse(expression.replace("^", "**").strip(), mode="eval")
+        if sum(1 for _ in ast.walk(tree)) > 100:
+            raise ValueError("表达式过于复杂")
+        operations = {
+            ast.Add: operator.add, ast.Sub: operator.sub, ast.Mult: operator.mul,
+            ast.Div: operator.truediv, ast.FloorDiv: operator.floordiv,
+            ast.Mod: operator.mod, ast.Pow: _bounded_pow,
+        }
+
+        def evaluate(node):
+            if isinstance(node, ast.Constant) and type(node.value) in (int, float):
+                result = node.value
+            elif isinstance(node, ast.Name) and node.id in ("pi", "e"):
+                result = allowed[node.id]
+            elif isinstance(node, ast.UnaryOp) and isinstance(node.op, (ast.UAdd, ast.USub)):
+                result = evaluate(node.operand)
+                if isinstance(node.op, ast.USub):
+                    result = -result
+            elif isinstance(node, ast.BinOp) and type(node.op) in operations:
+                result = operations[type(node.op)](evaluate(node.left), evaluate(node.right))
+            elif (isinstance(node, ast.Call) and isinstance(node.func, ast.Name)
+                  and callable(allowed.get(node.func.id)) and not node.keywords):
+                result = allowed[node.func.id](*(evaluate(arg) for arg in node.args))
+            else:
+                raise ValueError("仅支持数值、数学运算和已列出的函数")
+            if (type(result) not in (int, float)
+                    or isinstance(result, int) and result.bit_length() > 4096
+                    or isinstance(result, float) and not math.isfinite(result)):
+                raise ValueError("计算结果超出范围")
+            return result
+
+        result = evaluate(tree.body)
         return f"{expression} = {result}"
     except Exception as e:  # noqa: BLE001
         return f"计算错误：{e}"
 
 
+def _bounded_pow(base, exponent, modulus=None):
+    if abs(exponent) > 1000:
+        raise ValueError("指数绝对值不能超过 1000")
+    if modulus is None:
+        return pow(base, exponent)
+    return pow(base, exponent, modulus)
+
+
+_UNIT_GROUPS = (
+    ("length", (
+        (0.001, 0, ("mm", "毫米")), (0.01, 0, ("cm", "厘米")),
+        (1, 0, ("m", "米")), (0.3048, 0, ("ft", "feet", "英尺")),
+        (0.0254, 0, ("inch", "in", "inches", "英寸")),
+    )),
+    ("mass", (
+        (1, 0, ("kg", "公斤", "千克")), (0.001, 0, ("g", "克")),
+        (0.45359237, 0, ("lb", "lbs", "pound", "磅")),
+        (0.028349523125, 0, ("oz", "盎司")),
+    )),
+    ("speed", (
+        (1 / 3.6, 0, ("km/h", "kmh", "公里每小时")),
+        (1, 0, ("m/s", "mps", "米每秒")),
+        (0.44704, 0, ("mph", "mi/h", "英里每小时")),
+    )),
+    ("temperature", (
+        (1, 273.15, ("c", "celsius", "摄氏")),
+        (5 / 9, 273.15 - 32 * 5 / 9, ("f", "fahrenheit", "华氏")),
+        (1, 0, ("k", "kelvin", "开尔文")),
+    )),
+)
+_UNITS = {
+    alias: (group, scale, offset)
+    for group, units in _UNIT_GROUPS
+    for scale, offset, aliases in units
+    for alias in aliases
+}
+
+
 def _convert(value: float, from_unit: str, to_unit: str) -> str:
-    """单位换算：长度(cm/m/ft/inch)、重量(kg/g/lb/oz)、温度(C/F/K)、速度(km/h/m/s/mph)。"""
-    u = from_unit.lower().strip()
-    t = to_unit.lower().strip()
-
-    # 温度
-    _C = ("c", "celsius", "摄氏")
-    _F = ("f", "fahrenheit", "华氏")
-    _K = ("k", "kelvin", "开尔文")
-    # 入口必须含 F / K：原先只认 C，导致 f→k 这种两边都不是摄氏的换算
-    # 直接掉到「不支持的换算」，而 description 明明宣称支持 C/F/K。
-    if u in _C + _F + _K or t in _C + _F + _K:
-        if u == t:
-            return f"{value} {u.upper()} = {value} {u.upper()}"
-        if u in _C:
-            result = value * 9/5 + 32 if t in _F else value + 273.15
-            t_name = "F" if t in _F else "K"
-        else:
-            if u in _F:
-                v_c = (value - 32) * 5/9
-            else:
-                v_c = value - 273.15
-            if t in _C:
-                result = v_c
-                t_name = "C"
-            elif t in _F:
-                result = v_c * 9/5 + 32
-                t_name = "F"
-            else:
-                result = v_c + 273.15
-                t_name = "K"
-        return f"{value} {u.upper()} = {result:.2f} {t_name}"
-
-    # 长度
-    # 毫米(mm) 必须和厘米(cm) 分开：原实现把 "mm" 归进 cm 分支，
-    # 导致 5mm→m 返回 0.05（正确 0.005）、5mm→inch 返回 0.1969（正确 0.0197），
-    # 自信地给出差 10 倍的错误数字，比报错更糟。
-    if u in ("mm", "毫米") and t in ("m", "米"):
-        return f"{value} mm = {value/1000:.6f} m"
-    if u in ("m", "米") and t in ("mm", "毫米"):
-        return f"{value} m = {value*1000:.0f} mm"
-    if u in ("cm", "厘米") and t in ("m", "米"):
-        return f"{value} cm = {value/100:.4f} m"
-    if u in ("m", "米") and t in ("cm", "厘米"):
-        return f"{value} m = {value*100:.2f} cm"
-    if u in ("cm", "毫米", "mm") and t in ("in", "inches", "英寸"):
-        k = 0.0393701 if u in ("cm", "厘米") else 0.0393701 / 10
-        return f"{value} {u} = {value * k:.4f} inch"
-    if u in ("m", "米", "mm", "毫米") and t in ("in", "inches", "英寸"):
-        k = 39.3701 if u in ("m", "米") else 0.0393701 / 10
-        return f"{value} {u} = {value * k:.4f} inch"
-    if u in ("in", "inches", "英寸") and t in ("cm", "mm", "m", "米", "毫米", "厘米"):
-        if t in ("m", "米"):
-            return f"{value} inch = {value * 0.0254:.4f} {t}"
-        if t in ("cm", "厘米"):
-            return f"{value} inch = {value * 2.54:.4f} {t}"
-        return f"{value} inch = {value * 25.4:.4f} {t}"
-    if u in ("ft", "feet", "英尺") and t in ("m", "米", "cm", "厘米"):
-        v = value * 0.3048 if t in ("m", "米") else value * 30.48
-        return f"{value} ft = {v:.4f} {t}"
-    if u in ("m", "米", "cm", "厘米") and t in ("ft", "feet", "英尺"):
-        v = value * 3.28084 if u in ("m", "米") else value * 0.0328084
-        return f"{value} {u} = {v:.4f} ft"
-
-    # 重量
-    if u in ("kg", "公斤", "千克") and t in ("g", "克"):
-        return f"{value} kg = {value*1000:.2f} g"
-    if u in ("g", "克") and t in ("kg", "公斤", "千克"):
-        return f"{value} g = {value/1000:.4f} kg"
-    if u in ("kg", "公斤", "千克") and t in ("lb", "lbs", "pound", "磅"):
-        return f"{value} kg = {value*2.20462:.4f} lb"
-    if u in ("lb", "lbs", "pound", "磅") and t in ("kg", "公斤", "千克"):
-        return f"{value} lb = {value*0.453592:.4f} kg"
-    if u in ("g", "克") and t in ("oz", "盎司"):
-        return f"{value} g = {value*0.035274:.4f} oz"
-
-    # 速度
-    if u in ("km/h", "kmh", "公里每小时") and t in ("m/s", "mps", "米每秒"):
-        return f"{value} km/h = {value/3.6:.4f} m/s"
-    if u in ("m/s", "mps", "米每秒") and t in ("km/h", "kmh", "公里每小时"):
-        return f"{value} m/s = {value*3.6:.2f} km/h"
-    if u in ("km/h", "kmh", "公里每小时") and t in ("mph", "mi/h", "英里每小时"):
-        return f"{value} km/h = {value*0.621371:.4f} mph"
-    if u in ("mph", "mi/h", "英里每小时") and t in ("km/h", "kmh", "公里每小时"):
-        return f"{value} mph = {value*1.60934:.2f} km/h"
-
-    return (f"错误：不支持的换算：{from_unit} → {to_unit}。"
-            f"支持：长度(cm/毫米/mm/m/ft/inch)、重量(kg/g/lb/oz)、"
-            f"温度(C/F/K)、速度(km/h/m/s/mph)")
+    """按统一量纲和基准单位换算长度、重量、温度及速度。"""
+    try:
+        u, t = from_unit.lower().strip(), to_unit.lower().strip()
+        amount = float(value)
+        if not math.isfinite(amount):
+            raise ValueError("数值必须是有限数字")
+        if u not in _UNITS or t not in _UNITS or _UNITS[u][0] != _UNITS[t][0]:
+            return (f"错误：不支持的换算：{from_unit} → {to_unit}。"
+                    "支持：长度(mm/cm/m/ft/inch)、重量(kg/g/lb/oz)、"
+                    "温度(C/F/K)、速度(km/h/m/s/mph)")
+        group, scale, offset = _UNITS[u]
+        _, target_scale, target_offset = _UNITS[t]
+        result = (amount * scale + offset - target_offset) / target_scale
+        if not math.isfinite(result):
+            raise ValueError("换算结果超出范围")
+        precision = 2 if group == "temperature" else 6 if t in ("m", "米") else 4
+        return f"{value} {from_unit} = {result:.{precision}f} {to_unit}"
+    except (TypeError, ValueError, AttributeError) as exc:
+        return f"错误：无法换算：{exc}"
 
 
 def _date_info(date_str: str = "") -> str:

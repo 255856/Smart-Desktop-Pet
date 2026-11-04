@@ -333,7 +333,7 @@ def test_dashboard_page_has_settings_tab(tmp_path):
 
 def test_dashboard_collects_unchecked_switches(tmp_path):
     """取消勾选的开关也要发出去 —— 只发 true 的话关掉的开关永远改不掉。"""
-    src = (ROOT / "app" / "web" / "dashboard.py").read_text(encoding="utf-8")
+    src = (ROOT / "app" / "web" / "static" / "dashboard.html").read_text(encoding="utf-8")
     assert 'if(el.type==="checkbox"){ out[key]=el.checked; return; }' in src, (
         "复选框只发 true —— 主人关掉一个开关就改不掉"
     )

@@ -347,12 +347,12 @@ class GomokuAI:
         if not candidates:
             return None
 
-        # 1) 自己能直接赢 → 直接下
+        # 自己能直接赢 → 直接下
         my_wins = _winning_moves(game, me, candidates)
         if my_wins:
             return rng.choice(my_wins)
 
-        # 2) 对手下一手能直接赢 → 必须堵
+        # 对手下一手能直接赢 → 必须堵
         opp_wins = _winning_moves(game, opp, candidates)
         if opp_wins:
             # 简单档偶尔漏堵（约 30%），其余/高难度必堵
@@ -364,7 +364,7 @@ class GomokuAI:
             else:
                 return opp_wins[0]
 
-        # 3) 棋型评分
+        # 棋型评分
         scored = [(self._score(game, p, me), p) for p in candidates]
         scored.sort(key=lambda x: x[0], reverse=True)
         best_score = scored[0][0]

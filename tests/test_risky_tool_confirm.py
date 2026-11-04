@@ -411,7 +411,7 @@ class TestLangChainAgentConfirmAPI:
         asyncio.run(agent._ensure_agent())
 
         # 找中间件列表里的 confirm 中间件,跑一次拦截,确认
-        # 1) middleware 是用 original_ctrl 构造的 2) preexisting_id 仍生效
+        # middleware 是用 original_ctrl 构造的 2) preexisting_id 仍生效
         from langgraph.prebuilt.tool_node import ToolCallRequest
         confirm_mw = None
         for m in (agent._middlewares or []):

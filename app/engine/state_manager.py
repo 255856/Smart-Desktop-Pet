@@ -78,7 +78,7 @@ class StateManager(QObject):
         )
         self._decay_timer.timeout.connect(self._on_decay_tick)
         self._decay_timer.start()
-        # v23-6: 记录上次衰减检查时间, 用真实 dt 算衰减量
+        # 记录上次衰减检查时间, 用真实 dt 算衰减量
         self._last_decay_ts: float = 0.0
 
     def start(self) -> None:
@@ -124,17 +124,17 @@ class StateManager(QObject):
     def on_eat_requested(self) -> None:
         """吃饭: 走 yaml event_hooks.user_feed (主人 2026-10-16).
 
-        v23-5 起改成走 yaml, 默认 satiety +15, mood +5. 同时调 on_interact
+        5 起改成走 yaml, 默认 satiety +15, mood +5. 同时调 on_interact
         记录互动时间戳 (心情衰减计时用).
         """
-        # v23-5: 走 yaml 钩子, 不再 hardcode feed 参数
+        # 走 yaml 钩子, 不再 hardcode feed 参数
         self.state.apply_feed()
         self.state.apply_interact()    # 记录 _last_interact_ts, 心情 +3 / 好感 +2
         # 食物给 exp 算 v23-5 yaml 钩子没动, 沿用旧 +3 (主人没明说, 暂保留)
         self.state.exp = self.state.exp + 3.0
 
     def _on_decay_tick(self) -> None:
-        """v23-6 时间驱动衰减 (每 10 分钟一次, 按真实 dt 算).
+        """6 时间驱动衰减 (每 10 分钟一次, 按真实 dt 算).
 
         yaml time_decay:
           - satiety_per_hour = -0.833 (24h -20)

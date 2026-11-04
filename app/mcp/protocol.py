@@ -5,6 +5,7 @@ import asyncio
 import json
 import logging
 import os
+import queue
 import shutil
 import subprocess
 import sys
@@ -65,6 +66,7 @@ class MCPStdioClient:
         self._lock = asyncio.Lock()
         self._initialized = False
         self._tools: list[dict] = []
+        self._responses: dict[int, queue.Queue] = {}
 
     def _popen_argv(self) -> list[str]:
         """拼 Popen 的 argv —— Windows 上 .cmd/.bat **不能直接 exec**。
@@ -119,6 +121,24 @@ class MCPStdioClient:
             raise RuntimeError(f"MCP server {self.config.name} 启动失败：{e}")
         log.info("MCP server '%s' 已启动 (pid=%d)",
                  self.config.name, self.proc.pid)
+        proc = self.proc
+
+        def read_stdout():
+            for line in (getattr(proc, "stdout", None) or ()):
+                try:
+                    message = json.loads(line)
+                    response = self._responses.get(message.get("id"))
+                    if response is not None:
+                        response.put(message)
+                except (ValueError, AttributeError, TypeError):
+                    continue
+
+        def drain_stderr():
+            for _line in (getattr(proc, "stderr", None) or ()):
+                pass
+
+        threading.Thread(target=read_stdout, daemon=True).start()
+        threading.Thread(target=drain_stderr, daemon=True).start()
         await self._initialize()
 
     async def stop(self) -> None:
@@ -133,6 +153,8 @@ class MCPStdioClient:
         except Exception:  # noqa: BLE001
             pass
         self.proc = None
+        for response in list(self._responses.values()):
+            response.put({"error": {"message": "MCP 服务已停止"}})
         self._initialized = False
         log.info("MCP server '%s' 已停止", self.config.name)
 
@@ -144,6 +166,7 @@ class MCPStdioClient:
         async with self._lock:
             req_id = self._next_id
             self._next_id += 1
+            self._responses[req_id] = queue.Queue()
             msg = {"jsonrpc": "2.0", "id": req_id, "method": method}
             if params is not None:
                 msg["params"] = params
@@ -152,38 +175,57 @@ class MCPStdioClient:
                 self.proc.stdin.write(line + "\n")
                 self.proc.stdin.flush()
             except Exception as e:  # noqa: BLE001
+                self._responses.pop(req_id, None)
                 raise RuntimeError(f"MCP {self.config.name} 写失败：{e}")
-            # 读响应
-            return await asyncio.to_thread(self._read_response,
-                                            req_id, timeout)
+            from app.core.file_scan import cancel_check
+            check = cancel_check.get()
+            response_queue = self._responses[req_id]
+            task = asyncio.create_task(asyncio.to_thread(self._read_response, req_id, timeout, response_queue))
 
-    def _read_response(self, req_id: int, timeout: float) -> dict:
+            def notify_cancel():
+                notification = {"jsonrpc": "2.0", "method": "notifications/cancelled",
+                                "params": {"requestId": req_id, "reason": "用户取消"}}
+                try:
+                    self.proc.stdin.write(json.dumps(notification) + "\n")
+                    self.proc.stdin.flush()
+                except (OSError, AttributeError):
+                    pass
+
+            try:
+                while not task.done():
+                    if method == "tools/call" and check and check():
+                        notify_cancel()
+                        raise asyncio.CancelledError()
+                    await asyncio.wait({task}, timeout=0.1)
+                return task.result()
+            except (asyncio.CancelledError, TimeoutError):
+                notify_cancel()
+                def consume(completed):
+                    if not completed.cancelled():
+                        completed.exception()
+                task.add_done_callback(consume)
+                raise
+            finally:
+                self._responses.pop(req_id, None)
+                if not task.done():
+                    response_queue.put({"error": {"message": "请求已取消"}})
+
+    def _read_response(self, req_id: int, timeout: float, responses=None) -> dict:
         """同步读一行响应（必须在 to_thread 里跑）。"""
         import time
-        deadline = time.time() + timeout
-        while time.time() < deadline:
-            line = self.proc.stdout.readline()
-            if not line:
-                if self.proc.poll() is not None:
-                    raise RuntimeError(
-                        f"MCP {self.config.name} 进程退出（rc={self.proc.returncode}）")
-                time.sleep(0.01)
-                continue
-            line = line.strip()
-            if not line:
-                continue
+        deadline = time.monotonic() + timeout
+        responses = responses if responses is not None else self._responses[req_id]
+        while time.monotonic() < deadline:
             try:
-                msg = json.loads(line)
-            except json.JSONDecodeError:
+                msg = responses.get(timeout=min(0.1, max(0.001, deadline - time.monotonic())))
+            except queue.Empty:
+                if self.proc is None or self.proc.poll() is not None:
+                    raise RuntimeError(f"MCP {self.config.name} 进程退出")
                 continue
-            if msg.get("id") == req_id:
-                if "error" in msg:
-                    err = msg["error"]
-                    raise RuntimeError(
-                        f"MCP {self.config.name} 错误：{err.get('message')} "
-                        f"(code={err.get('code')})")
-                return msg.get("result", {})
-            # 否则可能是 notification（忽略）
+            if "error" in msg:
+                err = msg["error"]
+                raise RuntimeError(f"MCP {self.config.name} 错误：{err.get('message')} (code={err.get('code')})")
+            return msg.get("result", {})
         raise TimeoutError(f"MCP {self.config.name} 请求超时")
 
     async def _initialize(self) -> None:

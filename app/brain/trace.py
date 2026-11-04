@@ -82,7 +82,7 @@ def run_is_live(run: dict, now: Optional[float] = None) -> bool:
         pass
     pid = run.get("pid")
     if not pid:
-        # 老版本没记 pid：写它的那个进程一定不在了（桌宠是单实例）
+        # 旧记录缺少进程标识，按历史记录处理。
         return False
     return _pid_alive(pid)
 
@@ -302,9 +302,9 @@ class TraceRecorder:
         """把上一个进程留下的 running 行判死（被杀 / 崩溃 / 直接关电）。
 
         三条都过才动手，宁可放过也不误杀正在跑的那一条：
-          1. 不是本 recorder 还没收尾的 run（self._open_runs）；
-          2. 行上的 pid 不是活着的进程（活进程可能还在跑它）；
-          3. 没有 pid 的老行：只判它比本进程启动得更早 —— 本进程启动之后才写
+          不是本 recorder 还没收尾的 run（self._open_runs）；
+          行上的 pid 不是活着的进程（活进程可能还在跑它）；
+          没有 pid 的老行：只判它比本进程启动得更早 —— 本进程启动之后才写
              进来的 running 只能是别的活进程写的，不动。
         """
         now = time.time()

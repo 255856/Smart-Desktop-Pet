@@ -7,9 +7,9 @@
   - 不会抛：文件不存在 / 字段缺失走默认值，log.warning 而不是 raise
 
 加载顺序（优先级 高 → 低）：
-    1. `data/companion_config.yaml`（用户本地覆盖）
-    2. `app/core/companion_config.yaml`（仓库默认）
-    3. 内置 _DEFAULTS（兜底）
+    `data/companion_config.yaml`（用户本地覆盖）
+    `app/core/companion_config.yaml`（仓库默认）
+    内置 _DEFAULTS（兜底）
 """
 from __future__ import annotations
 

@@ -256,7 +256,7 @@ class PetState:
             self.feeling, self.strength_food, self.likability, self.exp, self.level,
         )
 
-        # v23-3: trace_outcome 写盘 (主人在 trace 页能直接看 Δ)
+        # trace_outcome 写盘 (主人在 trace 页能直接看 Δ)
         try:
             from app.brain._companion_log import trace_outcome
             trace_outcome(

@@ -18,7 +18,7 @@ CARD_GRAD = "qlineargradient(x1:0, y1:0, x2:1, y2:1, stop:0 #fffcf8, stop:1 #fdf
 BORDER    = "#ebe3d6"   # 卡片描边（暖灰）
 TEXT      = "#4a3d6e"   # 主文字（莓紫, 跟樱粉配）
 TEXT_SUB  = "#8a7f8c"   # 次要文字
-# v38: 主色从紫罗兰改为樱粉 — 摆脱通用 SaaS 感, 跟桌宠养成主题契合
+# 主色从紫罗兰改为樱粉 — 摆脱通用 SaaS 感, 跟桌宠养成主题契合
 ACCENT    = "#E89AAE"   # 主色（樱粉）
 ACCENT_DK = "#D17F95"   # 主色 hover（深樱粉）
 ACCENT_BG = "#fceef1"   # 主色浅底（选中/hover 背景）
@@ -26,7 +26,7 @@ ACCENT_LT = "#F5C9D3"   # 主色浅（focus 边框/发光）
 DANGER    = "#ef5f7e"   # 停止/退出
 FONT      = '"Microsoft YaHei UI", "Microsoft YaHei", "PingFang SC", sans-serif'
 
-# v37: 升级解锁 / 状态色三件套 + 柔阴影 (轻抛光)
+# 升级解锁 / 状态色三件套 + 柔阴影 (轻抛光)
 GOLD       = "#F59E0B"   # 当前等级 (橘金)
 GOLD_BG    = "#FFF7E6"   # 当前等级浅底
 GOLD_BORDER= "#FCD9A1"   # 当前等级描边
@@ -38,7 +38,7 @@ LOCKED_BG  = "#F4F4F8"   # 未解锁浅底
 LOCKED_BORDER = "#E2E2EA" # 未解锁描边
 SHADOW_RGBA = "rgba(232, 154, 174, 0.10)"  # 卡片柔阴影（粉调）
 
-# v38: 桌宠心情光谱 (signature 元素 — 聊天气泡左侧色边)
+# 桌宠心情光谱 (signature 元素 — 聊天气泡左侧色边)
 # 跟创新点 2 主题契合: 桌宠心情 LOW/MID/HIGH → 聊天气泡左边色带不同颜色
 # HIGH = 樱粉 (热情), MID = 蜜桃 (温和), LOW = 雾蓝 (低落)
 MOOD_HIGH = "#E89AAE"   # 樱粉
@@ -48,7 +48,7 @@ MOOD_NONE = "#D8D2C8"   # 无数据 (暖灰)
 
 # 4 个窗统一的 QGraphicsDropShadowEffect 参数 (QSS 不支持 box-shadow, 编程设)
 # 3 个窗 (chat_window / memory_panel / tool_unlock) 都用这套, 看着一致
-# v38: 阴影色跟主色一致 (樱粉, 不再是紫罗兰)
+# 阴影色跟主色一致 (樱粉, 不再是紫罗兰)
 WINDOW_SHADOW_BLUR   = 44
 WINDOW_SHADOW_OFFSET = 10
 WINDOW_SHADOW_COLOR_R = 232
@@ -391,7 +391,7 @@ CHAT_BUBBLE_CSS = (
     # 消息元信息（名字 + 时间），位于气泡上方小字
     "span.meta{font-size:8pt;color:#a0a0b4;}"
     "span.meta .name{font-weight:700;color:#d17f95;margin-right:6px;}"
-    # v38: 气泡左边 3px 心情色带 (signature 元素)
+    # 气泡左边 3px 心情色带 (signature 元素)
     # 桌宠消息默认樱粉 (心情 HIGH), chat_window._msg_html 解析 message.mood
     # 字段后可内联覆盖为蜜桃/雾蓝/暖灰. 状态联动让 UI 有"桌宠心情" 的视觉表达.
     "td.bubble{line-height:1.55;font-size:10pt;border-left:3px solid #E89AAE;}"
@@ -726,7 +726,7 @@ def chat_md_css(theme: str = "light") -> str:
 
 
 
-# v37: 工具解锁窗
+# 工具解锁窗
 # 三态用 3 种颜色 (GOLD 当前 / MINT 已完成 / LOCKED 未解锁) — 视觉冲击力强,
 # 让主人一眼看出"我现在到哪级 / 还差什么没解锁"
 UNLOCK_QSS = f"""

@@ -9,7 +9,6 @@ import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
-sys.path.insert(0, str(ROOT / ".local-packages"))
 sys.path.insert(0, str(ROOT))
 sys.path.insert(0, str(Path(__file__).resolve().parent))   # tests/fake_sidecar.py
 
@@ -65,7 +64,7 @@ def test_dialog_add_duplicate_keeps_count():
     dlg._on_add()
     # 内容派生的卡片 id → 同一类别里同一条事实写两次是幂等的
     assert m.count() == n
-    assert "已经记住" in dlg.new_edit.placeholderText()
+    assert "主人是大三学生" in dlg.change_feedback.text()
 
 
 def test_dialog_delete():

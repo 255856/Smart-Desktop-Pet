@@ -370,10 +370,10 @@ class AppRegistry:
         """根据名称查找可执行文件路径。
 
         查找顺序：
-            1. 归一化 key 精确匹配
-            2. 内置映射的模糊匹配（SequenceMatcher.ratio ≥ 0.7）
-            3. 已安装应用相似度搜索（兜底）
-            4. 都找不到 → 返回 None
+            归一化 key 精确匹配
+            内置映射的模糊匹配（SequenceMatcher.ratio ≥ 0.7）
+            已安装应用相似度搜索（兜底）
+            都找不到 → 返回 None
 
         installed_candidates:
             外部已经查好的「已安装应用相似候选」[(InstalledApp, score), ...]。
@@ -388,7 +388,7 @@ class AppRegistry:
 
         key = _normalize_key(name)
 
-        # 1) 内置精确匹配
+        # 内置精确匹配
         paths = self._all.get(key)
         if paths:
             for p in paths:
@@ -398,7 +398,7 @@ class AppRegistry:
             # 精确 key 存在但所有路径都失效 → 不再走内置模糊匹配，仍走已安装应用扫描
             return self._resolve_from_installed_apps(name, installed_candidates)
 
-        # 2) 内置模糊匹配
+        # 内置模糊匹配
         from difflib import SequenceMatcher
         best_match: tuple[float, str] | None = None
         for k, plist in self._all.items():
@@ -416,7 +416,7 @@ class AppRegistry:
         if best_match:
             return best_match[1]
 
-        # 3) 已安装应用扫描（兜底）
+        # 已安装应用扫描（兜底）
         return self._resolve_from_installed_apps(name, installed_candidates)
 
     def _resolve_from_installed_apps(
@@ -550,13 +550,13 @@ def find_app_exe(app_name: str) -> Optional[str]:
 
     先查注册表映射，找不到则在 Program Files 目录搜索。
     """
-    # 1) 注册表映射
+    # 注册表映射
     if _REGISTRY is not None:
         result = _REGISTRY.resolve(app_name)
         if result:
             return result
 
-    # 2) 在 Program Files 等目录搜索
+    # 在 Program Files 等目录搜索
     name = app_name.strip().lower()
     exe_name = name + ".exe"
     for env in ("PROGRAMFILES", "PROGRAMFILES(X86)"):
@@ -575,7 +575,7 @@ def find_app_exe(app_name: str) -> Optional[str]:
         except PermissionError:
             pass
 
-    # 3) 搜索 LocalAppData\Programs
+    # 搜索 LocalAppData\Programs
     local_apps = Path(os.environ.get("LOCALAPPDATA", "")) / "Programs"
     if local_apps.is_dir():
         try:

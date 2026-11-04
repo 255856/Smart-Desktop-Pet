@@ -83,7 +83,7 @@ def _audio_url_in_html(path, base=''):
             text = f.read(2 * 1024 * 1024).decode('utf-8', 'replace')
     except OSError:
         return ''
-    # ① 绝对地址最可信；② 协议相对 //host/x.mp3；③ 站内相对（真实页面最常见）
+    # 绝对地址最可信；② 协议相对 //host/x.mp3；③ 站内相对（真实页面最常见）
     for pat in (r'https?://[^\'"\\ <>]+\.(?:mp3|m4a|flac|wav|aac|ogg)(?:\?[^\'"\\ <>]*)?',
                 r'//[^\'"\\ <>]+\.(?:mp3|m4a|flac|wav|aac|ogg)(?:\?[^\'"\\ <>]*)?',
                 r'["\'(=]\s*(/[^\'"\\ <>]*?\.(?:mp3|m4a|flac|wav|aac|ogg)(?:\?[^\'"\\ <>]*)?)'):

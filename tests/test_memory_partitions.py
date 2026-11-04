@@ -9,11 +9,11 @@
 
 覆盖的五件事
 ------------
-  ① 身份记忆   data/identity.json —— 独立文件、**不进 sidecar**、常量块
-  ② 价值记忆   data/values.json —— 3~7 条分层 + **每天最多改 2 条**（硬要求）
-  ③ 程序性记忆 data/procedures.json —— 手动维护 + 从工具调用记录统计
-  ④ 情感权重   arousal / valence —— 默认中性（旧卡不用迁移）、衰减慢
-  ⑤ 检索路由   时间 / 事实 / how-to → **只调权重，不硬过滤**
+  身份记忆   data/identity.json —— 独立文件、**不进 sidecar**、常量块
+  价值记忆   data/values.json —— 3~7 条分层 + **每天最多改 2 条**（硬要求）
+  程序性记忆 data/procedures.json —— 手动维护 + 从工具调用记录统计
+  情感权重   arousal / valence —— 默认中性（旧卡不用迁移）、衰减慢
+  检索路由   时间 / 事实 / how-to → **只调权重，不硬过滤**
 
 全程离线：不联网、不要 API key、不下模型（情感/路由都是纯函数）。
 """
@@ -65,7 +65,7 @@ def _fake_client(rows):
 
 
 # ==========================================================================
-# ① 身份记忆
+# 身份记忆
 # ==========================================================================
 
 def test_identity_block_reads_its_own_file(parts):
@@ -99,7 +99,7 @@ def test_identity_falls_back_to_defaults_and_never_crashes(parts):
 
 
 # ==========================================================================
-# ② 价值记忆
+# 价值记忆
 # ==========================================================================
 
 def test_values_are_layered_and_ordered(parts):
@@ -203,7 +203,7 @@ def test_values_block_is_a_constant(parts):
 
 
 # ==========================================================================
-# ③ 程序性记忆
+# 程序性记忆
 # ==========================================================================
 
 def test_procedures_block_is_an_overview_of_tool_sequences(parts):
@@ -257,7 +257,7 @@ def test_procedures_manual_path_and_call_records_path_both_exist(parts):
 
 
 # ==========================================================================
-# ④ 情感权重
+# 情感权重
 # ==========================================================================
 
 def test_neutral_cards_are_untouched(parts):
@@ -341,7 +341,7 @@ def test_client_card_carries_the_affect_fields():
 
 
 # ==========================================================================
-# ⑤ 检索路由
+# 检索路由
 # ==========================================================================
 
 @pytest.mark.parametrize("query,kind", [
@@ -455,23 +455,23 @@ def test_two_blocks_are_byte_identical_across_three_queries(parts):
         prompt_layer.register_self_block_provider(old_self)
         prompt_layer.register_memory_block_provider(old_provider)
 
-    # ① system 串三轮逐字节相同
+    # system 串三轮逐字节相同
     assert systems[0].encode("utf-8") == systems[1].encode("utf-8")
     assert systems[1].encode("utf-8") == systems[2].encode("utf-8")
 
-    # ② 两块都在 system 串里，且逐字节相同
+    # 两块都在 system 串里，且逐字节相同
     for block in (identity, values):
         for sp in systems:
             assert block in sp
             assert sp.encode("utf-8").count(block.encode("utf-8")) == 1
 
-    # ③ 两块**不在**易变段里（易变段每轮都变）
+    # 两块**不在**易变段里（易变段每轮都变）
     assert len(set(volatiles)) == 3
     for block in (identity, values):
         for ctx in volatiles:
             assert block not in ctx
 
-    # ④ 程序性**不进稳定段**（条目多、变化快 → 走易变段按需召回）
+    # 程序性**不进稳定段**（条目多、变化快 → 走易变段按需召回）
     procedures = mp.procedures_block()
     assert procedures
     for sp in systems:

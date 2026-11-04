@@ -33,18 +33,18 @@ MiniMax 官方没有分时定价 -> 1 倍）。
 
 价目来源（都从 provider 官方价目页抄的，不是猜的）
 --------------------------------------------------
-1. MiniMax 国际站（美元）：
+MiniMax 国际站（美元）：
    https://platform.minimax.io/docs/guides/pricing-paygo
    - MiniMax-M3（标准档，输入 ≤ 512k tokens，官方「永久五折」后的现价）：
      输入 $0.30/M、输出 $1.20/M、缓存读取 $0.06/M
    - MiniMax-M3（输入 > 512k tokens）：输入 $0.60、输出 $2.40、缓存读取 $0.12
    - MiniMax-M3.1-Flash：输入 $0.15、输出 $0.60、缓存读取 $0.015
-2. MiniMax 国产平台（人民币，同一套价目表）：
+MiniMax 国产平台（人民币，同一套价目表）：
    https://platform.minimaxi.com/docs/guides/pricing-paygo
    - MiniMax-M3（≤ 512k）：输入 2.10 元/M、输出 8.40、缓存读取 0.42
    - MiniMax-M3（> 512k）：输入 4.20、输出 16.80、缓存读取 0.84
    - MiniMax-M3.1-Flash：输入 1.00、输出 4.00、缓存读取 0.10
-3. DeepSeek（qq-bridge 那张表，形状照抄；本项目当前不用）：
+DeepSeek（qq-bridge 那张表，形状照抄；本项目当前不用）：
    https://api-docs.deepseek.com/zh-cn/quick_start/pricing
    - deepseek-flash（DeepSeek-V4.1-Flash-1017）：空闲 0.02 / 1 / 4 元/M
      （缓存命中 / 未命中 / 输出），高峰 2 倍
@@ -52,11 +52,11 @@ MiniMax 官方没有分时定价 -> 1 倍）。
 
 三条通用规则
 ------------
-1. 官方价目表只有「输入 / 输出 / 缓存读取」三档，**没有单独的缓存写入价**
+官方价目表只有「输入 / 输出 / 缓存读取」三档，**没有单独的缓存写入价**
    -> cacheWrite 按输入价计（DeepSeek 则是按未命中价计）。
-2. 优先服务（service_tier=priority）是标准档的 1.5 倍；本项目没设
+优先服务（service_tier=priority）是标准档的 1.5 倍；本项目没设
    service_tier，所以一律按标准档算。
-3. 官方价目表没有分时定价 -> MiniMax 条目的 peakMultiplier = 1
+官方价目表没有分时定价 -> MiniMax 条目的 peakMultiplier = 1
    （高峰不加价；峰谷判定仍然算，byTier 照样拆，只是金额不变）。
 
 「estimated」标记

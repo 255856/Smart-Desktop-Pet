@@ -423,9 +423,9 @@ def _pick_voice_meta(kind: str, dur: float, size_kb: float,
     """从旁路文件里挑出**这一次**语音的产物。
 
     挑法（确定性，不猜）：
-      1. 只看同种类的旁路文件；
-      2. 时长 / 体积对得上的优先（文本里的数是四舍五入过的，容忍一点误差）；
-      3. 同样对得上时取**离 at（消息时间）最近**的那一个 ——
+      只看同种类的旁路文件；
+      时长 / 体积对得上的优先（文本里的数是四舍五入过的，容忍一点误差）；
+      同样对得上时取**离 at（消息时间）最近**的那一个 ——
          历史回放时也能挑对当时那一条。
     """
     best = None
@@ -485,7 +485,7 @@ def _resolve_voice_meta(name: str, args: str, result: str,
     dur = float(dur_m.group(1)) if dur_m else 0.0
     size_kb = float(size_m.group(1)) if size_m else 0.0
     spoken = _voice_spoken_text(args)
-    # ① 结果文本里直接给了路径（唱歌一定会给）—— 用它
+    # 结果文本里直接给了路径（唱歌一定会给）—— 用它
     raw = _voice_path_from_text(text)
     if raw:
         p = Path(raw)
@@ -493,7 +493,7 @@ def _resolve_voice_meta(name: str, args: str, result: str,
             return {"kind": kind, "path": str(p), "file_name": p.name,
                     "duration": dur, "size": int(size_kb * 1024),
                     "text": spoken}
-    # ② 文本没给路径（念得成功、但没放出来）→ 找旁路文件
+    # 文本没给路径（念得成功、但没放出来）→ 找旁路文件
     meta = _pick_voice_meta(kind, dur, size_kb, at)
     if meta:
         path = Path(str(meta.get("path") or ""))
@@ -506,7 +506,7 @@ def _resolve_voice_meta(name: str, args: str, result: str,
                 "size": int(meta.get("size") or 0),
                 "text": spoken or str(meta.get("text") or ""),
             }
-    # ③ 文本给了路径、但文件已经不在 —— 如实说没有，不给死按钮
+    # 文本给了路径、但文件已经不在 —— 如实说没有，不给死按钮
     if raw:
         p = Path(raw)
         return {"kind": kind, "path": str(p), "file_name": p.name,
@@ -870,7 +870,7 @@ def split_reply_sentences(text: str, max_chars: int = 200,
     except (TypeError, ValueError):
         limit = 200
 
-    # ① URL 先挖走（占位符是不可切分的最小单位）
+    # URL 先挖走（占位符是不可切分的最小单位）
     urls = []
 
     def _mask(m):
@@ -879,7 +879,7 @@ def split_reply_sentences(text: str, max_chars: int = 200,
 
     masked = _URL_RE.sub(_mask, text)
 
-    # ② 按句末标点切
+    # 按句末标点切
     pieces = []
     buf = []
     i = 0
@@ -900,7 +900,7 @@ def split_reply_sentences(text: str, max_chars: int = 200,
         i += 1
     tail = "".join(buf)
 
-    # ③ 空格分条（qq-bridge 的 splitByCjkSpaces）→ 太长的再拆
+    # 空格分条（qq-bridge 的 splitByCjkSpaces）→ 太长的再拆
     sentences = []
     for piece in pieces:
         for part in _split_by_cjk_spaces(piece):
@@ -912,7 +912,7 @@ def split_reply_sentences(text: str, max_chars: int = 200,
     else:
         tail = tail.strip()
 
-    # ④ URL 还原
+    # URL 还原
     def _restore(s: str) -> str:
         def _sub(m):
             idx = int(m.group(1))

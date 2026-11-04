@@ -2,9 +2,9 @@
 
 对应 2026-11 的 P0：crash.log 里 6 次 access violation 全停在 _ConsolePage
 （QWebEnginePage 构造）且进程被系统带走。这里覆盖三件事：
-1) crash.log 的轮转 + 脱敏（不许留密钥 / 不许留完整绝对路径）；
-2) 崩溃打点与启动守卫（下次启动能知道「死在哪一步」，并降级重试）；
-3) Job Object 只在 Windows 生效、失败不抛。
+crash.log 的轮转 + 脱敏（不许留密钥 / 不许留完整绝对路径）；
+崩溃打点与启动守卫（下次启动能知道「死在哪一步」，并降级重试）；
+Job Object 只在 Windows 生效、失败不抛。
 """
 from __future__ import annotations
 

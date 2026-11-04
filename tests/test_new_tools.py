@@ -50,7 +50,7 @@ class TestNewToolsRegistration:
     def test_ocr_registers(self):
         from app.engine.tools import _ocr
         reg = ToolRegistry(); _ocr.register(reg)
-        # v17: understand_image 也注册了 (视觉理解, 调 MiniMax M3 多模态)
+        # understand_image 也注册了 (视觉理解, 调 MiniMax M3 多模态)
         names = reg.names()
         assert "ocr_image" in names
         assert "understand_image" in names

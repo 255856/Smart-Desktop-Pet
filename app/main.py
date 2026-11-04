@@ -13,9 +13,9 @@ import urllib.request
 from pathlib import Path
 
 # 必须在 import torch / faster_whisper / Qt 之前设：
-# 1) OMP_NUM_THREADS=1：避免 torch OpenMP 与 Qt 线程冲突导致 c10.dll 初始化失败
-# 2) KMP_DUPLICATE_LIB_OK=TRUE：避免 Intel MKL 重复加载报错
-# 3) KMP_WARNINGS=0：屏蔽 KMP 警告噪音
+# OMP_NUM_THREADS=1：避免 torch OpenMP 与 Qt 线程冲突导致 c10.dll 初始化失败
+# KMP_DUPLICATE_LIB_OK=TRUE：避免 Intel MKL 重复加载报错
+# KMP_WARNINGS=0：屏蔽 KMP 警告噪音
 os.environ.setdefault("OMP_NUM_THREADS", "1")
 os.environ.setdefault("KMP_DUPLICATE_LIB_OK", "TRUE")
 os.environ.setdefault("KMP_WARNINGS", "0")
@@ -959,7 +959,7 @@ def _sanitize_crash_text(text: str) -> str:
     if not text:
         return text
     out = text
-    # 1) 先抹掉工程根目录：剩下的相对路径本来就不敏感
+    # 先抹掉工程根目录：剩下的相对路径本来就不敏感
     try:
         root = str(_resolve_root())
     except (OSError, ValueError):
@@ -967,13 +967,13 @@ def _sanitize_crash_text(text: str) -> str:
     for sep in (root, root.replace("\\", "/")):
         if sep:
             out = out.replace(sep + "\\", "").replace(sep + "/", "")
-    # 2) 密钥
+    # 密钥
     for pat in _SECRET_PATTERNS:
         if pat.groups >= 2:
             out = pat.sub(lambda m: m.group(1) + "***", out)
         else:
             out = pat.sub("***", out)
-    # 3) 残留的绝对路径（Python 安装目录 / Temp / 用户目录）
+    # 残留的绝对路径（Python 安装目录 / Temp / 用户目录）
     out = _WIN_ABS_PATH.sub(lambda m: _shorten_path_token(m.group(0)), out)
     out = _POSIX_HOME_PATH.sub(lambda m: _shorten_path_token(m.group(0)), out)
     return out
@@ -1118,8 +1118,8 @@ def _rotate_live_crash_log() -> None:
 def _crash_mark(stage: str) -> None:
     """崩溃打点：动 WebEngine 之前先落盘（原生崩溃会带走进程，缓冲等于没写）。
 
-    1) 写进 crash.log 并 fsync —— 崩溃栈紧跟在它后面，一眼看出死在哪一步；
-    2) 写进守卫文件 —— 下次启动据此判断「上次是不是死在创建 live2d 上」。
+    写进 crash.log 并 fsync —— 崩溃栈紧跟在它后面，一眼看出死在哪一步；
+    写进守卫文件 —— 下次启动据此判断「上次是不是死在创建 live2d 上」。
     """
     _rotate_live_crash_log()
     line = "[crash-mark] 正在创建 live2d: " + str(stage)
@@ -1337,6 +1337,20 @@ def _reclaim_orphan_runs_early() -> None:
 
 
 def main() -> int:
+    from .core.single_instance import SingleInstance
+    instance = SingleInstance(_resolve_root())
+    if not instance.acquire():
+        if instance.notify():
+            return 0
+        print("桌宠已在运行，但唤醒失败，请稍后重试。", file=sys.stderr)
+        return 1
+    try:
+        return _run_main(instance)
+    finally:
+        instance.close()
+
+
+def _run_main(instance) -> int:
     import sys as _sys
     _sys.excepthook = _crash_handler
     _enable_crash_diagnostics()
@@ -1353,13 +1367,13 @@ def main() -> int:
     # 用户可能只看控制台不开窗，那样控制台会一直挂着一堆假的「进行中」。
     _reclaim_orphan_runs_early()
     try:
-        return _main_inner()
+        return _main_inner(instance)
     except Exception:
         _sys.excepthook(*_sys.exc_info())
         return 1
 
 
-def _main_inner() -> int:
+def _main_inner(instance=None) -> int:
     args = _parse_args()
 
     # 配置日志级别
@@ -1441,7 +1455,7 @@ def _main_inner() -> int:
     if core.cfg.app.open_chat_on_start:
         from .ui.chat_window import ChatWindow
         from .brain.trace import TraceRecorder
-        from .brain.langchain_agent import LangChainAgentConfig
+        from .brain.langchain_config import LangChainAgentConfig
         trace = TraceRecorder(core.root / "data" / "traces.db")
         # 上一个进程（被杀 / 崩溃 / 直接关电）可能留下 status=running 的行：
         # 启动时判死，否则控制台上会永远挂着「进行中」。正在跑的那条不受影响
@@ -1468,7 +1482,7 @@ def _main_inner() -> int:
             # 长期记忆只有 sidecar 一份：standard 后端拿到的是同一个客户端
             memory_store=core.brain.memory_client,
             chat_cfg=core.cfg.chat,
-            # v27: 桌宠状态拉取器 —— 每次 chat_window._kickoff_llm 创建新
+            # 桌宠状态拉取器 —— 每次 chat_window._kickoff_llm 创建新
             # LangChainAgent 时拿当前 PetState 注入. 不传这个 callback 的话,
             # 新 agent._companion_state 永远是 None, 工具调
             # _get_companion_decision 返 None, middleware bypass 查表走
@@ -1480,6 +1494,15 @@ def _main_inner() -> int:
         cw.show()
         core.ui._chat_window = cw
 
+    if instance is not None:
+        def activate_existing():
+            if instance.activation.is_set():
+                instance.activation.clear()
+                core.pet.show()
+                core.ui._show_chat_window()
+        activation_timer = QTimer(app)
+        activation_timer.timeout.connect(activate_existing)
+        activation_timer.start(200)
     return app.exec()
 
 

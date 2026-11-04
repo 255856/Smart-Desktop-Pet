@@ -68,23 +68,23 @@ def test_quantize_hysteresis_prevents_boundary_jitter():
     例: feeling=68 (HIGH), 然后跌到 65 → 不抖回 MID (60 阈值)。
     """
     ps = PetState()
-    # 1. feeling=32 进入 LOW
+    # feeling=32 进入 LOW
     ps.feeling = 32
     assert ps.quantize_mood() == "LOW"
-    # 2. 涨到 35 还应是 LOW (不跳回 MID)
+    # 涨到 35 还应是 LOW (不跳回 MID)
     ps.feeling = 35
     assert ps.quantize_mood(prev="LOW") == "LOW", (
         "v21-3 应 hysteresis: 进入 LOW 后, 35 仍 LOW"
     )
-    # 3. 涨到 40 → 越过 40 阈值, 回到 MID
+    # 涨到 40 → 越过 40 阈值, 回到 MID
     ps.feeling = 40
     assert ps.quantize_mood(prev="LOW") == "MID", (
         "v21-3 应 hysteresis: 进入 LOW 后, 40 应回 MID"
     )
-    # 4. feeling=68 HIGH
+    # feeling=68 HIGH
     ps.feeling = 68
     assert ps.quantize_mood() == "HIGH"
-    # 5. 跌到 65 → 不抖回 MID (60 阈值)
+    # 跌到 65 → 不抖回 MID (60 阈值)
     ps.feeling = 65
     assert ps.quantize_mood(prev="HIGH") == "HIGH", (
         "v21-3 应 hysteresis: 进入 HIGH 后, 65 仍 HIGH"

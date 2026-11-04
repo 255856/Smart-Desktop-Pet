@@ -159,13 +159,6 @@ def tool(
                     f"@tool 自动推断 {target_fn.__name__} 的 JSON schema 失败：{e}。"
                     "请显式传 parameters={{\"type\": \"object\", ...}}"
                 ) from e
-        wrapper = _DecoratedTool(
-            name=tool_name,
-            description=tool_desc,
-            parameters=tool_params,
-            fn=target_fn,
-            raw_fn=target_fn,
-        )
         # 让 wrapper 本身也可被调用(返回字符串结果)
         def _callable(*args, **kwargs):
             return target_fn(*args, **kwargs)

@@ -155,7 +155,7 @@ def get_current_window_one_liner(
     return "当前窗口: " + _format_window_event_zh(events[0])
 
 
-# === AFK + 会议检测（v54：主动关心感知主人是否在场） ===
+# AFK 和会议检测
 
 # 会议类窗口标题关键词（覆盖主流远程会议软件的中英文）
 _MEETING_TITLE_KEYWORDS = (

@@ -169,15 +169,7 @@ def _ms_to_seconds(ts) -> float:
         return 0.0
 
 
-def _clamp_affect(value, default: float = DEFAULT_AROUSAL) -> float:
-    """arousal / valence → [-1, 1] 的浮点数（拿不到 / 坏了 → 默认 0 = 中性）。"""
-    try:
-        v = float(value)
-    except (TypeError, ValueError):
-        return default
-    if v != v:      # NaN
-        return default
-    return max(-1.0, min(1.0, v))
+from app.brain.value_normalization import clamp_affect as _clamp_affect
 
 
 #: 卡片 id 各段之间的分隔符（正文里不会出现的控制字符，避免拼接撞车）
@@ -451,10 +443,16 @@ class MemoryClient:
             return 0
         data = self._post("/delete", {"ids": ids},
                           timeout=self.write_timeout) or {}
+        self.last_delete_recovery = str(data.get("recovery") or "")
         try:
             return int(data.get("deleted") or 0)
         except Exception:  # noqa: BLE001
             return 0
+
+    def restore_deleted(self, recovery: str) -> int:
+        data = self._post("/restore-deleted", {"recovery": recovery},
+                          timeout=self.write_timeout) or {}
+        return int(data.get("restored") or 0)
 
     def supersede(self, old_id: str, card: dict) -> int:
         """POST /supersede → 写入条数（旧卡标 superseded，失败 → 0）。"""

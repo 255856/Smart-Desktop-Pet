@@ -6,7 +6,10 @@ import hashlib
 import logging
 import threading
 from pathlib import Path
-from typing import Any, AsyncIterator, Callable, Optional
+from typing import Any, AsyncIterator, Callable, Optional, TYPE_CHECKING
+
+if TYPE_CHECKING:
+    from langchain_openai import ChatOpenAI
 
 # LangChain / LangGraph（标准后端的核心）
 from langchain_core.messages import (
@@ -345,7 +348,7 @@ class LangChainAgent:
             elif session_store is None:
                 raise ValueError("session_id given without session_store")
             elif session_id.startswith(_DERIVED_SESSION_PREFIX):
-                # v31: 派生 session_id（"char:<人设>:main"）本来就不在 store 里 ——
+                # 派生 session_id（"char:<人设>:main"）本来就不在 store 里 ——
                 # 直接把它当 thread_id：切人设 = 换 session_id = 换 checkpoint 分文件。
                 # 注意别把 store 查询整个绕开：真·未知 session_id 必须照旧报错。
                 self.thread_id = session_id
@@ -515,7 +518,7 @@ class LangChainAgent:
             # 流式开关跟设置面板走 —— 之前硬编码 True，面板上那个
             # 「启用流式输出」勾选框点了毫无反应。
             streaming=bool(getattr(self.llm_cfg, "stream", True)),
-            # v31: 打开 usage 流 — LangChain ChatOpenAI 1.0+ 用 stream_usage 控制。
+            # 打开 usage 流 — LangChain ChatOpenAI 1.0+ 用 stream_usage 控制。
             # 没开的话 LangGraph messages 流的 chunk.usage_metadata 全是 None,
             # 标准后端 chat_window 状态栏 token 永远 0。OpenAI / MiniMax / DeepSeek
             # 都能返 usage, 老 ollama 不支持时这字段保持 None 不影响。
@@ -894,10 +897,10 @@ class LangChainAgent:
         """事件协议。
 
         生命周期：
-            1) await _ensure_agent() —— 构建 model + tools + checkpointer
-            2) astream —— 流式产出 text/tool 事件
-            3) yield done —— 全部结束
-            4) finally —— await _release_checkpointer() 关闭 SQLite 连接
+            await _ensure_agent() —— 构建 model + tools + checkpointer
+            astream —— 流式产出 text/tool 事件
+            yield done —— 全部结束
+            finally —— await _release_checkpointer() 关闭 SQLite 连接
 
         含「checkpoint 救援」：报 2013 'tool call result does not follow tool call' 时，
         清掉本 thread 的 checkpoint 后重试一次。
@@ -934,6 +937,8 @@ class LangChainAgent:
 
         await self._ensure_agent()
         cancel = cancel_check or self.cancel_check
+        from app.core.file_scan import cancel_check as scan_cancel
+        scan_cancel.set(cancel)
 
         # 本轮易变上下文（当前时间 / 桌宠实时状态）作为**独立的 user 消息**
         # 插在主人本轮发言前面。**不能**进 system prompt —— system message
@@ -1265,7 +1270,7 @@ class LangChainAgent:
                 if cancel and cancel():
                     yield ("error", "cancelled")
                     return
-                # v31: 抓 LLM API usage 字典 — AIMessageChunk 有 usage_metadata 字段
+                # 抓 LLM API usage 字典 — AIMessageChunk 有 usage_metadata 字段
                 # (LangChain 1.0+), 走 messages 模式时只在最后一个 chunk 带, 直接 yield
                 # meta 事件 (跟 AgentLoop 路径一致, chat_window._on_meta 接收累加)
                 if isinstance(chunk, (AIMessageChunk, AIMessage)):
@@ -1275,7 +1280,7 @@ class LangChainAgent:
                             "langchain agent.run: chunk type=%s, usage_meta=%r",
                             type(chunk).__name__, usage_meta)
                         try:
-                            # v31: 归一化 —— LangChain 的 usage_metadata 里缓存信息
+                            # 归一化 —— LangChain 的 usage_metadata 里缓存信息
                             # 在 input_token_details (cache_read / cache_creation),
                             # 跟 OpenAI 原始字段名不一样, 必须走同一个 normaliser。
                             usage = normalize_usage(usage_meta)
@@ -1346,12 +1351,12 @@ class LangChainAgent:
                         for call in chunk.tool_calls:
                             if call.get("id"):
                                 tool_args[call["id"]] = call.get("args") or {}
-                    # v31: 抓 LLM API usage — AIMessageChunk 末尾带 usage_metadata 字段
+                    # 抓 LLM API usage — AIMessageChunk 末尾带 usage_metadata 字段
                     # (LangChain 1.0+ 在 stream_usage=True 时返)。chat_window._on_meta
                     # 累加到 self._accum_tokens, 状态栏精确显示。
                     usage_meta = getattr(chunk, "usage_metadata", None)
                     if usage_meta:
-                        # v31: 归一化 + 落台账; 事件形状跟轻量后端完全一致
+                        # 归一化 + 落台账; 事件形状跟轻量后端完全一致
                         # (多了 cache_hit / cache_miss / cache_write 三个桶)。
                         usage = normalize_usage(usage_meta)
                         record_usage(usage, backend="standard",

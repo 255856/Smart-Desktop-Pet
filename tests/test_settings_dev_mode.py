@@ -98,7 +98,7 @@ def test_unknown_action_is_reported():
 
 def test_dashboard_exposes_dev_state_action():
     """控制台的设置 Tab 要能发运行时动作（dev_state 走这条通道）。"""
-    src = (ROOT / "app" / "web" / "dashboard.py").read_text(encoding="utf-8")
+    src = (ROOT / "app" / "web" / "static" / "dashboard.html").read_text(encoding="utf-8")
     assert "/api/settings/action" in src
     # 动作名由前端传，主程序那边认得 dev_state
     assert "action" in src

@@ -1,12 +1,12 @@
 """SKILL.md 加载 + 注入测试。
 
 验证：
-    1. SKILL.md 文件存在 + 格式正确
-    2. _read_skill_md 解析 frontmatter + body
-    3. _get_skill_text 在文件缺失时返回兜底
-    4. BrainController.chat_context 包含 SKILL 内容
-    5. SKILL 在 prompt 最前（位置正确）
-    6. SKILL 包含关键的 IF-THEN 规则
+    SKILL.md 文件存在 + 格式正确
+    _read_skill_md 解析 frontmatter + body
+    _get_skill_text 在文件缺失时返回兜底
+    BrainController.chat_context 包含 SKILL 内容
+    SKILL 在 prompt 最前（位置正确）
+    SKILL 包含关键的 IF-THEN 规则
 """
 import sys
 from pathlib import Path
@@ -14,7 +14,6 @@ from pathlib import Path
 import pytest
 
 ROOT = Path(__file__).resolve().parent.parent
-sys.path.insert(0, str(ROOT / ".local-packages"))
 sys.path.insert(0, str(ROOT))
 
 

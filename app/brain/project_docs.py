@@ -127,7 +127,7 @@ def load_project_docs(
     sections: list[str] = []
     seen: set[str] = set()   # 防重复(extra_paths 跟自动找到的可能撞)
 
-    # 1) 自动从 cwd 向上找
+    # 自动从 cwd 向上找
     if cwd is not None:
         cwd_p = Path(cwd) if not isinstance(cwd, Path) else cwd
         stop_p = Path(stop_at) if stop_at and not isinstance(stop_at, Path) else stop_at
@@ -143,7 +143,7 @@ def load_project_docs(
                 seen.add(key)
                 sections.append(f"[项目指令 — {found}]\n{text}")
 
-    # 2) extra_paths
+    # extra_paths
     if extra_paths:
         for p in extra_paths:
             pp = Path(p) if not isinstance(p, Path) else p

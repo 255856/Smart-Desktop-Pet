@@ -34,12 +34,12 @@ def detect_nvidia_gpu() -> bool:
     """
     if sys.platform != "win32":
         return True    # macOS / Linux 默认有 GPU
-    # 1) NVIDIA 控制面板 / 驱动目录存在？
+    # NVIDIA 控制面板 / 驱动目录存在？
     for prefix_var in ("ProgramW6432", "ProgramFiles"):
         prefix = os.environ.get(prefix_var)
         if prefix and (Path(prefix) / "NVIDIA Corporation").exists():
             return True
-    # 2) NVIDIA 驱动 DLL 存在？
+    # NVIDIA 驱动 DLL 存在？
     sys_root = os.environ.get("SystemRoot", r"C:\Windows")
     if (Path(sys_root) / "System32" / "nvapi64.dll").exists():
         return True

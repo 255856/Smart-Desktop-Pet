@@ -116,17 +116,17 @@ class TestAddReminderToolE2E:
         fire_at = items[0].fire_at
         target_ts = target.timestamp()
 
-        # 1) fire_at 必须严格在未来
+        # fire_at 必须严格在未来
         assert fire_at > time.time(), f"fire_at 不在未来：{fire_at}"
 
-        # 2) fire_at 必须正好落在目标分钟上（±1s：ReminderStore.add 里
+        # fire_at 必须正好落在目标分钟上（±1s：ReminderStore.add 里
         #    int(fire_ts - now) 秒级取整最多丢 1s）。
         #    这条比较的是两个绝对时间戳，跟「测量端等了多久」无关 → 恒成立。
         assert abs(fire_at - target_ts) <= 1.0, (
             f"fire_at 应等于目标分钟 {at_str}（±1s），"
             f"实际偏差 {fire_at - target_ts:.3f}s")
 
-        # 3) delay 落在一个**明确且窄**的窗口里（不再是 0 < delay < 86400）：
+        # delay 落在一个**明确且窄**的窗口里（不再是 0 < delay < 86400）：
         #    目标分钟距 now ∈ (540s, 600s]，秒级取整最多再丢 1s，
         #    测量端 time.time() 比 now 晚一点点 ⇒ delay ∈ [9min-60s, 10min+1s]
         delay = fire_at - time.time()

@@ -17,6 +17,8 @@ ROOT = Path(__file__).resolve().parent.parent
 
 
 def _src(rel: str) -> str:
+    if rel == "app/web/dashboard.py":
+        rel = "app/web/static/dashboard.html"
     return (ROOT / rel).read_text(encoding="utf-8")
 
 

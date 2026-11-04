@@ -9,15 +9,15 @@ ReAct（轻量）与 standard（LangChain）以前**各自**拼 system prompt，
 
 这里锁住的不变量
 ----------------
-1. 两个后端的**生产组装函数**产出的 system 字符串逐字节相同
+两个后端的**生产组装函数**产出的 system 字符串逐字节相同
    （ReAct: agent.AgentLoop.assemble_system_prompt；
      standard: langchain_agent.LangChainAgent.assemble_system_prompt）；
-2. ReAct 真正发出去的那条 system 消息（LLMClient.system_prompt，
+ReAct 真正发出去的那条 system 消息（LLMClient.system_prompt，
    经 AgentLoop 起跑前重拼）与 standard 侧逐字节相同；
-3. 防幻觉基线只出现**一次**（不能两边各拼一遍）；
-4. characters/style-guide.md **逐字**出现在最终字符串里；
-5. 硬上限「回复 1~3 句」已经不在，换成长度策略；
-6. 状态策略 / 当前时间**只在易变通道**（独立的 user 消息），不进 system prompt。
+防幻觉基线只出现**一次**（不能两边各拼一遍）；
+characters/style-guide.md **逐字**出现在最终字符串里；
+硬上限「回复 1~3 句」已经不在，换成长度策略；
+状态策略 / 当前时间**只在易变通道**（独立的 user 消息），不进 system prompt。
 
 测试里所有「每轮会变」的值（时间 / 桌宠状态）都是**固定常量** ——
 system prompt 本来就不该含它们。
@@ -35,7 +35,7 @@ ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 sys.path.insert(0, str(Path(__file__).resolve().parent))   # tests/fake_sidecar.py
 if (ROOT / ".local-packages").is_dir():
-    sys.path.insert(0, str(ROOT / ".local-packages"))
+    pass
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
@@ -92,7 +92,7 @@ def _make_standard(registry, level=LEVEL, persona=PERSONA_BLOB):
 
 
 # --------------------------------------------------------------------------
-# 1) 两个后端的生产组装函数 → 逐字节相同
+# 两个后端的生产组装函数 → 逐字节相同
 # --------------------------------------------------------------------------
 
 def test_react_and_standard_system_prompt_are_byte_identical():
@@ -254,7 +254,7 @@ def test_react_production_client_prompt_matches_standard():
 
 
 # --------------------------------------------------------------------------
-# 2) 防幻觉基线只出现一次
+# 防幻觉基线只出现一次
 # --------------------------------------------------------------------------
 
 def test_anti_hallucination_baseline_appears_exactly_once():
@@ -284,7 +284,7 @@ def test_grounding_middleware_does_not_duplicate_the_baseline():
 
 
 # --------------------------------------------------------------------------
-# 3) style guide 逐字进 prompt
+# style guide 逐字进 prompt
 # --------------------------------------------------------------------------
 
 def test_style_guide_is_appended_verbatim():
@@ -308,29 +308,29 @@ def test_missing_style_guide_does_not_break_the_prompt():
 
 
 # --------------------------------------------------------------------------
-# 4) 五个组件都在共享层（最终 system 字符串里都要看得到）
+# 五个组件都在共享层（最终 system 字符串里都要看得到）
 # --------------------------------------------------------------------------
 
 def test_five_components_are_all_in_the_final_system_prompt():
     reg = _FakeRegistry()
     sp = _make_react(reg).assemble_system_prompt(persona=PERSONA_BLOB)
 
-    # ① 中文输出约束
+    # 中文输出约束
     assert "你是用简体中文说话的人" in sp
-    # ② _STYLE_RULE 拆出来的两段
+    # _STYLE_RULE 拆出来的两段
     assert "【说话方式】" in sp
     assert "【任务执行协议】" in sp
-    # ③ 工具解锁等级提示
+    # 工具解锁等级提示
     assert "【工具解锁】" in sp
     assert f"当前等级 Lv.{LEVEL}" in sp
-    # ④ project_docs + skills
+    # project_docs + skills
     #    （MEMORY_BLOCK 只是「塞进人设里的固定字符串」这个测试夹具 ——
     #     真实的长期记忆块现在走易变通道，不在 system prompt 里）
     assert MEMORY_BLOCK in sp
     if (ROOT / "skills").is_dir() and any((ROOT / "skills").iterdir()):
         # skills/ 目录里的行为包**默认不注入**（要显式激活）
         assert "以下是主人激活的 Skills" not in sp
-    # ⑤ 状态策略：**不在** system prompt（它在易变通道）
+    # 状态策略：**不在** system prompt（它在易变通道）
     assert "状态策略" not in sp
     # 防幻觉基线也在（共享层的稳定段）
     assert "【防幻觉基线】" in sp
@@ -346,7 +346,7 @@ def test_hard_cap_is_replaced_by_a_length_strategy():
 
 
 # --------------------------------------------------------------------------
-# 5) 易变内容只在 user 消息里（两个后端同一条通道）
+# 易变内容只在 user 消息里（两个后端同一条通道）
 # --------------------------------------------------------------------------
 
 def test_state_strategy_only_lives_in_the_volatile_channel():

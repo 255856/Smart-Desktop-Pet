@@ -9,7 +9,7 @@ import sqlite3
 import threading
 import time
 from pathlib import Path
-from typing import Callable, Optional
+from typing import Any, Callable, Optional
 
 #: 模型这一轮没给出文字、但确实跑了工具时，**界面**替它补的一句。
 #: 只在工具真的成了时才成立 —— 工具失败时这句是假的（主人以为成功了），
@@ -348,7 +348,7 @@ from .utils import (  # noqa: F401
     split_reply_sentences, reply_pacing_settings, compute_reply_gap_ms,
     voice_waveform_bars, voice_bar_count, voice_play_icon_data_url,
     _voice_play_key, _voice_meta_settings, _VOICE_JOB_SUFFIX,
-    voice_job_id, read_voice_job,
+    voice_job_id, read_voice_job, voice_job_path,
 )
 
 
@@ -472,13 +472,13 @@ class _CharacterSwitchDialog(QDialog):
 
 
 # ---------------------------------------------------------------------------
-# v58: 一只桌宠一份记忆 —— 共享会话 id + 旧线程迁移
+# 一只桌宠一份记忆 —— 共享会话 id + 旧线程迁移
 # ---------------------------------------------------------------------------
 
 #: 全部人设共用的会话 id。它同时是三样东西：
-#:   1) LangGraph 的 thread_id（聊天历史线程）
-#:   2) token 台账的 session_id（成本记账 —— 一个钱包）
-#:   3) 聊天窗口内部的 session key
+#: LangGraph 的 thread_id（聊天历史线程）
+#: token 台账的 session_id（成本记账 —— 一个钱包）
+#: 聊天窗口内部的 session key
 #: 切人设不再换线程，也不再换账本桶。
 SHARED_SESSION_ID = "char:pet:main"
 
@@ -568,7 +568,11 @@ def _migrate_legacy_char_checkpoints(db_path,
     return result
 
 
-class ChatWindow(QWidget):
+from .job_actions import VoiceJobActions
+from .tool_rendering import ToolRendering
+
+
+class ChatWindow(QWidget, VoiceJobActions, ToolRendering):
     """独立聊天窗。"""
 
     #: 这次**进程**里已经处理过的遗留语音任务指纹（见 _recover_voice_jobs）。
@@ -578,6 +582,7 @@ class ChatWindow(QWidget):
     #: 最近一次语音任务失败：(job_id, 一句话原因, 时间戳)。
     #: 用途见 _honesty_guard_voice_claim：这一轮里刚失败过，就不许在回复里说「搞定了」。
     _last_voice_failure = None
+    _voice_retry_ready = Signal(str, str)
 
     #: 启动恢复的开关。测试里关掉它（造窗口时不该去碰真的 data/voice_out）。
     _VOICE_RECOVER_ENABLED = True
@@ -603,7 +608,7 @@ class ChatWindow(QWidget):
                  cfg_path: str = "config.yaml",
                  # 接线(a)：引擎层上下文 —— 全部透传给 LangChainAgent
                  cwd: Optional[str] = None,
-                 # v31: 不传 session_id 时, 从 char_cfg.name 派生 (f"char:{name}:main")。
+                 # 不传 session_id 时, 从 char_cfg.name 派生 (f"char:{name}:main")。
                  # 切人设 + 重启 pet → 天然换 thread_id, LangGraph checkpoint 不互相串。
                  session_id: Optional[str] = None,
                  session_store: Optional[object] = None,
@@ -678,6 +683,7 @@ class ChatWindow(QWidget):
         self._sticker_shown: set = set()
         # 已经单独画出来的表情包（重建聊天区时要一起画出来）
         self._sticker_arrived: list = []
+        self._voice_retry_ready.connect(self._on_voice_retry_ready)
         self._voice_job_timer = QTimer(self)
         self._voice_job_timer.setInterval(self._voice_job_poll_ms())
         self._voice_job_timer.timeout.connect(self._check_voice_jobs)
@@ -690,7 +696,7 @@ class ChatWindow(QWidget):
         self._memory_dlg: Optional[MemoryDialog] = None
         # 引擎层上下文 —— 全存下来,LangChainAgent 构造时透传
         self._cwd = cwd
-        # v58: 全部人设共用一个 session id —— 一只桌宠一份记忆。
+        # 全部人设共用一个 session id —— 一只桌宠一份记忆。
         # v31 时代按 char_cfg.name 派生 per-character session_id, 让 LangGraph
         # checkpoint 按角色隔离 —— 那正是「切人设 = 换一条记忆线」的根源。
         # 现在固定用共享 id（同时也是 token 台账的 session_id）。
@@ -781,7 +787,7 @@ class ChatWindow(QWidget):
         # 32 字 ≈ 3~4 个 token ≈ 每秒 10 次更新，肉眼无感，
         # 但把 sanitize_text 的调用次数降到 1/5（总开销 O(n²) 的常数因子大降）。
         self._SAN_STEP = 32
-        # v58: 共享历史桶 —— 一只桌宠一份记忆, 三个人设读写同一段历史
+        # 共享历史桶 —— 一只桌宠一份记忆, 三个人设读写同一段历史
         self.chat_store = ChatStore(character_name=SHARED_BUCKET)  # 聊天历史持久化
 
         # 语音识别（ASR）：按住说话 → 松开识别 → 自动发送
@@ -830,7 +836,7 @@ class ChatWindow(QWidget):
         self._worker: Optional[_StreamWorker] = None
         self._generating = False
         self._mic_busy = False
-        # v58: 共享历史桶 —— 一只桌宠一份记忆, 三个人设读写同一段历史
+        # 共享历史桶 —— 一只桌宠一份记忆, 三个人设读写同一段历史
         self.chat_store = ChatStore(character_name=SHARED_BUCKET)  # 聊天历史持久化
         _ico = Path(__file__).resolve().parent.parent.parent / "assets" / "icon.ico"
         if _ico.is_file():
@@ -990,7 +996,7 @@ class ChatWindow(QWidget):
         p.setRenderHint(QPainter.RenderHint.Antialiasing)
         p.setPen(Qt.PenStyle.NoPen)
 
-        # 1) 优先用用户自定义头像
+        # 优先用用户自定义头像
         custom = self._load_custom_avatar_pixmap("bot")
         if custom is not None and not custom.isNull():
             self._draw_avatar_from_pixmap(p, custom, size)
@@ -1019,7 +1025,7 @@ class ChatWindow(QWidget):
         p.setRenderHint(QPainter.RenderHint.Antialiasing)
         p.setPen(Qt.PenStyle.NoPen)
 
-        # 1) 优先用用户自定义头像
+        # 优先用用户自定义头像
         custom = self._load_custom_avatar_pixmap(role)
         if custom is not None and not custom.isNull():
             self._draw_avatar_from_pixmap(p, custom, size)
@@ -1187,7 +1193,7 @@ class ChatWindow(QWidget):
                  self._ctx_start, self._session_id)
         self._rebuild_system_prompt()
         self._refresh_character_ui()
-        # v58: 聊天历史是共享的 —— 切人设不换历史库的身份（同一个共享桶）
+        # 聊天历史是共享的 —— 切人设不换历史库的身份（同一个共享桶）
         store = getattr(self, "chat_store", None)
         if store is not None:
             try:
@@ -1346,7 +1352,7 @@ class ChatWindow(QWidget):
         card.setObjectName("window_card")
         card.setStyleSheet(ui_style.WINDOW_CARD_QSS)
         _shadow = QGraphicsDropShadowEffect(card)
-        # v37: 4 个窗统一阴影 token (跟 settings / memory 一致)
+        # 4 个窗统一阴影 token (跟 settings / memory 一致)
         _shadow.setBlurRadius(ui_style.WINDOW_SHADOW_BLUR)
         _shadow.setOffset(0, ui_style.WINDOW_SHADOW_OFFSET)
         _shadow.setColor(QColor(
@@ -1391,7 +1397,7 @@ class ChatWindow(QWidget):
         # 头像改放设置面板。chat 顶部不再塞一堆按钮, 更简洁)
         self.btn_clear = QPushButton("清屏")
         self.btn_clear.setObjectName("ghost_btn")
-        # v31: 改成"清屏" — 只清 UI, 历史对话留在内存 + DB, 桌宠仍能
+        # 改成"清屏" — 只清 UI, 历史对话留在内存 + DB, 桌宠仍能
         # 基于全历史回答(不丢"长期对话"能力)。重启 pet 历史会自动加载回来。
         self.btn_clear.setToolTip("清屏 — 只清聊天窗显示, 历史对话仍保留在内存 + 数据库, 桌宠仍能看到")
         self.btn_clear.clicked.connect(self._on_clear)
@@ -1546,7 +1552,7 @@ class ChatWindow(QWidget):
         ] + [f"/skills/{n} " for n in skill_names]
         self._cmd_completer = _CommandCompleter(self.input_edit, candidates)
         il.addWidget(self.input_edit)
-        # v31: token/CPU/mem 状态 — 跟发送按钮并排, 不再放输入框底部独占一行。
+        # token/CPU/mem 状态 — 跟发送按钮并排, 不再放输入框底部独占一行。
         # 用 QStatusBar 但它没并排能力, 直接用 3 个 QLabel 加到 bottom_row 里
         # (放在 send_btn 前面)。1 Hz 定时刷新 CPU/mem, token 数在 _on_chunk /
         # _on_done 收 finish event 时立刻更新 (用 LLM API 真实 usage)。
@@ -1653,7 +1659,7 @@ class ChatWindow(QWidget):
         self.send_btn.setMinimumHeight(32)
         self.send_btn.setCursor(Qt.CursorShape.PointingHandCursor)
         self.send_btn.clicked.connect(self._on_send)
-        # v31: token/CPU/mem 状态在 send_btn 前面 (跟它并排, 跟之前放输入框底部
+        # token/CPU/mem 状态在 send_btn 前面 (跟它并排, 跟之前放输入框底部
         # 独占一行不一样)。中间用 stretch 隔开, 状态靠右, 发送按钮最右。
         # 3 个状态点紧凑放, 跟 mic_btn 等高, 不让 input 区下面空一坨
         bottom_row.addStretch(1)
@@ -2015,12 +2021,12 @@ class ChatWindow(QWidget):
         if self._generating:
             QMessageBox.information(self, "提示", "生成中，请先停止再清空")
             return
-        # 1) 清屏: chat_view DOM 清空, 主人看到的是空对话
+        # 清屏: chat_view DOM 清空, 主人看到的是空对话
         self.chat_view.clear()
-        # 2) 重新插欢迎语 (跟 _load_history 末尾一样, 跟第一次开窗的体验)
+        # 重新插欢迎语 (跟 _load_history 末尾一样, 跟第一次开窗的体验)
         self._append_system_welcome()
-        # 3) self.history 保留 — _kickoff_llm 仍从这里读, LLM 仍看到全对话
-        # 4) self.chat_store 不动 — DB 记录还在, 重启 pet / _load_history 仍能加载
+        # self.history 保留 — _kickoff_llm 仍从这里读, LLM 仍看到全对话
+        # self.chat_store 不动 — DB 记录还在, 重启 pet / _load_history 仍能加载
         log.info("ChatWindow: 清屏 (历史保留 %d 条 in-memory, LLM 仍可见)",
                  len(self.history))
 
@@ -2400,10 +2406,10 @@ class ChatWindow(QWidget):
     # 上下文压缩 —— 摘要并遗忘（不再只是「丢最旧」）
     #
     # 规则（参数口径对齐 qq-bridge 的 dsh-compaction-basic）：
-    #   1. 用量 < 预算 × 80% → **一个字都不动**（历史逐字节不变）
-    #   2. 用量 >= 80% → 把**最旧**的一段摘要成一条，最近 16% 的消息原文保留
+    # 用量 < 预算 × 80% → **一个字都不动**（历史逐字节不变）
+    # 用量 >= 80% → 把**最旧**的一段摘要成一条，最近 16% 的消息原文保留
     #      （**最新 8 条永远原文保留**，不参与摘要）
-    #   3. 摘要起不来 / 失败 / 超时 / 空结果 → 退回今天的行为（丢最旧的）
+    # 摘要起不来 / 失败 / 超时 / 空结果 → 退回今天的行为（丢最旧的）
     #
     # 两条硬约束：
     #   - 摘要**只发生在对话历史里**，system prompt 一个字节都不动
@@ -2997,7 +3003,7 @@ class ChatWindow(QWidget):
             ))
             return
 
-        # 1) 先存 user message —— 关窗后不丢
+        # 先存 user message —— 关窗后不丢
         user_text = f"/{kind} {prompt}"
         user_msg = Message(role="user", content=user_text)
         self.history.append(user_msg)
@@ -3077,7 +3083,7 @@ class ChatWindow(QWidget):
         except Exception as e:  # noqa: BLE001
             log.debug("multimodal 决策查表失败, 默认放行: %s", e)
 
-        # 2) tool 放后台 worker thread, 不阻塞 chat_window 主线程
+        # tool 放后台 worker thread, 不阻塞 chat_window 主线程
         self._append_system_msg(f"已发出{label}请求, 等模型回...")
         from PyQt5.QtCore import QMetaObject, Qt as _Qt, Q_ARG
         import threading
@@ -3089,7 +3095,7 @@ class ChatWindow(QWidget):
             except Exception as _e:
                 _result = None
                 _exc = _e
-            # 3) 跨线程切回主线程（Qt 控件线程安全）
+            # 跨线程切回主线程（Qt 控件线程安全）
             QMetaObject.invokeMethod(
                 self, "_on_multimodal_result", _Qt.QueuedConnection,
                 Q_ARG(str, kind), Q_ARG(str, label),
@@ -3270,16 +3276,16 @@ class ChatWindow(QWidget):
         「用户取消了此操作」讲给主人听，但主人从头到尾没看见过那个弹窗。
 
         线程模型（PyQt5 modal dialog 必须主线程）：
-          1. AgentLoop 通过 asyncio.to_thread 在 Python ThreadPoolExecutor 子线程调到这里
-          2. 子线程用 threading.Event 等结果（不能用 QEventLoop.exec()——
+          AgentLoop 通过 asyncio.to_thread 在 Python ThreadPoolExecutor 子线程调到这里
+          子线程用 threading.Event 等结果（不能用 QEventLoop.exec()——
              QEventLoop 必须由拥有 QThread 的线程启动，子线程用 QEventLoop().exec()
              会卡死或 abort，已实测确认）
-          3. QTimer.singleShot 把弹窗任务投递到主线程 event queue
-          4. 主线程 _show_confirm_box show+raise_+activateWindow 后进 exec()
+          QTimer.singleShot 把弹窗任务投递到主线程 event queue
+          主线程 _show_confirm_box show+raise_+activateWindow 后进 exec()
              （置前是必须的：主人常在用语音、没开聊天窗，弹窗不置前就永远超时）
-          5. 用户点 Yes/No → 弹窗返回 → on_done 写 holder + Event.set()
-          6. 子线程 Event.wait() 返回 → 拿到结果
-          7. 走满 _CONFIRM_TIMEOUT_S → 返回 None，并让主线程关掉残留弹窗
+          用户点 Yes/No → 弹窗返回 → on_done 写 holder + Event.set()
+          子线程 Event.wait() 返回 → 拿到结果
+          走满 _CONFIRM_TIMEOUT_S → 返回 None，并让主线程关掉残留弹窗
         """
         # 嵌套防御（防弹窗套弹窗）
         if getattr(self, "_confirm_in_progress", False):
@@ -3686,7 +3692,7 @@ class ChatWindow(QWidget):
         )
         client = None
         if _need_llm_client:
-            # v31: token 台账按 session 分桶。轻量路径的 LLMClient 不知道
+            # token 台账按 session 分桶。轻量路径的 LLMClient 不知道
             # 会话 id（标准路径用的是同一个 self._session_id, 见下面
             # LangChainAgent 的构造），这里把窗口知道的 id 写进台账的当前
             # 会话 —— 两条后端路径因此落进同一个 session 桶。
@@ -3799,10 +3805,10 @@ class ChatWindow(QWidget):
         else:
             self._worker = _StreamWorker(client, msgs)
             self._worker.chunk.connect(self._on_chunk)
-            # v31: 纯聊天路径的 usage 事件也走 _on_meta —— 状态栏 token 数
+            # 纯聊天路径的 usage 事件也走 _on_meta —— 状态栏 token 数
             # 和 Trace 里的 usage 记录, 以前这条路径一个都拿不到。
             self._worker.meta.connect(self._on_meta)
-        # v31: token usage 走 _on_meta 路径 (AgentLoop 把 LLM API usage 当 meta
+        # token usage 走 _on_meta 路径 (AgentLoop 把 LLM API usage 当 meta
         # 事件 emit, 抓进 self._accum_tokens) — done 仍然只传文本, 保持兼容
         self._worker.done.connect(self._on_done)
         self._worker.failed.connect(self._on_failed)
@@ -3928,6 +3934,11 @@ class ChatWindow(QWidget):
         # 页内锚点（只有 #fragment）Qt 当成「跳到本文档里的某个锚点」，
         # 不换文档 —— 实测点完 toPlainText() / toHtml() / 滚动位置全都不变。
         if not scheme and fragment:
+            for action in ("cancel", "retry"):
+                prefix = "voice-" + action + "-"
+                if fragment.startswith(prefix):
+                    self._voice_job_action(action, fragment[len(prefix):])
+                    return
             if fragment.startswith("vp-"):
                 self._play_voice_artifact(
                     self._voice_play_map.get(fragment[3:], ""))
@@ -4232,6 +4243,9 @@ class ChatWindow(QWidget):
         if not info:
             return ""
         stage = str(info.get("stage") or "").strip()
+        from app.voice.job_control import cancel_path
+        if cancel_path(voice_job_path(job_id)).exists():
+            stage = "正在取消"
         # 「已经等了多久」由界面按 created 算 —— 服务端不往 stage 里写时间，
         # 否则会和下载进度互相覆盖（实测日志来回抖）。长阶段（分离/音转音）
         # 在 CPU 上要十几分钟，不动的时间显示会让人以为卡死。
@@ -4272,6 +4286,11 @@ class ChatWindow(QWidget):
                     self._voice_job_failed({"error": "合成超时了，没有结果。"})
                 continue
             self._voice_pending_jobs.pop(job_id, None)
+            from app.voice.job_control import cancel_path
+            if (job_id in getattr(self, "_voice_cancelled_jobs", set())
+                    or cancel_path(voice_job_path(job_id)).exists()):
+                job = dict(job, state="cancelled", error="任务已取消")
+                state = "cancelled"
             if state == "done":
                 self._voice_job_arrived(job)
             else:
@@ -4539,7 +4558,8 @@ class ChatWindow(QWidget):
         err = str(job.get("error") or "不知道是哪一步失败了")
         # 记一笔：这一轮之后模型若在回复里说「搞定了」，由 _honesty_guard_voice_claim 纠正。
         self._last_voice_failure = (str(job.get("id") or ""), err, time.time())
-        msg = Message(role="system", content="合成失败：%s" % err)
+        label = "合成已取消" if job.get("state") == "cancelled" else "合成失败"
+        msg = Message(role="system", content="%s：%s" % (label, err))
         self._voice_arrived.append(msg)
         self._insert_message_before_anchor(msg)
         # 合成失败 → 那一轮从「进行中」变成「失败」
@@ -4677,7 +4697,7 @@ class ChatWindow(QWidget):
             self._current_bot_msg.tools.append(
                 (name, args or "", result or "", status or ""))
             # multimodal 工具结果自动追加到 msg.content,渲染时显示产物
-            self._maybe_inject_multimodal_to_content(name, result)
+            self._maybe_inject_multimodal_to_content(name, result, args)
         # Trace
         if self.trace is not None and self._trace_run_id:
             try:
@@ -4700,8 +4720,10 @@ class ChatWindow(QWidget):
                 pass
         self._refresh_streaming_message()
 
-    def _maybe_inject_multimodal_to_content(self, name: str, result: str) -> None:
-        """v24: 若工具是 generate_image/video/audio 且结果是 URL/路径,
+    def _maybe_inject_multimodal_to_content(
+        self, name: str, result: str, args: str = "",
+    ) -> None:
+        """若工具是 generate_image/video/audio 且结果是 URL/路径,
         自动拼 markdown 嵌入到当前 bot 消息 content 末尾, 让产物显示在
         聊天窗口 (跟 /image 命令走同一条路径)。
 
@@ -4756,7 +4778,7 @@ class ChatWindow(QWidget):
         )
 
     def _reinject_multimodal_from_tools(self, msg) -> None:
-        """v24: 流式期间 _on_chunk / _on_done 都会 content = sanitized 覆盖,
+        """流式期间 _on_chunk / _on_done 都会 content = sanitized 覆盖,
         把 _on_tool 里注入的图片 markdown 冲掉。_on_done 在覆盖完正文后,
         从 msg.tools 倒着扫一遍 multimodal, 按调用顺序重新拼到 content
         末尾。这样无论 _on_chunk / _on_done 怎么覆盖都不会丢图片。
@@ -4863,7 +4885,7 @@ class ChatWindow(QWidget):
             kind: "plan" | "reflection" | "meta" | "thought" | "exec"
             payload: 事件载荷
         """
-        # v31: AgentLoop 把 LLM API 返回的 usage 字典当作 meta 事件透传过来
+        # AgentLoop 把 LLM API 返回的 usage 字典当作 meta 事件透传过来
         # (event="usage", 含 prompt_tokens / completion_tokens / total_tokens / got_real)
         # 累加到 self._accum_tokens, 状态栏用真实值显示 (替代旧 "字符/4" 估算)
         # 思考 / plan / usage 这类事件也是**进展**（模型在动，没有卡死）。
@@ -4883,7 +4905,7 @@ class ChatWindow(QWidget):
                     self._accum_tokens += t
             except Exception:
                 pass
-            # v31: usage 也要入 trace —— 原来这里直接 return，usage 不入 trace。
+            # usage 也要入 trace —— 原来这里直接 return，usage 不入 trace。
             # 载荷里除了三个 token 数，还有缓存命中 / 未命中 / 写入三个桶；
             # 「缓存经济性」只有落进 trace 才查得到。
             if self.trace is not None and self._trace_run_id:
@@ -5088,10 +5110,10 @@ class ChatWindow(QWidget):
     # 句与句之间隔一小会儿（默认 1~3 秒，配置在 companion_config.yaml）。
     #
     # 三条硬规矩：
-    #   1. **模型看到的历史不变** —— 落库 / 进 history 的还是**一整条**
+    # **模型看到的历史不变** —— 落库 / 进 history 的还是**一整条**
     #      assistant 消息（拆句只是「显示层」的事）；
-    #   2. **一个字都不能丢** —— 气泡拼回去 == 原回复（切分点上少了空白而已）；
-    #   3. **主人叫停就不发了** —— 剩下的句子直接作废。
+    # **一个字都不能丢** —— 气泡拼回去 == 原回复（切分点上少了空白而已）；
+    # **主人叫停就不发了** —— 剩下的句子直接作废。
     # ------------------------------------------------------------------
 
     def _reply_pacing_config(self) -> dict:
@@ -5721,8 +5743,8 @@ class ChatWindow(QWidget):
 
         # 流式期间 _on_chunk 已逐句启动 prepare worker（文字与语音同步）。
         # 这里收尾：
-        # 1. 把最后一段无句末标点的尾部也启动 prepare（如果有）
-        # 2. **等所有 prepare worker 完成**（主线程短时阻塞；GPT-SoVITS 通常 3-5 秒）
+        # 把最后一段无句末标点的尾部也启动 prepare（如果有）
+        # **等所有 prepare worker 完成**（主线程短时阻塞；GPT-SoVITS 通常 3-5 秒）
         self._current_bot_msg.content = parsed.text
         self._current_bot_msg.emotion = parsed.emotion
         # 逐句投递用：正文原样（后面追加的多模态链接不算正文）
@@ -5835,10 +5857,10 @@ class ChatWindow(QWidget):
 
     def _restore_or_position_window(self, parent):
         """默认位置策略:
-        1. 先看 QSettings(跨 session 记忆)有没有保存位置,有就恢复
-        2. 没保存过:如果桌宠位置可知,摆在桌宠右侧
-        3. 都没有:居中在主屏
-        4. 任何方案都得裁回当前屏幕内(双屏拔了一根 / 改了分辨率也不会跑丢)
+        先看 QSettings(跨 session 记忆)有没有保存位置,有就恢复
+        没保存过:如果桌宠位置可知,摆在桌宠右侧
+        都没有:居中在主屏
+        任何方案都得裁回当前屏幕内(双屏拔了一根 / 改了分辨率也不会跑丢)
         """
         from app.core.qt_compat import QSettings, QGuiApplication
         settings = QSettings("MiniMax", "DesktopPet")
@@ -5910,162 +5932,9 @@ class ChatWindow(QWidget):
             pass
         super().changeEvent(event)
 
-    @staticmethod
-    def _tools_failed(tools: list) -> bool:
-        """这一轮的工具有没有没成的（按信封状态判，不看文本）。
 
-        用来判断界面补的那句「已经帮主人搞定啦~」还成不成立。
-        """
-        for t in (tools or []):
-            try:
-                _name, _args, result, status = _unpack_tool(t)
-            except Exception:  # noqa: BLE001
-                continue
-            if _tool_status(result, status) != "ok":
-                return True
-        return False
 
-    def _tool_note_html(self, name: str, status: str, result: str) -> str:
-        """工具步骤下面的附注：失败原因 / 语音产物。
 
-        - 不是成功 → 工具自己给的**原因**（第一行，截断）；
-          原来卡片只写一个「[失败]」，主人看不到失败在哪一步。
-        - 语音工具成功 → 时长 / 体积 / 音频落盘路径；
-          语音是听得见的动作，界面上必须留痕。
-
-        两样都来自工具自己的结果文本，不是界面编的；解析不出来就不显示。
-        """
-        if status != "ok":
-            reason = _tool_fail_reason(result)
-            if not reason:
-                return ""
-            return '<div class="tool-reason">%s</div>' % _html_escape(reason)
-        note = _voice_result_note(name, result)
-        if not note:
-            return ""
-        return '<div class="tool-note">%s</div>' % _html_escape(note)
-
-    @staticmethod
-    def _tools_tail_summary(states: list) -> str:
-        """折叠态预览行尾的汇总：后面几步有没有没成的。
-
-        原来折叠态只显示第一条工具的状态 —— 第一步成功、第五步失败时，
-        主人只看到一片成功标记，失败被藏起来了。这里如实说出来。
-        """
-        rest = list(states[1:]) if len(states) > 1 else []
-        words = []
-        for st, label in (("fail", "失败"), ("cancel", "取消"),
-                          ("rejected", "桌宠拒绝")):
-            c = rest.count(st)
-            if c:
-                words.append("%d 步%s" % (c, label))
-        if not words:
-            return ""
-        return '<span class="tools-tail">（另有 %s）</span>' % "、".join(words)
-
-    def _tool_steps_html(self, tools: list, msg_id: int = 0) -> str:
-        """把工具调用渲染成步骤卡片（编号 + 英文工具名 + 中文小提示 + 动作目标 + 成败状态）。
-
-        工具先于最终回答执行，故卡片置于气泡正文上方；工具结果不进 TTS。
-        head 文本里只显示「已执行操作 · N ▾ / ▴」,不再出现"点击展开"字样。
-        按消息分别记折叠状态:URL 用 `cmd:toggle_tools#{msg_id}` 编码。
-        """
-        if not tools:
-            return ""
-        rows = []
-        states = []
-        for i, t in enumerate(tools):
-            name, args, result, tool_status = _unpack_tool(t)
-            # 英文工具名是**主**（专业、像日志），中文标签只当副的小提示
-            en_name, cn_name, target = _tool_display(name, args)
-            # 成败用**信封状态**（有的话），不再从结果文本猜
-            status = _tool_status(result, tool_status)
-            # 语音是两段式的：合成任务还在跑的那一步**不是完成**，是「进行中」。
-            # 原来这里打 [完成]，主人以为歌已经唱好了（任务 json 的 stage 在跑
-            # 的时候顺手带上，界面就不是一个不动的字）。
-            pending_stage = self._voice_job_pending_stage(name, result)
-            states.append(status)
-            # 状态类名（.ok / .failed / .cancelled / .rejected）→ 颜色走 CSS，
-            # 两套主题同步；原来失败行和成功行长得一模一样（CSS 里的
-            # .tool-row.failed 一直没被渲染端用上）。
-            state = _tool_step_class(status)
-            num = _CIRCLED_NUMS[i] if i < len(_CIRCLED_NUMS) else str(i + 1)
-            if pending_stage:
-                mark = '<span class="tool-mark tool-ok">[进行中]</span>'
-            elif status == "cancel":
-                mark = '<span class="tool-mark tool-cancelled">⊘ 取消</span>'
-            elif status == "fail":
-                mark = '<span class="tool-mark tool-failed">[失败]</span>'
-            elif status == "rejected":
-                # 桌宠拒绝（companion REJECT/REFUSE）——不是「完成」
-                mark = '<span class="tool-mark tool-rejected">[桌宠拒绝]</span>'
-            else:
-                mark = '<span class="tool-mark tool-ok">[完成]</span>'
-            target_html = (
-                f'<span class="tool-target">· <b>{_html_escape(target)}</b></span>'
-                if target else ""
-            )
-            # 工具名后面的中文说明**不要**（owner：「查看本机音色/唱几句这种不要」）——
-            # 只留阶段（读取中 / 写入中 / 合成中…），说明信息去工具手册里查。
-            cn_html = ""
-            phase = pending_stage or tool_phase(name)
-            rows.append(
-                f'<div class="tool-row {state}">'
-                f'<span class="tool-num">{num}</span>'
-                f'<span class="tool-phase">{_html_escape(phase)}</span>'
-                f'<span class="tool-name">{_html_escape(en_name)}</span>'
-                f'{cn_html}'
-                f'{target_html}'
-                f'<span class="tool-mark-cell">{mark}</span>'
-                '</div>'
-                + self._tool_note_html(name, status, result)
-            )
-        n = len(tools)
-        collapsed = self._tools_collapsed_by_msg.get(
-            msg_id, self._tools_collapsed_default)
-        # URL 编码 msg_id 用 fragment (#N)。
-        # 用**页内锚点**（#tools-N）而不是自定义 scheme（cmd:toggle_tools#N）：
-        # QTextBrowser 默认 openLinks=True，点自定义 scheme 的链接会让 Qt 调 setSource()
-        # **把整份文档换掉** → 聊天区先清空再重建（owner 看到的就是「点一下就空白」）。
-        # 页内锚点 Qt 只当成「跳到本文档的某个锚点」，不换文档 → 没有闪烁。
-        url = f"#tools-{msg_id}"
-        if collapsed:
-            # 折叠态:head + 第一条工具预览;head 文字「已执行操作 · N ▾」
-            # 不出现"点击展开"字样,只靠箭头指示
-            first_name, first_args, first_result, first_status = _unpack_tool(tools[0])
-            first_en, _first_cn, first_target = _tool_display(first_name, first_args)
-            # 折叠态是主人**默认**看到的样子 —— 合成还在跑的那一步，
-            # 这里也必须写「进行中·阶段」，不能打一个对勾假装完成了。
-            first_pending = self._voice_job_pending_stage(first_name, first_result)
-            first_mark = ('<span class="tool-mark tool-ok">[%s]</span>'
-                          % _html_escape(first_pending)) if first_pending \
-                else _unpack_status_mark(first_result, first_status)
-            preview = (
-                '<div class="tools-preview">'
-                '▸ ' + _html_escape(first_en) +
-                # 中文说明同样不要（owner）；折叠态只留工具名 + 目标 + 状态
-                (' · ' + _html_escape(first_target[:40]) if first_target else '') +
-                '  ' + first_mark +
-                self._tools_tail_summary(states) +
-                '</div>'
-            )
-            return (
-                '<div class="tools">'
-                f'<a href="{url}" class="tools-head-link">'
-                f'已执行操作 · {n}&nbsp;&nbsp;▾'
-                '</a>'
-                + preview +
-                '</div>'
-            )
-        # 展开态:head + 完整列表 + 收起箭头
-        return (
-            '<div class="tools">'
-            f'<a href="{url}" class="tools-head-link">'
-            f'已执行操作 · {n}&nbsp;&nbsp;▴'
-            '</a>'
-            '<div class="tools-body">' + "".join(rows) + '</div>'
-            '</div>'
-        )
 
     def _voice_bubbles_html(self, tools: list, msg_ts: float = 0.0) -> str:
         """语音条：一次语音一条独立消息（时长 / 文件名 / 再听一遍）。
@@ -6338,7 +6207,7 @@ class ChatWindow(QWidget):
         return '<div class="file-edits">' + head + "".join(rows) + '</div>'
 
     def _msg_mood_to_border(self) -> str:
-        """v38: 把桌宠当前 mood 量化 → 心情色 token (signature 元素).
+        """把桌宠当前 mood 量化 → 心情色 token (signature 元素).
 
         state 为 None / quantize 失败 → MOOD_NONE (暖灰)
         mood HIGH → 樱粉 (热情)
@@ -6484,7 +6353,7 @@ class ChatWindow(QWidget):
             f'</div>'
         )
         role_class = "msg-user" if is_user else "msg-assistant"
-        # v38: signature 元素 — 桌宠消息左边 3px 心情色带
+        # signature 元素 — 桌宠消息左边 3px 心情色带
         # _msg_mood_to_border(quantize → mood HIGH/MID/LOW) 映射到 MOOD_HIGH/MID/LOW
         # 没量化数据时 (state=None) 走 MOOD_NONE (暖灰)
         msg_style = ""
@@ -6535,7 +6404,7 @@ class ChatWindow(QWidget):
           - 非 file:// 引用 (http/https/data:) 原样保留
           - 失败 fallback: 保持原 file:// 文字, 不抛异常
 
-        v14: 还支持项目内相对路径 (assets/uploads/xxx.png), 按 self._uploads_dir()
+        还支持项目内相对路径 (assets/uploads/xxx.png), 按 self._uploads_dir()
         解析; 文件找不到时替换成「[图片已丢失: <basename>]」让主人知道是哪张图
         没了, 不再是空白方块。
         """
@@ -6647,7 +6516,7 @@ class ChatWindow(QWidget):
         if not text:
             return ""
 
-        # 1. 在 HTML 转义前先把所有块元素抽出来, 留给最后还原
+        # 在 HTML 转义前先把所有块元素抽出来, 留给最后还原
         blocks: list[str] = []
         def _stash(html: str) -> str:
             blocks.append(html)
@@ -6770,10 +6639,10 @@ class ChatWindow(QWidget):
         # 1g. 表格 (简化 GFM)
         #
         # 三件必须做对，否则表格会「变形」（实测）：
-        # ① 首尾竖线**可有可无**（GFM 允许 `a | b` 这种写法）——
+        # 首尾竖线**可有可无**（GFM 允许 `a | b` 这种写法）——
         #    原来要求每行都以 | 开头，无竖线的表整张退回成带 | 的纯文本；
-        # ② 单元格里的 `\|` 是**内容**不是分隔符 —— 原来会把它切开，列就错位了；
-        # ③ 行列数不齐（模型少写一列 / 多写一列）—— 原来直接照抄，
+        # 单元格里的 `\|` 是**内容**不是分隔符 —— 原来会把它切开，列就错位了；
+        # 行列数不齐（模型少写一列 / 多写一列）—— 原来直接照抄，
         #    Qt 会按最大列数排版，短行留空 → 表格参差不齐。
         def _split_row(line: str) -> list:
             """一行表格 → 单元格列表（首尾竖线可省；转义竖线还原成 |）。"""
@@ -6825,15 +6694,15 @@ class ChatWindow(QWidget):
             _save_table, text, flags=re.MULTILINE,
         )
 
-        # 2. 现在可以安全 HTML 转义 (因为块元素都已抽走, 不会误伤)
+        # 现在可以安全 HTML 转义 (因为块元素都已抽走, 不会误伤)
         text = text.replace("&", "&amp;")
         text = text.replace("<", "&lt;")
         text = text.replace(">", "&gt;")
 
-        # 3. 行内元素（行内代码 / 图片 / 链接 / 加粗 / 斜体）
+        # 行内元素（行内代码 / 图片 / 链接 / 加粗 / 斜体）
         text = _inline_md(text)
 
-        # 4. 段落: 双换行分段 + **块元素必须自己成块**
+        # 段落: 双换行分段 + **块元素必须自己成块**
         #
         # 占位符**最后才还原**（第 8 步）：代码块正文里有换行，
         # 先还原再分段的话，段落切分会切进 <pre> 里 →
@@ -6862,7 +6731,7 @@ class ChatWindow(QWidget):
                         '<p>' + chunk.replace("\n", "<br/>") + '</p>'
                     )
 
-        # 5. 还原所有占位 (代码块 + 其他块元素) —— 必须排在分段之后
+        # 还原所有占位 (代码块 + 其他块元素) —— 必须排在分段之后
         html_out = "".join(out_paragraphs)
         for i, blk in enumerate(blocks):
             html_out = html_out.replace(f"\x00B{i}\x00", blk)
@@ -6906,7 +6775,7 @@ class ChatWindow(QWidget):
     def _render_message(self, msg: Message, streaming: bool = False) -> None:
         """渲染一条消息到 chat_view 末尾，强制独立段落。
 
-        v23: 滚动到最底改用 QTimer.singleShot(0, ...) 延迟到下一事件循环。
+        滚动到最底改用 QTimer.singleShot(0, ...) 延迟到下一事件循环。
         老代码直接 sb.setValue(sb.maximum()) 在 insertHtml 后立即调 —— 这时
         layout 还没完成, sb.maximum() 可能是旧值, 看着像「没滚到底」。
         延迟 0ms 让 chat_view 先 layout 完再算滚动条, 之后 setValue(maximum) 准。
@@ -6969,13 +6838,13 @@ class ChatWindow(QWidget):
         （owner 报「点开已执行操作后就会空白」）。现在按 docstring 实现：
         清空 → 重渲染历史 → 重建 streaming 占位。
         """
-        # 1. 记下滚动位置（重渲染后还要在底部）
+        # 记下滚动位置（重渲染后还要在底部）
         sb = self.chat_view.verticalScrollBar()
         was_at_bottom = (sb.value() >= sb.maximum() - 4)
-        # 2. 「是否还在流式」要在清 anchor **之前**记（清了就取不到了）
+        # 「是否还在流式」要在清 anchor **之前**记（清了就取不到了）
         streaming = (self._current_bot_msg is not None
                      and getattr(self, "_streaming_anchor_pos", None) is not None)
-        # 3. 清空 + 重渲染
+        # 清空 + 重渲染
         #    **必须先清 anchor**：旧的 anchor 是上一次占位的位置，留着会让随后的
         #    _refresh_streaming_message 从错误的位置删到末尾，把内容擦白。
         #
@@ -6997,12 +6866,12 @@ class ChatWindow(QWidget):
             html = self._sticker_bubble_html(art)
             if html:
                 self._insert_sticker_bubble(html)
-        # 4. 重建 streaming 占位 (如果还在 streaming)
+        # 重建 streaming 占位 (如果还在 streaming)
         if streaming:
             self._streaming_anchor_pos = self._insert_placeholder(
                 self._current_bot_msg
             )
-        # 5. 滚到底 (如果之前就在底部) 或保留位置
+        # 滚到底 (如果之前就在底部) 或保留位置
         if was_at_bottom:
             sb.setValue(sb.maximum())
 

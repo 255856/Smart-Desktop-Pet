@@ -29,7 +29,6 @@ from pathlib import Path
 import pytest
 
 ROOT = Path(__file__).resolve().parent.parent
-sys.path.insert(0, str(ROOT / ".local-packages"))
 sys.path.insert(0, str(ROOT))
 
 from app.core.qt_compat import QApplication
@@ -102,7 +101,7 @@ def _write_wav(out_dir: Path, name: str = "sing_20260101-120000.wav") -> Path:
 
 
 # ---------------------------------------------------------------------------
-# 1. 启动扫描：pending 重新纳入监控
+# 启动扫描：pending 重新纳入监控
 # ---------------------------------------------------------------------------
 
 def test_recovery_puts_pending_job_back_under_watch(tmp_path, monkeypatch):
@@ -128,7 +127,7 @@ def test_recovery_puts_pending_job_back_under_watch(tmp_path, monkeypatch):
 
 
 # ---------------------------------------------------------------------------
-# 2. 启动扫描：done 补语音条（标明是重启前那次）
+# 启动扫描：done 补语音条（标明是重启前那次）
 # ---------------------------------------------------------------------------
 
 def test_recovery_does_not_replay_done_job(tmp_path, monkeypatch):
@@ -148,7 +147,7 @@ def test_recovery_does_not_replay_done_job(tmp_path, monkeypatch):
 
 
 # ---------------------------------------------------------------------------
-# 3. 启动扫描：failed 如实播报
+# 启动扫描：failed 如实播报
 # ---------------------------------------------------------------------------
 
 def test_recovery_does_not_replay_failed_job(tmp_path, monkeypatch):
@@ -167,7 +166,7 @@ def test_recovery_does_not_replay_failed_job(tmp_path, monkeypatch):
 
 
 # ---------------------------------------------------------------------------
-# 4. 启动扫描：太老的不打扰、重复扫不重复发
+# 启动扫描：太老的不打扰、重复扫不重复发
 # ---------------------------------------------------------------------------
 
 def test_recovery_skips_old_jobs(tmp_path, monkeypatch):
@@ -339,7 +338,7 @@ def test_recovery_never_writes_files(tmp_path, monkeypatch):
 
 
 # ---------------------------------------------------------------------------
-# 5. 任务超时对齐：有 deadline 用 deadline，没有就按老逻辑
+# 任务超时对齐：有 deadline 用 deadline，没有就按老逻辑
 # ---------------------------------------------------------------------------
 
 def test_job_with_past_deadline_finalizes_immediately(tmp_path, monkeypatch):
@@ -420,7 +419,7 @@ def test_voice_job_deadline_missing_key_is_zero():
 
 
 # ---------------------------------------------------------------------------
-# 6. 进度可见：有 stage 就把阶段显示出来
+# 进度可见：有 stage 就把阶段显示出来
 # ---------------------------------------------------------------------------
 
 def test_pending_voice_row_shows_stage_not_done(tmp_path, monkeypatch):

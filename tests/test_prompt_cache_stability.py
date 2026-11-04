@@ -10,10 +10,10 @@ MiniMax 的 prompt cache 按 8192-token 块做前缀缓存。system message 落�
 
 这里锁住的不变量
 ----------------
-1. system prompt 里**没有**每轮变的时间戳：隔一秒重建两次必须字节一致。
-2. 当前时间 / 桌宠实时状态走 **user 消息**，每轮恰好一次。
-3. 工具列表留在 system prompt（它稳定、而且大 —— 留在那里才让第一块可缓存）。
-4. 主人原话保持字节不变（意图判定 detect_action_intent 读的就是它）。
+system prompt 里**没有**每轮变的时间戳：隔一秒重建两次必须字节一致。
+当前时间 / 桌宠实时状态走 **user 消息**，每轮恰好一次。
+工具列表留在 system prompt（它稳定、而且大 —— 留在那里才让第一块可缓存）。
+主人原话保持字节不变（意图判定 detect_action_intent 读的就是它）。
 """
 from __future__ import annotations
 
@@ -30,7 +30,7 @@ ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 sys.path.insert(0, str(Path(__file__).resolve().parent))   # tests/fake_sidecar.py
 if (ROOT / ".local-packages").is_dir():
-    sys.path.insert(0, str(ROOT / ".local-packages"))
+    pass
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
@@ -52,7 +52,7 @@ class _FakeRequest:
 
 
 # --------------------------------------------------------------------------
-# 1) standard 后端的 system prompt（grounding_dynamic_prompt）
+# standard 后端的 system prompt（grounding_dynamic_prompt）
 # --------------------------------------------------------------------------
 
 def test_grounding_system_prompt_is_byte_stable_across_one_second():
@@ -74,7 +74,7 @@ def test_grounding_system_prompt_keeps_the_other_parts():
 
 
 # --------------------------------------------------------------------------
-# 2) brain_controller：system 上下文稳定，易变部分单独走 user 消息
+# brain_controller：system 上下文稳定，易变部分单独走 user 消息
 # --------------------------------------------------------------------------
 
 @pytest.fixture(scope="module")
@@ -129,7 +129,7 @@ def test_brain_chat_context_dynamic_carries_time_and_state(brain):
 
 
 # --------------------------------------------------------------------------
-# 3) 聊天窗口：system prompt 稳定 + 易变内容进 user 消息
+# 聊天窗口：system prompt 稳定 + 易变内容进 user 消息
 # --------------------------------------------------------------------------
 
 @pytest.fixture
@@ -221,12 +221,12 @@ def test_real_chat_window_request_carries_time_and_state_exactly_once(
     system_prompt = captured["system_prompt"]
     msgs = captured["messages"]
 
-    # 1) system prompt 里没有时间 / 实时状态
+    # system prompt 里没有时间 / 实时状态
     assert "[当前时间:" not in system_prompt
     assert "【当前时间】" not in system_prompt
     assert "【你的实时状态】" not in system_prompt
 
-    # 2) user 消息里：动态上下文一份 + 主人原话一份
+    # user 消息里：动态上下文一份 + 主人原话一份
     users = [m.content for m in msgs if m.role == "user"]
     assert len(users) == 2, "应该是一条动态上下文 + 一条主人原话"
     assert DYNAMIC_CONTEXT_HEADER in users[0]
@@ -234,14 +234,14 @@ def test_real_chat_window_request_carries_time_and_state_exactly_once(
     assert "【你的实时状态】" in users[0], "桌宠实时状态必须送到模型"
     assert users[1] == "在吗", "主人原话必须保持字节不变"
 
-    # 3) 每轮恰好一次
+    # 每轮恰好一次
     joined = "".join(m.content for m in msgs)
     assert joined.count("[当前时间:") == 1
     assert joined.count("【你的实时状态】") == 1
 
 
 # --------------------------------------------------------------------------
-# 4) 通用 helper：注入 / 幂等 / 形状兼容
+# 通用 helper：注入 / 幂等 / 形状兼容
 # --------------------------------------------------------------------------
 
 def test_inject_dynamic_context_supports_dict_and_chatmessage():
@@ -267,7 +267,7 @@ def test_build_dynamic_context_contains_time_once():
 
 
 # --------------------------------------------------------------------------
-# 5) 共享层：system 字符串对「不同的 now / state」必须逐字节相同
+# 共享层：system 字符串对「不同的 now / state」必须逐字节相同
 # --------------------------------------------------------------------------
 # P0-11 缓存修复的回归闸：
 #   system message 落在 MiniMax 的 8192-token 前缀缓存第一块，
@@ -355,7 +355,7 @@ def test_volatile_channel_is_the_only_thing_that_changes_with_now_state():
 
 
 # --------------------------------------------------------------------------
-# 6) 记忆块走易变通道，system 串不受 query 影响
+# 记忆块走易变通道，system 串不受 query 影响
 # --------------------------------------------------------------------------
 #
 # P0-11 的不变量要**扩展到记忆**：

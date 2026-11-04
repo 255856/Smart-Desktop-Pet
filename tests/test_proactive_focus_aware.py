@@ -1,4 +1,4 @@
-"""v54: 主动关心感知主人是否在场（AFK / 会议窗口）。
+"""主动关心感知主人是否在场（AFK / 会议窗口）。
 
 覆盖：
 - `get_idle_status()` 解析 aw-watcher-afk 事件（afk / not-afk / 数据不可达）
@@ -263,7 +263,7 @@ def test_prepare_skips_when_idle_exceeds_threshold():
         idle = brain._read_idle_minutes()
         if idle is not None and idle >= brain.idle_skip_minutes:
             return None, None
-        return ("system", "msg")  # noqa: 不走
+        return ("system", "msg")
 
     done_signal = threading.Event()
     done_payload = []
@@ -303,7 +303,7 @@ def test_prepare_skips_and_mutes_when_in_meeting():
         if brain._is_in_meeting():
             mute_mod.set_tts_mute_until_threadsafe(brain.meeting_auto_mute_minutes)
             return None, None
-        return ("system", "msg")  # noqa: 不走
+        return ("system", "msg")
 
     done_signal = threading.Event()
     done_payload = []
@@ -421,7 +421,7 @@ def test_tts_mute_threadsafe_can_be_called_from_non_main():
 
 
 # ============================================================
-# v55: OCR 进主动关心
+# OCR 进主动关心
 # ============================================================
 
 

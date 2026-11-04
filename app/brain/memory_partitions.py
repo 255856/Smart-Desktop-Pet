@@ -60,18 +60,7 @@ PROCEDURES_FILE = "procedures.json"
 DATA_DIR_ENV = "DESKTOP_PET_DATA_DIR"
 
 
-def app_root() -> Path:
-    """项目根目录（<root>/app/brain/memory_partitions.py 的上上级）。
-
-    打包后路径不存在 → 退到 cwd。跟 prompt_layer.app_root() 一个口径。
-    """
-    try:
-        here = Path(__file__).resolve()
-        if len(here.parents) >= 3:
-            return here.parents[2]
-    except Exception:  # noqa: BLE001
-        pass
-    return Path.cwd()
+from app.core.paths import app_root
 
 
 def data_dir(root=None) -> Path:
@@ -486,10 +475,10 @@ def values_block(root=None) -> str:
 #
 # 两条路都要留着
 # --------------
-# ① 自动统计：从**工具调用记录**里数（同一串工具跑了几次、成功几次）。
+# 自动统计：从**工具调用记录**里数（同一串工具跑了几次、成功几次）。
 #    ⚠️ 这条路是**离线的**：统计结果落回 data/procedures.json 这份**快照**，
 #    注入只读快照 —— 否则每多一条调用记录，提示词就变一次，前缀缓存直接归零。
-# ② 手动维护：直接编辑 data/procedures.json（主人自己写的套路）。
+# 手动维护：直接编辑 data/procedures.json（主人自己写的套路）。
 #
 # 注入时**只放总览**（一行一条），别把每一步的细节铺开 —— 那是易变内容该干的事。
 
@@ -730,15 +719,7 @@ DEFAULT_AROUSAL = 0.0
 DEFAULT_VALENCE = 0.0
 
 
-def _clamp_affect(value, default: float = 0.0) -> float:
-    """把 arousal / valence 洗成 [-1, 1] 的浮点数（拿不到 → 默认）。"""
-    try:
-        v = float(value)
-    except (TypeError, ValueError):
-        return default
-    if v != v:      # NaN
-        return default
-    return max(-1.0, min(1.0, v))
+from app.brain.value_normalization import clamp_affect as _clamp_affect
 
 
 def affect_decay(age_days: float, half_life_days: float = AFFECT_HALF_LIFE_DAYS) -> float:

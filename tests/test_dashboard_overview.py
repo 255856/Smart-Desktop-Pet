@@ -1,4 +1,4 @@
-"""项目总览面板的离线自检（PLAN.md 5.4）。
+"""项目总览面板的离线自检。
 
 只用 httpx 的 ASGITransport 直接打 ASGI 应用：
 **不发网络、不起浏览器、不调真实 API、不起子进程**。
@@ -55,7 +55,7 @@ LEDGER_ROWS = [
      "cache_hit_tokens": 200, "cache_miss_tokens": 100, "cache_write_tokens": 0},
 ]
 
-# Tab -> 它吃的端点（PLAN.md 5.1 / 5.2）
+# Tab -> 它吃的端点
 TAB_ENDPOINTS = {
     "运行": ["/api/stats", "/api/runs"],
     "成本": ["/api/tokens/summary", "/api/tokens/series", "/api/tokens/turns"],
@@ -105,7 +105,7 @@ EXPECTED_KEYS = {
                                 ("last_results",)),
 }
 
-# 危险操作端点（PLAN.md 5.3）
+# 危险操作端点
 DANGEROUS_OPS = {
     "/api/maintenance/backup": "backup",
     "/api/maintenance/reset-ledger": "reset-ledger",
@@ -185,7 +185,7 @@ def _request(app, method: str, url: str, **kwargs):
     async def _go():
         transport = httpx.ASGITransport(app=app)
         async with httpx.AsyncClient(transport=transport,
-                                     base_url="http://panel.test") as client:
+                                     base_url="http://127.0.0.1") as client:
             return await client.request(method, url, **kwargs)
     return asyncio.run(_go())
 

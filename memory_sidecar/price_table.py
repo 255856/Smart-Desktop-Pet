@@ -49,12 +49,12 @@ impression / topic 留着宽松的值（复合问句的另外一半大多住在�
 
 怎么覆盖（优先级从低到高）
 --------------------------
-    1. 默认表 KIND_GATE_TABLE
-    2. 环境变量 DESKTOP_PET_MEMORY_KIND_GATE（JSON）里的 "*"（通配，覆盖所有类别）
-    3. 环境变量里的具体类别
-    4. 构造参数 MemoryStore(..., kind_gate={...}) 里的 "*"
-    5. 构造参数里的具体类别
-    6. 全局旋钮（--min-score-ratio / DESKTOP_PET_MEMORY_MIN_SCORE_RATIO /
+    默认表 KIND_GATE_TABLE
+    环境变量 DESKTOP_PET_MEMORY_KIND_GATE（JSON）里的 "*"（通配，覆盖所有类别）
+    环境变量里的具体类别
+    构造参数 MemoryStore(..., kind_gate={...}) 里的 "*"
+    构造参数里的具体类别
+    全局旋钮（--min-score-ratio / DESKTOP_PET_MEMORY_MIN_SCORE_RATIO /
        DESKTOP_PET_MEMORY_DENSE_KEEP_RATIO）**显式给了值**时接管对应的那一列
        —— 想「一把梭」收紧全部类别，用它们就行。
 """

@@ -26,6 +26,8 @@ import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, urlparse
 
+from app.core.local_http import local_request_error
+
 from .store import LIST_DEFAULT_LIMIT, MemoryStore, prewarm_imports
 
 DEFAULT_HOST = "127.0.0.1"
@@ -106,6 +108,10 @@ def make_handler(store, on_search=None, on_write=None):
 
         # -- GET --------------------------------------------------------
         def do_GET(self):
+            error = local_request_error(self.headers)
+            if error:
+                self._json({"ok": False, "error": error}, 403)
+                return
             path = self._path()
             store = self.store_
             if path in ("/health", "/healthz"):
@@ -139,6 +145,10 @@ def make_handler(store, on_search=None, on_write=None):
 
         # -- POST -------------------------------------------------------
         def do_POST(self):
+            error = local_request_error(self.headers)
+            if error:
+                self._json({"ok": False, "error": error}, 403)
+                return
             path = self._path()
             store = self.store_
             try:
@@ -158,7 +168,13 @@ def make_handler(store, on_search=None, on_write=None):
                     ids = payload.get("ids") or []
                     if isinstance(ids, str):
                         ids = [i.strip() for i in ids.split(",") if i.strip()]
-                    self._json({"ok": True, "deleted": store.delete(ids)})
+                    deleted = store.delete(ids)
+                    self._json({"ok": True, "deleted": deleted,
+                                "recovery": getattr(store, "last_delete_recovery", "") if deleted else ""})
+                    self._notify_write()
+                elif path == "/restore-deleted":
+                    restored = store.restore_deleted(payload.get("recovery"))
+                    self._json({"ok": True, "restored": restored})
                     self._notify_write()
                 elif path == "/supersede":
                     old_id = payload.get("oldId") or payload.get("old_id") or ""

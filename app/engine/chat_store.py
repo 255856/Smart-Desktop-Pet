@@ -75,7 +75,7 @@ class ChatStore:
     """
 
     def __init__(self, data_file: str | Path = "data/chat_history.db",
-                 # v58：共享桶里已有 213 条真实历史，200 会让内存列表在下一条消息进来时
+                 # 共享桶里已有 213 条真实历史，200 会让内存列表在下一条消息进来时
                  # 静默丢掉最老的一批（磁盘不删，但显示上会「历史少了」）。提到 500。
                  max_messages: int = 500,
                  legacy_json: str | Path | None = "data/chat_history.json",
@@ -89,7 +89,7 @@ class ChatStore:
         self.data_file = Path(data_file)
         self.legacy_json = Path(legacy_json) if legacy_json else None
         self.max_messages = max_messages
-        # v58: 实例绑一个「桶」; add() 自动写入本桶。默认 "" = 共享桶
+        # 实例绑一个「桶」; add() 自动写入本桶。默认 "" = 共享桶
         # （老记录和老 code 路径都按 '' 处理）。非空 = 独立桶（遗留人设 / 测试残留）。
         self.character_name = character_name
         self._messages: list[StoredMessage] = []
@@ -121,7 +121,7 @@ class ChatStore:
         """从 legacy JSON 文件读历史消息写入 SQLite。返回迁移条数。
 
         成功 → 删除 JSON（避免下次再迁）；失败 → 保留 JSON。
-        v31: 迁移时给老记录打 '' character_name (跨角色 shared)。
+        迁移时给老记录打 '' character_name (跨角色 shared)。
         """
         if not self.legacy_json or not self.legacy_json.is_file():
             return 0
@@ -139,7 +139,7 @@ class ChatStore:
             try:
                 rows = [(m.role, m.content, m.emotion, m.ts,
                          json.dumps(m.tools or [], ensure_ascii=False),
-                         "")  # v31: 老记录标 '' (跨角色 shared)
+                         "")  # 老记录标 '' (跨角色 shared)
                         for m in msgs]
                 conn.executemany(
                     "INSERT INTO messages(role, content, emotion, ts, tools_json, character_name) "
@@ -297,7 +297,7 @@ class ChatStore:
     def clear(self) -> None:
         """清空本桶的消息并持久化。
 
-        v58: 共享桶（""）只清共享行 —— 遗留人设桶 / 测试残留桶原样留着,
+        共享桶（""）只清共享行 —— 遗留人设桶 / 测试残留桶原样留着,
         不是桌宠的数据, 不由这里删。
         """
         bucket = self.character_name or ""
@@ -324,7 +324,7 @@ class ChatStore:
 
         返回删掉的条数。
 
-        v31: 整库「DELETE + re-INSERT kept」保留 character_name 列, 跨角色不破坏。
+        整库「DELETE + re-INSERT kept」保留 character_name 列, 跨角色不破坏。
         """
         before = len(self._messages)
         kept = [

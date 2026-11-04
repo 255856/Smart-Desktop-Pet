@@ -3,11 +3,11 @@
 """探针：Live2D 模型的「身体到底能不能动」。
 
 回答三个问题（纯读数据 + 抓图对比，不改模型文件）：
-  1. 物理链有没有把「头」传到「身体」参数（ParamBodyAngleX → 胸/盆骨/裙/手臂）；
-  2. 关掉物理后，直接把身体参数打满，画面到底变不变
+  物理链有没有把「头」传到「身体」参数（ParamBodyAngleX → 胸/盆骨/裙/手臂）；
+  关掉物理后，直接把身体参数打满，画面到底变不变
      —— 变了 = 网格真的绑在身体参数上（程序侧能救）；
      不变 = 身体是刚性网格/没绑定（得回 Cubism 重绑，PS 只能改图不能加绑定）；
-  3. 差异集中在画面哪一块（判断动的是身体还是只有头发）。
+  差异集中在画面哪一块（判断动的是身体还是只有头发）。
 
 用法：
     python scripts/live2d/probe_live2d_body.py --model-dir assets/live2d/DeepSeek/DeepSeek
@@ -165,17 +165,17 @@ def _run(model_dir: Path, out_dir: Path, size: int) -> int:
 
     steps = []
 
-    # 1) 静息：关掉呼吸噪声 + 焦点回中（物理保持开启）
+    # 静息：关掉呼吸噪声 + 焦点回中（物理保持开启）
     steps.append((
         "rest",
         "(function(){var l=window.live2d,m=l.model.internalModel;"
         "m.breath=null;l.focus(0,0);return 1;})()", 900))
 
-    # 2) 头转右：物理链是否把头带进身体参数
+    # 头转右：物理链是否把头带进身体参数
     steps.append(("head_right", "(function(){window.live2d.focus(1,0);return 1;})()", 1800))
-    # 3) 头转左
+    # 头转左
     steps.append(("head_left", "(function(){window.live2d.focus(-1,0);return 1;})()", 1800))
-    # 4) 焦点回中
+    # 焦点回中
     steps.append(("head_center", "(function(){window.live2d.focus(0,0);return 1;})()", 1800))
 
     # 5~8) 关物理，单独把身体参数打满（网格是否真的绑在这些参数上）
@@ -199,7 +199,7 @@ def _run(model_dir: Path, out_dir: Path, size: int) -> int:
         "(function(){window.live2d.setParam('ParamBodyAngleY',0,0);"
         "window.live2d.setParam('ChestX1',30,0);"
         "window.live2d.setParam('ShoulderZ',20,0);return 1;})()", 700))
-    # 9) 恢复物理，验证物理开着时是否还在压制身体参数
+    # 恢复物理，验证物理开着时是否还在压制身体参数
     steps.append((
         "phys_on",
         "(function(){var l=window.live2d,m=l.model.internalModel;"

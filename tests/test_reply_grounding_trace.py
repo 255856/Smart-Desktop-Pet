@@ -54,3 +54,9 @@ def test_trace_result_limit_is_explicit(window):
     assert payload['result_truncated'] is True
     assert payload['status'] == 'ok'
     window._trace_run_id = ''
+
+
+def test_multimodal_title_uses_tool_prompt(window):
+    window._on_tool('generate_image', '{"prompt":"海边的小猫"}',
+                    'https://example.com/cat.png', 'ok')
+    assert '图片: 海边的小猫' in window._current_bot_msg.content

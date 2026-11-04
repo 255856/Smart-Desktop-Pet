@@ -1,0 +1,25 @@
+PyQt5>=5.15,<6
+PyQtWebEngine>=5.15,<6
+PyQt5-Qt5==5.15.2; sys_platform == "win32"
+PyQtWebEngine-Qt5==5.15.2; sys_platform == "win32"
+pydantic>=2.7,<3
+pydantic-settings>=2.3,<3
+numpy>=1.26,<2
+Pillow>=10,<12
+httpx>=0.27,<1
+edge-tts>=6.1.10,<8
+pygame>=2.5,<3
+PyYAML>=6,<7
+cchess>=1.20
+psutil>=5.9,<8
+pywin32>=306; sys_platform == "win32"
+pycaw>=20240210; sys_platform == "win32"
+winsdk>=1.0.0b10; sys_platform == "win32"
+ddgs>=9,<10
+bm25s>=0.3,<1
+jieba>=0.42,<1
+fastapi>=0.110,<1
+uvicorn>=0.29,<1
+requests>=2.32,<3
+urllib3>=2,<3
+chardet<6

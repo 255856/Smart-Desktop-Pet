@@ -32,6 +32,7 @@ at a model directory that you are authorized to use.
 from __future__ import annotations
 
 import argparse
+import html as html_lib
 import http.server
 import socketserver
 import sys
@@ -75,12 +76,35 @@ class DemoHandler(http.server.SimpleHTTPRequestHandler):
     server_root: Path = Path("docs/demo").resolve()
     model_dir: Path | None = None
     custom_dir: Path | None = None
+    allowed_origins = frozenset({"https://255856.github.io"})
+
+    def _origin_allowed(self):
+        origin = self.headers.get("Origin")
+        if not origin:
+            return True
+        try:
+            parsed = urllib.parse.urlsplit(origin)
+            parsed.port
+            valid = (parsed.scheme in {"http", "https"} and not parsed.username
+                     and not parsed.password and not parsed.path and not parsed.query and not parsed.fragment)
+            return valid and (origin in self.allowed_origins or parsed.hostname in {"localhost", "127.0.0.1", "::1"})
+        except ValueError:
+            return False
+
+    def _check_origin(self):
+        if self._origin_allowed():
+            return True
+        self.send_error(403, "Origin is not allowed")
+        return False
 
     # ---------- CORS ----------
     def end_headers(self):
-        self.send_header("Access-Control-Allow-Origin", "*")
-        self.send_header("Access-Control-Allow-Methods", "GET, OPTIONS")
-        self.send_header("Access-Control-Allow-Headers", "Content-Type")
+        origin = self.headers.get("Origin")
+        if origin and self._origin_allowed():
+            self.send_header("Access-Control-Allow-Origin", origin)
+            self.send_header("Access-Control-Allow-Methods", "GET, HEAD, OPTIONS")
+            self.send_header("Access-Control-Allow-Headers", "Content-Type")
+        self.send_header("Vary", "Origin")
         # PIXI 模型贴图跨域
         self.send_header("Cross-Origin-Resource-Policy", "cross-origin")
         # 页面与脚本每次使用前必须再验证，避免开发时浏览器启发式缓存吃掉更新
@@ -89,8 +113,17 @@ class DemoHandler(http.server.SimpleHTTPRequestHandler):
         super().end_headers()
 
     def do_OPTIONS(self):
+        if not self._check_origin():
+            return
+        if self.headers.get("Access-Control-Request-Method", "GET") not in {"GET", "HEAD"}:
+            self.send_error(405, "Method is not allowed")
+            return
         self.send_response(204)
         self.end_headers()
+
+    def do_HEAD(self):
+        if self._check_origin():
+            return super().do_HEAD()
 
     # ---------- 路由 ----------
     def translate_path(self, path: str) -> str:
@@ -124,6 +157,8 @@ class DemoHandler(http.server.SimpleHTTPRequestHandler):
         return str(safe_resolve(self.server_root, path) or self.server_root)
 
     def do_GET(self):
+        if not self._check_origin():
+            return
         # 根路径（允许带 query）
         path_only = self.path.split("?", 1)[0].split("#", 1)[0]
         if path_only in ("/", ""):
@@ -163,21 +198,22 @@ class DemoHandler(http.server.SimpleHTTPRequestHandler):
         for entry in entries:
             if entry.name.startswith("."):
                 continue
-            href = f"{rel_prefix}/{urllib.parse.quote(entry.name)}"
+            href = html_lib.escape(f"{rel_prefix}/{urllib.parse.quote(entry.name)}", quote=True)
+            label = html_lib.escape(entry.name)
             if entry.is_dir():
                 rows.append(
-                    f'<li><svg class="ic" viewBox="0 0 24 24"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg> <a href="{href}/">{entry.name}/</a></li>'
+                    f'<li><svg class="ic" viewBox="0 0 24 24"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg> <a href="{href}/">{label}/</a></li>'
                 )
-            elif entry.suffix.lower() == ".model3.json":
+            elif entry.name.lower().endswith(".model3.json"):
                 # 重点：复制按钮（兼容所有浏览器）
-                full_url = f"http://{self.headers.get('host', '127.0.0.1:8765')}{href}"
+                full_url = html_lib.escape(f"http://{self.headers.get('host', '127.0.0.1:8765')}", quote=True) + href
                 rows.append(
-                    f'<li><svg class="ic" viewBox="0 0 24 24"><path d="M12 3l2.5 5 5.5.8-4 3.9.9 5.5L12 15.6 7.1 18.2l.9-5.5-4-3.9 5.5-.8z"/></svg> <a href="{href}">{entry.name}</a> '
+                    f'<li><svg class="ic" viewBox="0 0 24 24"><path d="M12 3l2.5 5 5.5.8-4 3.9.9 5.5L12 15.6 7.1 18.2l.9-5.5-4-3.9 5.5-.8z"/></svg> <a href="{href}">{label}</a> '
                     f'<button class="copy" data-url="{full_url}">复制 URL</button></li>'
                 )
             else:
                 rows.append(
-                    f'<li><svg class="ic" viewBox="0 0 24 24"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/></svg> <a href="{href}">{entry.name}</a></li>'
+                    f'<li><svg class="ic" viewBox="0 0 24 24"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/></svg> <a href="{href}">{label}</a></li>'
                 )
 
         # 当前路径面包屑
@@ -185,9 +221,10 @@ class DemoHandler(http.server.SimpleHTTPRequestHandler):
         crumbs = ['<a href="/">~</a>']
         for i, part in enumerate(path_parts):
             href = "/" + "/".join(path_parts[: i + 1])
-            crumbs.append(f'<a href="{href}">{urllib.parse.quote(part)}</a>')
+            crumbs.append(f'<a href="{html_lib.escape(href, quote=True)}">{urllib.parse.quote(part)}</a>')
         breadcrumb = " / ".join(crumbs)
 
+        rel_prefix = html_lib.escape(rel_prefix)
         html = f"""<!doctype html>
 <html><head><meta charset="utf-8"><title>Index of {rel_prefix}</title>
 <style>
@@ -264,6 +301,7 @@ def parse_args():
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument("--port", type=int, default=8765, help="监听端口（默认 8765）")
     p.add_argument("--host", default="127.0.0.1", help="监听地址（默认 127.0.0.1）")
+    p.add_argument("--allow-origin", action="append", default=[], help="额外允许的网页 Origin，可重复")
     here = Path(__file__).resolve().parent
     p.add_argument("--root", type=Path, default=here,
                    help=f"静态根目录（默认 {here}）")
@@ -282,6 +320,7 @@ def main() -> int:
         print(f"警告：{root}/index.html 不存在，浏览器可能 404", file=sys.stderr)
 
     DemoHandler.server_root = root
+    DemoHandler.allowed_origins = DemoHandler.allowed_origins | frozenset(args.allow_origin)
     DemoHandler.model_dir = args.model_dir.resolve() if args.model_dir else None
     DemoHandler.custom_dir = args.custom_dir.resolve() if args.custom_dir else None
 

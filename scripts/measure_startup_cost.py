@@ -271,16 +271,15 @@ def case_sidecar(args) -> dict:
 
     def _drain():
         """读 sidecar 的输出（找「预热完成」那行）。"""
+        nonlocal warmup_at
         try:
-            line = child.stdout.readline()
-        except Exception:  # noqa: BLE001
+            for line in child.stdout:
+                log_lines.append(line.rstrip())
+                if "预热完成" in line and warmup_at is None:
+                    warmup_at = round(time.perf_counter() - t0, 2)
+                    sampler.tl.mark("sidecar 预热完成")
+        except (OSError, ValueError):
             return
-        if not line:
-            return
-        log_lines.append(line.rstrip())
-        if "预热完成" in line and warmup_at is None:
-            warmup_at = round(time.perf_counter() - t0, 2)
-            sampler.tl.mark("sidecar 预热完成")
 
     threading.Thread(target=_drain, daemon=True).start()
 

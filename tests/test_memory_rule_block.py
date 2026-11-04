@@ -2,10 +2,10 @@
 """【记忆规则】与「记忆工具永远在工具列表里」的回归用例。
 
 两条不变量：
-  1. 【记忆规则】是**常量**字符串：住在稳定通道（system prompt）里，
+  【记忆规则】是**常量**字符串：住在稳定通道（system prompt）里，
      不随本轮 query / 时间 / 状态变 —— 它一变，MiniMax 的 8192-token
      前缀缓存第一块就作废（实测缓存命中率 98.9% → 1.5%）。
-  2. 记忆三件套**永远**在本轮下发的工具列表里：【记忆规则】是每轮都在的
+  记忆三件套**永远**在本轮下发的工具列表里：【记忆规则】是每轮都在的
      行为规则，主人随口说的耐久事实可能出现在任何一轮，
      不能因为本轮意图被裁掉（列表里没有 = 模型调不到）。
 """
@@ -49,7 +49,7 @@ def test_memory_rule_block_keeps_the_three_categories():
     assert "②" in MEMORY_RULE_BLOCK
     assert "③" in MEMORY_RULE_BLOCK
     assert "supersedes" in MEMORY_RULE_BLOCK
-    # ②必须记（qq-bridge 的 memoryRuleLine 同一口径）
+    # 必须记（qq-bridge 的 memoryRuleLine 同一口径）
     assert "必须记" in MEMORY_RULE_BLOCK
 
 

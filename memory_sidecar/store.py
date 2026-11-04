@@ -1602,20 +1602,20 @@ class MemoryStore:
 
         规则（阈值全部**标定出来的**，见 memory_sidecar/price_table.py）：
 
-        ① 门禁（绝对，看余弦相似度）：最像的那条卡都不够像 → 这一问跟记忆库没
+        门禁（绝对，看余弦相似度）：最像的那条卡都不够像 → 这一问跟记忆库没
            关系，一条都不给。为什么不用「最终分」当门禁：最终分是**重排分 × 衰减
            × 重要度**，同一条问句换个说法就差一个数量级（实测无关问句的最高分
            0.000~0.110，而有答案的问句里「我不能吃什么」只有 0.034）—— 拿它当
            绝对门槛必然要么放噪声、要么裁掉真答案。
-        ② 补位行门槛（相对，看最终分）：低于「顶行 × min_score_ratio」的尾巴
+        补位行门槛（相对，看最终分）：低于「顶行 × min_score_ratio」的尾巴
            丢掉 —— **每一类一条线**（价目表）：近似陷阱住在 fact 这一类，
            就把 fact 收紧；别的类不受连坐（复合问句的另外一半大多在
            impression / topic，收紧它们等于砍召回）。
-        ③ 语义保命符（相对，看余弦）：跟顶行明显是同一件事的行（cos ≥ 顶行 ×
+        语义保命符（相对，看余弦）：跟顶行明显是同一件事的行（cos ≥ 顶行 ×
            dense_keep_ratio）即使精排分低也保留 —— 复合问句的另外一半常被交叉
            编码器判低。**同样每一类一条线**：某一类的陷阱会被它救回来时，
            这一类就把它关掉（fact 就是这么关的：陷阱 d02 的余弦是那一轮最高的）。
-        ④ 顶行永远保留，最高分 <= 0（一条正分都没有）则整轮不给。
+        顶行永远保留，最高分 <= 0（一条正分都没有）则整轮不给。
 
         闸门只做减法：它不会把任何一行排到前面，也不改行内顺序。
         """
@@ -1734,6 +1734,7 @@ class MemoryStore:
             if not gone:
                 return 0
             try:
+                self._save_deleted([previous[cid] for cid in gone])
                 self._save()
             except Exception:
                 self._cards = previous
@@ -1752,6 +1753,31 @@ class MemoryStore:
             finally:
                 self._index_lock.release()
         return len(gone)
+
+    def _save_deleted(self, cards):
+        import uuid
+        directory = Path(self.data_dir) / "deleted"
+        directory.mkdir(mode=0o700, exist_ok=True)
+        token = uuid.uuid4().hex
+        path = directory / (token + ".json")
+        with path.open("x", encoding="utf-8") as output:
+            json.dump(cards, output, ensure_ascii=False)
+            output.flush()
+            os.fsync(output.fileno())
+        self.last_delete_recovery = token
+
+    def restore_deleted(self, token):
+        import re
+        if not re.fullmatch(r"[a-f0-9]{32}", str(token)):
+            raise ValueError("无效的记忆恢复编号")
+        path = Path(self.data_dir) / "deleted" / (token + ".json")
+        if path.is_symlink():
+            raise ValueError("恢复副本不能是链接")
+        cards = json.loads(path.read_text(encoding="utf-8"))
+        with self._cards_lock:
+            if any(str(card["id"]) in self._cards for card in cards):
+                raise ValueError("同名记忆已存在，请先检查当前内容")
+            return self.upsert(cards)
 
     def supersede(self, old_id, new_card):
         """UPDATE 语义：旧卡标成 superseded（留在卡库里），并写入新卡。"""
@@ -2194,9 +2220,9 @@ class MemoryStore:
         两条粗排腿全挂时返回空结果 + 明确的 error（绝不抛给 HTTP 层变 500）。
 
         **检索不排队等模型**：答案的源头是 JSON 卡本身（真值），不是派生索引 ——
-          ① BM25：脏了就先重建（纯本地计算，一步都不碰模型）；
-          ② 挂起队列：还没进向量索引的卡用词面兜底并进候选（刚写的卡立刻看得见）；
-          ③ 向量腿 / 冷精排：给一个时间预算（model_budget），跑不完先拿①②回答，
+          BM25：脏了就先重建（纯本地计算，一步都不碰模型）；
+          挂起队列：还没进向量索引的卡用词面兜底并进候选（刚写的卡立刻看得见）；
+          向量腿 / 冷精排：给一个时间预算（model_budget），跑不完先拿①②回答，
              模型在后台补索引 —— 所以模型只会让排序**变准**，不会让卡**消失**。
         """
         result = {"results": [], "path": "none", "degraded": False, "error": None}
@@ -2216,16 +2242,16 @@ class MemoryStore:
         allowed = {c["id"] for c in pool}
         by_id = {c["id"]: c for c in pool}
 
-        # ① BM25：脏了就先重建（本地计算，不等模型）
+        # BM25：脏了就先重建（本地计算，不等模型）
         if self._bm25_dirty():
             try:
                 self._rebuild_bm25()
             except Exception:
                 pass
         bm = self._bm25_search(q, self.candidate_n)
-        # ② 词面兜底：写卡不等模型，所以总有几条卡「已落盘、还没进向量索引」
+        # 词面兜底：写卡不等模型，所以总有几条卡「已落盘、还没进向量索引」
         pend = self._pending_candidates(q)
-        # ③ 模型那一路（补向量索引 + 查一次）：预算内跑完才合并进候选
+        # 模型那一路（补向量索引 + 查一次）：预算内跑完才合并进候选
         vec = self._run_in_budget(lambda: self._vector_phase(q)) if self.use_vector else {}
         result["modelPending"] = bool(self.use_vector and vec is None)
         vec = vec or {}
@@ -2301,7 +2327,7 @@ class MemoryStore:
             scored.append((final, card, primary, decay, logit))
         scored.sort(key=lambda x: -x[0])
 
-        # ④ 相关度闸门：这一问够不着就别硬塞（「用不上就别硬扯」不能只靠免责文案）
+        # 相关度闸门：这一问够不着就别硬塞（「用不上就别硬扯」不能只靠免责文案）
         kept = self._gate(scored, vec)
         result["gate"] = {
             "top": round(float(scored[0][0]), 4) if scored else 0.0,

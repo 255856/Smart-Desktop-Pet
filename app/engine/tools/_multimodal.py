@@ -37,7 +37,7 @@ log = logging.getLogger(__name__)
 
 
 # module-level config, 由 setup_config() 注入 (chat_window 构造时调一次)
-# v15: 整个 config dict 注入 (含 llm / multimodal 段), 默认从 llm 段读
+# 整个 config dict 注入 (含 llm / multimodal 段), 默认从 llm 段读
 # base_url / api_key 跟 chat 共享 — 主人 plan 是统一 key, 不用再配一份。
 _CONFIG: dict = {}
 
@@ -57,26 +57,26 @@ def setup_config(cfg: dict) -> None:
 
 def _cfg(key: str, default: str = "") -> str:
     """读 config 字段 (v15 兼容顺序):
-      1) 顶层字段 (旧 v12-v14 测试 / 直接 setup_config({"base_url": ...}))
-      2) multimodal 段字段 (新 v15 习惯)
-      3) llm 段字段 (base_url / api_key 跟 chat 共享)
-      4) env 变量 (MULTIMODAL_BASE_URL 等)
+      顶层字段 (旧 v12-v14 测试 / 直接 setup_config({"base_url": ...}))
+      multimodal 段字段 (新 v15 习惯)
+      llm 段字段 (base_url / api_key 跟 chat 共享)
+      env 变量 (MULTIMODAL_BASE_URL 等)
     """
-    # 1) 顶层 (兼容老测试)
+    # 顶层 (兼容老测试)
     v = _CONFIG.get(key)
     if v:
         return str(v).strip()
-    # 2) multimodal 段
+    # multimodal 段
     mm = _CONFIG.get("multimodal") or {}
     v = mm.get(key) if isinstance(mm, dict) else None
     if v:
         return str(v).strip()
-    # 3) llm 段
+    # llm 段
     llm = _CONFIG.get("llm") or {}
     v = llm.get(key) if isinstance(llm, dict) else None
     if v:
         return str(v).strip()
-    # 4) env 变量
+    # env 变量
     env = os.environ.get("MULTIMODAL_" + key.upper())
     if env:
         return env.strip()
@@ -137,7 +137,7 @@ def _post_json(url: str, body: dict, headers: dict, timeout: int = 120) -> dict:
             return json.loads(raw) if raw else {}
     except urllib.error.HTTPError as e:
         body_text = e.read().decode("utf-8", errors="replace") if e.fp else ""
-        # v16: 1004 错 (login fail) 通常是 key 跟 base_url 不匹配 (plan key
+        # 1004 错 (login fail) 通常是 key 跟 base_url 不匹配 (plan key
         # 走 plan 域, pay-as-you-go 走另一个域), 提示主人去 MiniMax 后台
         # 看 plan 接入指南的 base_url, 别只看 stack trace。
         if '"statuscode":1004' in body_text or 'login fail' in body_text.lower():
@@ -203,7 +203,7 @@ def _uploads_dir() -> Path:
 
 
 def _download_to_uploads(url_or_data: str, kind: str) -> str:
-    """v14: 把 generate_* 返回的 URL / data:base64 落盘到项目 assets/uploads/,
+    """把 generate_* 返回的 URL / data:base64 落盘到项目 assets/uploads/,
     返回 file:/// 绝对路径。这样 chat_store 持久化的是项目内绝对路径,
     重启后 file 还在, 渲染时 _inline_local_images_to_data_url 能找到。
 
@@ -333,7 +333,7 @@ def generate_image(prompt: str, **kwargs) -> str:
         raise RuntimeError(
             f"image 响应里没拿到 URL/base64: {json.dumps(resp)[:300]}"
         )
-    # v14: 落盘到项目 assets/uploads/, 返回 file:// 路径
+    # 落盘到项目 assets/uploads/, 返回 file:// 路径
     return _download_to_uploads(url, "image")
 
 
@@ -498,7 +498,7 @@ def generate_audio(prompt: str, **kwargs) -> str:
         task_id = resp.get("task_id") or ""
         if task_id:
             timeout_s = int(_CONFIG.get("audio_timeout_s", 90))
-            # v14: polling 拿到 URL 后落盘
+            # polling 拿到 URL 后落盘
             url = _poll_video_task(task_id, timeout_s)
             return _download_to_uploads(url, "audio")
         # 兜底继续尝试同步提取
@@ -522,7 +522,7 @@ def generate_audio(prompt: str, **kwargs) -> str:
         raise RuntimeError(
             f"audio 响应里没 url 字段: {json.dumps(resp)[:300]}"
         )
-    # v14: 落盘
+    # 落盘
     return _download_to_uploads(url, "audio")
 
 

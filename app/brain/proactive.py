@@ -24,7 +24,7 @@ from app.brain.routine_profiler import RoutineProfiler
 log = logging.getLogger(__name__)
 
 
-# v55: OCR 进主动关心的限速常量
+# OCR 进主动关心的限速常量
 # 只对「内容创作型」窗口做 OCR, 5 分钟最多 1 次, 截前 200 字
 _OCR_APP_KEYWORDS = (
     # 编辑器 / IDE
@@ -44,7 +44,7 @@ _OCR_RATE_LIMIT_S = 300   # 5 分钟一次
 _OCR_MAX_CHARS = 200     # 截前 200 字, 够 LLM 拿类别
 
 
-# v57: RoutineProfiler 数据目录（在项目根的 data/ 下，默认）
+# RoutineProfiler 数据目录（在项目根的 data/ 下，默认）
 _ROUTINE_REFRESH_THREAD_NAME = "proactive-rp-refresh"
 
 
@@ -181,7 +181,7 @@ class _ChatOnceWorker(QThread):
                 system_prompt, messages = self._prepare()
             else:
                 system_prompt, messages = self.system_prompt, self.messages
-            # v54: _prepare 返 (None, None) = 跳过本轮（主人不在场 / 在会议）
+            # _prepare 返 (None, None) = 跳过本轮（主人不在场 / 在会议）
             if system_prompt is None and messages is None:
                 self.done.emit("")
                 return
@@ -244,8 +244,8 @@ class ProactiveBrain(QObject):
         is_sleeping: Optional[Callable[[], bool]] = None,
         chat_cfg=None,            # app.core.config.ChatConfig, 可选
         aw_cfg=None,              # app.core.config.ActivityWatchConfig, 可选
-        idle_skip_minutes: int = 30,           # v54: 主人空闲多久（分钟）跳过主动搭话
-        meeting_auto_mute_minutes: int = 30,   # v54: 检测到会议自动静音 TTS 多长时间
+        idle_skip_minutes: int = 30,           # 主人空闲多久（分钟）跳过主动搭话
+        meeting_auto_mute_minutes: int = 30,   # 检测到会议自动静音 TTS 多长时间
         recent_turns_provider=None,  # 可选：取最近几轮对话（桌宠要能接着聊）
     ):
         super().__init__()
@@ -266,7 +266,7 @@ class ProactiveBrain(QObject):
         self._aw_cfg = aw_cfg
         self._timer = None
         self._worker: Optional[_ChatOnceWorker] = None
-        # v58: 共享记忆 —— 一只桌宠一份「我最近说了什么」。
+        # 共享记忆 —— 一只桌宠一份「我最近说了什么」。
         # v31~v57 时代按人设名分桶（_last_remarks_by_char），切人设就换桶，
         # 小汐说过的话大肥鱼看不见。主人拍板：一只桌宠一份记忆，不分人设。
         self._last_remarks: list[str] = []
@@ -274,12 +274,12 @@ class ProactiveBrain(QObject):
         self.recent_turns_provider = recent_turns_provider
         # 最近几轮用过的触发理由（别老盯着 AW）
         self._recent_reasons: list[str] = []
-        # v54: 闲置 / 会议感知阈值
+        # 闲置 / 会议感知阈值
         self.idle_skip_minutes = max(1, int(idle_skip_minutes))
         self.meeting_auto_mute_minutes = max(1, int(meeting_auto_mute_minutes))
-        # v55: 上次 OCR 屏幕的时间戳 (限速用)
+        # 上次 OCR 屏幕的时间戳 (限速用)
         self._last_screen_ocr_ts: float = 0.0
-        # v57: 规律学习 — 离线聚合 AW 历史的 RoutineProfiler, 失败时不阻塞
+        # 规律学习 — 离线聚合 AW 历史的 RoutineProfiler, 失败时不阻塞
         try:
             self.rp = RoutineProfiler(str(_data_dir()))
         except Exception:  # noqa: BLE001
@@ -295,7 +295,7 @@ class ProactiveBrain(QObject):
 
     def start(self) -> None:
         self._schedule()
-        # v57: 首次启动触发一次规律聚合 (后台线程, 不阻塞 GUI)
+        # 首次启动触发一次规律聚合 (后台线程, 不阻塞 GUI)
         self._maybe_refresh_routine(force=True)
 
     def stop(self) -> None:
@@ -409,7 +409,7 @@ class ProactiveBrain(QObject):
         except Exception:  # noqa: BLE001
             return None
 
-    # ---- v57: RoutineProfiler ----
+    # RoutineProfiler
 
     def _routine_hint_for_now(self) -> str:
         """当前时间的历史规律 hint, 失败/无数据返空串 (不阻塞主动搭话)。"""
@@ -638,7 +638,7 @@ class ProactiveBrain(QObject):
             pass
         if self._worker is not None and self._worker.isRunning():
             return
-        # v57: 陈旧时异步刷新规律 (后台线程, 不阻塞本轮)
+        # 陈旧时异步刷新规律 (后台线程, 不阻塞本轮)
         if self.rp is not None and self.rp.is_stale():
             self._maybe_refresh_routine(force=False)
         if self.is_sleeping():
@@ -658,7 +658,7 @@ class ProactiveBrain(QObject):
             "time_hint": _get_time_context(now),
             "pet_status": self.state.stats_summary(),
             "recent_remarks": list(self._last_remarks[-3:]),
-            # v57: 规律 hint — RoutineProfiler 读盘是轻量 IO, GUI 线程没关系
+            # 规律 hint — RoutineProfiler 读盘是轻量 IO, GUI 线程没关系
             "routine_hint": self._routine_hint_for_now(),
         }
 
@@ -673,7 +673,7 @@ class ProactiveBrain(QObject):
               - 主人空闲 > idle_skip_minutes → (None, None) 跳过本轮
               - 当前窗口是会议软件 → (None, None) + 自动静音 TTS
             """
-            # v54: 主人空闲太久 → 不打扰
+            # 主人空闲太久 → 不打扰
             idle_min = self._read_idle_minutes()
             if idle_min is not None and idle_min >= self.idle_skip_minutes:
                 log.info(
@@ -681,7 +681,7 @@ class ProactiveBrain(QObject):
                     idle_min, self.idle_skip_minutes,
                 )
                 return None, None
-            # v54: 会议窗口 → 自动静音 TTS + 不打扰
+            # 会议窗口 → 自动静音 TTS + 不打扰
             if self._is_in_meeting():
                 log.info(
                     "ProactiveBrain: 检测到会议窗口, 自动静音 TTS %d 分钟",
@@ -708,7 +708,7 @@ class ProactiveBrain(QObject):
             except Exception:
                 context["shared_memories"] = []
 
-            # v55: 低频 OCR — 当窗口是编辑器 / 浏览器 / 文档类时截屏 OCR 拿屏幕文字
+            # 低频 OCR — 当窗口是编辑器 / 浏览器 / 文档类时截屏 OCR 拿屏幕文字
             focus_line = self._fetch_focus_line() or ""
             if (focus_line and self._app_supports_ocr(focus_line)
                     and self._should_run_ocr_now()):
@@ -752,7 +752,7 @@ class ProactiveBrain(QObject):
         remark = sanitize_text(parsed.text).strip()
         if not remark:
             return
-        # v58: 共享 remark 桶 —— 不按人设分桶, 切人设后旧话照样算数
+        # 共享 remark 桶 —— 不按人设分桶, 切人设后旧话照样算数
         self._last_remarks.append(remark)
         # 限长: 最多保留 5 句 (但 prompt 只取 -3)
         if len(self._last_remarks) > 5:

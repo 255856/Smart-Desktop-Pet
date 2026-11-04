@@ -1,9 +1,9 @@
 """语音 MCP server + 「默认不朗读」开关的回归测试。
 
 分三层：
-  1. 纯逻辑（**不碰本机模型**）：工具契约、措辞规则、失败语义、开关。
-  2. 起真子进程（只要 python）：MCP 握手 + tools/list + 一次 voice_status（本地工具名 mcp_voice_status）。
-  3. 真模型（本机有才跑，跑不到就 skip）：mcp_voice_sing 出 wav、mcp_voice_speak 出音频。
+  纯逻辑（**不碰本机模型**）：工具契约、措辞规则、失败语义、开关。
+  起真子进程（只要 python）：MCP 握手 + tools/list + 一次 voice_status（本地工具名 mcp_voice_status）。
+  真模型（本机有才跑，跑不到就 skip）：mcp_voice_sing 出 wav、mcp_voice_speak 出音频。
      —— 测试套件**不依赖模型**：别的机器上第 3 层直接跳过（A8）。
 
 另外钉死两条红线：
@@ -65,7 +65,7 @@ def _tts_alive() -> bool:
 
 HAS_RVC = (_rvc_python().is_file() and _rvc_script().is_file()
            and _rvc_weight().is_file())
-HAS_TTS = _tts_alive()
+HAS_TTS = os.environ.get("DESKTOP_PET_REAL_MODELS") == "1" and _tts_alive()
 
 needs_rvc = pytest.mark.skipif(
     not HAS_RVC, reason="本机没有 RVC 资产（解释器/脚本/音色权重），跳过")
@@ -89,7 +89,7 @@ def _job_id(result_text: str) -> str:
 
 
 # ---------------------------------------------------------------------------
-# 1. 工具契约 + 措辞规则 + 失败语义
+# 工具契约 + 措辞规则 + 失败语义
 # ---------------------------------------------------------------------------
 
 class TestVoiceToolContract:
@@ -540,7 +540,7 @@ class TestRvcSafety:
         assert "超时" in err
 
 # ---------------------------------------------------------------------------
-# 2. 真子进程：MCP 握手 + tools/list（只要 python，不碰模型）
+# 真子进程：MCP 握手 + tools/list（只要 python，不碰模型）
 # ---------------------------------------------------------------------------
 
 class TestVoiceMcpServerProcess:
@@ -625,7 +625,7 @@ class TestBrainRegistration:
 
 
 # ---------------------------------------------------------------------------
-# 3. 自动朗读开关（默认关；能打开）
+# 自动朗读开关（默认关；能打开）
 # ---------------------------------------------------------------------------
 
 class TestAutoReadSwitch:
@@ -700,9 +700,10 @@ class TestAutoReadSwitch:
 
 
 # ---------------------------------------------------------------------------
-# 4. 真模型（本机有才跑）
+# 真模型（本机有才跑）
 # ---------------------------------------------------------------------------
 
+@pytest.mark.real_model
 @needs_rvc
 class TestRealRvcSing:
     """A2：mcp_voice_sing 真的用本机 RVC 出一段 wav。
@@ -712,6 +713,7 @@ class TestRealRvcSing:
     不是 fail（本机没开那个服务不是代码坏了）。
     """
 
+    @pytest.mark.real_model
     @needs_tts
     def test_sing_produces_wav_and_does_not_download(self, tmp_path, monkeypatch):
         cfg = dict(_local_cfg())
@@ -778,6 +780,7 @@ class TestRealRvcSing:
         assert seen["cmd"][0] == str(vs._rvc_python(cfg))
 
 
+@pytest.mark.real_model
 @needs_tts
 class TestRealGptSovitsSpeak:
     """A3：mcp_voice_speak 真的通过本机 GPT-SoVITS 出音频。"""

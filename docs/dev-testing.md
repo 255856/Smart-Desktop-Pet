@@ -2,9 +2,12 @@
 
 ## 跑测试
 
+先在专用虚拟环境安装 `requirements/dev.lock`；默认测试不调用真实模型。真实模型验收使用 `python -m pytest --run-real-models`，可指定测试文件，慢用例另加 `--run-slow`。
+
 ```powershell
 # 全部
-python -m pytest tests/ -q            # 1270 passed / 8 skipped
+python -m pytest tests/ -q
+python -m ruff check app memory_sidecar scripts tests
 
 # 单独跑
 python -m pytest tests/test_chat_rendering.py -v
@@ -17,19 +20,20 @@ python -m pytest tests/test_live2d_renderer.py -v
 | 文件 | 覆盖 |
 |------|------|
 | `test_agent_reply.py` / `test_react_loop.py` | `AgentLoop` 主循环 + 抗幻觉 3 层 |
-| `test_anti_hallucination.py` / `_plan.py` | 抗幻觉回归 |
+| `test_anti_hallucination.py` / `test_hallucination.py` | 抗幻觉回归 |
 | `test_reasoning_separation.py` | reasoning_delta 分离 |
-| `test_planner.py` / `test_parallel_plan.py` | V2 Plan-Execute-Reflect |
-| `test_eval.py` | Eval 套件 |
-| `test_memory.py` / `test_hallucination.py` | 长期记忆 |
+| `test_backend_parity.py` / `test_langchain_agent.py` | 后端行为与计划模式 |
+| `test_memory_client.py` / `test_memory_sidecar.py` | 长期记忆 |
 | `test_live2d_renderer.py` | Live2D 渲染器 + SpriteRenderer 接口 |
 | `test_live2d_model_profile.py` | `*.model.yaml` 解析 |
 | `test_mcp.py` | MCP 协议 |
+| `test_file_read_limits.py` / `test_math_safety.py` | 文件读取边界和计算安全 |
+| `test_local_http_security.py` | 本地服务的 Host 和来源校验 |
 | `test_agents.py` | Sub-agent 框架 |
 | `test_dashboard.py` | FastAPI Dashboard |
-| `test_trace.py` | Agent Trace |
+| `test_reply_grounding_trace.py` / `test_usage_trace_wiring.py` | 工具和用量记录 |
 | `test_sanitize.py` | 中文输出 + sanitize |
-| `test_chat_rendering.py` | 聊天窗 + TTS 同步 + 创新点 2 决策（19+ 测试） |
+| `test_chat_rendering.py` | 聊天窗、TTS 同步和状态决策 |
 | `test_installed_apps.py` / `test_open_tools*.py` | 应用启动工具 |
 | `test_skill.py` | Skill 系统 |
 | `test_state.py` | 状态管理 |

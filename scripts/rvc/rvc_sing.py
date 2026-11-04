@@ -7,9 +7,9 @@ RVC 的生成器是 **F0 驱动** 的：内容来自 HuBERT 特征，音高来�
 常规用法里 F0 是从输入音频里提取的，所以 RVC 只能「翻唱」——源音频是念白，出来就是念白。
 
 这里把这条链路拆开用：
-  1. GPT-SoVITS 念一遍歌词        -> 提供内容（字）和她的音色
-  2. 依据歌词生成一条旋律曲线     -> 每个字一个音，音高在字内保持不变（这正是「唱」和「念」的区别）
-  3. 把旋律曲线灌进 RVC 替换原音高 -> 她的嗓子唱出这条旋律
+  GPT-SoVITS 念一遍歌词        -> 提供内容（字）和她的音色
+  依据歌词生成一条旋律曲线     -> 每个字一个音，音高在字内保持不变（这正是「唱」和「念」的区别）
+  把旋律曲线灌进 RVC 替换原音高 -> 她的嗓子唱出这条旋律
 
 实现上只改一件事：替换 `infer.vc.pipeline.Pipeline.get_f0`，
 让它返回我们算好的旋律，而不是从源音频提取的音高。
@@ -234,13 +234,12 @@ def main():
 
 
     import soundfile as sf
-    import torch
     from configs.config import Config
     from infer.audio import load_audio
     from infer.vc.modules import VC
     from infer.vc.pipeline import Pipeline
 
-    # 1) 念白
+    # 念白
     if args.tts_wav:
         wav_path = args.tts_wav
     else:
@@ -252,12 +251,12 @@ def main():
         wav_path = tmp
     print('念白:', wav_path)
 
-    # 2) 旋律
+    # 旋律
     degrees = make_melody(args.text, args.seed)
     n_syll = len(degrees)
     print(f'音节 {n_syll} 个，音级序列: {degrees}')
 
-    # 3) 算 p_len（与 RVC 内部一致：16k 音频两端各 pad x_pad 秒）
+    # 算 p_len（与 RVC 内部一致：16k 音频两端各 pad x_pad 秒）
     # configs.config.Config 会自己 parse_args()，会把本脚本的参数当成未知参数报错，
     # 所以先把 sys.argv 藏起来（同 infer/cli.py 的 create_config 做法）。
     _argv = sys.argv[:]
@@ -270,7 +269,7 @@ def main():
     audio16 = load_audio(wav_path, 16000)
     p_len = (len(audio16) + 2 * t_pad) // 160
 
-    # 4) 替换 get_f0：返回我们的旋律
+    # 替换 get_f0：返回我们的旋律
     state = {'melody': None, 'mask': None}
 
     def sing_get_f0(self, x, p_len, f0_up_key, f0_method):
@@ -304,7 +303,7 @@ def main():
 
     Pipeline.get_f0 = sing_get_f0
 
-    # 5) 先算一次原始 F0 拿到「有声/无声」掩码，再铺旋律
+    # 先算一次原始 F0 拿到「有声/无声」掩码，再铺旋律
     rmvpe_mod = __import__('infer.rmvpe', fromlist=['RMVPE'])
     rm = rmvpe_mod.RMVPE(os.path.join(os.environ['rmvpe_root'], 'rmvpe.pt'),
                          is_half=config.is_half, device=config.device)
@@ -317,7 +316,7 @@ def main():
     voiced = float((f0_orig > 0).mean())
     print(f'有声帧占比 {voiced*100:.1f}%  旋律长度 {len(state["melody"])}  (p_len={p_len})')
 
-    # 6) 跑 RVC（protect=0 完全采用旋律音高；index_rate=0 不用检索索引，避免索引把音高拉回源）
+    # 跑 RVC（protect=0 完全采用旋律音高；index_rate=0 不用检索索引，避免索引把音高拉回源）
     vc = VC(config)
     model_path = args.model if os.path.isabs(args.model) else os.path.join(
         os.environ['weight_root'], args.model)

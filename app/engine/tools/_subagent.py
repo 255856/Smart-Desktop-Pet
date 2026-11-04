@@ -12,11 +12,11 @@
   - 测试要换 factory 时不用碰工具实现
 
 工作流(主 agent 视角):
-  1) 主 agent 觉得「这块太碎,扔给子 agent」,调 Task(task="查找 Y")
-  2) 工具把 task 传给 factory,factory 起一个新 LangChainAgent(独立 thread_id),
+  主 agent 觉得「这块太碎,扔给子 agent」,调 Task(task="查找 Y")
+  工具把 task 传给 factory,factory 起一个新 LangChainAgent(独立 thread_id),
      跑一次完整对话,收集所有 text,返回拼好的字符串
-  3) 工具把字符串当 ToolMessage 返回给主 agent
-  4) 主 agent 继续它的下一步决策
+  工具把字符串当 ToolMessage 返回给主 agent
+  主 agent 继续它的下一步决策
 
 子 agent 默认约束:
   - 用同一份 llm_cfg(同模型)

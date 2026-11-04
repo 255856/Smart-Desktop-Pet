@@ -214,10 +214,10 @@ class XiangqiGame:
         """sq 是否被 by_side 攻击(直接借 cchess 逐子 is_valid_move 判定)。
 
         备注:
-        1) King 的 is_valid_move 内部会调 get_king(对手),若对方将不在宫里会
+        King 的 is_valid_move 内部会调 get_king(对手),若对方将不在宫里会
            返回 None 然后 AttributeError。这里手动处理 King:只算「相邻 1 格」
            (棋规如此);飞将由 _generals_face 单独算。
-        2) cchess 的 piece.is_valid_move(target) 不排除「target 就是 piece
+        cchess 的 piece.is_valid_move(target) 不排除「target 就是 piece
            自己所在格」,会误报:黑车(9,3)的 is_valid_move((3,0)) 也是 True。
            帅/将吃子正需要这种检查 — 因此必须显式跳过 target == piece 自身。
         """

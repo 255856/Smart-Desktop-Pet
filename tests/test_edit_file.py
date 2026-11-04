@@ -21,6 +21,28 @@ def sandbox(tmp_path, monkeypatch):
 
 
 class TestEditFile:
+    def test_existing_temporary_file_is_not_overwritten(self, sandbox):
+        path = sandbox / "test.txt"
+        unrelated = path.with_suffix(path.suffix + ".tmp_edit")
+        unrelated.write_text("保留这份文件", encoding="utf-8")
+        result = edit_file(str(path), "foo bar", "updated")
+        assert "已修改" in result
+        assert unrelated.read_text(encoding="utf-8") == "保留这份文件"
+        assert not list(sandbox.glob(".edit-*"))
+
+    def test_failed_replace_preserves_original(self, sandbox, monkeypatch):
+        path = sandbox / "test.txt"
+        original = path.read_bytes()
+
+        def fail_replace(*args):
+            raise OSError("replace failed")
+
+        monkeypatch.setattr("app.engine.tools._file.os.replace", fail_replace)
+        result = edit_file(str(path), "foo bar", "updated")
+        assert "写盘失败" in result
+        assert path.read_bytes() == original
+        assert not list(sandbox.glob(".edit-*"))
+
     def test_replace_unique_match(self, sandbox):
         p = sandbox / "test.txt"
         result = edit_file(str(p), old_string="foo bar", new_string="baz qux")

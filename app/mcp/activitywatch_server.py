@@ -289,7 +289,7 @@ def handle_call(name: str, arguments: dict) -> dict:
         )
 
     if name == "aw_get_current_window":
-        # v25: 错误分清楚 (1) aw-server 没跑 (2) 装了 server 但没装 watcher
+        # 错误分清楚 (1) aw-server 没跑 (2) 装了 server 但没装 watcher
         # (3) watcher 装了但没记录事件。LLM 看到这些能告诉主人怎么修
         status = _aw_status()
         if not status["ok"]:
@@ -322,7 +322,7 @@ def handle_call(name: str, arguments: dict) -> dict:
     if name == "aw_get_recent_activities":
         minutes = int(arguments.get("minutes") or 30)
         limit = int(arguments.get("limit") or 20)
-        # v25: 区分空数据的三种原因 — 后端没跑 / watcher 没装 / watcher 没记录
+        # 区分空数据的三种原因 — 后端没跑 / watcher 没装 / watcher 没记录
         status = _aw_status()
         if not status["ok"]:
             return _err_text(status.get("hint") or "aw-server 不可达。")

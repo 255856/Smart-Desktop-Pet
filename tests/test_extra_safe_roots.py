@@ -152,7 +152,7 @@ class TestChatWindowIntegration:
 def test_chat_window_includes_cwd_in_extra_safe_roots():
     """ChatWindow.__init__ 收到 cwd 时也应把 cwd 加进 _filesearch 沙箱。"""
     import sys
-    sys.path.insert(0, '.local-packages')
+    pass
     from PyQt5.QtWidgets import QApplication
     app = QApplication.instance() or QApplication(sys.argv)
 

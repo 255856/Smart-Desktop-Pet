@@ -5,7 +5,6 @@ from __future__ import annotations
 
 import argparse
 import asyncio
-import json
 import os
 import re
 import sys
@@ -18,8 +17,9 @@ os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 warnings.filterwarnings("ignore")
 
 ROOT = Path(__file__).resolve().parent.parent
-sys.path.insert(0, str(ROOT / ".local-packages"))
 sys.path.insert(0, str(ROOT))
+from app.core.dependencies import enable_legacy_packages
+enable_legacy_packages(ROOT)
 
 results: list[tuple[str, str, str]] = []
 
@@ -163,7 +163,7 @@ def main() -> int:
           "class Animation" in anim_src)
 
     from app.animation.sprite_atlas import SpriteAtlas
-    check("SpriteAtlas（资源加载）", True)
+    check("SpriteAtlas（资源加载）", callable(SpriteAtlas))
 
     from app.animation.motion import MotionController
     motion_src = inspect.getsource(MotionController)
@@ -190,12 +190,12 @@ def main() -> int:
               _mem_status == "OK", _mem_detail)
 
     from app.engine.tools import ToolRegistry, Tool
-    check("ToolRegistry + Tool", True)
+    check("ToolRegistry + Tool", callable(ToolRegistry) and callable(Tool))
 
     from app.voice.voice import TTS
-    check("TTS（edge-tts）", True)
+    check("TTS（edge-tts）", callable(TTS))
     from app.voice.asr import SpeechRecognizer, asr_available
-    check("SpeechRecognizer（faster-whisper）", True)
+    check("SpeechRecognizer（faster-whisper）", callable(SpeechRecognizer))
     check("asr_available() 检测函数", callable(asr_available))
 
     # ===== 二、智能体方向 =====
@@ -243,7 +243,7 @@ def main() -> int:
     from app.brain.agent import AgentLoop as _AL, MAX_CONSECUTIVE_TOOL_ONLY_TURNS
     al_src = inspect.getsource(_AL)
     check("AgentLoop force_final（连续纯调工具 → 强制 final 阶段）",
-          "force_final" in al_src and "MAX_CONSECUTIVE_TOOL_ONLY_TURNS" in al_src)
+          "force_final" in al_src and MAX_CONSECUTIVE_TOOL_ONLY_TURNS > 0)
     check("AgentLoop final_text 兜底（不为空）",
           'final_text = "".join(content_parts)' in al_src
           and "工具结果作为" in al_src
@@ -275,8 +275,8 @@ def main() -> int:
 
     from app.mcp.protocol import MCPClientRegistry, MCPServerConfig, MCPStdioClient
     mcp_src = inspect.getsource(MCPStdioClient)
-    check("MCPClientRegistry", True)
-    check("MCPServerConfig", True)
+    check("MCPClientRegistry", callable(MCPClientRegistry))
+    check("MCPServerConfig", callable(MCPServerConfig))
     check("MCPStdioClient JSON-RPC",
           "jsonrpc" in mcp_src and "tools/list" in mcp_src and "tools/call" in mcp_src)
     from app.mcp.filesystem_server import is_in_allowed, run_server
@@ -287,8 +287,9 @@ def main() -> int:
         BaseAgent, LifeAgent, ResearchAgent, CodeAgent,
         Orchestrator, make_dispatch_tool,
     )
-    check("BaseAgent / LifeAgent / ResearchAgent / CodeAgent", True)
-    check("Orchestrator 分派（rule / llm）", True)
+    check("BaseAgent / LifeAgent / ResearchAgent / CodeAgent",
+          all(callable(cls) for cls in (BaseAgent, LifeAgent, ResearchAgent, CodeAgent)))
+    check("Orchestrator 分派（rule / llm）", callable(Orchestrator))
     check("make_dispatch_tool", callable(make_dispatch_tool))
 
     from app.brain.trace import TraceRecorder
@@ -307,7 +308,8 @@ def main() -> int:
     check("  · GET / (HTML)", '"/"' in dash_src)
 
     from app.eval.cases import Evaluator, EvalCase, MockLLMClient, builtin_cases, run_eval_suite
-    check("Evaluator / EvalCase / MockLLMClient", True)
+    check("Evaluator / EvalCase / MockLLMClient",
+          all(callable(cls) for cls in (Evaluator, EvalCase, MockLLMClient)))
     cases = builtin_cases()
     check(f"builtin_cases（{len(cases)} 个内置用例）", len(cases) == 4)
     check("run_eval_suite", callable(run_eval_suite))

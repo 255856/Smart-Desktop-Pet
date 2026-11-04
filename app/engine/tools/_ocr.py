@@ -111,14 +111,14 @@ def _ocr(image_path: str) -> str:
     return _NO_BACKEND
 
 
-# v17: 视觉理解 — 调 MiniMax M3 chat completion 多模态 (image_url data URL)
+# 视觉理解 — 调 MiniMax M3 chat completion 多模态 (image_url data URL)
 def _vision(image_path: str, prompt: str) -> str:
     """v17 主人实测反馈「识图怎么解决」 — 调 MiniMax M3 多模态 chat completion,
     把图片 base64 内联到 image_url 字段, 让模型理解图片内容 (主体 / 场景 / 含义)。
 
     v16 复用 _multimodal._CONFIG, base_url / api_key 从 llm 段共享 (主人 plan 是统一 key)。
     """
-    # 1) 读图 + base64 内联
+    # 读图 + base64 内联
     from app.brain.vision import (
         image_path_to_data_url,
         build_multimodal_content,
@@ -130,7 +130,7 @@ def _vision(image_path: str, prompt: str) -> str:
     except ValueError as e:
         return f"错误：图片处理失败: {e}"
 
-    # 2) 从 _multimodal._CONFIG 读 base_url / api_key / model
+    # 从 _multimodal._CONFIG 读 base_url / api_key / model
     #    (v16 复用: llm 段共享, 兜底 multimodal 段)
     try:
         from . import _multimodal
@@ -149,7 +149,7 @@ def _vision(image_path: str, prompt: str) -> str:
             "（v16 复用 _multimodal 配置）"
         )
 
-    # 3) POST chat completion with image content
+    # POST chat completion with image content
     url = f"{base_url}/chat/completions"
     payload = {
         "model": model,
@@ -177,7 +177,7 @@ def _vision(image_path: str, prompt: str) -> str:
             obj = json.loads(raw) if raw else {}
     except urllib.error.HTTPError as e:
         body_text = e.read().decode("utf-8", errors="replace") if e.fp else ""
-        # v16: 1004 错给清晰 plan key 提示
+        # 1004 错给清晰 plan key 提示
         if '"statuscode":1004' in body_text or 'login fail' in body_text.lower():
             return (
                 "vision 401 鉴权失败 (MiniMax 1004): API key 跟 base_url 不匹配。\n"
@@ -271,7 +271,7 @@ def register(reg: ToolRegistry) -> None:
                     "required": ["image_path"]},
     )
     def understand_image(image_path: str, prompt: str = "请描述这张图片的内容。") -> str:
-        """v17: 调 MiniMax M3 多模态 chat completion 理解图片内容。"""
+        """调 MiniMax M3 多模态 chat completion 理解图片内容。"""
         if not (image_path or "").strip():
             return "错误: image_path 不能为空, 主人传图片绝对路径"
         if not os.path.isfile(image_path):

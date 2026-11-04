@@ -10,20 +10,20 @@ ReAct（轻量）与 standard（LangChain）两个后端以前**各自**拼 syst
 
 段顺序（固定）
 --------------
-  1. persona        人设（+ 上游注入的会话上下文：SKILL / 可用工具列表；
+  persona        人设（+ 上游注入的会话上下文：SKILL / 可用工具列表；
                      **长期记忆已搬走** —— 走易变通道）
-  2. style_guide    characters/style-guide.md —— **逐字**追加，不改写、不重排
-  3. slang          已收录黑话表（**只有 confirmed 词条**）—— 常量块
-  4. identity       自我认知（我是谁）—— **记忆库里的分区**（kind=identity）
-  5. value         自我价值观（底线 → 偏好 → 风格）—— **记忆库里的分区**（kind=value）
+  style_guide    characters/style-guide.md —— **逐字**追加，不改写、不重排
+  slang          已收录黑话表（**只有 confirmed 词条**）—— 常量块
+  identity       自我认知（我是谁）—— **记忆库里的分区**（kind=identity）
+  value         自我价值观（底线 → 偏好 → 风格）—— **记忆库里的分区**（kind=value）
                      （程序性 kind=procedural 条目多、变化快 → 走易变段按需召回，不进这里）
-  6. tool_handbook  工具手册（【工具解锁】等级提示）
-  7. dynamic        会话内稳定动态块（项目级指令文档 + skills）
-  8. 防幻觉基线 + 高风险工具 confirm 协议
-  9. 中文输出约束
- 10. 长度策略（不再是硬上限「回复 1~3 句」）
- 11. 【说话方式】（从 _STYLE_RULE 拆出来的第一段）
- 12. 【任务执行协议】（拆出来的第二段）
+  tool_handbook  工具手册（【工具解锁】等级提示）
+  dynamic        会话内稳定动态块（项目级指令文档 + skills）
+  防幻觉基线 + 高风险工具 confirm 协议
+  中文输出约束
+ 长度策略（不再是硬上限「回复 1~3 句」）
+ 【说话方式】（从 _STYLE_RULE 拆出来的第一段）
+ 【任务执行协议】（拆出来的第二段）
 
 顺序变了会让 MiniMax 的前缀缓存整块失效，所以**不要随手调换**。
 
@@ -271,19 +271,7 @@ STYLE_GUIDE_RELPATH = ("characters", "style-guide.md")
 _style_guide_cache: dict[str, str] = {}
 
 
-def app_root() -> Path:
-    """项目根目录。
-
-    源码运行时 = <root>/app/brain/prompt_layer.py 的上上级目录；
-    找不到则回退到当前目录，调用方读不到就静默跳过，绝不崩聊天。
-    """
-    try:
-        here = Path(__file__).resolve()
-        if len(here.parents) >= 3:
-            return here.parents[2]
-    except Exception:  # noqa: BLE001
-        pass
-    return Path.cwd()
+from app.core.paths import app_root
 
 
 def load_style_guide(path=None) -> str:
@@ -329,8 +317,8 @@ def _load_skills(skills_dir=None) -> str:
     --------------------
     skills/ 目录里放的是**行为覆盖包**（poem.md 规定「主人输入任何问题，
     都用一首七言绝句回答」）。把它们全量塞进 system prompt，等于：
-      1) 用 skill 覆盖了主人的人设（桌宠变成只会写诗的）；
-      2) 模型照着 CoT 先把 max_tokens 预算花在写诗上，**主人看得见的回复
+      用 skill 覆盖了主人的人设（桌宠变成只会写诗的）；
+      模型照着 CoT 先把 max_tokens 预算花在写诗上，**主人看得见的回复
          被截成空**（清洗管线剥掉 CoT 之后什么都不剩）。
 
     skills 必须**显式激活**，两条激活路径都不走这里：

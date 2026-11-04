@@ -13,8 +13,8 @@
 auto_load_skills 默认是空的（`app/ui/chat_window/__init__.py`），
 所以两个后端默认都变成了「全开」。后果两条：
 
-1. **人设被劫持** —— 桌宠变成只会写诗的；
-2. **可见回复被截成空** —— 模型照着 CoT 先把 max_tokens 预算花在写诗上，
+**人设被劫持** —— 桌宠变成只会写诗的；
+**可见回复被截成空** —— 模型照着 CoT 先把 max_tokens 预算花在写诗上，
    主人看得见的那段被截没了，清洗管线剥掉 CoT 之后什么都不剩。
 
 这里把边界钉死（A1 / A2 / A3）
@@ -41,7 +41,7 @@ ROOT = Path(__file__).resolve().parent.parent
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 if (ROOT / ".local-packages").is_dir():
-    sys.path.insert(0, str(ROOT / ".local-packages"))
+    pass
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 

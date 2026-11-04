@@ -4,6 +4,7 @@
 |---|---|
 | **上手** | [quickstart.md](quickstart.md) · [troubleshooting.md](troubleshooting.md) |
 | **架构** | [architecture.md](architecture.md) · [dev-testing.md](dev-testing.md) |
+| **审查与优化** | [project-review-2026-11-04.md](project-review-2026-11-04.md) |
 | **配置** | [config-reference.md](config-reference.md) |
 | **能力** | [tools-reference.md](tools-reference.md) · [emotion-system.md](emotion-system.md) |
 | **记忆** | [memory-sidecar.md](memory-sidecar.md) |

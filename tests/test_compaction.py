@@ -27,7 +27,7 @@ ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 sys.path.insert(0, str(Path(__file__).resolve().parent))   # tests/fake_sidecar.py
 if (ROOT / ".local-packages").is_dir():
-    sys.path.insert(0, str(ROOT / ".local-packages"))
+    pass
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 

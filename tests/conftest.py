@@ -1,4 +1,4 @@
-"""pytest 配置：项目根目录 + 本地依赖包进 sys.path；Windows 平台守卫；Qt 单例 fixture。"""
+"""pytest 配置：依赖与数据隔离、真实模型开关、平台守卫和 Qt 单例。"""
 import os
 import sys
 import tempfile
@@ -9,36 +9,9 @@ import pytest
 ROOT = Path(__file__).resolve().parent.parent
 # 将项目根目录添加到 sys.path，使 `from app.xxx import ...` 可用
 sys.path.insert(0, str(ROOT))
-# 本地依赖包（pydantic_settings / edge-tts / faster-whisper 等装在这里）
-#
-# ⚠️ 放在 sys.path **末尾**（兜底），不是最前面（影子）：
-#    .local-packages 里有一批**版本比 site-packages 新**的包（attrs 26.1 等），
-#    如果它排在前面，就会跟 site-packages 里同名的老版本**混搭**：
-#    例如某个 pytest 插件先从 site-packages 导入了 attr(25.3)，
-#    之后 import attrs(26.1) 就会炸
-#        ImportError: cannot import name 'ClassProps' from 'attr._make'
-#    而 chromadb 的依赖链正好 import attrs → 向量索引（Chroma）打不开。
-#    放末尾之后：site-packages 里的正式版本优先，.local-packages 只补缺的。
-_local = ROOT / ".local-packages"
-if _local.is_dir():
-    sys.path.append(str(_local))
+from app.core.dependencies import enable_legacy_packages
 
-# ⚠️ attr / attrs 的版本必须**自洽**（否则整套测试里向量索引都打不开）：
-#    十几个测试模块在 import 时会 sys.path.insert(0, ".local-packages") ——
-#    那之后 "import attrs" 解析到 .local-packages 的 **26.1**，
-#    而 "attr._make" 可能早就从 site-packages 导入了 **25.3**，
-#    于是 attrs 26.1 里那句 "from attr._make import ClassProps" 直接炸：
-#        ImportError: cannot import name 'ClassProps' from 'attr._make'
-#    依赖链（chromadb → jsonschema → attrs）一断，Chroma 就打不开，
-#    所有要真索引的测试全挂（跟用例本身没关系，是**导入顺序**的事）。
-#    办法：在这里（conftest 导入时，.local-packages 还在 sys.path 末尾）
-#    **先把两个都按 site-packages 的版本导进来** —— 同一个来源 → 版本自洽；
-#    之后各测试模块再怎么调 sys.path，也改不动已经进 sys.modules 的模块。
-for _mod in ("attr", "attrs"):
-    try:
-        __import__(_mod)
-    except Exception:  # noqa: BLE001 - 没装就算了，不影响别的测试
-        pass
+enable_legacy_packages(ROOT)
 
 # ⚠️ Windows DLL 顺序（记忆 sidecar 用的是 chromadb 的原生扩展）：
 #    PyQt5 自带一份**旧版** MSVC 运行时（PyQt5/Qt5/bin/msvcp140.dll 等），
@@ -83,6 +56,11 @@ collect_ignore = [] if IS_WINDOWS else sorted(_WINDOWS_ONLY_MODULES)
 
 def pytest_configure(config):
     """注册自定义 marker，避免 pytest 输出 "PytestUnknownMarkWarning"。"""
+    config.addinivalue_line("markers", "real_model: invokes a real model or live model service")
+    if config.getoption("--run-real-models"):
+        os.environ["DESKTOP_PET_REAL_MODELS"] = "1"
+        for key in ("DESKTOP_PET_COVER_E2E", "DESKTOP_PET_MEMORY_SIDECAR_REAL", "DESKTOP_PET_MEMORY_SIDECAR_E2E"):
+            os.environ[key] = "1"
     config.addinivalue_line(
         "markers",
         "slow: 性能 / 多线程边界测试，受 coverage/sys.settrace 计时放大，"
@@ -91,7 +69,8 @@ def pytest_configure(config):
 
 
 def pytest_addoption(parser):
-    """注册 --run-slow：默认 False，CI 快路径默认跳过 slow tests。"""
+    """注册耗时测试与真实模型测试的显式开关。"""
+    parser.addoption("--run-real-models", action="store_true", help="启用真实模型与联网端到端用例")
     parser.addoption(
         "--run-slow",
         action="store_true",
@@ -102,6 +81,12 @@ def pytest_addoption(parser):
 
 def pytest_collection_modifyitems(config, items):
     """默认 deselect 所有 slow tests，除非 --run-slow 被显式打开。"""
+    if not config.getoption("--run-real-models"):
+        for item in items:
+            if "real_model" in item.keywords or item.path.name in {
+                "test_real_langchain_e2e.py", "test_memory_sidecar_real_models.py", "test_memory_sidecar_e2e.py"
+            }:
+                item.add_marker(pytest.mark.skip(reason="真实模型默认关闭，使用 --run-real-models 开启"))
     if config.getoption("--run-slow"):
         return
     skip_slow = pytest.mark.skip(reason="slow（默认跳过，加 --run-slow 才跑）")
@@ -170,13 +155,13 @@ def _isolate_repo_data_dir(tmp_path_factory):
     """
     tmp = tmp_path_factory.mktemp("repo_data_isolation")
 
-    # 1) 决策 trace 日志 → 临时文件
+    # 决策 trace 日志 → 临时文件
     from app.brain import _companion_log as cl_mod
     _orig_log_path = cl_mod._default_log_path
     log_path = tmp / "companion_log.txt"
     cl_mod._default_log_path = lambda: log_path
 
-    # 2) 聊天历史 → 临时 db（ChatWindow 建的 ChatStore 没显式传路径）
+    # 聊天历史 → 临时 db（ChatWindow 建的 ChatStore 没显式传路径）
     from app.engine import chat_store as cs_mod
     _orig_init = cs_mod.ChatStore.__init__
     chat_db = tmp / "chat_history.db"

@@ -205,7 +205,7 @@ def build_production_prompt(cfg, *, root: Path, tmp_root: Path) -> dict:
     )
     from app.engine.reminder import ReminderStore
 
-    # 1) 临时 root：SKILL.md 照抄；记忆库 / 会话库 / 提醒库全在临时目录
+    # 临时 root：SKILL.md 照抄；记忆库 / 会话库 / 提醒库全在临时目录
     _prepare_temp_root(root, tmp_root)
 
     cfg2 = copy.deepcopy(cfg)
@@ -220,10 +220,10 @@ def build_production_prompt(cfg, *, root: Path, tmp_root: Path) -> dict:
     reminders = ReminderStore(tmp_root / "data" / "reminders.json")
     brain = BrainController(tmp_root, cfg2, state, reminders)
 
-    # 2) 聊天窗口的拼法：人设 + 会话上下文（SKILL / 工具列表）
+    # 聊天窗口的拼法：人设 + 会话上下文（SKILL / 工具列表）
     persona_blob = cfg2.character.persona + "\n\n" + brain.chat_context()
 
-    # 3) 共享层拼法（ReAct 后端走的就是这一条）
+    # 共享层拼法（ReAct 后端走的就是这一条）
     system_prompt = build_system_prompt(
         persona=persona_blob,
         style_guide=load_style_guide(),
@@ -231,7 +231,7 @@ def build_production_prompt(cfg, *, root: Path, tmp_root: Path) -> dict:
         dynamic=build_dynamic_block(),
     )
 
-    # 4) 两个后端**真正发出去**的那条 system 消息（对账用）
+    # 两个后端**真正发出去**的那条 system 消息（对账用）
     react_prompt = _react_backend_prompt(cfg2, brain, persona_blob, level)
     standard_prompt = _standard_backend_prompt(cfg2, brain, persona_blob, level)
     return {
@@ -284,11 +284,11 @@ def _build_fragments(system_prompt: str, persona: str) -> list:
     """从**录制时的 prompt** 里切出逐字片段（写回评测集）。
 
     三段，缺一不可：
-    1. 人设开头 —— 评测集要能看出「当时用的是哪个人设」
-    2. CHINESE_SYSTEM_SUFFIX 全文 —— 句数硬上限「回复 1~3 句」原来住在这儿；
+    人设开头 —— 评测集要能看出「当时用的是哪个人设」
+    CHINESE_SYSTEM_SUFFIX 全文 —— 句数硬上限「回复 1~3 句」原来住在这儿；
        留着它，以后谁再把硬上限加回 suffix，用例会自动翻回 xfail
        （片段必须是 prompt 的逐字子串，所以 suffix 变了片段就跟着变）
-    3. LENGTH_STRATEGY 全文 —— 长度策略（替代硬上限）
+    LENGTH_STRATEGY 全文 —— 长度策略（替代硬上限）
     """
     from app.brain.prompt_layer import CHINESE_SYSTEM_SUFFIX, LENGTH_STRATEGY
 

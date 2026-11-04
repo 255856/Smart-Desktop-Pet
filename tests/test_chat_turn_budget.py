@@ -11,10 +11,10 @@
 → standard 路径**没有任何「一轮最多等多久」**。
 
 这里锁住四条：
-  1. 预算超时 → 本轮立刻结束 + `_generating` 复位 + 如实告知主人 + 一行日志
-  2. 线程退出却没 emit done/failed → 兜底复位（绝不永久「生成中」）
-  3. `_generating` 为真时**不静默吞**主人的消息（明说一句）
-  4. 预算配置读不到也能跑（get(key, default)；0 = 关掉）
+  预算超时 → 本轮立刻结束 + `_generating` 复位 + 如实告知主人 + 一行日志
+  线程退出却没 emit done/failed → 兜底复位（绝不永久「生成中」）
+  `_generating` 为真时**不静默吞**主人的消息（明说一句）
+  预算配置读不到也能跑（get(key, default)；0 = 关掉）
 """
 from __future__ import annotations
 
@@ -27,7 +27,6 @@ from types import SimpleNamespace
 import pytest
 
 ROOT = Path(__file__).resolve().parent.parent
-sys.path.insert(0, str(ROOT / ".local-packages"))
 sys.path.insert(0, str(ROOT))
 
 from app.core.qt_compat import QApplication
@@ -74,7 +73,7 @@ def _begin_fake_turn(cw: ChatWindow) -> None:
 
 
 # ---------------------------------------------------------------------------
-# 1. 预算超时：本轮结束 + 复位 + 如实告知 + 可诊断日志
+# 预算超时：本轮结束 + 复位 + 如实告知 + 可诊断日志
 # ---------------------------------------------------------------------------
 
 def test_budget_timeout_ends_turn_and_resets_generating(caplog):
@@ -140,7 +139,7 @@ def test_arm_budget_respects_zero_means_off(monkeypatch):
 
 
 # ---------------------------------------------------------------------------
-# 2. 线程退出但没有收尾事件 → 兜底复位（绝不永久「生成中」）
+# 线程退出但没有收尾事件 → 兜底复位（绝不永久「生成中」）
 # ---------------------------------------------------------------------------
 
 def test_worker_finished_without_done_resets_generating():
@@ -175,7 +174,7 @@ def test_failed_body_without_bubble_still_resets():
 
 
 # ---------------------------------------------------------------------------
-# 3. 生成中收到新消息：**不许静默吞**
+# 生成中收到新消息：**不许静默吞**
 # ---------------------------------------------------------------------------
 
 def test_quick_send_while_generating_tells_user():
@@ -203,7 +202,7 @@ def test_on_send_while_generating_tells_user_and_keeps_text():
 
 
 # ---------------------------------------------------------------------------
-# 4. 配置兼容：读不到新键也能跑
+# 配置兼容：读不到新键也能跑
 # ---------------------------------------------------------------------------
 
 def test_turn_budget_defaults_when_config_has_no_keys():

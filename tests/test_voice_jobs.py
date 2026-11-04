@@ -68,7 +68,7 @@ def _read(cfg: dict, job_id: str) -> dict:
 
 
 # ---------------------------------------------------------------------------
-# 1. 启动看门狗：卡住的子进程 10 秒内被判死
+# 启动看门狗：卡住的子进程 10 秒内被判死
 # ---------------------------------------------------------------------------
 
 class TestStartupWatchdog:
@@ -197,7 +197,7 @@ class TestStageWatchdogs:
         assert vs._stage_watchdog_key("fetch") == "rvc.fetch_watchdog_s"
 
     def test_fetch_stage_silent_but_cpu_alive_is_not_killed(self, monkeypatch):
-        """① 下载阶段 30 秒没输出，但整棵子树 CPU 在涨 → **不杀**。
+        """下载阶段 30 秒没输出，但整棵子树 CPU 在涨 → **不杀**。
 
         （秒数在测试里缩成 1 秒；线上 fetch_watchdog_s 默认是 0 = 关。）
         """
@@ -211,7 +211,7 @@ class TestStageWatchdogs:
         assert "[启动看门狗]" not in err
 
     def test_fetch_stage_three_way_silent_is_not_killed_by_default(self, monkeypatch):
-        """② 下载阶段真三无 → 按 fetch_watchdog_s 判：**默认 0 = 不杀**，靠墙钟。
+        """下载阶段真三无 → 按 fetch_watchdog_s 判：**默认 0 = 不杀**，靠墙钟。
 
         这条就是现场事故的回归：三个信号全无，但下载阶段的看门狗是关的，
         所以只能等墙钟（这里是 1 秒），不许 10 秒就判死。
@@ -231,7 +231,7 @@ class TestStageWatchdogs:
         assert time.time() - t0 >= 1.0
 
     def test_convert_stage_silent_but_cpu_alive_is_not_killed(self, monkeypatch):
-        """③ 音转音 60 秒没输出，但 CPU 在涨（加载 torch / 读权重）→ 不杀。"""
+        """音转音 60 秒没输出，但 CPU 在涨（加载 torch / 读权重）→ 不杀。"""
         monkeypatch.setattr(vs, "_tree_cpu_seconds", _growing_cpu(2.0))
         code, _out, err = vs._run_proc(
             [sys.executable, "-c", "import time; time.sleep(2)"],
@@ -294,7 +294,7 @@ class TestStageWatchdogs:
         assert threads == 7, threads
 
     def test_probe_stage_stuck_names_stage_and_config_key(self, tmp_path, monkeypatch):
-        """④⑤ 探针三无 → 杀，error 带**阶段名**和**配置项名**。
+        """⑤ 探针三无 → 杀，error 带**阶段名**和**配置项名**。
 
         error 还必须说清「这是被判定无进展而放弃，不是跑完了」——
         主人不会以为唱好了，也知道该改哪个配置项。
@@ -401,7 +401,7 @@ class TestProbeFailFast:
 
 
 # ---------------------------------------------------------------------------
-# 2. 卡死 → 任务文件落 failed（走完整条翻唱链路）
+# 卡死 → 任务文件落 failed（走完整条翻唱链路）
 # ---------------------------------------------------------------------------
 
 def _stub_cover_assets(tmp_path, monkeypatch) -> dict:
@@ -453,7 +453,7 @@ def _job_id(result_text: str) -> str:
 
 
 # ---------------------------------------------------------------------------
-# 3. 任务可观测：pid / stage / heartbeat / deadline
+# 任务可观测：pid / stage / heartbeat / deadline
 # ---------------------------------------------------------------------------
 
 class TestJobObservability:
@@ -512,7 +512,7 @@ class TestJobObservability:
 
 
 # ---------------------------------------------------------------------------
-# 4. 孤儿回收
+# 孤儿回收
 # ---------------------------------------------------------------------------
 
 def _write_pending(cfg: dict, job_id: str, **fields) -> None:
@@ -571,7 +571,7 @@ class TestOrphanRecovery:
 
 
 # ---------------------------------------------------------------------------
-# 5. 锁分域：重活在跑，speak 照样能受理
+# 锁分域：重活在跑，speak 照样能受理
 # ---------------------------------------------------------------------------
 
 class TestLockDomains:
@@ -634,7 +634,7 @@ class TestLockDomains:
 
 
 # ---------------------------------------------------------------------------
-# 6. status 说真话：exists / probe / 上次探测时间
+# status 说真话：exists / probe / 上次探测时间
 # ---------------------------------------------------------------------------
 
 class TestStatusTellsTheTruth:
@@ -686,7 +686,7 @@ class TestStatusTellsTheTruth:
 
 
 # ---------------------------------------------------------------------------
-# 7. 找歌：Tavily 有结果但没直链 → 降级 DuckDuckGo（说明要写清条数）
+# 找歌：Tavily 有结果但没直链 → 降级 DuckDuckGo（说明要写清条数）
 # ---------------------------------------------------------------------------
 
 class TestSearchDegradation:
@@ -713,7 +713,7 @@ class TestSearchDegradation:
 
 
 # ---------------------------------------------------------------------------
-# 8. 下载必须**流式落盘** + 停滞/超时自己认账（用户实测：卡在「下载中」16 分钟）
+# 下载必须**流式落盘** + 停滞/超时自己认账（用户实测：卡在「下载中」16 分钟）
 # ---------------------------------------------------------------------------
 #
 # 事故现场：点《起风了》→ 任务卡在 stage=下载中 16 分钟，心跳正常、临时输出
@@ -742,7 +742,7 @@ def _fetch_mod():
 class _FakeSource(http.server.BaseHTTPRequestHandler):
     """假音源：mode 由 server.mode / server.payload 决定。"""
 
-    def do_GET(self):  # noqa: N802（http.server 的命名）
+    def do_GET(self):  # noqa: N802
         mode = getattr(self.server, "mode", "full")
         body = getattr(self.server, "payload", b"")
         try:

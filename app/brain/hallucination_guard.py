@@ -8,7 +8,7 @@ from __future__ import annotations
 
 import json
 import logging
-from typing import Any, TYPE_CHECKING
+from typing import Any, Optional, TYPE_CHECKING
 
 if TYPE_CHECKING:
     from app.engine.state import PetState
@@ -68,10 +68,10 @@ def build_state_strategy(state) -> str:
     PetState 字段缺失 / 越界 → 静默，返回 ""。
 
     ⚠️ 调用方契约（共享层要照做）
-      1. 拿到 state → 调本函数 → 得到文本；
-      2. 把文本放进**每轮动态上下文（user 消息）**，也就是
+      拿到 state → 调本函数 → 得到文本；
+      把文本放进**每轮动态上下文（user 消息）**，也就是
          app.brain.llm_client.build_dynamic_context() 的输出里；
-      3. **绝不能**放进 system message —— 它是前缀缓存最长公共前缀的起点，
+      **绝不能**放进 system message —— 它是前缀缓存最长公共前缀的起点，
          里面每轮变一次，**后面全部不再匹配**
          （实测缓存命中率 98.9% → 1.5%）。
     """
@@ -257,7 +257,7 @@ def build_hallucination_middlewares():
 
     confirm_ctrl = RiskyToolConfirm()
 
-    # 0) wrap_model_call 防御：清掉孤立 ToolMessage（防 MiniMax 'tool call result does not follow tool call' 2013）
+    # wrap_model_call 防御：清掉孤立 ToolMessage（防 MiniMax 'tool call result does not follow tool call' 2013）
     @wrap_model_call
     async def orphan_tool_pruner(request, handler):
         try:
@@ -274,13 +274,13 @@ def build_hallucination_middlewares():
             log.exception("OrphanToolPruner: %s", e)
         return await handler(request)
 
-    # 1) dynamic_prompt: 每次调用都重新生成 system_prompt,加上防幻觉基线
+    # dynamic_prompt: 每次调用都重新生成 system_prompt,加上防幻觉基线
     #    + 高风险工具 confirm 协议（都是稳定内容）
     #    （当前时间 / 桌宠状态策略都不在这里 —— 每轮变的东西进 system prompt
     #      会作废 MiniMax 的前缀缓存块, 走动态上下文）
     grounding = dynamic_prompt(grounding_dynamic_prompt)
 
-    # 2) wrap_tool_call：高风险工具执行前打 WARNING 日志（纯日志，不再做拦截）
+    # wrap_tool_call：高风险工具执行前打 WARNING 日志（纯日志，不再做拦截）
     @wrap_tool_call
     async def risky_tool_logger(request, handler):
         tc = getattr(request, "tool_call", None) or {}
@@ -573,9 +573,9 @@ class RiskyToolConfirm:
 # post-LLM 拦截器：状态差时 LLM 输出 preemptive 问则改写为拒绝文案
 #
 # 设计思路：
-#   1. 状态差（mood/sat/favor 至少一项 LOW）才拦截，状态好直通
-#   2. LLM 输出文本含 preemptive 问措辞才拦截，正常回复直通
-#   3. 命中 → 改写 response.content 为拒绝文案，清掉 response.tool_calls
+# 状态差（mood/sat/favor 至少一项 LOW）才拦截，状态好直通
+# LLM 输出文本含 preemptive 问措辞才拦截，正常回复直通
+# 命中 → 改写 response.content 为拒绝文案，清掉 response.tool_calls
 class PostLLMStateGuard:
     """post-LLM 拦截器：状态差时 LLM 输出 preemptive 问 → 改写为拒绝。
 

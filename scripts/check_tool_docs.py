@@ -3,11 +3,11 @@
 
 对账的 5 个文件
 --------------
-1. docs/tools-reference.md                          面向人的工具手册
-2. .agents/skills/desktop-pet-tool-usage/SKILL.md   喂给模型的 skill
-3. app/engine/tools/_risk.py                        每个工具的风险等级
-4. app/brain/agent.py                               agent 侧的工具名引用
-5. app/core/companion_config.yaml                   执行期白名单（tool_allowlist 段）
+docs/tools-reference.md                          面向人的工具手册
+.agents/skills/desktop-pet-tool-usage/SKILL.md   喂给模型的 skill
+app/engine/tools/_risk.py                        每个工具的风险等级
+app/brain/agent.py                               agent 侧的工具名引用
+app/core/companion_config.yaml                   执行期白名单（tool_allowlist 段）
 
 一个文件里可能有**多处**名字清单（agent.py 就有 4 处），每一处单独对账，
 报告按「来源」分组 —— 每条差异都写明来自哪个文件的哪一处，

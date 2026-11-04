@@ -73,7 +73,7 @@ def _collect_suggestions(
         if existing is None or score > existing[2]:
             out[key] = (display, path, score)
 
-    # 1) 内置映射相似候选
+    # 内置映射相似候选
     try:
         from app.core.app_registry import get_registry
         reg = get_registry()
@@ -86,7 +86,7 @@ def _collect_suggestions(
     except Exception:  # noqa: BLE001
         pass
 
-    # 2) 已装应用扫描相似候选（wait=True 等扫描完成，最多 3 秒）
+    # 已装应用扫描相似候选（wait=True 等扫描完成，最多 3 秒）
     #    阈值 0.55：低于这个会返回太多噪声（如 "totallyfake" → Tailscale 50%）
     try:
         if installed_candidates is None:
@@ -196,12 +196,12 @@ def open_app(app_name: str) -> str:
     """启动一个 Windows 应用程序。
 
     查找顺序：
-        1. 空名直接报错（避免弹 cmd 窗口）
-        2. 完整路径（绝对 / 相对）→ is_file 后 os.startfile
-        3. 路径看起来像路径但文件不存在 → 直接报错（不要走兜底闪 cmd）
-        4. 内置注册表映射（内置 + 用户自定义 JSON）→ resolve → os.startfile
+        空名直接报错（避免弹 cmd 窗口）
+        完整路径（绝对 / 相对）→ is_file 后 os.startfile
+        路径看起来像路径但文件不存在 → 直接报错（不要走兜底闪 cmd）
+        内置注册表映射（内置 + 用户自定义 JSON）→ resolve → os.startfile
            内置找不到时降级到「系统已装应用扫描」（按相似度排序）
-        5. **没找到** → 列出 top 5 相似候选 + 操作建议（让用户挑）
+        **没找到** → 列出 top 5 相似候选 + 操作建议（让用户挑）
 
     返回值：
         - 成功："已启动 <名称>（<路径>）"
@@ -213,7 +213,7 @@ def open_app(app_name: str) -> str:
     if not name:
         return "错误：应用名为空。用法：open_app(app_name='notepad')"
 
-    # 0) 入参白名单校验：拒绝 shell 元字符。
+    # 入参白名单校验：拒绝 shell 元字符。
     #    app_name 来自 LLM，可被提示词注入构造成 "notepad&calc"。
     #    必须放在最前面——否则注册表的模糊匹配会把它解析成 notepad，
     #    静默启动一个用户没要求的应用（既是安全问题也是体验问题）。
@@ -224,7 +224,7 @@ def open_app(app_name: str) -> str:
             f"提示：只传应用名或完整路径，不要拼接命令。"
         )
 
-    # 1) 完整路径（绝对 / 相对）
+    # 完整路径（绝对 / 相对）
     p = Path(name)
     if p.is_file():
         try:
@@ -233,7 +233,7 @@ def open_app(app_name: str) -> str:
         except Exception as e:  # noqa: BLE001
             return f"错误：启动文件失败 {p}：{e}"
 
-    # 2) 看起来是路径（带盘符/分隔符/扩展名）但文件不存在 → 直接报错
+    # 看起来是路径（带盘符/分隔符/扩展名）但文件不存在 → 直接报错
     looks_like_path = (
         len(name) >= 2 and name[1] == ":"                       # 盘符
         or "\\" in name or "/" in name                         # 路径分隔符
@@ -245,7 +245,7 @@ def open_app(app_name: str) -> str:
             f"提示：用 Path('{name}').exists() 检查路径"
         )
 
-    # 3) 内置注册表（+ 已装应用扫描兜底）
+    # 内置注册表（+ 已装应用扫描兜底）
     #    先只查内置映射（installed_candidates=[] = 不走已装应用兜底），
     #    这样命中内置时不必等系统扫描。
     registry = get_registry()
@@ -268,7 +268,7 @@ def open_app(app_name: str) -> str:
         except Exception as e:  # noqa: BLE001
             return f"错误：启动失败 {found}：{e}"
 
-    # 4) 没找到：返回 top 5 相似候选（内置映射 + 已装应用）
+    # 没找到：返回 top 5 相似候选（内置映射 + 已装应用）
     suggestions = _collect_suggestions(
         name, limit=5, installed_candidates=candidates,
     )
@@ -288,7 +288,7 @@ def open_app(app_name: str) -> str:
         )
         return "\n".join(lines)
 
-    # 5) 完全找不到：兜底「PATH 搜索」（仅 ASCII 短串）
+    # 完全找不到：兜底「PATH 搜索」（仅 ASCII 短串）
     looks_like_exe = name.replace(" ", "").isascii()
     if looks_like_exe:
         try:
@@ -312,7 +312,7 @@ def open_app(app_name: str) -> str:
         except Exception as e:  # noqa: BLE001
             return f"错误：启动 {name} 失败：{e}"
 
-    # 6) 中文 / 多字短语没有任何候选：清晰报错
+    # 中文 / 多字短语没有任何候选：清晰报错
     return (
         f"未找到应用「{name}」。\n"
         f"提示：\n"

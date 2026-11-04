@@ -1,0 +1,5 @@
+-r runtime.in
+langchain>=1,<2
+langchain-openai>=1,<2
+langgraph>=1,<2
+langgraph-checkpoint-sqlite>=3,<4

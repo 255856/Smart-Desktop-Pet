@@ -8,13 +8,13 @@ r"""语音 MCP server：桌宠**自己决定**要不要发语音 / 唱歌。
 
 四条铁律（主人定的）
 --------------------
-1. **只复用本机已有的模型**（本机 GPT-SoVITS 服务 + 本机 RVC 权重），
+**只复用本机已有的模型**（本机 GPT-SoVITS 服务 + 本机 RVC 权重），
    **绝不下载任何模型权重**；本机没有的音色就如实说「音色不在本地」。
-2. **诚实**：做了什么、产物在哪、哪一步失败，都要说清楚；
+**诚实**：做了什么、产物在哪、哪一步失败，都要说清楚；
    没产出文件就**不许**说「已发送」。
-3. **语音条前面不加方括号标签**（「[翻唱-清唱版]」那种标签主人嫌出戏），
+**语音条前面不加方括号标签**（「[翻唱-清唱版]」那种标签主人嫌出戏），
    要说话就另外发一条普通文字消息。
-4. **翻唱不许造假**（主人投诉：「叫桌宠唱某某歌曲她并不会搜索这个歌并且调用 rvc
+**翻唱不许造假**（主人投诉：「叫桌宠唱某某歌曲她并不会搜索这个歌并且调用 rvc
    翻唱，导致直接念自己编的词」）——唱《XXX》必须去找**真的那首歌**，
    找不到就**如实说找不到**，绝不允许把自己编的词当成那首歌唱给主人。
 
@@ -297,9 +297,9 @@ def _human_kb(size: int) -> str:
 #   边看到的就是「点了唱歌，桌宠没动静，也不说失败」。
 #   所以：启动后 N 秒内**一点进展都没有**就当场判卡死、杀树、写终态。
 #   判据是**三路活性**，任一成立就算活、并**永久撤掉**看门狗：
-#     ① 有输出（哪怕一个字节）
-#     ② 整棵子树累计 CPU 涨了
-#     ③ 子树里冒出了**新进程 / 新线程**（有子进程在干活也算活）
+# 有输出（哪怕一个字节）
+# 整棵子树累计 CPU 涨了
+# 子树里冒出了**新进程 / 新线程**（有子进程在干活也算活）
 #   为什么要第③路：RVC venv 的 python.exe 是**启动器**，它自己 CPU 恒为 0、
 #   一个字节都不打印，真活干在它的子进程里；而下载/分离这两个阶段是**网络
 #   I/O**，不出输出也不烧 CPU 本来就是正常的 —— 只看「输出 + CPU」会误杀
@@ -607,7 +607,7 @@ def _run_proc(cmd, *, cwd=None, env=None, timeout: float = 300.0,
 
     startup_watchdog_s：这个阶段的看门狗（秒）。0 = 这一阶段关掉（老行为）。
         启动后这么多秒内**三路活性全无** → 判卡死：
-          ① 一个字节都没输出、② 整棵子树 CPU 没涨、③ 子树里没冒出
+          一个字节都没输出、② 整棵子树 CPU 没涨、③ 子树里没冒出
           新进程/新线程。任一成立就**永久撤掉**看门狗（慢的进程不该被砍）。
         秒数**按阶段**取（见 _STAGE_WATCHDOG_DEFAULTS / _stage_watchdog_s）。
     label：报错时怎么称呼它（「RVC 解释器」「下载脚本」…），主人看得懂。
@@ -617,7 +617,9 @@ def _run_proc(cmd, *, cwd=None, env=None, timeout: float = 300.0,
         阶段要等它跑起来才知道。
     config_key：这个阶段对应的配置项名（写进 error，方便主人以后放宽）。
     """
-    kwargs = dict(cwd=cwd, env=env)
+    _check_cancelled()
+    from app.core.orphan_cleanup import owned_process_env
+    kwargs = dict(cwd=cwd, env=owned_process_env(env))
     if os.name == "nt":
         kwargs["creationflags"] = getattr(
             subprocess, "CREATE_NEW_PROCESS_GROUP", 0)
@@ -648,6 +650,7 @@ def _run_proc(cmd, *, cwd=None, env=None, timeout: float = 300.0,
     armed = watchdog > 0.0          # 看门狗是否启用（语义见下）
     stuck = False
     timed_out = False
+    cancelled = False
     pos, partial = 0, ""
     # 活性的第③路要基线：启动时就有的进程/线程不算「新冒出来的」
     first_tick = True
@@ -662,6 +665,9 @@ def _run_proc(cmd, *, cwd=None, env=None, timeout: float = 300.0,
     last_cpu = 0.0
     try:
         while True:
+            if _cancelled():
+                cancelled = True
+                break
             elapsed = time.time() - started
             remaining = float(timeout) - elapsed
             if remaining <= 0:
@@ -674,7 +680,7 @@ def _run_proc(cmd, *, cwd=None, env=None, timeout: float = 300.0,
             else:
                 step = remaining                # 没人要看 → 一次等完
             try:
-                proc.wait(timeout=step)
+                proc.wait(timeout=min(step, 0.2) if getattr(_JOB_STAGE, "cancelled", None) else step)
                 break
             except subprocess.TimeoutExpired:
                 pass
@@ -705,7 +711,7 @@ def _run_proc(cmd, *, cwd=None, env=None, timeout: float = 300.0,
                     stuck = True
                     break
     finally:
-        if stuck or timed_out:
+        if stuck or timed_out or cancelled:
             _kill_tree(proc)
             try:
                 proc.wait(timeout=15)
@@ -726,6 +732,8 @@ def _run_proc(cmd, *, cwd=None, env=None, timeout: float = 300.0,
                 os.unlink(f.name)
             except Exception:  # noqa: BLE001
                 pass
+    if cancelled:
+        raise JobCancelled("任务已取消")
     if stuck:
         # 这句要**看得懂**，而且要**不误导**：
         #   · 说清是**哪个阶段**（下载 / 转码 / 人声分离 / 音转音）——
@@ -865,6 +873,7 @@ VOICE_JOB_SUFFIX = ".voicejob.json"
 JOB_PENDING = "pending"
 JOB_DONE = "done"
 JOB_FAILED = "failed"
+JOB_CANCELLED = "cancelled"
 
 #: **锁分域**：轻活（speak 只调 TTS，几十兆内存、几秒）和重活
 #: （sing / cover 要走 RVC：几个 GB 内存、几分钟）各用一把锁。
@@ -896,12 +905,27 @@ _JOB_WRITE_LOCK = threading.Lock()
 _JOB_STAGE = threading.local()
 
 
+class JobCancelled(Exception):
+    pass
+
+
+def _cancelled() -> bool:
+    check = getattr(_JOB_STAGE, "cancelled", None)
+    return bool(check and check())
+
+
+def _check_cancelled():
+    if _cancelled():
+        raise JobCancelled("任务已取消")
+
+
 def report_stage(stage: str) -> None:
     """在后台 worker 里报「现在到哪一步了」。
 
     下载中 / 转码中 / 分离中 / 音转音中 / 混音中 —— 写进任务文件，
     界面和主人都能看到卡在哪一步（没有任务上下文时什么也不做）。
     """
+    _check_cancelled()
     fn = getattr(_JOB_STAGE, "fn", None)
     if fn is None:
         return
@@ -975,7 +999,7 @@ def wait_voice_job(job_id: str, cfg: Optional[dict] = None,
     payload: dict = {}
     while True:
         payload = read_voice_job(job_id, cfg)
-        if str(payload.get("state") or "") in (JOB_DONE, JOB_FAILED):
+        if str(payload.get("state") or "") in (JOB_DONE, JOB_FAILED, JOB_CANCELLED):
             return payload
         if time.time() >= deadline:
             return payload
@@ -1110,7 +1134,7 @@ def _wait_lock(lock, payload: dict, out_dir: Path, job_id: str, stop) -> bool:
         return True
     deadline = _num(payload.get("deadline"), 0.0) or (time.time() + 600.0)
     while time.time() < deadline:
-        if stop.is_set():
+        if stop.is_set() or _cancelled():
             return False
         if lock.acquire(timeout=1.0):
             return True
@@ -1165,11 +1189,14 @@ def _start_job(cfg: dict, kind: str, tool: str, worker, *,
         payload["queue_note"] = _QUEUE_NOTE
     _write_job(out_dir, job_id, payload)
     stop = threading.Event()
+    from app.voice.job_control import cancel_path
+    cancellation = cancel_path(out_dir / (job_id + VOICE_JOB_SUFFIX))
 
     def _run() -> None:
         got = False
         ok, info = False, {}
         queue_timeout = ""
+        _JOB_STAGE.cancelled = cancellation.exists
         _JOB_STAGE.fn = lambda s: _touch_job(payload, out_dir, job_id, stage=s)
         try:
             got = _wait_lock(lock, payload, out_dir, job_id, stop)
@@ -1178,6 +1205,7 @@ def _start_job(cfg: dict, kind: str, tool: str, worker, *,
                 payload.pop("queue_note", None)
                 _touch_job(payload, out_dir, job_id, stage="已开始")
                 try:
+                    _check_cancelled()
                     ok, info = worker()
                 except Exception as e:  # noqa: BLE001
                     ok, info = False, {"error": "内部出错：%s"
@@ -1188,6 +1216,7 @@ def _start_job(cfg: dict, kind: str, tool: str, worker, *,
                                  % int(_job_budget_s(cfg, kind)))
         finally:
             _JOB_STAGE.fn = None
+            _JOB_STAGE.cancelled = None
             if got:
                 try:
                     lock.release()
@@ -1198,7 +1227,16 @@ def _start_job(cfg: dict, kind: str, tool: str, worker, *,
             hb.join(2.0)
         # —— 到这里一定要写终态 ——
         payload["queued"] = False
-        if queue_timeout:
+        if cancellation.exists():
+            payload.update({"state": JOB_CANCELLED, "stage": "已取消",
+                            "error": "任务已取消", "path": "", "duration": 0, "size": 0})
+            for artifact in list(out_dir.glob(job_id + ".*")) + list(out_dir.glob(job_id + "_*.wav*")):
+                if artifact.suffix in {".wav", ".mp3"} or artifact.name.endswith(VOICE_META_SUFFIX):
+                    try:
+                        artifact.unlink(missing_ok=True)
+                    except OSError as exc:
+                        log.warning("取消后清理产物失败 %s: %s", artifact, exc)
+        elif queue_timeout:
             payload.update({"state": JOB_FAILED, "stage": "",
                             "error": queue_timeout})
         else:
@@ -1385,9 +1423,9 @@ def _check_rvc_python(cfg: dict, timeout: float = 0.0) -> tuple:
     """确认 RVC 解释器**真的能跑 RVC**。返回 (好?, 说明)。
 
     查三件事：
-      1. 配置里那个解释器在不在（不在就直接失败，不回退到别的 python）；
-      2. 能不能启动（跑一句 python -c 打印自己的位置）；
-      3. 装不装得上 RVC 的依赖（import torch）—— 装不上就别让它去跑，
+      配置里那个解释器在不在（不在就直接失败，不回退到别的 python）；
+      能不能启动（跑一句 python -c 打印自己的位置）；
+      装不装得上 RVC 的依赖（import torch）—— 装不上就别让它去跑，
          免得进程卡在等 CPU 上白占内存。
 
     timeout: 0 = 用默认 probe 短超时（_RVC_PROBE_TIMEOUT_S）；
@@ -1627,6 +1665,7 @@ def _speak_worker(cfg: dict, url: str, payload: dict, out: Path,
         return False, {"error": "合成失败：TTS 服务返回了 %d 字节，不是音频。"
                                % len(audio or b"")}
     try:
+        _check_cancelled()
         out.write_bytes(audio)
     except OSError as e:
         return False, {"error": "写文件失败：%s（%s）" % (out, e)}
@@ -1694,12 +1733,12 @@ def handle_speak(args: dict) -> dict:
 # ---------------------------------------------------------------------------
 #
 # 这是 qq-bridge 的 local_fetch_audio + local_voice_convert 的本机版：
-#   1. 找歌：先走**项目自己的 web_search 后端**（Tavily / DuckDuckGo），
+# 找歌：先走**项目自己的 web_search 后端**（Tavily / DuckDuckGo），
 #      找不到音频直链再退到免 key 的公开音源（网易云）；
-#   2. 下载 + 人声分离：用项目内的 scripts/rvc/rvc_fetch.py（rvc.fetch_script），
+# 下载 + 人声分离：用项目内的 scripts/rvc/rvc_fetch.py（rvc.fetch_script），
 #      产物落进本地语音库 <voice_lib>/incoming/；
-#   3. 音转音：复用本机 RVC 的 infer.cli，把干声换成「大肥鱼」的嗓子；
-#   4. 混伴奏：ffmpeg 把原伴奏混回人声（mix=auto/on/off）。
+# 音转音：复用本机 RVC 的 infer.cli，把干声换成「大肥鱼」的嗓子；
+# 混伴奏：ffmpeg 把原伴奏混回人声（mix=auto/on/off）。
 #
 # 三条硬规矩（跟文件头的铁律一样）：
 #   · **绝不下载模型**：分离模型 / 音色权重必须本地已有，缺了就报错。
@@ -2032,7 +2071,7 @@ def _find_audio_url(song: str, artist: str = "") -> tuple:
     绝不拿编的词冒充这首歌。
 
     只走两条：① 项目自己的搜索后端（Tavily / DuckDuckGo）找现成的音频直链；
-    ② 网易云公开接口（同名歌多是 VIP，拿不到直链要说清为什么）。
+    网易云公开接口（同名歌多是 VIP，拿不到直链要说清为什么）。
     **找不到不是终点**：上层会把「让主人/模型用 web_search 找直链再带 url 重试」
     这条路说出来（跟 qq-bridge 的 local_fetch_audio 一个思路 —— 找直链归模型，
     下载+分离+变声归这里，不在这份代码里养各家音源的解析器）。
@@ -2494,7 +2533,7 @@ def _run_convert(cfg: dict, src: Path, out: Path, pitch: int = 0) -> tuple:
             d.mkdir(parents=True, exist_ok=True)
         except OSError as e:  # noqa: BLE001
             return False, "建分块目录失败 %s（%s）" % (d, e)
-    # ① 切块
+    # 切块
     split = subprocess.run(
         [_ffmpeg_path(cfg), "-y", "-v", "error", "-i", str(src),
          "-f", "segment", "-segment_time", str(chunk_s),
@@ -2504,14 +2543,14 @@ def _run_convert(cfg: dict, src: Path, out: Path, pitch: int = 0) -> tuple:
     chunks = sorted(work.glob("chunk_*.wav"))
     if split.returncode != 0 or not chunks:
         return False, "切块失败（RVC 一次吃不下这么长的音频）"
-    # ② 一次模型加载跑完所有块
+    # 一次模型加载跑完所有块
     ok, err = _run_rvc(cfg, work, out_dir, pitch)
     if not ok:
         return False, err
     pieces = sorted(out_dir.glob("chunk_*.wav"))
     if len(pieces) != len(chunks):
         return False, "分块音转音只出了 %d/%d 块" % (len(pieces), len(chunks))
-    # ③ 拼回去
+    # 拼回去
     listing = work / "concat.txt"
     try:
         listing.write_text("".join("file '%s'\n" % p.as_posix()
@@ -2576,7 +2615,7 @@ def _cover_worker(cfg: dict, args: dict, song: str, artist: str,
     # _run_convert 会报更有用的错（DLL 缺失、torch 没装等）。
     _warm_rvc_check(cfg)
 
-    # ① 找音源：先项目自己的搜索后端，再退到免 key 的公开音源
+    # 找音源：先项目自己的搜索后端，再退到免 key 的公开音源
     if url:
         source = "调用方给的音频直链"
     else:
@@ -2590,7 +2629,7 @@ def _cover_worker(cfg: dict, args: dict, song: str, artist: str,
                 % (song, ("（%s）" % artist) if artist else "",
                    ("（%s）" % notes) if notes else ""))}
 
-    # ② 下载 +（可选）分离人声
+    # 下载 +（可选）分离人声
     lib_dir = _voice_lib_dir(cfg)
     start = _num(args.get("start"), 0.0)
     end = _num(args.get("end"), 0.0)
@@ -2624,7 +2663,7 @@ def _cover_worker(cfg: dict, args: dict, song: str, artist: str,
         if _vdur and _vdur < max_s - 1.0:
             trimmed = ""
 
-    # ③ 音转音（换成「大肥鱼」的嗓子）
+    # 音转音（换成「大肥鱼」的嗓子）
     out_dir = _out_dir(cfg)
     conv_out = out_dir / ("%s_vocal.wav" % job_id)
     try:
@@ -2636,7 +2675,7 @@ def _cover_worker(cfg: dict, args: dict, song: str, artist: str,
     if not ok:
         return False, {"error": "音转音失败：%s" % err}
 
-    # ④ 混伴奏（mix=auto/on/off）
+    # 混伴奏（mix=auto/on/off）
     mix_mode = str(args.get("mix") or "auto").strip().lower()
     mix_volume = max(0.0, min(2.0, _num(args.get("mix_volume"),
                                           _num(rvc.get("mix_volume"), 0.75))))
@@ -2697,7 +2736,7 @@ def handle_cover(args: dict) -> dict:
     cfg = _cfg()
     rvc = _rvc_cfg(cfg)
 
-    # ① 本机资产盘点 —— 缺了就如实说，**绝不下载**
+    # 本机资产盘点 —— 缺了就如实说，**绝不下载**
     py_path = _rvc_python(cfg)
     rvc_root = _abs(rvc.get("root") or "")
     weight = _rvc_weight_path(cfg)

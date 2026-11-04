@@ -62,7 +62,7 @@ try:
 except ImportError:
     # PySide6 fallback（开发环境备用）
     from PySide6 import QtCore
-    from PySide6.QtCore import Signal, Slot, QObject, QThread, QTimer, QSize, QPoint, QRect, Qt, QEventLoop, QEvent, QUrl, QBuffer, QByteArray, QSettings, QMimeData
+    from PySide6.QtCore import Signal, Slot, QObject, QThread, QTimer, QSize, QPoint, QRect, Qt, QEventLoop, QEvent, QUrl, QBuffer, QByteArray, QSettings, QMimeData, QStringListModel
     from PySide6.QtCore import Slot as pyqtSlot
     from PySide6.QtGui import (
         QAction, QColor, QCursor, QDragEnterEvent, QDragLeaveEvent,
@@ -76,7 +76,7 @@ except ImportError:
         QGridLayout, QGroupBox, QHBoxLayout, QLabel, QLineEdit, QDialog, QDialogButtonBox,
         QFileDialog, QInputDialog, QLayout, QListWidget, QListWidgetItem, QMenu,
         QMessageBox, QPlainTextEdit, QProgressBar, QPushButton, QSizePolicy, QSlider,
-        QSpinBox, QSplitter, QStringListModel, QSystemTrayIcon, QTabWidget, QTextBrowser,
+        QSpinBox, QSplitter, QStatusBar, QSystemTrayIcon, QTabWidget, QTextBrowser,
         QToolButton, QToolTip, QVBoxLayout, QWidget, QGraphicsDropShadowEffect, QScrollArea,
     )
     _BACKEND = "PySide6"
@@ -144,7 +144,7 @@ __all__ = [
     "QHBoxLayout", "QLabel", "QLineEdit", "QDialog", "QDialogButtonBox", "QFileDialog",
     "QInputDialog", "QLayout", "QListWidget", "QListWidgetItem",
     "QMenu", "QMessageBox", "QPlainTextEdit", "QProgressBar", "QPushButton", "QRegion", "QSizePolicy",
-    "QSlider", "QSpinBox", "QSplitter", "QStringListModel", "QSystemTrayIcon", "QTabWidget",
+    "QSlider", "QSpinBox", "QSplitter", "QStringListModel", "QStatusBar", "QSystemTrayIcon", "QTabWidget",
     "QTextBrowser", "QToolButton", "QToolTip", "QVBoxLayout", "QWidget", "QGraphicsDropShadowEffect",
     "QScrollArea",
     "QDragEnterEvent", "QDragLeaveEvent", "QDragMoveEvent", "QDropEvent",
