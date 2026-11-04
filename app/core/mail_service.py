@@ -290,17 +290,30 @@ class MailService:
         offset = max(0, offset)
         with self.connection() as conn:
             if folder == "outbox":
-                rows = [dict(r) for r in conn.execute("SELECT * FROM outbox WHERE account=? ORDER BY created DESC", (config["id"],))]
-                for r in rows:
-                    r["sender"], r["date"] = r["recipient"], ""
+                table, columns, order = "outbox", "*", "created DESC"
             elif folder == "inbox":
-                rows = [{**json.loads(r["metadata"]), "id": r["id"], "read_at": r["read_at"]}
-                        for r in conn.execute("SELECT * FROM messages WHERE account=? ORDER BY received DESC,uid DESC", (config["id"],))]
+                table, columns, order = "messages", "id,metadata,read_at", "received DESC,uid DESC"
             else:
                 raise ValueError("无效的邮箱文件夹")
+            total = conn.execute(f"SELECT COUNT(*) FROM {table} WHERE account=?", (config["id"],)).fetchone()[0]
+            query = f"SELECT {columns} FROM {table} WHERE account=? ORDER BY {order}"
+            args = (config["id"],)
+            if not search:
+                query += " LIMIT ? OFFSET ?"
+                args += (30, offset)
+            records = conn.execute(query, args).fetchall()
+            if folder == "outbox":
+                rows = [dict(r) for r in records]
+                for r in rows:
+                    r["sender"], r["date"] = r["recipient"], ""
+            else:
+                rows = [{**json.loads(r["metadata"]), "id": r["id"], "read_at": r["read_at"]}
+                        for r in records]
         if search:
             rows = [r for r in rows if search.casefold() in (r["subject"] + r["sender"]).casefold()]
-        return {"items": [{k: v for k, v in r.items() if k not in {"body", "attachments", "references"}} for r in rows[offset:offset+30]], "total": len(rows)}
+            total = len(rows)
+            rows = rows[offset:offset+30]
+        return {"items": [{k: v for k, v in r.items() if k not in {"body", "attachments", "references"}} for r in rows], "total": total}
 
     def message(self, message_id, *, download=True):
         config, password, _ = self.credentials()

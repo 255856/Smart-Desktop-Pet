@@ -1,0 +1,160 @@
+import json
+from pathlib import Path
+from types import SimpleNamespace
+from unittest.mock import Mock
+
+import pytest
+
+from app.core.config import CharacterConfig, Config, add_local_voice_profiles, load_config
+from app.core.pet_settings import SettingsService
+from app.core.settings_store import SettingsStore
+from app.voice.service import voice_service_enabled
+
+
+def test_service_switch_defaults_on_and_updates_across_process_reads(tmp_path):
+    store = SettingsStore(tmp_path / "settings.json")
+    service = SettingsService(store, cfg=Config(), project_root=tmp_path)
+    assert service.values()["voice_service_enabled"] is True
+    assert voice_service_enabled(tmp_path)
+    assert service.update({"voice_service_enabled": False})["ok"]
+    assert not voice_service_enabled(tmp_path)
+    assert SettingsService(SettingsStore(store.path)).values()["voice_service_enabled"] is False
+    service.update({"voice_service_enabled": True})
+    assert voice_service_enabled(tmp_path)
+    (tmp_path / "config.yaml").write_text("character:\n  voice_service_enabled: false\n", "utf-8")
+    assert voice_service_enabled(tmp_path)
+    store.path.unlink()
+    assert not voice_service_enabled(tmp_path)
+
+
+def test_local_dafeiyu_profile_uses_transcript_and_keeps_user_override(tmp_path):
+    directory = tmp_path / "voice/大肥鱼"
+    directory.mkdir(parents=True)
+    (directory / "dfy_ref.wav").write_bytes(b"local-reference")
+    (directory / "dfy_ref.lab").write_text("什么嘛，这么简单的事情。", "utf-8-sig")
+    cfg = load_config(tmp_path / "config.yaml")
+    profile = next(v for v in cfg.character.voices if v.name == "大肥鱼")
+    assert Path(profile.ref_audio).is_file()
+    assert profile.prompt_text == "什么嘛，这么简单的事情。"
+    profile.prompt_text = "用户配置"
+    add_local_voice_profiles(cfg.character, tmp_path)
+    assert len(cfg.character.voices) == 1
+    assert cfg.character.voices[0].prompt_text == "用户配置"
+
+
+@pytest.mark.parametrize("engine", ["gptsovits", "minimax", "edge"])
+def test_disabled_service_builds_without_synthesis_or_model_start(qapp, tmp_path, monkeypatch, engine):
+    from app.main import _build_tts, start_tts_api_subprocess
+    import httpx
+    import subprocess
+
+    SettingsStore(tmp_path / "settings.json").set("voice_service_enabled", False)
+    forbidden = Mock(side_effect=AssertionError("关闭时不应启动或请求语音服务"))
+    monkeypatch.setattr(subprocess, "Popen", forbidden)
+    monkeypatch.setattr(httpx, "get", forbidden)
+    cfg = Config(character=CharacterConfig(tts_engine=engine, minimax_samples="samples"))
+    tts = _build_tts(cfg, tmp_path)
+    tts.speak("不应朗读")
+    assert not tts.enabled
+    assert not tts.prepare("不应合成")
+    assert not tts._speak_worker_started
+    assert start_tts_api_subprocess(tmp_path) is None
+    forbidden.assert_not_called()
+
+
+def test_disabled_service_blocks_mcp_and_automatic_recovery(tmp_path, monkeypatch):
+    from app.mcp import voice_server
+    from app.voice import service
+
+    monkeypatch.setattr(service, "voice_service_enabled", lambda *a, **k: False)
+    forbidden = Mock(side_effect=AssertionError("不能启动服务"))
+    monkeypatch.setattr(voice_server, "_probe_tts", forbidden)
+    monkeypatch.setattr(voice_server.subprocess, "Popen", forbidden)
+    for handler, args in [(voice_server.handle_speak, {"text": "你好"}),
+                          (voice_server.handle_sing, {"lyrics": "你好"}),
+                          (voice_server.handle_cover, {"song": "测试"})]:
+        assert "语音服务已关闭" in json.dumps(handler(args), ensure_ascii=False)
+    assert voice_server._ensure_tts_running({}) == (False, "语音服务已关闭")
+    status = voice_server.voice_status_payload(service_enabled=False)
+    assert status["service_enabled"] is False
+    assert status["tts"]["detail"] == "语音服务已关闭"
+    with pytest.raises(voice_server.JobCancelled, match="语音服务已关闭"):
+        voice_server._check_cancelled()
+    forbidden.assert_not_called()
+
+
+def test_avatar_updates_real_chat_configuration_and_persists(qapp, tmp_path):
+    from app.core.qt_compat import QObject, QPixmap
+    from app.ui.ui_controller import UIController
+
+    image = tmp_path / "assets/avatars/presets/fish.png"
+    image.parent.mkdir(parents=True)
+    pixmap = QPixmap(8, 8)
+    pixmap.fill()
+    assert pixmap.save(str(image))
+    ui = UIController.__new__(UIController)
+    QObject.__init__(ui)
+    ui.root = tmp_path
+    ui.cfg = Config()
+    ui.settings_store = SettingsStore(tmp_path / "settings.json")
+    ui._chat_window = SimpleNamespace(set_avatar=Mock())
+    UIController._on_bot_avatar_changed(ui, "assets/avatars/presets/fish.png")
+    assert ui.cfg.chat.bot_avatar_path == str(image.resolve())
+    assert load_config(tmp_path / "config.yaml").chat.bot_avatar_path == str(image.resolve())
+    ui._chat_window.set_avatar.assert_called_once_with(image.resolve(), custom=True)
+    with pytest.raises(ValueError):
+        UIController._on_bot_avatar_changed(ui, "../outside.png")
+
+
+def test_service_shutdown_clears_queued_speech(tmp_path):
+    from app.voice.voice import TTS
+
+    tts = TTS(cache_dir=tmp_path)
+    tts._enqueue_speak("排队的朗读", None)
+    assert not tts._speak_queue.empty()
+    tts.set_service_enabled(False)
+    assert tts._speak_queue.empty()
+    tts.speak("新的朗读")
+    assert tts._speak_queue.empty()
+
+
+def test_disabling_running_service_skips_rebuild_network_probe(qapp, tmp_path, monkeypatch):
+    import httpx
+    from app.core.qt_compat import QObject
+    from app.ui.ui_controller import UIController
+    from app.voice.voice import TTS
+
+    ui = UIController.__new__(UIController)
+    QObject.__init__(ui)
+    ui.root = tmp_path
+    ui.cfg = Config(character=CharacterConfig(tts_engine="gptsovits", voice_service_enabled=False))
+    ui.tts = TTS(cache_dir=tmp_path / "cache")
+    ui.tts.set_service_enabled(False)
+    forbidden = Mock(side_effect=AssertionError("关闭语音时不应探测模型接口"))
+    monkeypatch.setattr(httpx, "get", forbidden)
+    ui._rebuild_tts_blocking()
+    assert not ui.tts.enabled
+    assert not ui._on_preview_voice_requested("不应试听")
+    assert ui._tts_rebuild["state"] == "ok"
+    forbidden.assert_not_called()
+
+
+def test_disabled_service_blocks_recognition_and_model_warmup():
+    import subprocess
+    import sys
+
+    subprocess.run([sys.executable, "-c", """
+from app.voice.asr import SpeechRecognizer
+asr = SpeechRecognizer()
+asr.service_enabled_fn = lambda: False
+asr.start_recording()
+asr.stop_and_recognize()
+assert asr._recorder_thread is None
+assert asr._stop_event.is_set()
+try:
+    asr._get_model()
+except RuntimeError as exc:
+    assert str(exc) == '语音服务已关闭'
+else:
+    raise AssertionError('关闭后仍在加载模型')
+"""], check=True, capture_output=True)

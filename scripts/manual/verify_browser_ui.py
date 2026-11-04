@@ -39,6 +39,7 @@ def verify(output: Path):
         root = Path(temp)
         (root / 'assets/avatars').mkdir(parents=True)
         shutil.copyfile(ROOT / 'app/web/static/companion-art.jpg', root / 'assets/avatars/test.jpg')
+        shutil.copyfile(ROOT / 'app/web/static/companion-art.jpg', root / 'assets/avatars/fish.jpg')
         (root / 'config.yaml').write_text('llm:\n  model: local-test\n  base_url: http://127.0.0.1:1/v1\ncharacter:\n  name: 小汐\nspeech:\n  enabled: false\n', 'utf-8')
         settings = SettingsService(SettingsStore(root / 'settings.json'), project_root=root)
         values = settings.values()
@@ -46,6 +47,8 @@ def verify(output: Path):
                       ui_theme='light', current_voice='小汐 · 日常')
         calls = []
         checked = [False]
+        has_reminder = [True]
+        selected_avatar = ['assets/avatars/test.jpg']
         reminder_at = time.time() + 720
 
         class Control:
@@ -67,7 +70,8 @@ def verify(output: Path):
                 ], 'active': [], 'models': []}}
 
             def avatars(self):
-                return {'avatars': [{'path': 'assets/avatars/test.jpg', 'name': '测试头像', 'group': '测试'}]}
+                return {'avatars': [{'path': 'assets/avatars/' + name + '.jpg', 'name': name, 'group': '测试'}
+                                    for name in ['test', 'fish']]}
 
             def update_settings(self, changes):
                 values.update(changes)
@@ -76,14 +80,19 @@ def verify(output: Path):
             def action(self, action, **params):
                 calls.append(action)
                 if action == 'companion_snapshot':
-                    return {'ok': True, 'name': '小汐', 'avatar': 'assets/avatars/test.jpg', 'checked_in': checked[0],
+                    return {'ok': True, 'name': '小汐', 'avatar': selected_avatar[0], 'checked_in': checked[0],
                             'pet': {'level': 12, 'feeling': 86, 'strength': 72, 'strength_food': 64, 'money': 100},
-                            'reminders': [{'id': 'test', 'text': '起身喝点水', 'fire_at': reminder_at}]}
+                            'reminders': [{'id': 'test', 'text': '起身喝点水', 'fire_at': reminder_at}] if has_reminder[0] else []}
+                if action == 'set_avatar':
+                    selected_avatar[0] = params['path']
+                    values['bot_avatar_path'] = params['path']
                 if action == 'checkin':
                     checked[0] = True
                 if action == 'voice_profiles':
                     return {'items': [{'name': name, 'engine': 'edge'}
-                                      for name in ['小汐 · 日常', '小汐 · 元气', '系统朗读']]}
+                                      for name in ['小汐 · 日常', '小汐 · 元气', '系统朗读']] + [
+                                          {'name': '大肥鱼', 'engine': 'gptsovits', 'ref_audio': 'voice/大肥鱼/dfy_ref.wav',
+                                           'prompt_text': '什么嘛，这么简单的事情，你居然专门跑来问我。'}]}
                 return {'ok': True, 'message': '本地测试操作完成'}
 
         now = int(time.time() * 1000)
@@ -153,6 +162,18 @@ def verify(output: Path):
                     page.get_by_role('button', name='今日已签到', exact=True).wait_for(state='visible')
                     assert all(action in calls for action in ['open_chat', 'open_pet_panel', 'checkin'])
                     checks.append('真实 HTTP 首页、提醒、会话、快捷操作和签到状态')
+                    has_reminder[0] = False
+                    page.evaluate('loadToday()')
+                    page.locator('.no-reminders').wait_for()
+                    for width in [2048, 1440, 1024, 760, 390]:
+                        page.set_viewport_size({'width': width, 'height': 1024})
+                        assert page.locator('.today-hero').bounding_box()['height'] < 420
+                        assert page.locator('.today-reminder').bounding_box()['height'] < 420
+                        assert page.evaluate('document.documentElement.scrollWidth<=innerWidth')
+                    page.set_viewport_size({'width': 2048, 'height': 1024})
+                    page.screenshot(path=output / 'today-no-reminders.png', full_page=True)
+                    page.set_viewport_size({'width': 1440, 'height': 1000})
+                    checks.append('空提醒首页在 2048/1440/1024/760/390px 下卡片高度正常')
                     page.locator('.tab[data-view="settings"]').click()
                     scale = page.locator('[data-set="scale"]')
                     scale.wait_for()
@@ -168,6 +189,11 @@ def verify(output: Path):
                     page.wait_for_function('document.getElementById("settingsDirtyCount").textContent.includes("没有未保存")')
                     assert values['scale'] == .75
                     checks.append('桌宠双栏、分类切换保留草稿、真实保存接口')
+                    page.locator('[data-avatar="assets/avatars/fish.jpg"]').click()
+                    page.wait_for_function('Array.from(document.querySelectorAll("[data-avatar]")).some(el=>el.dataset.avatar.endsWith("fish.jpg")&&el.getAttribute("aria-pressed")==="true")')
+                    page.wait_for_function('document.querySelector("#petPreview img").getAttribute("src").includes("fish.jpg")')
+                    assert 'fish.jpg' in page.locator('#sidebarCompanion img').get_attribute('src')
+                    checks.append('头像切换后选中状态、角色预览和侧栏立即更新')
                     page.locator('.tab[data-view="memory"]').click()
                     page.wait_for_function('document.querySelectorAll("#memGrid details").length>0')
                     assert page.locator('#memNet').evaluate('(el)=>el.classList.contains("active")')
@@ -183,6 +209,26 @@ def verify(output: Path):
                     page.wait_for_function('document.querySelector("[data-inbox-action=reopen]")')
                     assert store.get(notice['id'])['handled_at']
                     page.screenshot(path=output / 'inbox-light.png', full_page=True)
+                    for i in range(67):
+                        store.publish('测试通知 ' + str(i), '通知内容 ' * 300, key='perf:' + str(i))
+                    page.evaluate('''() => {
+                        const originalFetch=window.fetch.bind(window);
+                        window.fetch=(url,...args)=>String(url).includes('/api/overview')?
+                            new Promise(resolve=>setTimeout(()=>resolve(originalFetch(url,...args)),4000)):originalFetch(url,...args);
+                        refresh();
+                    }''')
+                    started = time.monotonic()
+                    store.publish('刚刚到达的消息', '应独立刷新，无需等待慢接口', key='perf:new')
+                    page.get_by_text('刚刚到达的消息', exact=True).wait_for(timeout=3000)
+                    delay = time.monotonic() - started
+                    started = time.monotonic()
+                    page.get_by_text('刚刚到达的消息', exact=True).click()
+                    page.locator('#inboxDetail h2').get_by_text('刚刚到达的消息', exact=True).wait_for(timeout=1000)
+                    click_delay = time.monotonic() - started
+                    page.wait_for_function('document.querySelector("#inboxList").children.length===30')
+                    assert store.list()['total'] >= 68
+                    checks.append(f'67+ 通知且概览接口延迟 4s：新消息 {delay:.2f}s 显示，点击详情 {click_delay:.2f}s')
+                    page.screenshot(path=output / 'inbox-many-notifications.png', full_page=True)
                     page.locator('[data-category="email"]').click()
                     page.get_by_text('连接邮箱', exact=True).wait_for()
                     page.screenshot(path=output / 'mail-disconnected.png', full_page=True)
@@ -214,7 +260,7 @@ def verify(output: Path):
                     checks.append('临时数据库中的邮箱阅读、附件、回复与收起后恢复草稿；未发送邮件')
                     page.locator('.tab[data-view="voice"]').click()
                     page.wait_for_selector('.voice-profile-card')
-                    assert page.locator('.voice-profile-card').count() == 3
+                    assert page.locator('.voice-profile-card').count() == 4
                     page.get_by_role('button', name='选用', exact=True).first.click()
                     assert page.locator('.voice-profile-card.selected').inner_text().startswith('小汐 · 元气')
                     with page.expect_response('**/api/settings/action') as preview:
@@ -241,6 +287,23 @@ def verify(output: Path):
                     page.wait_for_function('document.querySelector("#modelSettingsSave").disabled===false')
                     assert values['model_name'] == 'local-test-updated'
                     checks.append('声音卡片选择、试听请求、分组保存、真实任务取消标记与模型草稿保存')
+                    page.locator('.tab[data-view="voice"]').click()
+                    page.locator('[data-voice-profile="大肥鱼"]').click()
+                    page.locator('#voiceSettingsSave').click()
+                    page.wait_for_function('SETTINGS.values.current_voice==="大肥鱼"')
+                    assert values['tts_engine'] == 'gptsovits'
+                    assert values['gptsovits_ref_audio'] == 'voice/大肥鱼/dfy_ref.wav'
+                    assert values['gptsovits_prompt_text'].startswith('什么嘛')
+                    checks.append('大肥鱼选用并保存后同时切换本地引擎、参考音频和对应文本')
+                    page.locator('[data-set="voice_service_enabled"]').uncheck()
+                    page.locator('#voiceSettingsSave').click()
+                    page.wait_for_function('SETTINGS.values.voice_service_enabled===false')
+                    assert values['voice_service_enabled'] is False
+                    assert page.locator('#voicePreviewButton').is_disabled()
+                    assert all(page.locator('[data-voice-preview]').nth(i).is_disabled()
+                               for i in range(page.locator('[data-voice-preview]').count()))
+                    page.screenshot(path=output / 'voice-service-disabled.png', full_page=True)
+                    checks.append('语音总开关关闭后持久化 false，试听按钮禁用')
                     page.locator('.tab[data-view="tools"]').click()
                     page.wait_for_selector('.tool-row')
                     page.locator('#toolSearch').fill('添加提醒')

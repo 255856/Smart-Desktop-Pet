@@ -915,6 +915,9 @@ def _cancelled() -> bool:
 
 
 def _check_cancelled():
+    from app.voice.service import voice_service_enabled
+    if not voice_service_enabled():
+        raise JobCancelled("语音服务已关闭")
     if _cancelled():
         raise JobCancelled("任务已取消")
 
@@ -1651,6 +1654,7 @@ def _speak_worker(cfg: dict, url: str, payload: dict, out: Path,
 
     失败时信息里带 error —— 聊天窗会把它如实显示成「合成失败：…」。
     """
+    _check_cancelled()
     try:
         req = urllib.request.Request(
             url.rstrip("/") + "/tts",
@@ -1689,6 +1693,9 @@ def handle_speak(args: dict) -> dict:
     text = str(args.get("text") or "").strip()
     if not text:
         return _fail("要念的话不能为空。")
+    from app.voice.service import voice_service_enabled
+    if not voice_service_enabled():
+        return _fail("语音服务已关闭，请先在声音页启用")
     cfg = _cfg()
     url = str(cfg.get("tts_url") or "http://127.0.0.1:9880")
 
@@ -2735,6 +2742,9 @@ def handle_cover(args: dict) -> dict:
     url = str(args.get("url") or "").strip()
     if not song and not url:
         return _fail("要翻唱就得给歌名（song），或者给一个音频直链（url）。")
+    from app.voice.service import voice_service_enabled
+    if not voice_service_enabled():
+        return _fail("语音服务已关闭，请先在声音页启用")
     cfg = _cfg()
     rvc = _rvc_cfg(cfg)
 
@@ -2799,6 +2809,9 @@ def _ensure_tts_running(cfg: dict) -> tuple:
     - 离线 → 按配置里的 tts_start_cmd 起一个进程，等到它有响应为止。
     - 起不来 / 等超时 → 如实说，**不假装**。
     """
+    from app.voice.service import voice_service_enabled
+    if not voice_service_enabled():
+        return False, "语音服务已关闭"
     url = str(cfg.get("tts_url") or "http://127.0.0.1:9880")
     ok, _detail = _probe_tts(url, timeout=4.0)
     if ok:
@@ -2826,6 +2839,8 @@ def _ensure_tts_running(cfg: dict) -> tuple:
     # 等它起来（GPT-SoVITS 首次加载模型要几十秒）
     deadline = time.time() + timeout
     while time.time() < deadline:
+        if not voice_service_enabled():
+            return False, "语音服务已关闭"
         time.sleep(3.0)
         ok, _ = _probe_tts(url, timeout=4.0)
         if ok:
@@ -2931,6 +2946,9 @@ def handle_sing(args: dict) -> dict:
     lyrics = str(args.get("lyrics") or args.get("text") or "").strip()
     if not lyrics:
         return _fail("要唱歌得给歌名（song，翻唱那首歌）或歌词（lyrics，按旋律唱一段）。")
+    from app.voice.service import voice_service_enabled
+    if not voice_service_enabled():
+        return _fail("语音服务已关闭，请先在声音页启用")
     cfg = _cfg()
     rvc = _rvc_cfg(cfg)
 
@@ -2980,13 +2998,16 @@ def handle_sing(args: dict) -> dict:
 # ---------------------------------------------------------------------------
 
 def voice_status_payload(cfg: Optional[dict] = None,
-                         timeout: float = 4.0) -> dict:
+                         timeout: float = 4.0, service_enabled: Optional[bool] = None) -> dict:
     """本机语音资产盘点（**结构化**）—— mcp_voice_status 与控制台共用这一份。
 
     界面（控制台）要的是结构化字段，模型要的是人话；
     两边都从这一个函数出，别各写一份（写两份一定会走歪）。
     """
     cfg = _cfg() if cfg is None else cfg
+    if service_enabled is None:
+        from app.voice.service import voice_service_enabled
+        service_enabled = voice_service_enabled()
     url = str(cfg.get("tts_url") or "http://127.0.0.1:9880")
     rvc = _rvc_cfg(cfg)
     py_path = _rvc_python(cfg)
@@ -2995,11 +3016,11 @@ def voice_status_payload(cfg: Optional[dict] = None,
     fetch_script = _fetch_script_path(cfg)
     sep_model, _sep_dir = _separate_model(cfg)
 
-    tts_up, tts_detail = _probe_tts(url, timeout=timeout)
+    tts_up, tts_detail = _probe_tts(url, timeout=timeout) if service_enabled else (False, "语音服务已关闭")
     # 解释器：**在不在**（exists）和**能不能跑**（probe）分开报 ——
     # 只报 is_file() 的话，卡死在启动上的解释器也会显示「就绪」。
     py_exists = py_path.is_file()
-    probe_state, probe_at, probe_detail = _rvc_probe_state(cfg)
+    probe_state, probe_at, probe_detail = _rvc_probe_state(cfg) if service_enabled else ("disabled", 0, "语音服务已关闭")
 
     # 本机音色权重（RVC 目录下的 .pth）—— 只列目录，绝不下载
     models = []
@@ -3033,6 +3054,7 @@ def voice_status_payload(cfg: Optional[dict] = None,
         ssize = 0
 
     return {
+        "service_enabled": service_enabled,
         "tts": {"url": url, "up": bool(tts_up), "detail": tts_detail},
         "rvc": {
             "root": str(_abs(rvc.get("root") or "")),

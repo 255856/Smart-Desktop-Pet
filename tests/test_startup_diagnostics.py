@@ -20,3 +20,9 @@ def test_local_model_and_degraded_memory_are_truthful():
     assert items[1]["state"] == "ready"
     assert items[3]["state"] == "degraded"
     assert "嵌入模型缺失" in items[3]["reason"]
+
+
+def test_disabled_voice_service_does_not_report_missing_models():
+    items = startup_diagnostics({"speech": {"service_enabled": False}}, {}, {})["items"]
+    assert items[1]["state"] == items[2]["state"] == "disabled"
+    assert items[1]["tab"] == items[2]["tab"] == "voice"

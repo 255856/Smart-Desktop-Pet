@@ -20,7 +20,9 @@ def startup_diagnostics(config: dict, voice: dict, memory: dict) -> dict:
                   "语音服务已连接。" if tts.get("up") else "语音服务离线，请启动本地 TTS 后重试。", "voice")
     settings = config.get("speech") or {}
     engine = settings.get("engine")
-    if settings.get("enabled") is False:
+    if settings.get("service_enabled") is False:
+        speech = item("朗读", "disabled", "语音服务已关闭，可在声音页启用。", "voice")
+    elif settings.get("enabled") is False:
         speech = item("朗读", "disabled", "已关闭朗读，可在设置中启用。", "settings")
     elif engine == "edge":
         speech = item("朗读", "configured", "Edge 朗读已配置，合成时需要联网。", "settings")
@@ -33,6 +35,8 @@ def startup_diagnostics(config: dict, voice: dict, memory: dict) -> dict:
     singing = item("唱歌", "ready" if rvc.get("weight_ok") and rvc.get("python_ok") else "unavailable",
                    "本地音色与解释器已找到。" if rvc.get("weight_ok") and rvc.get("python_ok")
                    else "缺少音色权重或语音解释器，请检查语音页的本地路径。", "voice")
+    if settings.get("service_enabled") is False:
+        singing = item("唱歌", "disabled", "语音服务已关闭，可在声音页启用。", "voice")
     reasons = memory.get("degradation") or []
     reason = "；".join(str(x) for x in reasons) if reasons else "记忆索引降级，可查看健康页。"
     mem = item("记忆", "degraded" if memory.get("degraded") else "ready", reason if memory.get("degraded") else "记忆服务已连接。", "health")

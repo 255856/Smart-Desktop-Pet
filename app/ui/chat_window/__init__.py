@@ -792,22 +792,7 @@ class ChatWindow(QWidget, VoiceJobActions, ToolRendering):
 
         # 语音识别（ASR）：按住说话 → 松开识别 → 自动发送
         self.asr: Optional[SpeechRecognizer] = None
-        if asr_available() and getattr(self, "asr_enabled", True):
-            self.asr = SpeechRecognizer(model_size=self.asr_model or "base",
-                                        language=self.asr_language or "zh")
-            self.asr.text_ready.connect(self._on_speech_text)
-            self.asr.error.connect(self._on_asr_error)
-            self.asr.recording_started.connect(self._on_recording_start)
-            self.asr.recording_finished.connect(self._on_recording_finish)
-            # 预热：延迟 1s 后在**后台线程**加载模型，让首次说话瞬时返回。
-            # （模型加载绝不能放 GUI 主线程：ctranslate2 在主线程初始化 OpenMP
-            #  会触发 Windows fatal access violation，整个进程秒崩。）
-            self._asr_warmup_scheduled = False
-            self._asr_warmup_delay_ms = 1000
-            self._asr_warmup_relay = None
-            self._warmup_asr_model()
-        else:
-            log.warning("ASR 不可用（未安装 sounddevice / faster-whisper，或配置关闭），语音输入按钮将隐藏")
+        self._init_asr()
 
         self.setWindowTitle(f"和 {char_cfg.name} 聊天")
         # 工具注册表：非 None 时走 Agent 循环（能调工具），否则纯聊天
@@ -1115,12 +1100,15 @@ class ChatWindow(QWidget, VoiceJobActions, ToolRendering):
         """生成并缓存桌宠圆形头像的 data URI（40px）。"""
         self._avatar_data_bot = self._pixmap_to_data_uri(self._make_avatar_pixmap("bot", 40))
 
-    def set_avatar(self, path: Path) -> None:
+    def set_avatar(self, path: Path, *, custom: bool = False) -> None:
         """外部更新角色头像（切换角色时用）。"""
         self._avatar_path = path
+        if custom:
+            self._bot_avatar_path = str(path)
         # 标题栏头像
-        self.avatar_label.setPixmap(self._make_avatar_pixmap("bot", 44))
-        self.avatar_label.setFixedSize(44, 44)
+        if self.avatar_label is not None:
+            self.avatar_label.setPixmap(self._make_avatar_pixmap("bot", 44))
+            self.avatar_label.setFixedSize(44, 44)
         # 富文本头像缓存（只影响之后的新消息）
         self._register_avatar_resources()
 
@@ -3182,9 +3170,39 @@ class ChatWindow(QWidget, VoiceJobActions, ToolRendering):
         except Exception:  # noqa: BLE001
             log.debug("multimodal _fire_outcome failed", exc_info=True)
 
+    def _init_asr(self) -> None:
+        if self.asr is not None or not self.asr_enabled or not self.char_cfg.voice_service_enabled or not asr_available():
+            return
+        self.asr = SpeechRecognizer(model_size=self.asr_model or "base",
+                                    language=self.asr_language or "zh")
+        self.asr.service_enabled_fn = lambda: self.char_cfg.voice_service_enabled
+        self.asr.text_ready.connect(self._on_speech_text)
+        self.asr.error.connect(self._on_asr_error)
+        self.asr.recording_started.connect(self._on_recording_start)
+        self.asr.recording_finished.connect(self._on_recording_finish)
+        # 预热：延迟 1s 后在**后台线程**加载模型，让首次说话瞬时返回。
+        # （模型加载绝不能放 GUI 主线程：ctranslate2 在主线程初始化 OpenMP
+        #  会触发 Windows fatal access violation，整个进程秒崩。）
+        self._asr_warmup_scheduled = False
+        self._asr_warmup_delay_ms = 1000
+        self._asr_warmup_relay = None
+        self._warmup_asr_model()
+
+    def set_voice_service_enabled(self, enabled: bool) -> None:
+        self.char_cfg.voice_service_enabled = bool(enabled)
+        if enabled:
+            self._init_asr()
+        elif self.asr is not None:
+            self.asr.cancel_recording()
+        self._mic_busy = False
+        self.mic_btn.setText("语音")
+        self.mic_btn.setStyleSheet("")
+        self.mic_btn.setEnabled(enabled and self.asr is not None)
+        self.mic_btn.setToolTip("按住说话，松开自动识别并发送" if enabled else "语音服务已关闭")
+
     def _on_mic_pressed(self) -> None:
         """按住麦克风按钮：开始录音。"""
-        if self._mic_busy or self.asr is None:
+        if not getattr(self.char_cfg, "voice_service_enabled", True) or self._mic_busy or self.asr is None:
             return
         self._mic_busy = True
         self.mic_btn.setText("录音中…")
@@ -3221,7 +3239,7 @@ class ChatWindow(QWidget, VoiceJobActions, ToolRendering):
         - 窗口已析构时直接放弃，绝不碰已删除的 Qt 对象。
         - 失败时仅 debug log（首次说话仍可触发加载）。
         """
-        if self.asr is None:
+        if self.asr is None or not getattr(self.char_cfg, "voice_service_enabled", True):
             return
         if getattr(self, "_asr_warmup_scheduled", False):
             return                      # 幂等：一个窗口只预热一次
@@ -3239,7 +3257,7 @@ class ChatWindow(QWidget, VoiceJobActions, ToolRendering):
         真正的模型加载跑在 worker 线程里；GUI 线程只负责发信号 / 收信号，
         绝不自己碰 ctranslate2 / OpenMP 初始化。
         """
-        if self.asr is None:
+        if self.asr is None or not getattr(self.char_cfg, "voice_service_enabled", True):
             return
         from app.core.qt_compat import QObject, Signal, is_qobject_alive
         if not is_qobject_alive(self):
@@ -3407,7 +3425,9 @@ class ChatWindow(QWidget, VoiceJobActions, ToolRendering):
         self._mic_busy = False
         self.mic_btn.setText("语音")
         self.mic_btn.setStyleSheet("")
-        self.mic_btn.setEnabled(True)
+        self.mic_btn.setEnabled(self.char_cfg.voice_service_enabled)
+        if not self.char_cfg.voice_service_enabled:
+            return
 
         if not text.strip():
             self.chat_view.append("未识别到语音")
@@ -3422,8 +3442,9 @@ class ChatWindow(QWidget, VoiceJobActions, ToolRendering):
         self._mic_busy = False
         self.mic_btn.setText("语音")
         self.mic_btn.setStyleSheet("")
-        self.mic_btn.setEnabled(True)
-        self.chat_view.append(f"语音识别出错：{err}")
+        self.mic_btn.setEnabled(self.char_cfg.voice_service_enabled)
+        if self.char_cfg.voice_service_enabled:
+            self.chat_view.append(f"语音识别出错：{err}")
 
     def _dynamic_turn_context(self, query: str = "") -> str:
         """本轮易变上下文（当前时间 + 桌宠实时状态 + 召回的记忆）。

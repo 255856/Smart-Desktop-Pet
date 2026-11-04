@@ -88,7 +88,7 @@ main{max-width:1340px;padding:30px 34px 45px}
 .btn.ghost:hover{background:var(--surface-hover)}
 .today-pill{display:inline-flex;align-items:center;gap:6px;border-radius:6px;background:var(--surface-sunken);color:var(--sub);padding:3px 8px;font-size:11px;white-space:nowrap}
 .next-reminder{font-size:38px;letter-spacing:-1px;line-height:1.5;font-weight:500;font-variant-numeric:tabular-nums}
-.next-reminder.empty{font-size:24px;letter-spacing:0;margin:24px 0 12px}
+.next-reminder.no-reminders{font-size:24px;letter-spacing:0;margin:24px 0 12px}
 .reminder-text{margin:0 0 8px;overflow-wrap:anywhere}
 .today-reminder>.today-actions{margin-top:22px}
 .today-reminder>.hint{font-size:12px;margin:8px 0 16px}

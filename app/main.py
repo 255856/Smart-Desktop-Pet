@@ -203,7 +203,7 @@ def _build_tts(cfg, root: Path) -> TTS:
     # 启动时应用设置面板保存的 TTS 配置（settings.json 优先于 config.yaml）
     try:
         from app.core.settings_store import SettingsStore
-        _store = SettingsStore()
+        _store = SettingsStore(root / "settings.json")
         _e = _store.get("tts_engine", None)
         if _e:
             cfg.character.tts_engine = str(_e)
@@ -219,6 +219,7 @@ def _build_tts(cfg, root: Path) -> TTS:
         _gp = _store.get("gptsovits_prompt_text", None)
         if _gp is not None:
             cfg.character.gptsovits_prompt_text = str(_gp)
+        cfg.character.voice_service_enabled = bool(_store.get("voice_service_enabled", cfg.character.voice_service_enabled))
         _te = _store.get("tts_enabled", None)
         if _te is not None:
             cfg.character.tts_enabled = bool(_te)
@@ -228,6 +229,12 @@ def _build_tts(cfg, root: Path) -> TTS:
     except (OSError, ValueError, KeyError, TypeError) as e:
         log.debug("ignored: %s", e)
     tts_cache = root / "assets" / "tts_cache"
+    from app.core.config import add_local_voice_profiles
+    add_local_voice_profiles(cfg.character, root)
+    if not cfg.character.voice_service_enabled:
+        tts = TTS(cache_dir=tts_cache)
+        tts.set_service_enabled(False)
+        return tts
     engine = getattr(cfg.character, "tts_engine", "edge")
     if engine == "gptsovits":
         # 方案 B：本地 GPT-SoVITS（完全免费，需先启动本地 api_v2 服务）
@@ -289,6 +296,8 @@ def _build_tts(cfg, root: Path) -> TTS:
     else:
         tts = TTS(voice=cfg.character.tts_voice or "zh-CN-XiaoxiaoNeural",
                   cache_dir=tts_cache)
+    from app.voice.service import voice_service_enabled
+    tts.service_enabled_fn = lambda: voice_service_enabled(root, default=cfg.character.voice_service_enabled)
     tts.set_enabled(cfg.character.tts_enabled)
     return tts
 
@@ -399,6 +408,9 @@ def start_tts_api_subprocess(root: Path, port: int = 9880) -> int | None:
     现在用进程级锁 + 时间戳保证同一时间只有一个线程去拉起，
     其余线程直接返回 -1（表示「已经在拉起，别重复来」）。
     """
+    from app.voice.service import voice_service_enabled
+    if not voice_service_enabled(root):
+        return None
     global _TTS_API_START_AT
     import subprocess
     import time as _time
@@ -573,7 +585,7 @@ class App:
         banner.section("③ 初始化 TTS")
         self.tts = _build_tts(cfg, root)
         # gptsovits 引擎需要本地 api_v2 服务：自动拉起（端口已占用则复用）
-        if getattr(cfg.character, "tts_engine", "edge") == "gptsovits":
+        if cfg.character.voice_service_enabled and getattr(cfg.character, "tts_engine", "edge") == "gptsovits":
             tts_pid = start_tts_api_subprocess(root, port=9880)
             if tts_pid == -1:
                 banner.ok("TTS 服务", "已在运行（端口 9880 复用）")

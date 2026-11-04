@@ -8,17 +8,19 @@ async function mailRequest(path,body){
 function mailNotice(message,target="mailAccountResult"){document.getElementById(target).textContent=message;}
 function mailUuid(){return crypto.randomUUID?crypto.randomUUID():"xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx".replace(/[xy]/g,c=>{const n=Math.floor(Math.random()*16);return(c==="x"?n:(n&3)|8).toString(16);});}
 async function loadMail(){
-  if(MAIL.busy)return;
+  if(MAIL.busy){MAIL.reload=true;return;}
+  const query=new URLSearchParams({folder:MAIL.folder,search:MAIL.search,offset:String(MAIL.offset)});
+  const viewKey=query.toString();
   MAIL.busy=true;
   try{
-    const status=await api("/api/mail/status");MAIL.account=status.account;
+    const [status,data]=await Promise.all([api("/api/mail/status"),api("/api/mail/messages?"+query)]);
+    if(viewKey!==new URLSearchParams({folder:MAIL.folder,search:MAIL.search,offset:String(MAIL.offset)}).toString()){MAIL.reload=true;return;}
+    MAIL.account=status.account;
     document.getElementById("mailShell").hidden=!status.configured;
     document.getElementById("mailAccountName").textContent=MAIL.account?MAIL.account.address:"还没有连接邮箱";
     document.getElementById("mailStatus").textContent=status.error|| (status.syncing?"正在同步…":status.last_sync?"最近同步 "+new Date(status.last_sync*1000).toLocaleTimeString():"尚未同步");
     ["mailSync","mailCompose","mailTest","mailDisconnect"].forEach(id=>document.getElementById(id).disabled=!status.configured);
     if(!status.configured){document.getElementById("mailAccountPanel").hidden=false;document.getElementById("mailAccountToggle").setAttribute("aria-expanded","true");document.getElementById("mailList").innerHTML='<div class="inbox-empty">尚未连接邮箱</div>';return;}
-    const query=new URLSearchParams({folder:MAIL.folder,search:MAIL.search,offset:String(MAIL.offset)});
-    const data=await api("/api/mail/messages?"+query);
     if(MAIL.offset&&MAIL.offset>=data.total){MAIL.offset=0;MAIL.signature="";setTimeout(loadMail,0);return;}
     const signature=JSON.stringify([query.toString(),MAIL.selected,data]);
     if(signature===MAIL.signature)return;
@@ -26,7 +28,7 @@ async function loadMail(){
     document.getElementById("mailList").innerHTML=data.items.length?data.items.map(m=>'<button type="button" class="inbox-row'+(m.id===MAIL.selected?' active':'')+'" data-mail-id="'+esc(m.id)+'"><b>'+(!m.read_at&&MAIL.folder==="inbox"?'<span class="inbox-unread" aria-label="未读"></span>':'')+esc(m.subject)+'</b><p>'+esc(m.sender)+'</p><small>'+esc(MAIL.folder==="outbox"?mailState(m.state):mailDate(m))+'</small></button>').join(""):'<div class="inbox-empty">'+(status.syncing?'正在同步邮件…':'没有符合条件的邮件。')+'</div>';
     document.getElementById("mailPager").innerHTML=data.total>30?'<div class="pager"><span>'+ (MAIL.offset+1)+'–'+Math.min(MAIL.offset+30,data.total)+' / '+data.total+'</span><button class="btn" data-mail-page="-1"'+(!MAIL.offset?' disabled':'')+'>上一页</button><button class="btn" data-mail-page="1"'+(MAIL.offset+30>=data.total?' disabled':'')+'>下一页</button></div>':'';
   }catch(e){mailNotice(e.message);}
-  finally{MAIL.busy=false;}
+  finally{MAIL.busy=false;if(MAIL.reload){MAIL.reload=false;setTimeout(loadMail,0);}}
 }
 function mailState(state){return {sending:"正在发送",sent:"服务器已接收",failed:"发送失败",unknown:"发送结果待核对"}[state]||state;}
 function mailDate(item){
@@ -38,6 +40,7 @@ function mailDate(item){
 }
 async function openMail(id){
   const revision=++MAIL.revision,folder=MAIL.folder;MAIL.selected=id;
+  document.querySelectorAll("[data-mail-id]").forEach(b=>b.classList.toggle("active",b.dataset.mailId===id));
   const detail=document.getElementById("mailDetail");detail.innerHTML='<div class="inbox-empty">正在读取邮件…</div>';
   try{
     const m=await api("/api/mail/"+(folder==="outbox"?"outbox/":"messages/")+encodeURIComponent(id));

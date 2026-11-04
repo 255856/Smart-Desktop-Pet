@@ -417,6 +417,8 @@ class UIController(QObject):
 
     def _speak_alarm(self, text: str) -> None:
         """闹钟播报。TTS 不可用就只留提示音，不报错打扰主人。"""
+        if not getattr(self.cfg.character, "voice_service_enabled", True):
+            return
         tts = getattr(self, "tts", None)
         if tts is None:
             return
@@ -917,6 +919,8 @@ class UIController(QObject):
         面板之前自己 new 了一个 edge-tts，引擎是 gptsovits/minimax 时，
         听到的压根不是你配的音色。
         """
+        if not self.cfg.character.voice_service_enabled:
+            return False
         tts = getattr(self, "tts", None)
         if tts is None:
             log.warning("试听失败：语音引擎还没初始化")
@@ -961,22 +965,21 @@ class UIController(QObject):
             self.pet.show_bubble("FPS 监测关闭", duration_ms=1500)
 
     def _on_bot_avatar_changed(self, path: str) -> None:
-        """桌宠头像换好：写 cfg.character.bot_avatar_path + 让 chat 刷新头像。
-
-        控制台选完头像传过来, 这俩写回主配置 + 通知
-        已开的聊天窗重置头像缓存 / chat 气泡头像（下次新消息用）。
-        """
-        try:
-            self.cfg.character.bot_avatar_path = path
-        except Exception:  # noqa: BLE001
-            pass
-        if self._chat_window is not None and hasattr(self._chat_window, "set_avatar"):
-            try:
-                from pathlib import Path as _P
-                self._chat_window.set_avatar(_P(path))
-            except Exception:  # noqa: BLE001
-                log.debug("chat_window.set_avatar 失败", exc_info=True)
-        log.info("桌宠头像已更新：%s", path)
+        """持久化角色头像，并刷新已打开的聊天窗口。"""
+        from app.core.qt_compat import QPixmap
+        source = Path(path)
+        target = (source if source.is_absolute() else Path(self.root) / source).resolve()
+        base = (Path(self.root) / "assets" / "avatars").resolve()
+        if base not in target.parents or target.suffix.lower() not in {".png", ".jpg", ".jpeg"}:
+            raise ValueError("请选择头像目录中的图片")
+        if not target.is_file() or QPixmap(str(target)).isNull():
+            raise ValueError("头像文件不存在或无法读取")
+        from app.core.config import save_config_sections
+        save_config_sections(Path(self.root) / "config.yaml", {"chat": {"bot_avatar_path": str(target)}})
+        self.cfg.chat.bot_avatar_path = str(target)
+        if self._chat_window is not None:
+            self._chat_window.set_avatar(target, custom=True)
+        log.info("桌宠头像已更新：%s", target)
 
     def _on_developer_mode_changed(self, enabled: bool) -> None:
         """开发者模式开关：记下状态供 dashboard / chat_window 查询。"""
@@ -1156,7 +1159,7 @@ class UIController(QObject):
                   "money", "exp", "level", "likability")
         reminders = getattr(self.state_mgr, "reminders", None)
         return {"ok": True, "name": self.cfg.character.name, "pet": {key: getattr(self.state, key, 0) for key in fields},
-                "avatar": getattr(self.cfg.character, "bot_avatar_path", ""),
+                "avatar": self.cfg.chat.bot_avatar_path,
                 "checked_in": self.state.has_checked_in_today(),
                 "reminders": [{"id": r.id, "text": r.text, "fire_at": r.fire_at}
                               for r in (reminders.list() if reminders else []) if not r.done]}
@@ -1396,7 +1399,7 @@ class UIController(QObject):
     def _on_tts_config_changed(self, cfgd: dict) -> None:
         """TTS 引擎与参数：持久化 + 后台线程重建引擎（热切换）。"""
         store = self.settings_store
-        keymap = {"tts_enabled": "tts_enabled", "engine": "tts_engine",
+        keymap = {"voice_service_enabled": "voice_service_enabled", "tts_enabled": "tts_enabled", "engine": "tts_engine",
                   "minimax_voice_id": "minimax_voice_id",
                   "gptsovits_url": "gptsovits_url",
                   "ref_audio": "gptsovits_ref_audio",
@@ -1406,6 +1409,11 @@ class UIController(QObject):
             if k in cfgd:
                 store.set(skey, cfgd[k])
         c = self.cfg.character
+        c.voice_service_enabled = bool(cfgd.get("voice_service_enabled", c.voice_service_enabled))
+        if getattr(self, "_chat_window", None) is not None:
+            self._chat_window.set_voice_service_enabled(c.voice_service_enabled)
+        if not c.voice_service_enabled and self.tts is not None:
+            self.tts.set_service_enabled(False)
         c.tts_enabled = bool(cfgd.get("tts_enabled", c.tts_enabled))
         c.tts_engine = str(cfgd.get("engine", c.tts_engine))
         c.minimax_voice_id = str(cfgd.get("minimax_voice_id", c.minimax_voice_id))
@@ -1415,22 +1423,34 @@ class UIController(QObject):
         if cfgd.get("current_voice"):
             c.current_voice = str(cfgd["current_voice"])
         import threading
-        threading.Thread(target=self._rebuild_tts_blocking, daemon=True,
+        self._tts_revision = getattr(self, "_tts_revision", 0) + 1
+        threading.Thread(target=self._rebuild_tts_blocking, kwargs={"revision": self._tts_revision}, daemon=True,
                          name="tts-rebuild").start()
         log.info("语音引擎配置已保存，正在切换…")
 
-    def _rebuild_tts_blocking(self) -> None:
+    def _rebuild_tts_blocking(self, revision=None) -> None:
         """按 cfg 重建 TTS 引擎（后台线程；minimax 首次克隆可能耗时）。"""
         try:
             from app.main import _build_tts
             from pathlib import Path as _P
-            root = _P(__file__).resolve().parent.parent
+            root = _P(self.root)
             new_tts = _build_tts(self.cfg, root)
+            if revision is not None and revision != self._tts_revision:
+                new_tts.set_service_enabled(False)
+                return
+            if not self.cfg.character.voice_service_enabled:
+                self.tts = new_tts
+                self._tts_rebuild = {"state": "ok", "error": "", "updated": time.time()}
+                return
             old_tts = self.tts
+            if old_tts is not None:
+                old_tts.set_service_enabled(False)
             self.tts = new_tts
             self._setup_lipsync()   # 重新挂口型同步钩子
             log.info("TTS 引擎已热切换：%s", type(new_tts).__name__)
         except Exception:  # noqa: BLE001
+            if revision is not None and revision != self._tts_revision:
+                return
             log.exception("TTS 引擎重建失败，保留原引擎")
 
     def _on_proactive_changed(self, cfgd: dict) -> None:
@@ -1740,12 +1760,13 @@ class UIController(QObject):
                 int(self._setting("random_max_s", 50)))
 
         # -- 语音 --------------------------------------------------------
-        if any(k.startswith("tts_") or k in ("current_voice", "minimax_voice_id",
+        if any(k.startswith("tts_") or k in ("voice_service_enabled", "current_voice", "minimax_voice_id",
                                             "gptsovits_url",
                                             "gptsovits_ref_audio",
                                             "gptsovits_prompt_text")
                for k in changes):
             self._on_tts_config_changed({
+                "voice_service_enabled": bool(self._setting("voice_service_enabled", True)),
                 "tts_enabled": bool(self._setting("tts_enabled", True)),
                 "engine": str(self._setting("tts_engine", "edge")),
                 "minimax_voice_id": str(self._setting("minimax_voice_id", "")),
@@ -1794,6 +1815,8 @@ class UIController(QObject):
             from app.core.qt_compat import QCursor
             self.pet._show_pet_panel(QCursor.pos(), tab=0)
             return {"ok": True, "message": "桌宠面板已打开"}
+        if action == "voice_job_retry" and not self.cfg.character.voice_service_enabled:
+            return {"ok": False, "error": "语音服务已关闭，请先在声音页启用"}
         if action == "voice_job_retry":
             tool = params.get("tool")
             args = params.get("args")
@@ -1843,6 +1866,8 @@ class UIController(QObject):
                 return {"ok": False, "error": "当前不是 Live2D 渲染器"}
             r.reset_all_appearance()
             return {"ok": True, "active": []}
+        if action == "preview_voice" and not self.cfg.character.voice_service_enabled:
+            return {"ok": False, "error": "语音服务已关闭，请先在声音页启用"}
         if action == "preview_voice":
             text = str(params.get("text") or "").strip()
             if not text:
@@ -1856,15 +1881,21 @@ class UIController(QObject):
             return {"ok": accepted, "message": "试听已加入朗读队列" if accepted else "",
                     "error": "" if accepted else "语音引擎暂不可用"}
         if action == "voice_profiles":
-            profiles = [{"name": v.name, "engine": getattr(v, "engine", "")}
+            from app.core.config import add_local_voice_profiles
+            add_local_voice_profiles(self.cfg.character, Path(self.root))
+            profiles = [{"name": v.name, "engine": "gptsovits" if v.ref_audio else "edge",
+                         "ref_audio": v.ref_audio, "prompt_text": v.prompt_text}
                         for v in (getattr(self.cfg.character, "voices", []) or [])]
             return {"ok": True, "items": profiles}
         if action == "set_avatar":
             path = str(params.get("path") or "")
             if not path:
                 return {"ok": False, "error": "没给头像路径"}
-            self._on_bot_avatar_changed(path)
-            return {"ok": True, "path": path}
+            try:
+                self._on_bot_avatar_changed(path)
+            except (OSError, ValueError) as exc:
+                return {"ok": False, "error": str(exc)}
+            return {"ok": True, "path": self.cfg.chat.bot_avatar_path}
         if action == "reset_defaults":
             return self._reset_to_default_settings()
         if action == "dev_state":

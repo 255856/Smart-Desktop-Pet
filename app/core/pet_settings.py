@@ -88,6 +88,7 @@ SETTING_SCHEMA: dict[str, dict[str, Any]] = {
     "random_max_s": {"label": "随机表情最大间隔（秒）", "type": "int", "group": "Live2D",
                      "min": 5, "max": 600, "step": 1},
     # -- 语音 ------------------------------------------------------------
+    "voice_service_enabled": {"label": "启用语音服务", "type": "bool", "group": "语音"},
     "tts_enabled": {"label": "语音朗读", "type": "bool", "group": "语音"},
     "tts_engine": {"label": "TTS 引擎", "type": "str", "group": "语音",
                    "options": ["edge", "gptsovits", "minimax"]},
@@ -201,9 +202,12 @@ class SettingsService:
             if val is None:
                 val = self._default(key)
             out[key] = val
+        out["bot_avatar_path"] = getattr(getattr(self.cfg, "chat", None), "bot_avatar_path", "")
         return out
 
     def _default(self, key: str):
+        if key == "voice_service_enabled":
+            return getattr(getattr(self.cfg, "character", None), key, True)
         if key == "ui_theme":
             return "system"
         if key in {"reminder_sound", "reminder_speech"}:

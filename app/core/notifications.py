@@ -79,12 +79,9 @@ class NotificationStore:
             rows = conn.execute("SELECT * FROM notifications WHERE " + clause +
                                 " ORDER BY created_at DESC,id LIMIT ? OFFSET ?",
                                 (*args, min(100, max(1, limit)), max(0, offset))).fetchall()
-            counts = dict(conn.execute("""SELECT
-                SUM(read_at IS NULL AND archived_at IS NULL) AS unread,
-                SUM(handled_at IS NULL AND archived_at IS NULL) AS pending,
-                SUM(archived_at IS NOT NULL) AS archived FROM notifications""").fetchone())
+            counts = self._counts(conn)
         return {"items": [self._item(row) for row in rows], "total": total,
-                "counts": {key: int(value or 0) for key, value in counts.items()}}
+                "counts": counts}
 
     def update(self, nid: str, action: str) -> dict | None:
         columns = {"read": ("read_at", time.time()), "unread": ("read_at", None),
@@ -97,6 +94,18 @@ class NotificationStore:
             conn.execute(f"UPDATE notifications SET {column}=? WHERE id=?", (value, nid))
             row = conn.execute("SELECT * FROM notifications WHERE id=?", (nid,)).fetchone()
             return self._item(row) if row else None
+
+    @staticmethod
+    def _counts(conn) -> dict:
+        row = conn.execute("""SELECT
+            SUM(read_at IS NULL AND archived_at IS NULL) AS unread,
+            SUM(handled_at IS NULL AND archived_at IS NULL) AS pending,
+            SUM(archived_at IS NOT NULL) AS archived FROM notifications""").fetchone()
+        return {key: int(value or 0) for key, value in dict(row).items()}
+
+    def counts(self) -> dict:
+        with self._connection() as conn:
+            return self._counts(conn)
 
     def get(self, nid: str) -> dict | None:
         with self._connection() as conn:

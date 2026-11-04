@@ -133,6 +133,23 @@ def child(run_dir, output):
                 action = command["action"]
                 if action == "theme":
                     theme.set_mode(command["value"])
+                elif action == "avatar":
+                    from app.core.qt_compat import QColor, QPixmap
+                    from app.core.config import Config
+                    from app.ui.ui_controller import UIController
+                    source = run_dir / "assets/avatars/presets" / (command["value"] + ".png")
+                    source.parent.mkdir(parents=True, exist_ok=True)
+                    pixmap = QPixmap(64, 64)
+                    pixmap.fill(QColor(command["value"]))
+                    assert pixmap.save(str(source))
+                    controller = UIController.__new__(UIController)
+                    QObject.__init__(controller)
+                    controller.root = run_dir
+                    controller.cfg = Config()
+                    controller._chat_window = chat
+                    controller._on_bot_avatar_changed(str(source))
+                elif action == "voice-service":
+                    chat.set_voice_service_enabled(command["value"])
                 elif action == "resize":
                     chat.resize(*command["value"])
                 elif action == "alarm":
@@ -188,6 +205,10 @@ def child(run_dir, output):
             "history_text": dialog.content.toPlainText() if dialog and dialog.isVisible() else "",
             "panel_tab": panel.tabs.currentIndex() if panel else None,
             "panel_inside": bounds.contains(panel.frameGeometry()) if panel and panel.isVisible() else None,
+            "avatar": chat._bot_avatar_path,
+            "avatar_color": chat.avatar_label.pixmap().toImage().pixelColor(22, 22).name(),
+            "voice_service": chat.char_cfg.voice_service_enabled,
+            "mic_enabled": chat.mic_btn.isEnabled(),
         })
     timer = QTimer()
     timer.timeout.connect(update)
@@ -232,14 +253,16 @@ def drive(output):
             process = subprocess.Popen([child_python, str(Path(__file__).resolve()), "--child", str(run_dir), "--output", str(output)],
                                        env=env, cwd=temp, stdout=log, stderr=log, creationflags=subprocess.CREATE_NO_WINDOW)
             seq = 0
+            last_snapshot = [{}]
 
             def state():
                 if process.poll() is not None:
                     raise AssertionError(f"Qt 测试进程提前退出（{process.returncode}），查看 native.log")
                 try:
-                    return json.loads((run_dir / "state.json").read_text("utf-8"))
+                    last_snapshot[0] = json.loads((run_dir / "state.json").read_text("utf-8"))
                 except (OSError, ValueError):
-                    return {}
+                    pass
+                return last_snapshot[0]
 
             def wait(predicate, label, seconds=20):
                 end = time.monotonic() + seconds
@@ -292,6 +315,14 @@ def drive(output):
 
             try:
                 wait(lambda s: s.get("platform") == "windows", "原生平台启动", 70)
+                for color in ["#d05c76", "#4d7fcb"]:
+                    command("avatar", color)
+                    wait(lambda s: s.get("avatar_color") == color, "原生聊天头像未切换")
+                assert "#4d7fcb.png" in (run_dir / "config.yaml").read_text("utf-8")
+                report.append("连续切换头像后原生标题头像与气泡缓存更新，配置持久化")
+                command("voice-service", False)
+                wait(lambda s: s.get("voice_service") is False and s.get("mic_enabled") is False, "关闭语音后麦克风仍可使用")
+                report.append("语音服务关闭后原生麦克风禁用，聊天文字输入保留")
                 command("capture", "initial")
                 click("chat.input")
                 type_text("native-offline-check")

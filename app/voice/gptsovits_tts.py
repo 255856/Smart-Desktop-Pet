@@ -52,6 +52,8 @@ class GPTSoVITSTTS(TTS):
                           prosody=None) -> None:
         # prosody: v58 TTS 情绪参数 (rate/pitch/volume), GPT-SoVITS 当前不接
         # 保持签名兼容 base class, 后续接入时再读 prosody
+        if not self.service_enabled:
+            raise RuntimeError("语音服务已关闭")
         _ = prosody
         import httpx
         clean = _strip_emojis(text)
@@ -86,6 +88,8 @@ class GPTSoVITSTTS(TTS):
                 out_path.write_bytes(audio)
                 return
             except (httpx.ConnectError, httpx.ReadError, OSError) as e:
+                if not self.service_enabled:
+                    raise RuntimeError("语音服务已关闭") from e
                 if attempt == 0:
                     log.warning("GPT-SoVITS 连接失败（%s），尝试自动重启 api_v2…", e)
                     try:

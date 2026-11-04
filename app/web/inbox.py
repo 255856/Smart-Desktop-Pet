@@ -16,6 +16,7 @@ def register_inbox_routes(app, *, data_dir: Path, project_root: Path, recorder, 
     mail = register_mail_routes(app, data_dir, store)
     from app.web.voice_jobs import VoiceJobs
     jobs = VoiceJobs(data_dir, project_root, store)
+    app.state.voice_jobs = jobs
 
     @app.get("/static/theme.css")
     def theme():
@@ -45,11 +46,14 @@ def register_inbox_routes(app, *, data_dir: Path, project_root: Path, recorder, 
     def inbox(category: str = "all", status: str = "all", archived: bool = False,
               limit: int = 50, offset: int = 0):
         try:
-            jobs.list()
             return {"ok": True, **store.list(category=category, status=status,
                                             archived=archived, limit=limit, offset=offset)}
         except ValueError as exc:
             raise HTTPException(400, str(exc)) from exc
+
+    @app.get("/api/inbox/counts")
+    def inbox_counts():
+        return {"ok": True, "counts": store.counts()}
 
     @app.post("/api/inbox/{nid}")
     def update(nid: str, payload: dict):
@@ -75,7 +79,6 @@ def register_inbox_routes(app, *, data_dir: Path, project_root: Path, recorder, 
 
     @app.get("/api/today")
     def today():
-        jobs.list()
         snapshot = control().action("companion_snapshot")
         connected = bool(snapshot.get("ok"))
         return {"ok": True, "connected": connected, "character": snapshot.get("name") or character(),

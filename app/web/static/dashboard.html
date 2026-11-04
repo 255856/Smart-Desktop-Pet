@@ -2691,7 +2691,7 @@ function renderSettings(){
     const items=groups[group];
     const container=document.getElementById(containers[group]);
     const expanded=container.querySelector('.settings-more')?.open;
-    const basicKeys=group==="model"?["model_base_url","model_api_key","model_name"]:group==="voice"?["tts_enabled","tts_engine","current_voice"]:null;
+    const basicKeys=group==="model"?["model_base_url","model_api_key","model_name"]:group==="voice"?["voice_service_enabled","tts_enabled","tts_engine","current_voice"]:null;
     function rows(list){return list.map(item=>{
       const v=Object.prototype.hasOwnProperty.call(SETTINGS.draft,item.key)?SETTINGS.draft[item.key]:SETTINGS.values[item.key];
       const gate=_rowGateReason(item);
@@ -2728,7 +2728,7 @@ function renderSettings(){
   const av=SETTINGS.avatars||[];
   $("#settingsAvatars").innerHTML=av.length
     ? '<div class="set-avatars">'+av.map(function(a){
-        return '<button type="button" class="set-avatar" data-avatar="'+esc(a.path)+'"'+
+        return '<button type="button" class="set-avatar'+(a.path===SETTINGS.values.bot_avatar_path?" on":"")+'" aria-pressed="'+String(a.path===SETTINGS.values.bot_avatar_path)+'" aria-label="'+esc(a.name)+'" data-avatar="'+esc(a.path)+'"'+
           ' title="'+esc(a.group+" · "+a.name)+'"'+
           ' style="background-image:url(\'/api/avatar?path='+encodeURIComponent(a.path)+'\')"></button>';
       }).join("")+'</div>'
@@ -2979,7 +2979,7 @@ async function loadSettings(note){
       $("#settingsErr").innerHTML=note?'<div class="hint ok" style="margin-bottom:10px;">'+icon("check")+' '+esc(note)+'</div>':"";
     }
     renderSettings();
-    document.getElementById("voicePreviewButton").disabled=!data.connected;
+    document.getElementById("voicePreviewButton").disabled=!data.connected||SETTINGS.values.voice_service_enabled===false;
   }catch(e){
     tag.textContent="读取失败";
     tag.className="mini-tag warn";
@@ -3024,7 +3024,7 @@ async function saveSettings(scope="pet"){
       await loadSettings("已生效"+(restart?("（"+restart+" 项要重启桌宠才生效）"):""));
       const applied=(r.applied||[]);
       const ttsTouched=applied.some(function(k){
-        return k.indexOf("tts_")===0||k.indexOf("gptsovits_")===0||
+        return k==="voice_service_enabled"||k.indexOf("tts_")===0||k.indexOf("gptsovits_")===0||
           k==="minimax_voice_id"||k==="current_voice";});
       errorBox.textContent="设置已保存并应用"+(restart?"（部分项目需重启）":"");
       if(ttsTouched) watchTtsRebuild(errorBox.id);
@@ -3053,6 +3053,7 @@ async function settingsAction(action, params){
         SETTINGS.editing="";
       }
       await loadSettings(r.note?r.note:null);
+      if(action==="set_avatar"){todaySignature="";await loadToday(true);companionToast("头像已更新");}
     }
     else $("#settingsErr").innerHTML='<div class="hint warn">'+icon("alert")+' '+
       esc((r&&r.error)||"操作失败")+'</div>';
@@ -3394,14 +3395,15 @@ function renderCompanionForRun(run){
  * ------------------------------------------------------------------ */
 function renderVoice(v){
   if(!v){ $("#voiceErr").innerHTML='<div class="hint warn">语音状态读取失败。</div>'; return; }
+  const serviceOn=v.service_enabled!==false;
   const ok=(v.ok!==false);
-  $("#voiceTag").textContent = ok ? "已连上" : "不可达";
+  $("#voiceTag").textContent = serviceOn?(ok?"已连上":"不可达"):"语音已关闭";
   $("#voiceErr").innerHTML = v.error
     ? '<div class="hint warn" style="margin-bottom:10px;">'+icon("alert")+' '+esc(v.error)+'</div>'
     : "";
   const tts=v.tts||{}, rvc=v.rvc||{};
   $("#voiceKpis").innerHTML=[
-    kpi("TTS 合成服务", tts.up?"在线":"离线", esc(tts.url||""), tts.up?"green":"warn"),
+    kpi("TTS 合成服务", serviceOn?(tts.up?"在线":"离线"):"已关闭", esc(tts.url||""), !serviceOn||tts.up?"green":"warn"),
     kpi("音色模型", fmtNum(v.model_count||0), "RVC .pth 权重"),
     kpi("情绪参考", fmtNum(v.emotion_count||0), "本机情绪库"),
     kpi("RVC 解释器", rvc.python_ok?"就绪":"不在本机", esc(shortPath(rvc.python||"")),
@@ -3429,7 +3431,7 @@ function renderVoice(v){
     : '<div class="hint warn">本机没有情绪参考库（'+esc(v.emotion_dir||"")+'）。</div>';
 
   const rows=[
-    ["TTS 合成服务", tts.up?"在线":"离线", tts.detail||""],
+    ["TTS 合成服务", serviceOn?(tts.up?"在线":"离线"):"已关闭", tts.detail||""],
     ["RVC 解释器", rvc.python_ok?"就绪":"不在本机", rvc.python||""],
     ["RVC 唱歌脚本", rvc.sing_script_ok?"就绪":"不在本机", rvc.sing_script||""],
     ["本机音色权重", rvc.weight_ok?"就绪":"音色不在本地", rvc.weight||""],
@@ -3601,7 +3603,8 @@ async function refresh(){
     renderRunList();
     $("#liveBox").classList.remove("off");
     $("#liveText").textContent="更新于 "+new Date().toLocaleTimeString();
-    if(state.tab==="today")loadToday();else if(state.tab==="inbox")loadInbox();else{refreshUnread();if(state.tab==="voice")loadVoiceJobs().catch(()=>{});}
+    if(state.tab==="today")loadToday().catch(()=>{});
+    if(state.tab==="voice")loadVoiceJobs().catch(()=>{});
     const cur=state.runs.find(r=>r.id===state.selectedId);
     if(cur && runLive(cur)) selectRun(state.selectedId);
     if(state.detail) renderDetail(state.detail);

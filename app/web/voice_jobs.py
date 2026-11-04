@@ -2,7 +2,9 @@
 from __future__ import annotations
 
 import json
+import logging
 import re
+import threading
 from pathlib import Path
 
 
@@ -12,6 +14,30 @@ class VoiceJobs:
         self.root = project_root
         self.notifications = notifications
         self._seen = {}
+        self._stop = threading.Event()
+        self._worker = None
+        self._lock = threading.Lock()
+
+    def start(self):
+        if self._worker and self._worker.is_alive():
+            return
+        self._stop.clear()
+
+        def watch():
+            while not self._stop.is_set():
+                try:
+                    self.list()
+                except Exception:
+                    logging.getLogger(__name__).exception("语音任务通知同步失败")
+                self._stop.wait(1)
+
+        self._worker = threading.Thread(target=watch, daemon=True, name="voice-notifications")
+        self._worker.start()
+
+    def stop(self):
+        self._stop.set()
+        if self._worker:
+            self._worker.join(timeout=2)
 
     def output_dir(self):
         import yaml
@@ -30,8 +56,10 @@ class VoiceJobs:
             raise ValueError("无效的任务号")
         return self.output_dir() / (job_id + ".voicejob.json")
 
-    def get(self, job_id):
-        path = self.path(job_id)
+    def get(self, job_id, *, directory=None):
+        if not re.fullmatch(r"[A-Za-z0-9_-]{1,160}", job_id):
+            raise ValueError("无效的任务号")
+        path = (directory or self.output_dir()) / (job_id + ".voicejob.json")
         try:
             if not path.is_file() or path.stat().st_size > 1024 * 1024:
                 return None
@@ -44,6 +72,10 @@ class VoiceJobs:
             return None
 
     def list(self):
+        with self._lock:
+            return self._scan()
+
+    def _scan(self):
         directory = self.output_dir()
         try:
             paths = sorted(directory.glob("*.voicejob.json"), key=lambda p: p.stat().st_mtime, reverse=True)[:100]
@@ -53,7 +85,7 @@ class VoiceJobs:
         for path in paths:
             job_id = path.name.removesuffix(".voicejob.json")
             try:
-                item = self.get(job_id)
+                item = self.get(job_id, directory=directory)
             except ValueError:
                 continue
             if item is None:

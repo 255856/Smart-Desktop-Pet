@@ -68,9 +68,22 @@ class SpeechRecognizer(QObject):
         # 模型惰性加载（独立线程），只 load 一次
         self._model = None
         self._model_lock = threading.Lock()
+        self.service_enabled_fn = None
+
+    def _service_enabled(self) -> bool:
+        if self.service_enabled_fn is not None:
+            return self.service_enabled_fn()
+        from app.voice.service import voice_service_enabled
+        return voice_service_enabled()
+
+    def cancel_recording(self) -> None:
+        self._stop_event.set()
+        self._samples = []
 
     def start_recording(self) -> None:
         """开始采集麦克风。若已有录音线程则先停掉。"""
+        if not self._service_enabled():
+            return
         if self._recorder_thread and self._recorder_thread.is_alive():
             return
         self._samples = []
@@ -88,6 +101,10 @@ class SpeechRecognizer(QObject):
             self._recorder_thread.join(timeout=3.0)
         self._recorder_thread = None
         self.recording_finished.emit()
+
+        if not self._service_enabled():
+            self.cancel_recording()
+            return
 
         audio = self._current_audio()
         if audio.size == 0:
@@ -141,6 +158,8 @@ class SpeechRecognizer(QObject):
             self.error.emit(f"语音识别失败：{e}")
 
     def _get_model(self):
+        if not self._service_enabled():
+            raise RuntimeError("语音服务已关闭")
         if self._model is None:
             with self._model_lock:
                 if self._model is None:    # 双重检查

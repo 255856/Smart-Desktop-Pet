@@ -243,6 +243,8 @@ def _voice_payload(timeout: float = 4.0) -> dict:
     """
     empty = {"ok": False, "error": "", "models": [], "model_count": 0,
              "emotions": [], "emotion_count": 0, "tts": {}, "rvc": {}}
+    from app.voice.service import voice_service_enabled
+    enabled = voice_service_enabled(_project_root())
     try:
         from app.mcp.voice_server import voice_status_payload
     except Exception as e:  # noqa: BLE001 - 面板永远不许因为语音模块挂掉
@@ -250,7 +252,7 @@ def _voice_payload(timeout: float = 4.0) -> dict:
         out["error"] = "语音模块不可用（%s）" % (str(e) or type(e).__name__)
         return out
     try:
-        data = voice_status_payload(timeout=timeout) or {}
+        data = voice_status_payload(timeout=timeout, service_enabled=enabled) or {}
     except Exception as e:  # noqa: BLE001
         out = dict(empty)
         out["error"] = "语音服务没响应（%s）" % (str(e) or type(e).__name__)
@@ -857,7 +859,9 @@ def _effective_config(root: Path) -> dict:
                 "length": len(key),
                 "valid": bool(cfg.has_api_key()),
             }
+            from app.voice.service import voice_service_enabled
             out["speech"] = {
+                "service_enabled": voice_service_enabled(root, default=cfg.character.voice_service_enabled),
                 "enabled": cfg.character.tts_enabled,
                 "engine": cfg.character.tts_engine,
                 "key_configured": bool(cfg.character.minimax_api_key or cfg.has_api_key()),
@@ -1189,8 +1193,10 @@ def create_app(trace_db: str | Path,
         try:
             _sleep_service.start_scheduler()
             _mail_service.start()
+            _app.state.voice_jobs.start()
             yield
         finally:
+            _app.state.voice_jobs.stop()
             _mail_service.stop()
             try:
                 _sleep_service.stop_scheduler()

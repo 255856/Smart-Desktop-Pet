@@ -332,11 +332,23 @@ def test_dashboard_page_has_settings_tab(tmp_path):
 
 
 def test_dashboard_collects_unchecked_switches(tmp_path):
-    """取消勾选的开关也要发出去 —— 只发 true 的话关掉的开关永远改不掉。"""
-    src = (ROOT / "app" / "web" / "static" / "dashboard.html").read_text(encoding="utf-8")
-    assert 'if(el.type==="checkbox"){ out[key]=el.checked; return; }' in src, (
-        "复选框只发 true —— 主人关掉一个开关就改不掉"
-    )
+    import shutil
+    import subprocess
+
+    node = shutil.which("node")
+    if not node:
+        pytest.skip("需要 Node.js 验证浏览器设置草稿")
+    src = (ROOT / "app/web/static/dashboard.html").read_text("utf-8")
+    collect = src[src.index('function _collectSettings('):src.index('function updateSettingsDirtyCount(')]
+    capture = src[src.index('function captureSettingsDraft('):src.index('async function loadSettings(')]
+    script = """
+const SETTINGS={schema:[{key:'voice_service_enabled',group:'语音'}],values:{voice_service_enabled:true},draft:{}};
+const _rowGateReason=()=>'',updateSettingsDirtyCount=()=>{};
+""" + collect + capture + """
+captureSettingsDraft({dataset:{set:'voice_service_enabled'},type:'checkbox',checked:false});
+if(JSON.stringify(_collectSettings('voice'))!==JSON.stringify({voice_service_enabled:false}))process.exit(1);
+"""
+    subprocess.run([node, "-e", script], check=True, capture_output=True)
 
 
 # ── Live2D 模型 / 场景 / 动作配置 ─────────────────────────────────────────

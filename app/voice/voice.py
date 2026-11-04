@@ -199,12 +199,17 @@ class TTS:
         pip install edge-tts pygame
     """
 
+    _service_enabled = True
+    service_enabled_fn = None
+
     def __init__(self, voice: str = "zh-CN-XiaoxiaoNeural",
                  cache_dir: str | Path = "assets/tts_cache"):
         self.voice = voice
         self.cache_dir = Path(cache_dir)
         self.cache_dir.mkdir(parents=True, exist_ok=True)
         self._enabled = True
+        self._service_enabled = True
+        self.service_enabled_fn = None
         # 口型同步钩子：播放开始/结束时被调用（UIController 接到桌宠嘴巴）
         self.on_speak_start = None
         self.on_speak_end = None
@@ -258,7 +263,22 @@ class TTS:
 
     @property
     def enabled(self) -> bool:
-        return self._enabled
+        return self._enabled and self.service_enabled
+
+    @property
+    def service_enabled(self) -> bool:
+        return self._service_enabled and (self.service_enabled_fn is None or self.service_enabled_fn())
+
+    def set_service_enabled(self, enabled: bool) -> None:
+        self._service_enabled = bool(enabled)
+        if not enabled:
+            import queue
+            while True:
+                try:
+                    self._speak_queue.get_nowait()
+                    self._speak_queue.task_done()
+                except queue.Empty:
+                    break
 
     def set_enabled(self, v: bool) -> None:
         self._enabled = v
@@ -271,14 +291,14 @@ class TTS:
 
     def speak(self, text: str) -> None:
         """把 text 按当前默认音色入朗读队列；worker 顺序合成 + 播放。"""
-        if not self._enabled or not text.strip():
+        if not self.enabled or not text.strip():
             return
         self._enqueue_speak(text, None)
         self._ensure_speak_worker()
 
     def speak_as(self, text: str, profile=None) -> None:
         """用指定音色（VoiceProfile）朗读；profile=None 即当前默认音色。"""
-        if profile is None or not self._enabled or not text.strip():
+        if profile is None or not self.enabled or not text.strip():
             return self.speak(text)
         self._enqueue_speak(text, profile)
         self._ensure_speak_worker()
@@ -293,7 +313,7 @@ class TTS:
 
         emotion 可以是 Emotion 枚举 / 字符串 / None (None = 不调 prosody)
         """
-        if not self._enabled or not text.strip():
+        if not self.enabled or not text.strip():
             return
         if profile is None:
             # 走默认音色, 直接复用 speak() (无 prosody)
@@ -363,6 +383,8 @@ class TTS:
             - 未缓存 → 调 _synthesize 写到缓存 → 返回 True
             - 缓存格式不对 → unlink 后重合成 → 返回 True
         """
+        if not self.service_enabled:
+            return False
         clean_text = _strip_emojis(text or "")
         if not clean_text:
             return False
@@ -408,6 +430,8 @@ class TTS:
             self.voice = profile.edge_voice
 
     def _speak_blocking(self, text: str, profile=None, prosody: dict | None = None) -> None:
+        if not self.service_enabled:
+            return
         tag = self._profile_tag(profile)
         # 不同情绪用不同 cache key, 同一句话高兴/悲伤各存一份
         if prosody:
@@ -439,6 +463,8 @@ class TTS:
                 asyncio.run(self._synthesize(text, cache_path, profile))
                 if not cache_path.is_file():
                     return
+            if not self.service_enabled:
+                return
             # 口型同步：播放开始（工作线程回调，UI 层自行保证线程安全）
             if self.on_speak_start:
                 try:
@@ -447,7 +473,8 @@ class TTS:
                     pass
             # 串行排队，避免和上一段语音抢 mixer
             with self._play_lock:
-                self._play(cache_path)
+                if self.service_enabled:
+                    self._play(cache_path)
             if self.on_speak_end:
                 try:
                     self.on_speak_end()

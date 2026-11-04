@@ -101,6 +101,18 @@ def test_avatar_resolves_from_project_root_without_leaving_avatar_directory(inbo
     assert client.get("/api/avatar", params={"path": "../outside.jpg"}).status_code == 400
 
 
+def test_inbox_reads_do_not_wait_for_voice_task_scans(inbox_client, monkeypatch):
+    client, store, _ = inbox_client
+    for i in range(67):
+        store.publish(str(i), "通知正文", key=str(i))
+    def scan():
+        raise AssertionError("收件箱请求不应扫描语音文件")
+    client.app.state.voice_jobs.stop()
+    monkeypatch.setattr(client.app.state.voice_jobs, "list", scan)
+    assert client.get("/api/inbox?limit=30").json()["total"] == 67
+    assert client.get("/api/inbox/counts").json()["counts"]["unread"] == 67
+
+
 def test_voice_jobs_sync_notifications_and_confine_audio(inbox_client):
     client, store, calls = inbox_client
     output = store.path.parent / "voice_out"

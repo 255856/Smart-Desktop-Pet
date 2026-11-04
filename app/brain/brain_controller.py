@@ -1037,7 +1037,8 @@ class BrainController(QObject):
         """
         try:
             from app.voice.voice import load_voice_settings
-            return bool((load_voice_settings() or {}).get("mcp_enabled", True))
+            from app.voice.service import voice_service_enabled
+            return voice_service_enabled() and bool((load_voice_settings() or {}).get("mcp_enabled", True))
         except Exception:  # noqa: BLE001
             return True
 

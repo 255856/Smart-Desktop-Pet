@@ -53,6 +53,25 @@ def _make_window() -> ChatWindow:
     return ChatWindow(llm_cfg, char_cfg, "assets/sprites")
 
 
+def test_voice_service_can_enable_microphone_after_disabled_start(qapp, monkeypatch):
+    monkeypatch.setattr(cw_mod, "asr_available", lambda: True)
+    llm = type("L", (), {"model": "test", "api_key": "test"})()
+    cw = ChatWindow(llm, CharacterConfig(voice_service_enabled=False), "assets/sprites")
+    cw.input_edit.setPlainText("保留文字草稿")
+    assert cw.asr is None
+    assert not cw.mic_btn.isEnabled()
+    cw.set_voice_service_enabled(True)
+    recognizer = cw.asr
+    assert recognizer is not None and cw.mic_btn.isEnabled()
+    cw.set_voice_service_enabled(False)
+    assert not cw.mic_btn.isEnabled()
+    assert recognizer._stop_event.is_set()
+    cw.set_voice_service_enabled(True)
+    assert cw.asr is recognizer
+    assert cw.input_edit.toPlainText() == "保留文字草稿"
+    cw.close()
+
+
 def _pump_until(app, predicate, timeout: float = 15.0) -> bool:
     """转事件循环直到 predicate() 为真（超时返回 False）。"""
     t0 = time.time()

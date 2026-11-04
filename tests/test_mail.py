@@ -64,6 +64,34 @@ def mailbox(tmp_path, monkeypatch):
     return service, imap
 
 
+def test_mail_list_pages_without_reading_message_blobs(mailbox, monkeypatch):
+    import sqlite3
+    from contextlib import contextmanager
+
+    service, _ = mailbox
+    config, _, _ = service.credentials()
+    with service.connection() as conn:
+        conn.executemany("INSERT INTO messages VALUES(?,?,?,?,?,?,?,?)", [
+            (f"list-{i}", config["id"], "100", i, json.dumps({"subject": f"消息 {i}", "sender": "test@example.com"}),
+             b"cached MIME and attachments", None, i) for i in range(67)])
+    connect = service.connection
+
+    @contextmanager
+    def without_blobs():
+        with connect() as conn:
+            def authorize(action, table, column, *args):
+                return sqlite3.SQLITE_DENY if action == sqlite3.SQLITE_READ and table == "messages" and column == "raw" else sqlite3.SQLITE_OK
+            conn.set_authorizer(authorize)
+            yield conn
+
+    monkeypatch.setattr(service, "connection", without_blobs)
+    first, second = service.list(), service.list(offset=30)
+    assert first["total"] == second["total"] == 67
+    assert len(first["items"]) == len(second["items"]) == 30
+    assert {m["id"] for m in first["items"]}.isdisjoint(m["id"] for m in second["items"])
+    assert service.list(search="消息 66")["total"] == 1
+
+
 def wait_sent(service, request_id):
     deadline = time.monotonic() + 3
     while time.monotonic() < deadline:

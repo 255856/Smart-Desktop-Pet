@@ -49,6 +49,7 @@ class CharacterConfig(BaseModel):
     persona: str = ""
     # 角色文件路径 (相对项目根, e.g. "characters/xiaoxi.yaml")
     character_file: str = "characters/xiaoxi.yaml"
+    voice_service_enabled: bool = True
     tts_enabled: bool = True
     tts_voice: str = "zh-CN-XiaoxiaoNeural"
     # 语音引擎：edge=Microsoft edge-tts（免费）| minimax=MiniMax 声音克隆
@@ -555,7 +556,27 @@ def load_config(path: str | Path = "config.yaml") -> Config:
         if char_file:
             log.warning("character_file=%s 读不到 / 没 name+persona, 走 config.yaml 兜底",
                         char_file)
-    return Config.model_validate(merged)
+    result = Config.model_validate(merged)
+    add_local_voice_profiles(result.character, project_root)
+    return result
+
+
+def add_local_voice_profiles(character: CharacterConfig, root: Path) -> None:
+    """把本机已有参考音频加入候选音色，保留用户自定义的同名配置。"""
+    if any(v.name == "大肥鱼" for v in character.voices):
+        return
+    directory = root / "voice" / "大肥鱼"
+    for name in ("dfy_ref", "dafeiyu_ref"):
+        audio, label = directory / (name + ".wav"), directory / (name + ".lab")
+        try:
+            if not audio.is_file() or not label.is_file():
+                continue
+            prompt = label.read_text("utf-8-sig").strip()
+        except OSError:
+            continue
+        if prompt:
+            character.voices.append(VoiceProfile(name="大肥鱼", ref_audio=str(audio.resolve()), prompt_text=prompt))
+            return
 
 
 def save_chat_overrides(path: str | Path, cfg: Config) -> None:
