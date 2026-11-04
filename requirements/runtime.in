@@ -20,6 +20,7 @@ bm25s>=0.3,<1
 jieba>=0.42,<1
 fastapi>=0.110,<1
 uvicorn>=0.29,<1
+websockets>=13,<18
 requests>=2.32,<3
 urllib3>=2,<3
 chardet<6

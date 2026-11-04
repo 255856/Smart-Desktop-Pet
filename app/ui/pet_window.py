@@ -10,8 +10,8 @@ from pathlib import Path
 from typing import Callable, Optional
 
 from app.core.qt_compat import (
-    QAction, QColor, QCursor, QDragEnterEvent, QDragLeaveEvent,
-    QDragMoveEvent, QDropEvent, QEvent, QHBoxLayout, QLabel, QMenu,
+    QColor, QCursor, QDragEnterEvent, QDragLeaveEvent,
+    QDragMoveEvent, QDropEvent, QEvent, QHBoxLayout, QLabel,
     QMouseEvent, QPainter, QPainterPath, QPixmap, QPoint, QProgressBar,
     QRegion, QSize, Qt, QTimer, QWidget, QVBoxLayout, Signal, QLineEdit,
     QGraphicsDropShadowEffect, QTransform, event_global_pos, event_local_pos,
@@ -1077,26 +1077,6 @@ class PetWindow(QWidget):
         self.animator.play_eat()
         self.eat_requested.emit()
 
-    def _build_feed_menu(self, menu) -> None:
-        """右键「喂食」：按食物库分类挂子菜单；无库时回退为单个「吃饭」。"""
-        store = getattr(self, "food_store", None)
-        items = store.items if store is not None else []
-        if not items:
-            act_eat = QAction("吃饭", self)
-            act_eat.triggered.connect(self._on_eat_menu)
-            menu.addAction(act_eat)
-            return
-        groups = store.grouped()
-        feed_menu = menu.addMenu("喂食")
-        for label, group_items in groups:
-            # 只有一个分类时直接平铺，不嵌套；多个分类时按分类建子菜单
-            sub = feed_menu.addMenu(label) if len(groups) > 1 else feed_menu
-            for item in group_items:
-                a = QAction(item.name, self)
-                a.triggered.connect(
-                    lambda _=False, it=item: self._on_feed_picked(it))
-                sub.addAction(a)
-
     def _on_feed_picked(self, item) -> None:
         """选中食物：播吃/喝动画；冷却内只提示，否则食物图贴纸 + desc 气泡 + 状态变化。"""
         # 吃/喝动画
@@ -1658,22 +1638,14 @@ class PetWindow(QWidget):
             pass
         return "桌宠"
 
-    def _show_pet_panel(self, position: QPoint) -> None:
+    def _show_pet_panel(self, position: QPoint, tab: int | None = None) -> None:
         from app.ui.pet_panel import PetPanel
         panel = getattr(self, "_companion_panel", None)
         if panel is None:
             panel = self._companion_panel = PetPanel(self)
         panel.open_near(position)
+        if tab is not None:
+            panel.tabs.setCurrentIndex(tab)
 
     def _show_context_menu(self, global_pos: QPoint) -> None:
-        menu = QMenu(self)
-        menu.addAction("聊天", self.chat_requested.emit)
-        menu.addAction("桌宠面板", lambda: self._show_pet_panel(global_pos))
-        menu.addAction("收件箱", self.inbox_requested.emit)
-        more = menu.addMenu("更多")
-        more.addAction("控制台", self._emit_open_settings)
-        more.addAction("隐藏桌宠", self.hide)
-        more.addSeparator()
-        more.addAction("退出", self.quit_requested.emit)
-        ui_style.style_menu(menu)
-        menu.exec(global_pos)
+        self._show_pet_panel(global_pos)

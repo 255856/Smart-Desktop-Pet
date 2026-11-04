@@ -1202,6 +1202,8 @@ def create_app(trace_db: str | Path,
                 pass
 
     app = FastAPI(title="Desktop Pet Agent Dashboard", lifespan=_lifespan)
+    from app.web.navigation import register_navigation_routes
+    register_navigation_routes(app)
 
     # 项目总览面板的路径解析：
     #   data/ 跟着 trace db 走（面板就是被 --trace-db 指到 data/ 的），
@@ -1535,7 +1537,8 @@ def create_app(trace_db: str | Path,
         from fastapi.responses import FileResponse
         base = (_root / "assets" / "avatars").resolve()
         try:
-            target = Path(path).resolve()
+            source = Path(path)
+            target = (source if source.is_absolute() else _root / source).resolve()
         except Exception:  # noqa: BLE001
             raise HTTPException(status_code=400, detail="路径不对")
         if base not in target.parents or target.suffix.lower() not in (".png", ".jpg", ".jpeg"):

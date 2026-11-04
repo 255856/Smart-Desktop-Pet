@@ -51,6 +51,7 @@ def child(run_dir, output):
     from app.ui.pet_window import PetWindow
     from app.ui.alarm_window import AlarmWindow
     from app.ui.theme_manager import install_theme
+    from app.engine.works import Item, ItemStore
     from PIL import Image, ImageDraw
 
     QSettings.setDefaultFormat(QSettings.IniFormat)
@@ -111,6 +112,8 @@ def child(run_dir, output):
     print("Chat shown", flush=True)
     pet.move(1050, 180)
     pet.show()
+    pet.food_store = ItemStore(items=[Item(name="测试饮水", type="Drink", price=0)])
+    pet.food_selected.connect(lambda value: events.append("food:" + value))
     print("Pet shown", flush=True)
     chat.activateWindow()
     command_seq = [0]
@@ -335,10 +338,11 @@ def drive(output):
                 assert position("chat.title")[0] > start[0] + 50
                 report.append("原生拖动聊天标题栏")
                 click("pet", "right")
-                click("menu:桌宠面板")
                 click("panel:每日签到 · +100 金币")
                 wait(lambda s: "checkin" in s.get("events", []), "签到")
                 assert not state()["controls"]["panel:今日已签到"]["enabled"]
+                click("panel:测试饮水 · 免费")
+                wait(lambda s: "food:测试饮水" in s.get("events", []), "面板直接喂食")
                 for i in range(4):
                     click(f"panel.tab:{i}")
                     wait(lambda s: s.get("panel_tab") == i, "面板分类切换")
@@ -351,8 +355,12 @@ def drive(output):
                 click("panel:收起桌宠面板")
                 command("panel-edge")
                 wait(lambda s: s.get("panel_inside") is True, "面板限制在屏幕内")
-                click("panel:收起桌宠面板")
-                report.append("真实桌宠右键菜单、面板四分类、签到禁用状态、消息和游戏信号、屏幕边界")
+                command("theme", "dark")
+                command("capture", "panel-dark")
+                keyboard.send_keys("{ESC}")
+                wait(lambda s: "panel:收起桌宠面板" not in s.get("controls", {}), "Esc 收起面板")
+                command("theme", "light")
+                report.append("桌宠右键直接面板、四分类、直接喂食、签到禁用、消息和游戏、浅深主题、屏幕边界与 Esc")
                 command("alarm")
                 click("alarm:5 分钟后")
                 wait(lambda s: "alarm:snooze:300000" in s.get("events", []), "稍后提醒")

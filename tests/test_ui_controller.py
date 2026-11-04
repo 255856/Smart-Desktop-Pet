@@ -351,3 +351,19 @@ def test_quiet_growth_notifications_are_saved_without_bubble_or_speech(controlle
     assert controller.notifications.list()["total"] == 1
     controller.pet.show_bubble.assert_not_called()
     controller.tts.speak.assert_not_called()
+
+
+def test_home_checkin_uses_existing_reward_and_exposes_current_status(controller):
+    controller.state.daily_checkin.return_value = (True, 100.0)
+    assert controller._companion_snapshot()["checked_in"] is False
+    result = controller._control_action("checkin", {})
+    assert result["ok"] and "+100" in result["message"]
+    controller.state.daily_checkin.assert_called_once_with(reward=100.0)
+    controller.state.has_checked_in_today.return_value = True
+    assert controller._companion_snapshot()["checked_in"] is True
+
+
+def test_home_pet_panel_action_opens_native_panel(controller):
+    result = controller._control_action("open_pet_panel", {})
+    assert result["ok"]
+    controller.pet._show_pet_panel.assert_called_once()

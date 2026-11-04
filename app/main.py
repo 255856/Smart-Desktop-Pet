@@ -464,6 +464,13 @@ def open_in_browser(url: str) -> None:
         log.warning("打开浏览器失败：%s", e)
 
 
+def open_dashboard_in_browser(port: int, page: str = "") -> None:
+    from app.core.dashboard_browser import reuse_dashboard
+    base_url = f"http://127.0.0.1:{port}"
+    if not reuse_dashboard(base_url, page):
+        open_in_browser(base_url + ("#" + page if page else ""))
+
+
 #  App 主类
 
 
@@ -807,14 +814,14 @@ class App:
                     log.info("控制台在跑但没连上桌宠控制端口，重启它")
                     if not self._restart_dashboard():
                         return False
-                open_in_browser(f"http://127.0.0.1:{port}{suffix}")
+                open_dashboard_in_browser(port, suffix.lstrip("#"))
                 return True
         except OSError:
             pass
         # 没启动：拉一个
         if not self._start_dashboard():
             return False
-        open_in_browser(f"http://127.0.0.1:{port}{suffix}")
+        open_dashboard_in_browser(port, suffix.lstrip("#"))
         return True
 
     @staticmethod

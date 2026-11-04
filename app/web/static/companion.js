@@ -28,25 +28,40 @@ async function companionAction(action,params={},button=null){
   }catch(e){companionToast(e.message);return null;}
   finally{if(button)button.disabled=false;}
 }
+let todaySignature="";
+function companionAvatar(data, name){
+  return data.avatar?'<img class="today-avatar" src="/api/avatar?path='+encodeURIComponent(data.avatar)+'" alt="'+esc(name)+'">':'<div class="today-monogram" aria-hidden="true">'+esc(name.slice(0,1))+'</div>';
+}
+function todayMeter(label, value, color){
+  const number=Number(value),valid=value!=null&&Number.isFinite(number),amount=valid?Math.max(0,Math.min(100,number)):0;
+  return '<div class="today-meter"><div><span>'+label+'</span><small>'+(valid?Math.round(number)+' / 100':'暂不可用')+'</small></div><div class="today-meter-track" role="meter" aria-label="'+label+'" aria-valuemin="0" aria-valuemax="100" aria-valuenow="'+amount+'"><span style="width:'+amount+'%;background:var(--'+color+')"></span></div></div>';
+}
 async function loadToday(){
   if(todayLoading||document.hidden)return;
   todayLoading=true;
   try{
-    const data=await api("/api/today"),p=data.pet||{},name=data.character||"桌宠",inbox=data.inbox||{};
+    const data=await api("/api/today"),p=data.pet||{},name=data.character||"桌宠",inbox=data.inbox||{},now=Date.now();
     inboxCounts(inbox.counts||{});
-    const avatar=data.avatar?'<img class="today-avatar" src="/api/avatar?path='+encodeURIComponent(data.avatar)+'" alt="'+esc(name)+'">':'<div class="today-monogram" aria-hidden="true">'+esc(name.slice(0,1))+'</div>';
-    const metrics=p.exists===false||p.error?'<span>状态暂不可用</span>':[['等级','Lv.'+p.level],['心情',Number(p.feeling||0).toFixed(0)],['饱食',Number(p.strength_food||0).toFixed(0)],['金币',Number(p.money||0).toFixed(0)]].map(x=>'<span>'+x[0]+'<b>'+esc(x[1])+'</b></span>').join("");
-    const upcoming=(data.reminders||[]).slice(0,3);
-    const reminders=upcoming.length?upcoming.map(r=>'<div class="today-row">'+esc(r.text)+'<small>'+esc(new Date(r.fire_at*1000).toLocaleString())+'</small></div>').join(""):'<p class="hint">'+(data.connected?'没有待响铃的提醒。你可以在聊天中说「十分钟后提醒我休息」。':'连接桌宠后可查看待响铃的提醒。')+'</p>';
-    const messages=(inbox.items||[]).map(n=>'<button type="button" class="today-row" data-inbox-id="'+esc(n.id)+'">'+(!n.read_at?'<span class="inbox-unread"></span>':'')+esc(n.title)+'<small>'+esc(n.source)+' · '+esc(new Date(n.created_at*1000).toLocaleString())+'</small></button>').join("");
-    const runs=(data.runs||[]).map(r=>'<button type="button" class="today-row" data-run-id="'+esc(r.id)+'">'+esc(r.user_text||r.input||r.id)+'<small>'+esc(r.status||"")+'</small></button>').join("");
+    const signature=JSON.stringify([data,Math.floor(now/60000)]);
+    if(document.body.dataset.view==='today')document.getElementById("pageDesc").textContent='不着急。先看看'+name+'，再开始今天的事。';
+    if(signature===todaySignature)return;
+    const avatar=companionAvatar(data,name),disabled=data.connected?'':' disabled';
+    const reminders=(data.reminders||[]).filter(r=>Number.isFinite(Number(r.fire_at))).sort((a,b)=>a.fire_at-b.fire_at),next=reminders[0];
+    const minutes=next?Math.ceil((next.fire_at*1000-now)/60000):0;
+    const reminder=next?'<div class="next-reminder">'+esc(new Date(next.fire_at*1000).toLocaleTimeString('zh-CN',{hour:'2-digit',minute:'2-digit',hour12:false}))+'</div><p class="reminder-text">'+esc(next.text)+'</p><p class="hint">照顾好自己，也是一件正经事。</p><div class="today-actions"><span class="today-pill">'+(minutes>0?'还有 '+minutes+' 分钟':'已到提醒时间')+'</span><button type="button" class="btn ghost" data-companion="open_chat"'+disabled+'>管理提醒 '+icon('arrow-right')+'</button></div>':'<div class="next-reminder empty">暂时没有提醒</div><p class="hint">'+(data.connected?'在聊天里说「十分钟后提醒我休息」，把小事交给我。':'连接桌宠后，待响铃的提醒会显示在这里。')+'</p><button type="button" class="btn ghost" data-companion="open_chat"'+disabled+'>聊聊今天的安排 '+icon('arrow-right')+'</button>';
+    const statuses={ok:'已完成',done:'已完成',success:'已完成',error:'未完成',failed:'未完成',running:'进行中',pending:'等待中',interrupted:'已中断',cancelled:'已取消'};
+    const runs=(data.runs||[]).slice(0,2).map(r=>'<button type="button" class="today-conversation" data-run-id="'+esc(r.id)+'"><span class="today-symbol">'+icon('chat')+'</span><span class="today-conversation-copy"><span>'+esc(r.goal||r.user_text||r.input||'一段对话')+'</span><small>'+esc(r.started_at?new Date(r.started_at*1000).toLocaleTimeString('zh-CN',{hour:'2-digit',minute:'2-digit'}):'已保存')+' · '+esc(statuses[runStatus(r)]||r.status||'会话记录')+'</small></span>'+icon('arrow-right')+'</button>').join('');
+    const unread=Number((inbox.counts||{}).unread||0),stateAvailable=p.exists!==false&&!p.error;
     document.getElementById("todayContent").innerHTML=
-      '<section class="panel today-card today-hero">'+avatar+'<div><div class="today-caption">'+esc(new Date().toLocaleDateString(undefined,{month:"long",day:"numeric",weekday:"long"}))+'</div><h2>和'+esc(name)+'，一起过今天</h2><p>'+(data.connected?'桌宠已连接，随时可以聊聊。':'桌宠暂未连接，仍可回看已保存的记录。')+'</p><div class="today-actions"><button type="button" class="btn primary" data-companion="open_chat"'+(!data.connected?' disabled':'')+'>继续聊天</button><button type="button" class="btn" data-go="settings">照顾桌宠</button></div><div class="today-metrics">'+metrics+'</div></div></section>'+
-      '<section class="panel today-card"><div class="today-heading"><h2>下一个提醒</h2><button type="button" class="btn" data-go="inbox">查看已到点</button></div>'+reminders+'</section>'+
-      '<section class="panel today-card"><div class="today-heading"><h2>最近对话</h2><button type="button" class="btn" data-go="runs">全部会话</button></div>'+(runs||'<p class="hint">还没有会话记录。从一句问候开始吧。</p>')+'</section>'+
-      '<section class="panel today-card"><div class="today-heading"><h2>最近消息 <span class="inbox-meta">'+Number((inbox.counts||{}).pending||0)+' 条待处理</span></h2><button type="button" class="btn" data-go="inbox">打开收件箱</button></div>'+(messages||'<p class="hint">暂无消息。提醒与后台任务的结果会保存在这里。</p>')+'</section>';
+      '<section class="today-card today-hero"><div class="today-hero-copy"><div class="today-caption">A LITTLE COMPANY, EVERY DAY</div><h2>有好好休息吗？<br>我一直都在。</h2><p>'+esc(name)+(data.connected?'在这里，想陪你聊聊。':'暂未连接，回忆和消息依然留在这里。')+'</p><div class="today-actions"><button type="button" class="btn primary" data-companion="open_chat"'+disabled+'>和我聊聊</button><button type="button" class="btn" data-go="settings">看看桌宠</button></div></div><img class="today-art" src="/static/companion-art.jpg" alt="" aria-hidden="true"></section>'+
+      '<section class="panel today-card today-reminder"><div class="today-heading"><h2>下一个提醒</h2>'+icon('clock')+'</div>'+reminder+'</section>'+
+      '<section class="today-daily"><div class="today-heading"><h2>陪伴小事</h2><span class="hint">今天想做什么？</span></div><div class="today-quick"><button type="button" class="btn" data-companion="open_chat"'+disabled+'>'+icon('chat')+'聊一会儿</button><button type="button" class="btn" data-companion="open_pet_panel"'+disabled+'>'+icon('cup')+'喂点好吃的</button><button type="button" class="btn" data-go="voice">'+icon('voice')+'听听声音</button><button type="button" class="btn" data-companion="checkin"'+(data.checked_in?' disabled':disabled)+'>'+icon('gift')+(data.checked_in?'今日已签到':'每日签到')+'</button></div><section class="panel today-card today-recent"><div class="today-heading"><h2>最近的对话</h2><button type="button" class="btn ghost" data-go="runs">全部记录 '+icon('arrow-right')+'</button></div>'+(runs||'<p class="hint today-blank">还没有会话记录。从一句问候开始吧。</p>')+'</section></section>'+
+      '<section class="panel today-card today-status"><div class="today-heading"><h2>桌宠的小状态</h2><span class="today-pill">'+(stateAvailable&&p.level!=null?'Lv. '+esc(p.level):'待连接')+'</span></div>'+todayMeter('心情',stateAvailable?p.feeling:null,'accent')+todayMeter('体力',stateAvailable?p.strength:null,'green')+todayMeter('饱食',stateAvailable?p.strength_food:null,'amber')+'<div class="today-status-footer"><span class="hint">'+(unread?'还有 '+unread+' 条未读消息':'消息都安顿好啦')+'</span><button type="button" class="btn ghost" data-go="inbox">去看看 '+icon('arrow-right')+'</button></div></section>';
+    document.getElementById("todayDate").textContent=new Date().toLocaleDateString('zh-CN',{month:'long',day:'numeric',weekday:'long'});
     const preview=document.getElementById("petPreview");
-    if(preview)preview.innerHTML=avatar+'<div><b>'+esc(name)+'</b><p>'+(data.connected?'当前角色':'桌宠未连接')+'</p><button type="button" class="btn" data-go="state">状态与成长</button></div>';
+    if(preview)preview.innerHTML='<div class="pet-preview-stage">'+avatar+'<span class="today-pill">当前角色头像</span></div><div class="pet-preview-caption"><div><b>'+esc(name)+'</b><p>'+(data.connected?'陪你度过今天':'桌宠暂未连接')+'</p></div><button type="button" class="btn ghost" data-go="state">状态与成长 '+icon('arrow-right')+'</button></div>';
+    document.getElementById("sidebarCompanion").innerHTML=avatar+'<div><b>'+esc(name)+'</b><small>陪你度过今天</small></div>';
+    todaySignature=signature;
   }finally{todayLoading=false;}
 }
 async function loadInbox(){
@@ -160,7 +175,7 @@ function initCompanion(){
       try{const result=await apiRaw("/api/voice/jobs/"+encodeURIComponent(b.dataset.voiceJob),{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({action:b.dataset.jobAction})});companionToast(result.message||"已受理");await loadVoiceJobs();}
       catch(error){companionToast(error.message);b.disabled=false;}
     }
-    if(b.dataset.companion)await companionAction(b.dataset.companion,{},b);
+    if(b.dataset.companion){const result=await companionAction(b.dataset.companion,{},b);if(result&&b.dataset.companion==="checkin"){todaySignature="";await loadToday();}}
     if(b.dataset.runId){navigatePage("runs");selectRun(b.dataset.runId);}
     if(b.dataset.inboxId){INBOX.category="all";INBOX.status="all";INBOX.archived=false;INBOX.offset=0;INBOX.selected=b.dataset.inboxId;navigatePage("inbox");await loadInbox();await selectNotification(b.dataset.inboxId);}
     if(b.dataset.notification)await selectNotification(b.dataset.notification);

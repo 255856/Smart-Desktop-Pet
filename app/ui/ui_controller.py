@@ -1157,6 +1157,7 @@ class UIController(QObject):
         reminders = getattr(self.state_mgr, "reminders", None)
         return {"ok": True, "name": self.cfg.character.name, "pet": {key: getattr(self.state, key, 0) for key in fields},
                 "avatar": getattr(self.cfg.character, "bot_avatar_path", ""),
+                "checked_in": self.state.has_checked_in_today(),
                 "reminders": [{"id": r.id, "text": r.text, "fire_at": r.fire_at}
                               for r in (reminders.list() if reminders else []) if not r.done]}
 
@@ -1165,7 +1166,7 @@ class UIController(QObject):
 
     def _show_settings(self) -> None:
         """打开控制台（设置搬进浏览器控制台了，这里直接开页面）。"""
-        self._open_dashboard()
+        self._open_dashboard("settings")
 
     def _open_dashboard(self, page: str = "") -> None:
         """在浏览器打开开发者控制台（设置都在里面）。"""
@@ -1181,9 +1182,8 @@ class UIController(QObject):
         from pathlib import Path as _P
         pid = start_dashboard_subprocess(_P(self.root), port=TRACE_PORT)
         if pid is not None and wait_dashboard_ready(port=TRACE_PORT, timeout=8.0):
-            import webbrowser
-            suffix = "#inbox" if page == "inbox" else ""
-            webbrowser.open(f"http://127.0.0.1:{TRACE_PORT}{suffix}")
+            from app.main import open_dashboard_in_browser
+            open_dashboard_in_browser(TRACE_PORT, page if isinstance(page, str) else "")
 
     def _wait_port_async(self, port: int, timeout: float, slot) -> None:
         """在 worker 线程里等端口就绪。
@@ -1786,6 +1786,14 @@ class UIController(QObject):
         if action == "open_chat":
             self._show_chat_window()
             return {"ok": True, "message": "聊天窗口已打开"}
+        if action == "checkin":
+            checked = self.state.has_checked_in_today()
+            self._on_checkin()
+            return {"ok": True, "message": "今天已经签到过啦" if checked else "签到成功，金币 +100"}
+        if action == "open_pet_panel":
+            from app.core.qt_compat import QCursor
+            self.pet._show_pet_panel(QCursor.pos(), tab=0)
+            return {"ok": True, "message": "桌宠面板已打开"}
         if action == "voice_job_retry":
             tool = params.get("tool")
             args = params.get("args")

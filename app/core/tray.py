@@ -39,10 +39,9 @@ class TrayController(QObject):
         menu.addAction(self.act_chat)
         menu.addAction(self.act_inbox)
         menu.addAction(self.act_console)
-        advanced = menu.addMenu("高级")
-        advanced.addAction(self.act_memory)
-        advanced.addAction(self.act_trace)
-        advanced.addAction(self.act_demo)
+        menu.addAction(self.act_memory)
+        menu.addAction(self.act_trace)
+        menu.addAction(self.act_demo)
         menu.addSeparator()
         menu.addAction(self.act_quit)
 

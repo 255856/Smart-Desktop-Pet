@@ -31,6 +31,16 @@ def register_inbox_routes(app, *, data_dir: Path, project_root: Path, recorder, 
         return Response((Path(__file__).parent / "static" / "companion.js").read_text("utf-8"),
                         media_type="text/javascript")
 
+    @app.get("/static/desktop-navigation.js")
+    def desktop_navigation_js():
+        return Response((Path(__file__).parent / "static" / "desktop-navigation.js").read_text("utf-8"),
+                        media_type="text/javascript")
+
+    @app.get("/static/companion-art.jpg")
+    def companion_art():
+        from fastapi.responses import FileResponse
+        return FileResponse(Path(__file__).parent / "static" / "companion-art.jpg")
+
     @app.get("/api/inbox")
     def inbox(category: str = "all", status: str = "all", archived: bool = False,
               limit: int = 50, offset: int = 0):
@@ -72,6 +82,7 @@ def register_inbox_routes(app, *, data_dir: Path, project_root: Path, recorder, 
                 "pet": snapshot.get("pet") if connected else pet_status(),
                 "reminders": snapshot.get("reminders", []),
                 "avatar": snapshot.get("avatar", ""),
+                "checked_in": snapshot.get("checked_in", False),
                 "inbox": store.list(limit=4), "runs": recorder.list_runs(limit=4)}
 
     @app.get("/api/voice/jobs")

@@ -92,6 +92,15 @@ def test_inbox_api_actions_and_local_origin(inbox_client):
     assert client.get("/static/companion.js").headers["content-type"].startswith("text/javascript")
 
 
+def test_avatar_resolves_from_project_root_without_leaving_avatar_directory(inbox_client):
+    client, store, _ = inbox_client
+    avatars = store.path.parent / "assets" / "avatars"
+    avatars.mkdir(parents=True)
+    (avatars / "test.jpg").write_bytes(b"test-image")
+    assert client.get("/api/avatar", params={"path": "assets/avatars/test.jpg"}).content == b"test-image"
+    assert client.get("/api/avatar", params={"path": "../outside.jpg"}).status_code == 400
+
+
 def test_voice_jobs_sync_notifications_and_confine_audio(inbox_client):
     client, store, calls = inbox_client
     output = store.path.parent / "voice_out"

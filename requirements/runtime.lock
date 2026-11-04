@@ -56,5 +56,7 @@ typing-extensions==4.16.0
 typing-inspection==0.4.4
 urllib3==2.8.0
 uvicorn==0.54.0
+websockets==16.1.1 ; python_full_version < '3.11'
+websockets==17.4 ; python_full_version >= '3.11'
 winsdk==1.0.0b10 ; sys_platform == 'win32'
 yarl==1.25.1

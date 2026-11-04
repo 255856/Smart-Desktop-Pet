@@ -95,6 +95,37 @@ def test_pet_panel_routes_model_actions_and_stays_on_screen(qapp):
         qapp.processEvents()
 
 
+def test_pet_panel_foods_are_direct_actions_with_category_and_price(qapp):
+    from app.core.qt_compat import QComboBox
+    from app.engine.works import Item, ItemStore
+    from app.ui.pet_panel import PetPanel
+    pet = PanelPet()
+    food = Item(name="测试点心", type="Snack", price=10)
+    drink = Item(name="测试饮水", type="Drink", price=0)
+    pet.food_store = ItemStore(items=[food, drink])
+    picked = []
+    pet._on_feed_picked = picked.append
+    panel = PetPanel(pet)
+    try:
+        panel.open_near(qapp.primaryScreen().availableGeometry().center())
+        qapp.processEvents()
+        categories = panel.findChild(QComboBox)
+        categories.setCurrentIndex(1)
+        qapp.processEvents()
+        find_button(panel, "测试点心 · 10 金币").click()
+        assert picked == [food]
+        categories.setCurrentIndex(0)
+        qapp.processEvents()
+        find_button(panel, "测试饮水 · 免费").click()
+        assert picked == [food, drink]
+    finally:
+        panel.close()
+        pet.close()
+        panel.deleteLater()
+        pet.deleteLater()
+        qapp.processEvents()
+
+
 def test_theme_switch_updates_existing_and_new_widgets_without_losing_source(qapp):
     from app.core.ui_theme import DARK, LIGHT
     from app.ui.theme_manager import install_theme
