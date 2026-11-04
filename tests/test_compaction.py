@@ -45,6 +45,12 @@ from app.ui.chat_window import ChatWindow, Message  # noqa: E402
 # 工具
 # ---------------------------------------------------------------------------
 
+@pytest.fixture(autouse=True)
+def _fresh_compaction_history(monkeypatch):
+    """Other GUI tests' stored messages must not start compaction during construction."""
+    monkeypatch.setattr(ChatWindow, '_load_history', lambda self: None)
+
+
 def _make_window(**kwargs) -> ChatWindow:
     """一个最小聊天窗口（api_key 不是占位符 —— 否则压缩会直接退回丢最旧）。"""
     from app.core.config import CharacterConfig
@@ -176,7 +182,7 @@ def test_a2_oldest_becomes_one_summary_and_newest_8_are_unchanged(qapp):
     assert "周五交付" in cw.history[0].content
 
     # 最新 8 条：同一个对象 + 字节一致
-    for kept, old in zip(cw.history[1:], newest8):
+    for kept, old in zip(cw.history[1:], newest8, strict=True):
         assert kept is old
         assert kept.content.encode("utf-8") == old.content.encode("utf-8")
 
@@ -197,7 +203,7 @@ def test_a2_retained_16_percent_is_verbatim(qapp):
 
     assert len(cw.history) == 17          # 1 条摘要 + 16 条原文
     assert cw.history[1:] == original[-16:]
-    assert all(m is o for m, o in zip(cw.history[1:], original[-16:]))
+    assert all(m is o for m, o in zip(cw.history[1:], original[-16:], strict=True))
 
 
 def test_a2_real_summariser_path_goes_through_llm_client(qapp, monkeypatch):
@@ -212,6 +218,8 @@ def test_a2_real_summariser_path_goes_through_llm_client(qapp, monkeypatch):
     async def _fake_chat_once(self, messages):
         calls["messages"] = list(messages)
         calls["system_prompt"] = self.system_prompt
+        calls["max_tokens"] = self.cfg.max_tokens
+        calls["timeout"] = self._request_timeout_s
         return "这是真摘要器写出来的摘要。"
 
     monkeypatch.setattr(lc_mod.LLMClient, "chat_once", _fake_chat_once)
@@ -226,6 +234,10 @@ def test_a2_real_summariser_path_goes_through_llm_client(qapp, monkeypatch):
     assert calls["messages"], "摘要请求没发出去"
     # 摘要请求是 user 消息（摘要内容不碰 system 串）
     assert calls["messages"][0].role == "user"
+    from app.brain.compaction import SUMMARY_PERSONA
+    assert calls['system_prompt'] == SUMMARY_PERSONA
+    assert calls['max_tokens'] <= 1536
+    assert calls['timeout'] == cw._compaction_settings.summary_timeout_s
 
 
 def test_drop_oldest_history_protect_tail_never_loses_newest_messages(qapp):

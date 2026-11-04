@@ -442,7 +442,8 @@ _THINK_CLOSE_TAG_RE = re.compile(r"</think\s*>", re.IGNORECASE)
 _SENT_SPLIT_RE = re.compile(r"([。！？!?\n]+)")
 
 
-def sanitize_text(text: str, *, is_final: bool = True) -> str:
+def sanitize_text(text: str, *, is_final: bool = True,
+                  grounded_texts: tuple[str, ...] = ()) -> str:
     """清洗 LLM 输出：去思考痕迹 + 多余空白 + 兜底剥离低中文占比段。
 
     **不再剥离 emoji / 装饰符号**（回复里带表情才像人发的）。
@@ -468,6 +469,22 @@ def sanitize_text(text: str, *, is_final: bool = True) -> str:
     if is_final:
         text = _EMOTION_TAG_ANY_RE.sub(" ", text)
         text = _EMOTION_TAG_OPEN_RE.sub("", text)
+    protected = {}
+    if grounded_texts:
+        sources = [re.sub(r"\s+", " ", source) for source in grounded_texts if source]
+        paragraphs = text.split("\n\n")
+        for index, paragraph in enumerate(paragraphs):
+            candidate = paragraph.strip()
+            literal = candidate.strip('`"\'“”‘’。.!！ ')
+            if (literal and len(candidate) <= 200 and "\n" not in candidate
+                    and _cjk_ratio(candidate) < _LOW_CJK_RATIO
+                    and any(literal in source for source in sources)):
+                token = f"【核实内容{index}】"
+                while token in text:
+                    token = token.replace("】", "甲】")
+                protected[token] = candidate if is_final else paragraph
+                paragraphs[index] = token
+        text = "\n\n".join(paragraphs)
     # 3) emoji 与装饰符号：**不再剥离**
     #    旧行为全局删 emoji，回复因此「不像人发的」。
     #    ⚠️ TTS 是独立管线（app/voice/voice.py），这里不碰音色 / 韵律。
@@ -490,11 +507,14 @@ def sanitize_text(text: str, *, is_final: bool = True) -> str:
     # 9) 终极兜底：清洗后整段中文占比 < 15% → 整体丢弃
     #    ⚠️ 这里不再「静默丢掉」整条回复
     #    调用方（AgentLoop）用 is_low_cjk_reply() 判定后**重试一次**，仍失败才走兜底。
-    cleaned = text.strip()
+    cleaned = text.strip() if is_final else text
     if is_final and cleaned:
         body_for_ratio = _EMOTION_TAG_ANY_RE.sub("", cleaned).strip()
-        if _cjk_ratio(body_for_ratio) < _LOW_CJK_RATIO:
+        if (_cjk_ratio(body_for_ratio) < _LOW_CJK_RATIO
+                and not _is_numeric_answer(body_for_ratio)):
             return ""
+    for token, literal in protected.items():
+        cleaned = cleaned.replace(token, literal)
     return cleaned
 
 
@@ -526,6 +546,12 @@ _SCHEMA_ECHO_LINE_RE = re.compile(
 _LOW_CJK_RATIO = 0.15
 
 
+def _is_numeric_answer(text: str) -> bool:
+    """数字或算式属于有效答案，不按中文占比过滤。"""
+    return bool(re.search(r"\d", text) and re.fullmatch(
+        r"[\d\s+\-−*/×÷=≠≈<>≤≥.,，。:：%％()（）\[\]{}^√π]+", text))
+
+
 def _cjk_ratio(text: str) -> float:
     """文本段里中日韩字符的占比（区分英文 CoT 与中文正文）。"""
     if not text:
@@ -553,7 +579,7 @@ def is_low_cjk_reply(text: str) -> bool:
     body = _EMOTION_TAG_ANY_RE.sub("", text).strip()
     if not body:
         return False
-    return _cjk_ratio(body) < _LOW_CJK_RATIO
+    return _cjk_ratio(body) < _LOW_CJK_RATIO and not _is_numeric_answer(body)
 
 
 #: 判定「原文里出现过思维链标签」用（开标签 / 闭标签都算）
@@ -604,12 +630,12 @@ def _drop_leading_low_cjk_paragraphs(text: str) -> str:
     if len(paras) < 2:
         return text
     ratios = [_cjk_ratio(p) for p in paras]
-    if ratios[0] >= 0.15:
+    if ratios[0] >= 0.15 or _is_numeric_answer(paras[0]):
         return text
     if not any(r >= 0.3 for r in ratios[1:]):
         return text
     i = 0
-    while i < len(paras) and ratios[i] < 0.15:
+    while i < len(paras) and ratios[i] < 0.15 and not _is_numeric_answer(paras[i]):
         i += 1
     return "\n\n".join(paras[i:]).strip()
 
@@ -624,7 +650,7 @@ def _drop_low_cjk_paragraphs(text: str, threshold: float = 0.3) -> str:
     paras = text.split("\n\n")
     if len(paras) < 2:
         return text
-    kept = [p for p in paras if _cjk_ratio(p) >= threshold]
+    kept = [p for p in paras if _cjk_ratio(p) >= threshold or _is_numeric_answer(p)]
     return "\n\n".join(kept).strip()
 
 

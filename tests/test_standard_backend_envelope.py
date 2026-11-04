@@ -58,6 +58,49 @@ def test_standard_tool_exception_is_reported_as_failure():
     assert _tool_status(out, "") == "fail"
 
 
+def test_standard_preserves_failure_from_gateway_envelope():
+    reg = _reg(Tool(name="gateway", description="网关", parameters={"type": "object"},
+                    fn=lambda: tool_core.ToolResult(status="denied", data="没有权限")))
+    out = _lc_tool(reg, "gateway").invoke({})
+    assert out.startswith("失败：")
+    assert _tool_status(out, "") == "fail"
+
+
+def test_standard_stream_reconstructs_interleaved_tool_arguments():
+    from unittest.mock import MagicMock
+    from langchain_core.messages import AIMessageChunk, ToolMessage
+    from app.brain.langchain_agent import LangChainAgent, LangChainAgentConfig
+    from app.brain.llm_client import LLMConfig
+    import json
+
+    agent = LangChainAgent(LLMConfig(api_key='sk-test', model='test'), ToolRegistry(),
+                           persona='测试', cfg=LangChainAgentConfig(enable_checkpointer=False))
+    graph = MagicMock()
+
+    async def stream(*args, **kwargs):
+        yield AIMessageChunk(content='', id='reply1', tool_call_chunks=[
+            {'name':'echo','args':'{"text":"Exa','id':'c1','index':0},
+            {'name':'echo','args':'{"text":"second"}','id':'c2','index':1}]), {}
+        yield AIMessageChunk(content='', id='reply1', tool_call_chunks=[
+            {'name':None,'args':'mple Domain"}','id':None,'index':0}]), {}
+        yield ToolMessage(content='second',name='echo',tool_call_id='c2'), {}
+        yield ToolMessage(content='Example Domain',name='echo',tool_call_id='c1'), {}
+        yield AIMessageChunk(content='Example'), {}
+        yield AIMessageChunk(content=' Domain'), {}
+
+    graph.astream = stream
+    agent._agent = graph
+
+    async def collect():
+        return [event async for event in agent.run([{'role':'user','content':'查标题'}])]
+
+    events = asyncio.run(collect())
+    calls = [event for event in events if event[0] == 'tool']
+    assert [json.loads(event[2]) for event in calls] == [{'text':'second'}, {'text':'Example Domain'}]
+    assert all(event[4]=='ok' for event in calls)
+    assert events[-1] == ('done', 'Example Domain')
+
+
 def test_standard_failure_is_visible_where_it_used_to_be_ok():
     """旧行为对照：LangChain 把异常包成 "Error: ..." → 界面判 ok（✓，谎报成功）。"""
     legacy = "Error: RuntimeError('磁盘炸了')\n Please fix your mistakes."

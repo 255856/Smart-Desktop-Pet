@@ -71,6 +71,7 @@ DEFAULT_WRITE_TIMEOUT = 25.0
 #: 白等一个超时，桌宠说话就会一顿一顿的。冷却期内直接返回空结果（不试试不
 #: 代表放弃：health 探测**不受冷却影响**，supervisor 照常能发现它回来了）。
 FAILURE_COOLDOWN = 5.0
+LIST_CAPABILITY_TTL = 30.0
 
 #: 记忆块标题 + 免责文案 —— 与 app/brain/memory.py 的 system_block **逐字一致**
 #: （prompt 的形状不能因为换了后端就悄悄变，见任务说明）
@@ -255,6 +256,7 @@ class MemoryClient:
         self.last_ok = None
         #: sidecar 有 /list 端点吗（第一次探测到 404 之后就记住，不再重复问）
         self._list_missing = False
+        self._list_retry_at = 0.0
 
     # -- 底层 ------------------------------------------------------------
     def _cooling(self) -> bool:
@@ -263,7 +265,7 @@ class MemoryClient:
                     and (self._clock() - self._failed_at) < self.cooldown)
 
     def _call(self, method: str, path: str, payload=None, timeout=None,
-              breaker: bool = True, track_failure: bool = True):
+              breaker: bool = True, track_failure: bool = True, status_out=None):
         """发一次请求 → dict | None。**永不抛异常**（失败记 last_error）。
 
         track_failure=False：这次失败**不算 sidecar 挂了**（不记冷却时间）。
@@ -279,6 +281,8 @@ class MemoryClient:
                 method, url, payload,
                 self.timeout if timeout is None else float(timeout),
             )
+            if status_out is not None:
+                status_out.append(status)
         except Exception as e:  # 连不上 / 超时 / DNS / socket 挂 —— 都只是「没有记忆」
             self.last_error = "连接失败：%s: %s" % (type(e).__name__, e)
             self.last_ok = False
@@ -586,19 +590,25 @@ class MemoryClient:
         limit = max(1, int(limit or 200))
         kind = str(kind or "").strip()
         rows = []
+        if self._list_missing and self._clock() >= self._list_retry_at:
+            self._list_missing = False
         if not self._list_missing:
             # kind 过滤**在服务端做**（sidecar 的 /list 支持 ?kind=）——
             # 否则调用方只能拉回一大堆别的类别再自己筛，条数一多就被挤掉。
             url = "/list?limit=%d" % limit
             if kind:
                 url += "&kind=" + urllib.parse.quote(kind)
+            statuses = []
             data = self._call("GET", url, None,
-                              breaker=False, track_failure=False)
+                              breaker=False, track_failure=False, status_out=statuses)
             got = (data or {}).get("cards")
-            if isinstance(got, list):
+            if statuses == [200] and isinstance(got, list):
                 rows = [c for c in got if isinstance(c, dict)]
-            else:
+            elif statuses == [404]:
                 self._list_missing = True
+                self._list_retry_at = self._clock() + LIST_CAPABILITY_TTL
+            else:
+                rows = self._cards_from_file()
         if self._list_missing:
             rows = self._cards_from_file()
         if kind:

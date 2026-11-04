@@ -597,6 +597,17 @@ class TestEstimatedAmounts:
 # 面板以前只标 cfg 那一个 -> 换了模型没重启时会把「没生效的」标成当前。
 # --------------------------------------------------------------------------
 class TestLive2dCurrentModel:
+    def test_absolute_renderer_path_matches_relative_model(self, tmp_path, monkeypatch):
+        from app.web import dashboard
+        monkeypatch.setattr(dashboard, "_project_root", lambda: tmp_path)
+        relative = "assets/live2d/DeepSeek/DeepSeek"
+        ap = dashboard._live2d_model_state({
+            "model": str(tmp_path / relative),
+            "models": [{"path": relative, "current": True}],
+        })
+        assert ap["modelMismatch"] is False
+        assert ap["currentModel"] == ap["configuredModel"] == relative
+
     def test_renderer_model_is_the_single_source_of_truth(self):
         from app.web.dashboard import _live2d_model_state
         ap = _live2d_model_state({

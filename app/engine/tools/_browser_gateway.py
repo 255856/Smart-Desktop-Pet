@@ -15,7 +15,6 @@
 """
 from __future__ import annotations
 
-import json
 import logging
 from typing import Optional
 
@@ -79,14 +78,9 @@ def register(reg: ToolRegistry) -> None:
             avail = _action_names()
             return ("错误：没有 %s 这个动作。可用：%s"
                     % (act, "、".join(avail) or "（浏览器 server 没起来）"))
-        payload = args if isinstance(args, dict) else {}
-        try:
-            return tool_obj.fn(**payload)
-        except TypeError as e:
-            return ("错误：参数不对（%s）。这个动作要的参数：%s"
-                    % (e, json.dumps(getattr(tool_obj, "parameters", {}),
-                                       ensure_ascii=False)[:400]))
-        except Exception as e:  # noqa: BLE001
-            return "错误：浏览器动作失败：%s" % (str(e) or type(e).__name__)
+        if args is not None and not isinstance(args, dict):
+            return "错误：args 必须是 JSON 对象，例如 {\"url\":\"https://example.com\"}。"
+        payload = args if args is not None else {}
+        return reg.execute(full, payload)
 
     reg.register(browser)

@@ -12,6 +12,9 @@
 from __future__ import annotations
 
 import logging
+import os
+import tempfile
+import threading
 from pathlib import Path
 from typing import Any, Optional
 
@@ -178,6 +181,7 @@ class SettingsService:
         self.root = Path(project_root) if project_root else None
         self.apply_hook = None      # callable(values: dict) -> None
         self._config_path = (self.root / "config.yaml") if self.root else None
+        self._write_lock = threading.RLock()
 
     # -- 读 ---------------------------------------------------------------
     def values(self) -> dict:
@@ -232,7 +236,7 @@ class SettingsService:
         碰 Qt 的「应用」那步必须回主线程。
         """
         prepared = self.prepare(changes)
-        error = None
+        error = prepared.get("error")
         if prepared["accepted"]:
             try:
                 self.apply(prepared["accepted"])
@@ -272,15 +276,22 @@ class SettingsService:
         store_keys = {}
         config_keys = {}
         for key, value in accepted.items():
+            # **模型项也要进 store**：面板回显（values()）和运行时 _setting()
+            # 都只读 store；只写 config.yaml 会导致「保存了但显示/生效都是旧值」。
+            store_keys[key] = value
             if key.startswith("model_"):
                 config_keys[key] = value
-            else:
-                store_keys[key] = value
 
-        if store_keys:
-            self.store.set_many(store_keys)
-        if config_keys:
-            self._write_config(config_keys)
+        try:
+            with self._write_lock:
+                if config_keys:
+                    self._write_config(config_keys)
+                if store_keys:
+                    self.store.set_many(store_keys)
+        except Exception as error:
+            log.exception("保存设置失败")
+            result.update(ok=False, accepted={}, error="保存设置失败：%s" % error)
+            return result
 
         result["restart"] = [k for k in accepted
                              if SETTING_SCHEMA.get(k, {}).get("restart")]
@@ -293,25 +304,31 @@ class SettingsService:
         self.apply_hook(accepted)
 
     def _write_config(self, values: dict) -> None:
-        """模型配置写进 config.yaml（保留文件里其它内容与注释顺序）。"""
-        if self._config_path is None or not self._config_path.is_file():
+        """原子更新模型配置，保留其它配置字段。"""
+        if self._config_path is None:
             return
-        try:
-            import yaml
-            raw = yaml.safe_load(self._config_path.read_text(encoding="utf-8")) or {}
-        except Exception:  # noqa: BLE001
-            log.exception("读 config.yaml 失败")
-            return
+        import yaml
+        raw = yaml.safe_load(self._config_path.read_text(encoding="utf-8")) \
+            if self._config_path.exists() else {}
+        raw = raw or {}
+        if not isinstance(raw, dict) or not isinstance(raw.get("llm", {}), dict):
+            raise ValueError("config.yaml 的根节点和 llm 必须是映射")
         llm = dict(raw.get("llm") or {})
         for key, value in values.items():
             llm[MODEL_CONFIG_KEYS.get(key, key[len("model_"):])] = value
         raw["llm"] = llm
+        descriptor, temporary = tempfile.mkstemp(
+            prefix=".config-", suffix=".yaml", dir=str(self._config_path.parent),
+        )
         try:
-            self._config_path.write_text(
-                yaml.safe_dump(raw, allow_unicode=True, sort_keys=False),
-                encoding="utf-8")
-        except Exception:  # noqa: BLE001
-            log.exception("写 config.yaml 失败")
+            with os.fdopen(descriptor, "w", encoding="utf-8") as output:
+                output.write(yaml.safe_dump(raw, allow_unicode=True, sort_keys=False))
+                output.flush()
+                os.fsync(output.fileno())
+            os.replace(temporary, self._config_path)
+        finally:
+            if os.path.exists(temporary):
+                os.unlink(temporary)
 
     # -- 其它动作 ---------------------------------------------------------
     def reset_defaults(self) -> dict:

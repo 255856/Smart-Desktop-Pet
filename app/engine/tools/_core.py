@@ -434,7 +434,12 @@ def wrap_tool_fn(name: str, fn: Callable[..., Any],
         if error is not None:
             log.warning("工具 %s 执行失败: %r", name, error)
             return f"失败：工具 {name} 执行出错：{error}"
-        text = value if isinstance(value, str) else str(value)
+        if isinstance(value, ToolResult):
+            text = value.data
+            if value.status != "ok":
+                text = ensure_failure_prefix(text)
+        else:
+            text = value if isinstance(value, str) else str(value)
         status, _code = classify_tool_result(name, text)
         if status != "ok":
             text = ensure_failure_prefix(text)
@@ -854,6 +859,10 @@ class ToolRegistry:
         except Exception as e:  # noqa: BLE001
             log.exception("工具 %s 执行失败", name)
             return ToolResult("error", f"错误：{e}", error_code="tool_error")
+        if isinstance(raw, ToolResult):
+            data, truncated = trim_tool_result(raw.data)
+            return ToolResult(raw.status, data, raw.truncated or truncated,
+                              raw.error_code)
         text = raw if isinstance(raw, str) else str(raw)
         # 工具层判定成败 → 稳定错误码（agent 不再猜关键词）
         status, code = classify_tool_result(name, text)

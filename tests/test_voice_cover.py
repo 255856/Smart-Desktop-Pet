@@ -640,6 +640,17 @@ class TestFetchScriptNoHardcoding:
 
 
 class TestDownloadStageIsReadable:
+    @pytest.mark.parametrize('status', [500, 502, 503, 504])
+    def test_server_error_is_temporary_instead_of_expired_link(self, status):
+        text = vs._download_failed_text('下载', f'HTTP {status}', {})
+        assert '暂时不可用' in text
+        assert '过期' not in text
+        assert '拒绝' not in text
+
+    def test_rate_limit_has_actionable_retry_message(self):
+        text = vs._download_failed_text('下载', 'HTTP 429', {})
+        assert '频繁' in text and '稍后重试' in text
+
     """下载阶段的进度与失败都得**看得懂**。
 
     用户实测的事故：点《起风了》卡在 stage=下载中 16 分钟，心跳正常、临时输出

@@ -2201,6 +2201,13 @@ def _download_failed_text(stage: str, detail: str, rvc: dict) -> str:
         return d
     stall = _num((rvc or {}).get("download_stall_s"), 30.0)
     total = _num((rvc or {}).get("download_timeout_s"), 300.0)
+    status_match = re.search(r'\bHTTP\s+([1-5]\d{2})\b', d, re.IGNORECASE)
+    status = int(status_match.group(1)) if status_match else None
+    if status == 429:
+        return "%s。音源请求过于频繁，请稍后重试或换一个音源。" % d.rstrip("。")
+    if status is not None and status >= 500:
+        return ("%s。下载时音源服务器或中间网关暂时不可用，"
+                "请稍后重试或换一个音源。" % d.rstrip("。"))
     # 分清两类失败：**音源拒绝**（403/404/失效链接）不是「卡住」，给调参提示没用；
     # 只有停滞/超时才是「下载卡住」。混着说会把主人引到错误的排查方向。
     if "HTTP" in d or "403" in d or "404" in d or "拒绝" in d:

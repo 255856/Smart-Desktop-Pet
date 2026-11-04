@@ -31,7 +31,8 @@ import inspect
 import logging
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any, Callable, Optional, Union, get_args, get_origin
+from types import UnionType
+from typing import Any, Callable, Optional, Union, get_args, get_origin, get_type_hints
 
 log = logging.getLogger(__name__)
 
@@ -42,7 +43,7 @@ def _py_type_to_json_type(tp: Any) -> tuple[str, dict]:
     """把 Python 类型转成 (json_type, extra) 元组。extra 是 format/enum 等附加信息。"""
     origin = get_origin(tp)
     # Optional[T] = Union[T, None] —— OpenAI tool schema 没有 null 类型,用任意 T
-    if origin is Union:
+    if origin in (Union, UnionType):
         non_none = [a for a in get_args(tp) if a is not type(None)]
         if len(non_none) == 1:
             return _py_type_to_json_type(non_none[0])
@@ -50,11 +51,11 @@ def _py_type_to_json_type(tp: Any) -> tuple[str, dict]:
             # 真正 Union:退化成 string + warning
             log.warning("不支持 Union 类型 %r,降级为 string", tp)
             return "string", {}
-    if origin is list:
+    if origin is list or tp is list:
         (item_tp,) = get_args(tp) or (str,)
-        item_type, _ = _py_type_to_json_type(item_tp)
-        return "array", {"items": {"type": item_type}}
-    if origin is dict:
+        item_type, item_extra = _py_type_to_json_type(item_tp)
+        return "array", {"items": {"type": item_type, **item_extra}}
+    if origin is dict or tp is dict:
         return "object", {"additionalProperties": True}
     if tp is str or tp is Path:
         return "string", {}
@@ -74,12 +75,15 @@ def _py_type_to_json_type(tp: Any) -> tuple[str, dict]:
 def _function_to_json_schema(fn: Callable) -> dict:
     """从函数的 type hints + 默认值生成 OpenAI tool 用的 JSON Schema。"""
     sig = inspect.signature(fn)
+    try:
+        resolved = get_type_hints(fn)
+    except (NameError, TypeError) as exc:
+        log.warning("无法解析 %s 的类型注解: %s", fn.__name__, exc)
+        resolved = {}
     hints = {}
     for name, p in sig.parameters.items():
-        if p.annotation is inspect.Parameter.empty:
-            hints[name] = (str, "")   # 无注解 → 兜底 string
-        else:
-            hints[name] = (p.annotation, p.default)
+        ann = resolved.get(name, p.annotation)
+        hints[name] = (str if ann is inspect.Parameter.empty else ann, p.default)
     properties: dict[str, dict] = {}
     required: list[str] = []
     for name, (ann, default) in hints.items():

@@ -4,6 +4,30 @@ import pytest
 from app.brain.llm_client import sanitize_text, CHINESE_SYSTEM_SUFFIX
 
 
+@pytest.mark.parametrize("text", ["3973", "137 × 29 = 3973。", "-12.5%", "(2 + 3) / 4 = 1.25"])
+def test_numeric_answers_are_preserved(text):
+    from app.brain.llm_client import is_low_cjk_reply
+    assert sanitize_text(text) == text
+    assert is_low_cjk_reply(text) is False
+
+
+def test_numeric_paragraphs_are_preserved_with_chinese_answer():
+    text = "137 × 29 = 3973。\n\n计算完成，结果如上。"
+    assert sanitize_text(text) == text
+
+
+@pytest.mark.parametrize('text', ['Example Domain', 'https://example.com', '`Example Domain`'])
+def test_short_answers_grounded_in_tool_results_are_preserved(text):
+    assert sanitize_text(text, grounded_texts=('Example Domain https://example.com',)) == text
+
+
+def test_grounding_does_not_allow_unrelated_english_or_thinking():
+    sources = ('Example Domain',)
+    assert sanitize_text('Hello World', grounded_texts=sources) == ''
+    assert sanitize_text('<think>Example Domain</think>', grounded_texts=sources) == ''
+    assert sanitize_text('Example Domain\n\n查到了。', grounded_texts=sources) == 'Example Domain\n\n查到了。'
+
+
 class TestSanitize:
     def test_keep_emoji(self):
         """emoji **保留**（原来被全局剥掉，回复因此不像人发的）。"""
@@ -238,3 +262,8 @@ class TestChineseSuffix:
         )
         assert not ban.search(CHINESE_SYSTEM_SUFFIX), (
             f"中文约束里还有全局 emoji 禁令：{CHINESE_SYSTEM_SUFFIX!r}")
+def test_stream_chunks_keep_word_boundaries():
+    chunks = ['Example', ' ', 'Domain']
+    assert ''.join(sanitize_text(c, is_final=False) for c in chunks) == 'Example Domain'
+    assert ''.join(sanitize_text(c, is_final=False, grounded_texts=('Example Domain',))
+                   for c in chunks) == 'Example Domain'

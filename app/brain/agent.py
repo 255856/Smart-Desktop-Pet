@@ -67,10 +67,10 @@ _THINK_TAG_RE = re.compile(r"</?(?:think|reasoning)>", re.I)
 # ReAct 与 standard 两个后端都从共享层取，system prompt 才长得一样。
 
 
-def _sanitize_reply(text: str) -> str:
+def _sanitize_reply(text: str, grounded_texts: tuple[str, ...] = ()) -> str:
     """ReAct 回复清洗：复用 LLMClient 的清洗（think/emoji/空白/英文 CoT 剥离）。"""
     from app.brain.llm_client import sanitize_text
-    return sanitize_text(text or "")
+    return sanitize_text(text or "", grounded_texts=grounded_texts)
 
 
 def _supports_max_tokens(client) -> bool:
@@ -602,7 +602,7 @@ class _ToolPayloadBudget:
     def _refit(self) -> None:
         contents = [_result_text(env) for _msg, env in self._entries]
         fitted, _changed = fit_tool_payload(contents)
-        for (msg, env), new in zip(self._entries, fitted):
+        for (msg, env), new in zip(self._entries, fitted, strict=True):
             if new != _result_text(env):
                 msg["content"] = new
                 env["truncated"] = True
@@ -1047,7 +1047,7 @@ class AgentLoop:
                     messages,
                     tools=None if force_final else tools,
                     cancel_check=cancel_check,
-                    force_tool_use=force_first_turn,
+                    force_tool_use=force_first_turn and tools_used == 0,
                     **stream_kwargs):
                 if ev == "text":
                     # 只缓存、不上屏：避免模型先输出工具独白（「我应该使用XX工具…」）被多轮拼成精神污染
@@ -1073,7 +1073,9 @@ class AgentLoop:
                     tool_calls = data.get("tool_calls") or []
 
             raw_text = "".join(content_parts)
-            final_text = _sanitize_reply(raw_text)
+            sources = tuple(str(result.get("data") or "") for _, _, result in executed_tools
+                            if result.get("status") == "ok")
+            final_text = _sanitize_reply(raw_text, sources)
             # 清洗规则把模型输出全剥掉了（过度清洗）。记录下来，循环结束后不能让主人面对空气泡
             if raw_text.strip() and not final_text.strip():
                 over_sanitized = True

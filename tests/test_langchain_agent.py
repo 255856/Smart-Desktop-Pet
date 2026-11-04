@@ -215,7 +215,7 @@ def test_run_yields_event_protocol():
     # 第一条是 AIMessageChunk → ("text", "你好")
     assert result[0] == ("text", "你好")
     # 第二条是 ToolMessage → ("tool", "echo", "", "echoed:hi")
-    assert result[1] == ("tool", "echo", "", "echoed:hi")
+    assert result[1] == ("tool", "echo", "{}", "echoed:hi", "ok")
     # 第三条是 AIMessageChunk → ("text", " [happy]")
     assert result[2][0] == "text"
     # 最后一条是 ("done", 全文本)

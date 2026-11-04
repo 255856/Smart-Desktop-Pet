@@ -65,6 +65,16 @@ class TestImagePathToDataUrl:
 # -------------------- bytes_to_data_url --------------------
 
 class TestBytesToDataUrl:
+    def test_encoded_size_limit_includes_base64_expansion(self, monkeypatch, tmp_path):
+        monkeypatch.setattr(vision, 'MAX_IMAGE_B64_BYTES', 8)
+        assert vision.bytes_to_data_url(b'123456').endswith('MTIzNDU2')
+        with pytest.raises(ValueError, match='too large'):
+            vision.bytes_to_data_url(b'1234567')
+        path = tmp_path / 'image.png'
+        path.write_bytes(b'1234567')
+        with pytest.raises(ValueError, match='too large'):
+            vision.image_path_to_data_url(path)
+
     def test_default_mime(self):
         url = vision.bytes_to_data_url(b"\x89PNG...")
         assert url.startswith("data:image/png;base64,")

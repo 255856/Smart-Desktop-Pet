@@ -407,6 +407,8 @@ class TestTwoPhase:
         assert "点一下" in text, text
         assert "唱完" not in text and "唱好了" not in text, text
         assert _job_id(text), "结果里没有任务号，界面没法盯这次合成"
+        job = vs.wait_voice_job(_job_id(text), vs._cfg(), timeout=30)
+        assert job.get("state") == "done", job
 
     def test_background_job_does_not_block_the_server(self, tmp_path, monkeypatch):
         """合成在后台线程里跑 —— MCP 主循环不被占住（下一个请求还能服务）。"""

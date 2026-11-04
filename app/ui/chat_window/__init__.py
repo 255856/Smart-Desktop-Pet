@@ -88,8 +88,8 @@ from app.core.qt_compat import (
     QVBoxLayout, QWidget, Signal, QTimer, QColor, QRect,
     QGraphicsDropShadowEffect, QPainter, QPainterPath, QLinearGradient,
     QBuffer, QByteArray, pyqtSlot,
-    QDragEnterEvent, QDragMoveEvent, QDropEvent, QMimeData, QUrl,
-    QScrollArea, QSplitter, QStatusBar, QThread,
+    QDragEnterEvent, QDragMoveEvent, QDropEvent, QMimeData as QMimeData, QUrl as QUrl,
+    QScrollArea, QSplitter, QStatusBar as QStatusBar, QThread,
 )
 
 from app.voice.character import Emotion, guess_emotion, parse_reply
@@ -97,7 +97,7 @@ from app.core.config import (CharacterConfig, LLMConfig, list_characters,
                              switch_character as _switch_character)
 from app.core.api_keys import is_placeholder_key
 from app.brain.llm_client import ChatMessage, LLMClient
-from app.brain.agent import AgentLoop, DANGEROUS_TOOLS
+from app.brain.agent import AgentLoop, DANGEROUS_TOOLS as DANGEROUS_TOOLS
 # 上下文压缩（摘要并遗忘）—— 阈值 / 保留比例 / 摘要请求
 from app.brain.compaction import (
     SUMMARY_MARKER,
@@ -2042,14 +2042,17 @@ class ChatWindow(QWidget):
 
         # 主人按发送时,如果有待发送附件,把它们的 markdown image 引用拼到 user message 内容
         if pending:
+            from .attachments import MAX_TEXT_BYTES, text_attachment
             lines: list[str] = []
+            remaining_bytes = MAX_TEXT_BYTES
             for p in pending:
-                abs_uri = p.resolve().as_posix()
-                file_uri = "file:///" + abs_uri.lstrip("/").replace("\\", "/")
                 if self._is_image_suffix(p.suffix):
-                    lines.append(f"![{p.name}]({file_uri})")
+                    label = p.name.replace('[', '').replace(']', '')
+                    lines.append(f"![{label}]({p.resolve().as_uri()})")
                 else:
-                    lines.append(f"附件 **{p.name}**")
+                    block, consumed = text_attachment(p, remaining_bytes)
+                    remaining_bytes -= consumed
+                    lines.append(block)
             attach_block = "\n".join(lines)
             text = (attach_block + ("\n\n" + text if text else "")).strip()
 
@@ -2525,8 +2528,13 @@ class ChatWindow(QWidget):
         from app.brain.compaction import summarise_history
         client = None
         try:
-            client = LLMClient(self.llm_cfg, SUMMARY_PERSONA,
-                               request_timeout_s=self._chat_timeout_s)
+            from copy import copy
+            summary_cfg = copy(self.llm_cfg)
+            summary_cfg.max_tokens = min(1536, max(512, int(self._compaction_settings.summary_max_chars) * 2))
+            summary_cfg.temperature = 0.2
+            client = LLMClient(summary_cfg, SUMMARY_PERSONA,
+                               request_timeout_s=self._compaction_settings.summary_timeout_s)
+            client.system_prompt = SUMMARY_PERSONA
             return await summarise_history(client, messages,
                                            self._compaction_settings)
         except Exception as e:  # noqa: BLE001 - 摘要失败不许炸聊天路径
@@ -3811,7 +3819,7 @@ class ChatWindow(QWidget):
             self._end_trace_run("failed", "上一轮没有正常收尾（下一轮开始时补收）")
             # 本轮语音登记清零：上一轮遗留的合成任务不许把这一轮按在「进行中」
             self._run_voice_jobs = set()
-            user_msg = msgs[-1].content if msgs else ""
+            user_msg = next((m.content for m in reversed(self.history) if m.role == "user"), "")
             self._trace_run_id = self.trace.begin_run(
                 goal=user_msg[:200],
                 mode="react" if (self.registry and self.registry.names()) else "single",
@@ -3856,7 +3864,7 @@ class ChatWindow(QWidget):
 
         if not hallucination_indices:
             # 路径 1：没幻觉痕迹 → 直接转 ChatMessage list
-            return [ChatMessage(role=m.role, content=m.content) for m in history]
+            return [self._model_message(m) for m in history]
 
         # 路径 2：有幻觉痕迹 → 在幻觉点之前插入 user 提示
         cleaned: list = []
@@ -3879,8 +3887,16 @@ class ChatWindow(QWidget):
                         f"别再假装做了。"
                     ),
                 ))
-            cleaned.append(ChatMessage(role=m.role, content=m.content))
+            cleaned.append(self._model_message(m))
         return cleaned
+
+    def _model_message(self, message: Message) -> ChatMessage:
+        """Send uploaded image bytes to both model backends while retaining display text."""
+        from .attachments import model_content
+        content = message.content
+        if message.role == 'user' and 'file://' in content:
+            content = model_content(message.role, content, self._uploads_dir())
+        return ChatMessage(role=message.role, content=content)
 
     def _on_chat_anchor_clicked(self, url):
         """chat_view 上 <a href> 被点击,处理内部命令 (toggle_tools) + 外部链接
@@ -4675,8 +4691,10 @@ class ChatWindow(QWidget):
                 self.trace.record(self._trace_run_id, "tool", {
                     "name": name,
                     "args": _args,
-                    "result": (result or "").replace("\n", " ")[:80],
-                    "status": status or "",
+                    "result": (result or "")[:12000],
+                    "result_chars": len(result or ""),
+                    "result_truncated": len(result or "") > 12000,
+                    "status": status or ("ok" if _tool_status(result, "") == "ok" else "error"),
                 })
             except Exception:  # noqa: BLE001
                 pass
@@ -5004,7 +5022,8 @@ class ChatWindow(QWidget):
         changed = False
         if (len(self._streaming_raw) - self._san_len) >= self._SAN_STEP or self._san_len == 0:
             self._san_len = len(self._streaming_raw)
-            sanitized = sanitize_text(self._streaming_raw).strip()
+            sanitized = sanitize_text(self._streaming_raw,
+                                      grounded_texts=self._reply_source_texts()).strip()
             self._streaming_san = sanitized
             changed = True
         else:
@@ -5650,6 +5669,16 @@ class ChatWindow(QWidget):
             log.exception("回复收尾失败（_on_done）")
             self._finish_turn_failed("收尾的时候出错了：%s" % e)
 
+    def _reply_source_texts(self) -> tuple[str, ...]:
+        """只用本轮成功工具的结果核对短答案。"""
+        message = getattr(self, "_current_bot_msg", None)
+        sources = []
+        for item in getattr(message, "tools", ()):
+            _name, _args, result, status = _unpack_tool(item)
+            if _tool_status(result, status) == "ok":
+                sources.append(result)
+        return tuple(sources)
+
     def _handle_done(self, full: str) -> None:
         # LangChain 标准后端：释放 SqliteSaver 连接
         if self.backend == "standard" and getattr(self, "_lc_agent", None) is not None:
@@ -5662,7 +5691,7 @@ class ChatWindow(QWidget):
         parsed = parse_reply(full)
         # 最终清洗（每个 chunk 内 sanitize 过，但跨 chunk 的长括号段要等全文）
         from app.brain.llm_client import sanitize_text
-        parsed.text = sanitize_text(parsed.text)
+        parsed.text = sanitize_text(parsed.text, grounded_texts=self._reply_source_texts())
         # 仅在模型真的没标情绪（tag_found=False）时才按关键词兜底
         if not parsed.tag_found:
             parsed.emotion = guess_emotion(parsed.text)
@@ -5670,7 +5699,9 @@ class ChatWindow(QWidget):
         if not parsed.text.strip():
             if self._current_bot_msg.tools:
                 # 工具执行了但模型没给文字 → 一句完成确认
-                if self._voice_pending_jobs:
+                if self._tools_failed(self._current_bot_msg.tools):
+                    parsed.text = "刚才的操作没有成功，主人可以查看上面的失败原因。"
+                elif self._voice_pending_jobs:
                     # 语音是「两段式」的：音频还在后台合成，
                     # 这时候说「搞定啦」是骗主人
                     parsed.text = "好的，我这就去弄，等我一会儿~"
@@ -6522,11 +6553,10 @@ class ChatWindow(QWidget):
         def _resolve_local_path(url: str) -> Optional[Path]:
             """把 url 解析成可读 file path; 非本地或解析失败返 None。"""
             if url.startswith("file:///"):
-                local = url[len("file:///"):]
-                if not local:
-                    return None
                 try:
-                    return Path(local)
+                    from urllib.parse import urlsplit
+                    from urllib.request import url2pathname
+                    return Path(url2pathname(urlsplit(url).path))
                 except Exception:
                     return None
             # 项目内相对路径 (assets/uploads/xxx.png)

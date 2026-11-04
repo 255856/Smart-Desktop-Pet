@@ -476,9 +476,10 @@ class ProactiveBrain(QObject):
     def _schedule(self) -> None:
         from app.core.qt_compat import QTimer
         delay_ms = int(random.uniform(self.min_minutes, self.max_minutes) * 60 * 1000)
-        self._timer = QTimer(self)
-        self._timer.setSingleShot(True)
-        self._timer.timeout.connect(self._fire)
+        if self._timer is None:
+            self._timer = QTimer(self)
+            self._timer.setSingleShot(True)
+            self._timer.timeout.connect(self._fire)
         self._timer.start(delay_ms)
         log.info("ProactiveBrain: 下一次主动发言在 %.1f 分钟后", delay_ms / 60000)
 
@@ -635,6 +636,8 @@ class ProactiveBrain(QObject):
             self._schedule()   # 先排下一轮，本轮失败也不影响节奏
         except Exception:  # noqa: BLE001
             pass
+        if self._worker is not None and self._worker.isRunning():
+            return
         # v57: 陈旧时异步刷新规律 (后台线程, 不阻塞本轮)
         if self.rp is not None and self.rp.is_stale():
             self._maybe_refresh_routine(force=False)
@@ -648,24 +651,12 @@ class ProactiveBrain(QObject):
         from app.engine.state import is_night
         now = datetime.datetime.now()
         wd = "一二三四五六日"[now.weekday()]
-        # 记忆从 sidecar 客户端读（读不到就是空列表，绝不影响主动发言）
-        try:
-            mem = self.memory.recent(10) if self.memory is not None else []
-        except Exception:  # noqa: BLE001
-            mem = []
-        # v56: 共同经历记忆 (我们之间发生过的事), 单独抽出来给规则 8 用
-        try:
-            shared = self.memory.recent_shared(3) if self.memory is not None else []
-        except Exception:  # noqa: BLE001
-            shared = []
         # 下面这些是纯内存/轻量读取，放 GUI 线程没关系。
         context_base = {
             "now": now.strftime(f"%Y-%m-%d %H:%M 星期{wd}"),
             "is_night": is_night(now.timestamp()),
             "time_hint": _get_time_context(now),
             "pet_status": self.state.stats_summary(),
-            "memories": [m.content for m in mem],
-            "shared_memories": [s.content for s in shared],
             "recent_remarks": list(self._last_remarks[-3:]),
             # v57: 规律 hint — RoutineProfiler 读盘是轻量 IO, GUI 线程没关系
             "routine_hint": self._routine_hint_for_now(),
@@ -706,6 +697,16 @@ class ProactiveBrain(QObject):
             aw_context = self._build_aw_context()
             context = dict(context_base)
             context["aw_context"] = aw_context
+            try:
+                memories = self.memory.recent(10) if self.memory is not None else []
+                context["memories"] = [memory.content for memory in memories]
+            except Exception:
+                context["memories"] = []
+            try:
+                shared = self.memory.recent_shared(3) if self.memory is not None else []
+                context["shared_memories"] = [memory.content for memory in shared]
+            except Exception:
+                context["shared_memories"] = []
 
             # v55: 低频 OCR — 当窗口是编辑器 / 浏览器 / 文档类时截屏 OCR 拿屏幕文字
             focus_line = self._fetch_focus_line() or ""

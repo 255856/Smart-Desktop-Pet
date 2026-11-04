@@ -4098,6 +4098,39 @@ def _secret_values(root: Path) -> set:
     return out
 
 
+async def _redacted_chunks(chunks, secrets):
+    """跨分块替换敏感串，只暂存可能组成敏感串的末尾。"""
+    secrets = sorted((secret.encode("utf-8") for secret in secrets),
+                     key=len, reverse=True)
+    pending = b""
+    async for chunk in chunks:
+        pending += chunk.encode("utf-8") if isinstance(chunk, str) else chunk
+        while pending:
+            overlap = 0
+            for secret in secrets:
+                for length in range(min(len(secret) - 1, len(pending)), overlap, -1):
+                    if pending.endswith(secret[:length]):
+                        overlap = length
+                        break
+            safe_length = len(pending) - overlap
+            matches = [(pending.find(secret), secret) for secret in secrets
+                       if secret in pending]
+            position, matched = min(matches, key=lambda match: match[0]) \
+                if matches else (-1, b"")
+            if 0 <= position < safe_length:
+                yield pending[:position] + b"***REDACTED***"
+                pending = pending[position + len(matched):]
+            else:
+                if safe_length:
+                    yield pending[:safe_length]
+                pending = pending[safe_length:]
+                break
+    for secret in secrets:
+        pending = pending.replace(secret, b"***REDACTED***")
+    if pending:
+        yield pending
+
+
 def _sidecar_status(base_url: Optional[str] = None, timeout: float = 0.4) -> dict:
     """记忆 sidecar（独立进程）的实时状态 —— 面板只读展示，**不写任何东西**。
 
@@ -4190,14 +4223,23 @@ def _live2d_model_state(appearance: dict) -> dict:
     ap = dict(appearance or {})
     renderer_model = str(ap.get("model") or "")
     configured_model = ""
+
+    def model_path(value):
+        path = Path(str(value).replace("\\", "/"))
+        return (path if path.is_absolute() else _project_root() / path).resolve()
+
     for m in ap.get("models") or []:
-        if isinstance(m, dict) and m.get("current"):
+        if not isinstance(m, dict):
+            continue
+        if renderer_model and m.get("path") \
+                and model_path(renderer_model) == model_path(m["path"]):
+            renderer_model = str(m["path"])
+        if m.get("current"):
             configured_model = str(m.get("path") or "")
-            break
     ap["currentModel"] = renderer_model
     ap["configuredModel"] = configured_model
     ap["modelMismatch"] = bool(renderer_model and configured_model
-                                and renderer_model != configured_model)
+                                and model_path(renderer_model) != model_path(configured_model))
     return ap
 
 
@@ -5463,24 +5505,17 @@ def create_app(trace_db: str | Path,
     @app.middleware("http")
     async def _redact_secrets(request, call_next):
         response = await call_next(request)
-        body = getattr(response, "body", None)
-        if not body or not _secrets:
+        _secrets.update(_secret_values(_root))
+        content_type = response.headers.get("content-type", "")
+        if not _secrets or not (
+                "json" in content_type or content_type.startswith("text/")
+                or "javascript" in content_type):
             return response
-        try:
-            text = body.decode("utf-8")
-        except (UnicodeDecodeError, AttributeError):
-            return response
-        redacted = text
-        for secret in _secrets:
-            if secret in redacted:
-                redacted = redacted.replace(secret, "***REDACTED***")
-        if redacted == text:
-            return response
-        from fastapi.responses import Response
-        headers = dict(response.headers)
-        headers.pop("content-length", None)
-        return Response(content=redacted, status_code=response.status_code,
-                        headers=headers, media_type=response.media_type)
+        response.body_iterator = _redacted_chunks(response.body_iterator, _secrets)
+        for header in ("content-length", "etag"):
+            if header in response.headers:
+                del response.headers[header]
+        return response
 
     @app.get("/", response_class=HTMLResponse)
     async def index():

@@ -10,6 +10,80 @@ from pathlib import Path
 import pytest
 
 
+@pytest.mark.parametrize('failed', [True, False])
+def test_mcp_error_flag_reaches_tool_status(monkeypatch, failed):
+    from app.mcp.protocol import MCPServerConfig, MCPStdioClient
+    from app.engine.tools._core import classify_tool_result
+
+    client = MCPStdioClient(MCPServerConfig(name='test', command=sys.executable))
+    client._initialized = True
+
+    async def send(*args, **kwargs):
+        return {'isError': failed, 'content': [{'type': 'text', 'text': 'remote result'}]}
+
+    monkeypatch.setattr(client, '_send', send)
+    text = asyncio.run(client.call_tool('sample', {}))
+    status, _ = classify_tool_result('mcp_test_sample', text)
+    assert (status == 'ok') is not failed
+    assert 'remote result' in text
+
+
+def test_mcp_error_prefix_is_not_duplicated(monkeypatch):
+    from app.mcp.protocol import MCPServerConfig, MCPStdioClient
+
+    client = MCPStdioClient(MCPServerConfig(name='test', command=sys.executable))
+    client._initialized = True
+
+    async def send(*args, **kwargs):
+        return {'isError': True, 'content': [{'type': 'text', 'text': '失败：原因'}]}
+
+    monkeypatch.setattr(client, '_send', send)
+    assert asyncio.run(client.call_tool('sample', {})) == '失败：原因'
+
+
+@pytest.mark.parametrize('command', ['python', 'python.exe', 'python3', 'python3.exe'])
+def test_bare_python_uses_running_environment(monkeypatch, tmp_path, command):
+    """PATH pointing at another Python must not break installed MCP modules."""
+    from app.mcp import protocol as proto
+
+    monkeypatch.setattr(proto.shutil, 'which', lambda _: str(tmp_path / 'missing-python.exe'))
+    (tmp_path / 'hello.txt').write_text('同一运行环境', encoding='utf-8')
+    client = proto.MCPStdioClient(proto.MCPServerConfig(
+        name='fs', command=command,
+        args=['-m', 'app.mcp.filesystem_server', '--root', str(tmp_path)],
+    ))
+
+    async def drive():
+        try:
+            await client.start()
+            assert any(tool['name'] == 'fs_read_file' for tool in await client.list_tools())
+            return await client.call_tool('fs_read_file', {'path': str(tmp_path / 'hello.txt')})
+        finally:
+            await client.stop()
+
+    assert '同一运行环境' in asyncio.run(drive())
+
+
+def test_explicit_python_environment_is_preserved(monkeypatch, tmp_path):
+    from app.mcp import protocol as proto
+
+    executable = str(tmp_path / 'custom-python.exe')
+    monkeypatch.setattr(proto.shutil, 'which', lambda _: executable)
+    client = proto.MCPStdioClient(proto.MCPServerConfig(
+        name='custom', command=executable, args=['server.py'],
+    ))
+    assert client._popen_argv() == [executable, 'server.py']
+
+
+def test_frozen_app_does_not_launch_itself_as_python(monkeypatch):
+    from app.mcp import protocol as proto
+
+    monkeypatch.setattr(proto.sys, 'frozen', True, raising=False)
+    monkeypatch.setattr(proto.shutil, 'which', lambda _: None)
+    client = proto.MCPStdioClient(proto.MCPServerConfig(name='custom', command='python'))
+    assert client._popen_argv() == ['python']
+
+
 class TestFilesystemServerSandbox:
     """测试沙箱逻辑（不启子进程）。"""
 

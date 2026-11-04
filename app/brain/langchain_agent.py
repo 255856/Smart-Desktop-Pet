@@ -29,7 +29,7 @@ from app.brain.tool_schema import tool_to_args_schema
 from app.brain.prompt_layer import (build_dynamic_block, build_system_prompt,
                                     build_tool_handbook, load_style_guide)
 from app.engine.tools import Tool, ToolRegistry
-from app.engine.tools._core import ensure_failure_prefix, wrap_tool_fn
+from app.engine.tools._core import classify_tool_result, ensure_failure_prefix, wrap_tool_fn
 
 log = logging.getLogger(__name__)
 
@@ -1324,6 +1324,9 @@ class LangChainAgent:
         # 同一次模型调用里 usage 被 yield 多次时共用同一个 request_index
         # -> 台账按 key 折叠, 不会重复计数。
         usage_calls = _ModelCallUsageTracker()
+        tool_args: dict[str, dict] = {}
+        call_chunks: dict[str, AIMessageChunk] = {}
+        grounded_texts: list[str] = []
         try:
             async for chunk, _meta in self._agent.astream(input_payload, config=config,
                                                           stream_mode="messages"):
@@ -1331,6 +1334,18 @@ class LangChainAgent:
                     yield ("error", "cancelled")
                     return
                 if isinstance(chunk, (AIMessageChunk, AIMessage)):
+                    if isinstance(chunk, AIMessageChunk) and chunk.tool_call_chunks:
+                        message_key = str(chunk.id or _meta.get("langgraph_step", "current"))
+                        previous = call_chunks.get(message_key)
+                        merged = previous + chunk if previous is not None else chunk
+                        call_chunks[message_key] = merged
+                        for call in merged.tool_calls:
+                            if call.get("id"):
+                                tool_args[call["id"]] = call.get("args") or {}
+                    else:
+                        for call in chunk.tool_calls:
+                            if call.get("id"):
+                                tool_args[call["id"]] = call.get("args") or {}
                     # v31: 抓 LLM API usage — AIMessageChunk 末尾带 usage_metadata 字段
                     # (LangChain 1.0+ 在 stream_usage=True 时返)。chat_window._on_meta
                     # 累加到 self._accum_tokens, 状态栏精确显示。
@@ -1348,12 +1363,15 @@ class LangChainAgent:
                     if isinstance(text, list):
                         text = "".join(p.get("text", "") if isinstance(p, dict) else str(p)
                                        for p in text)
-                    text = sanitize_text(text, is_final=False)
+                    text = sanitize_text(text, is_final=False,
+                                         grounded_texts=tuple(grounded_texts))
                     if text:
                         final_text_parts.append(text)
                         yield ("text", text)
                 elif isinstance(chunk, ToolMessage):
                     name = chunk.name or ""
+                    import json as _json
+                    args_text = _json.dumps(tool_args.get(chunk.tool_call_id, {}), ensure_ascii=False)
                     result = chunk.content if isinstance(chunk.content, str) else str(chunk.content)
                     # 高风险工具 confirm 拦截 sentinel:ToolMessage 内容是 JSON,
                     # status="awaiting_confirmation" / "rejected"。识别后除了
@@ -1367,7 +1385,8 @@ class LangChainAgent:
                         ):
                             tc_id = getattr(chunk, "tool_call_id", "") or ""
                             args_view = parsed.get("args") or {}
-                            yield ("tool", name, "", result)
+                            yield ("tool", name, _json.dumps(args_view, ensure_ascii=False),
+                                   result, parsed["status"])
                             yield ("confirm_needed", tc_id, name, args_view)
                             continue
                     except (ValueError, TypeError):
@@ -1377,7 +1396,10 @@ class LangChainAgent:
                     # 补上「失败：」前缀（同一套前缀契约，同 ensure_failure_prefix）。
                     if str(getattr(chunk, "status", "") or "") == "error":
                         result = ensure_failure_prefix(result)
-                    yield ("tool", name, "", result)
+                    status, _ = classify_tool_result(name, result)
+                    if status == "ok":
+                        grounded_texts.append(result)
+                    yield ("tool", name, args_text, result, status)
             yield ("done", "".join(final_text_parts))
             return
         except Exception as e:

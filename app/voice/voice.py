@@ -128,7 +128,7 @@ def _normalize_wav_loudness(path: Path, target_rms: float = 0.30, max_gain: floa
     Windows Media Player 播出来极小声；pygame/winsound/.NET SoundPlayer 也是「能播但
     几乎听不到」。这里检测 RMS，< 0.15 时等比放大到 target_rms。
 
-    幂等：已经归一化过的 wav（peak >= 0.7）会跳过。
+    增益受峰值余量约束，避免放大时削顶；再次处理不会继续放大。
     """
     try:
         import wave
@@ -155,13 +155,15 @@ def _normalize_wav_loudness(path: Path, target_rms: float = 0.30, max_gain: floa
             return                          # 目标音量已满足
         if rms < 0.001:
             return                          # 全静 wav，放大只会放底噪，跳过
-        gain = min(target_rms / rms, max_gain)
+        gain = min(target_rms / rms, max_gain, 0.95 / peak)
+        if gain <= 1.0001:
+            return
         arr = np.clip(arr * gain, -32768, 32767).astype(np.int16)
         with wave.open(str(path), "wb") as w:
             w.setparams(params)
             w.writeframes(arr.tobytes())
         log.info("TTS 归一化：%s RMS %.3f -> %.3f (gain=%.1fx)",
-                 path.name, rms, min(target_rms, rms * gain), gain)
+                 path.name, rms, rms * gain, gain)
     except Exception as e:                  # noqa: BLE001
         log.warning("TTS wav 归一化失败（%s）: %s", path.name, e)
 

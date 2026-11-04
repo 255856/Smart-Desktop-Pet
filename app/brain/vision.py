@@ -63,11 +63,10 @@ def image_path_to_data_url(path: Union[str, Path]) -> str:
     p = Path(path)
     if not p.is_file():
         raise FileNotFoundError(f"image not found: {p}")
-    raw = p.read_bytes()
-    if len(raw) > MAX_IMAGE_B64_BYTES:
-        # 注意:read_bytes 是 raw bytes,base64 编码后会涨 ~33%
-        # 上限是 base64 后大小,所以 raw 上限 = 8MiB / 1.33 ≈ 6MiB
-        # 用 raw 上限 6MiB 当 sentinel 更直观
+    raw_limit = MAX_IMAGE_B64_BYTES // 4 * 3
+    with p.open('rb') as stream:
+        raw = stream.read(raw_limit + 1)
+    if len(raw) > raw_limit:
         raise ValueError(
             f"image too large: {len(raw)} bytes > 6 MiB raw "
             f"(~{len(raw) * 4 // 3} bytes base64). "
@@ -80,7 +79,7 @@ def image_path_to_data_url(path: Union[str, Path]) -> str:
 
 def bytes_to_data_url(raw: bytes, mime: str = "image/png") -> str:
     """raw bytes → data URL(已读过内存的图片用)。"""
-    if len(raw) > MAX_IMAGE_B64_BYTES:
+    if 4 * ((len(raw) + 2) // 3) > MAX_IMAGE_B64_BYTES:
         raise ValueError(
             f"image too large: {len(raw)} bytes base64"
         )

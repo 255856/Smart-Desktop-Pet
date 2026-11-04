@@ -890,6 +890,7 @@ class MemoryStore:
         self._rerank_ready = False
         self._rerank_failed_at = 0.0
         self._load_error = None
+        self._save_error = None
         self.last_search_ms = 0
         #: 上一轮「模型那一路」的线程（还活着 = 模型正在补索引/加载，这一轮别排第二个）
         self._model_thread = None
@@ -1088,7 +1089,7 @@ class MemoryStore:
                     "nodes": [], "edges": []}
         vec_ids, matrix = vecs
         keep = {cid: i for i, cid in enumerate(vec_ids)}
-        picked = [(cid, c) for cid, c in zip(ids, cards) if cid in keep]
+        picked = [(cid, c) for cid, c in zip(ids, cards, strict=True) if cid in keep]
         if len(picked) < 2:
             return {"ok": False, "reason": "记忆卡和向量对不上",
                     "nodes": [], "edges": []}
@@ -1700,10 +1701,15 @@ class MemoryStore:
                     prepared.append(card)
             if not prepared:
                 return 0
+            previous = self._cards.copy()
             for card in prepared:
                 self._cards[card["id"]] = card
+            try:
+                self._save()
+            except Exception:
+                self._cards = previous
+                raise
             self._cards_gen += 1
-            self._save()
             self._refresh_counts()
         self._mark_pending(
             [c["id"] for c in prepared if c["status"] == STATUS_ACTIVE],
@@ -1719,6 +1725,7 @@ class MemoryStore:
         """按 id 删除。返回删除条数。JSON 立刻落地，向量索引走挂起队列。"""
         gone = []
         with self._cards_lock:
+            previous = self._cards.copy()
             for cid in ids or []:
                 cid = str(cid)
                 if cid in self._cards:
@@ -1726,8 +1733,12 @@ class MemoryStore:
                     gone.append(cid)
             if not gone:
                 return 0
+            try:
+                self._save()
+            except Exception:
+                self._cards = previous
+                raise
             self._cards_gen += 1
-            self._save()
             self._refresh_counts()
         self._mark_pending(gone, "delete")
         # 删向量不需要模型：collection 已经打开就顺手删掉（毫秒级），
@@ -1747,14 +1758,23 @@ class MemoryStore:
         old_id = str(old_id or "")
         new = dict(new_card or {}) if isinstance(new_card, dict) else {}
         with self._cards_lock:
+            prepared = self._normalize_card(new)
+            if not prepared or not prepared["text"]:
+                return 0
             old = self._cards.get(old_id)
             if old is not None:
-                old["status"] = STATUS_SUPERSEDED
-                old["supersededBy"] = str(new.get("id") or "")
-                old["updatedAt"] = _now_ms()
-                self._cards_gen += 1
+                self._cards[old_id] = {
+                    **old, "status": STATUS_SUPERSEDED,
+                    "supersededBy": str(new.get("id") or ""),
+                    "updatedAt": _now_ms(),
+                }
                 new.setdefault("supersedes", old_id)
-        written = self.upsert([new])
+            try:
+                written = self.upsert([new])
+            except Exception:
+                if old is not None:
+                    self._cards[old_id] = old
+                raise
         if old is not None:
             self._mark_pending([old_id], "delete")  # 旧卡的向量要下线
         return written
@@ -2143,6 +2163,8 @@ class MemoryStore:
     # -- 检索 ------------------------------------------------------------
     def _degradation(self):
         reasons = []
+        if self._save_error:
+            reasons.append("卡片持久化失败：%s" % self._save_error)
         if not self.use_vector:
             reasons.append("向量腿已关闭（--no-vector）")
         elif self._embed_missing:
@@ -2307,25 +2329,39 @@ class MemoryStore:
             )
         result["results"] = out
         if out:
-            self._save()  # hitCount / lastHitAt 变了
+            try:
+                self._save()
+            except Exception as error:
+                result["degraded"] = True
+                result["persistenceError"] = str(error)
         self.last_search_ms = int((time.time() - t0) * 1000)
         return result
 
     # -- 持久化 ----------------------------------------------------------
     def _save(self):
         """把内存里的卡片落盘（真值）。持 _cards_lock：写卡路径要的是毫秒级、不等模型。"""
-        os.makedirs(self.data_dir, exist_ok=True)
         # 每个线程自己的临时名：检索（会刷新 hitCount）与写卡可能同时落盘，
         # 共用一个 .tmp 会互相截断 —— 卡片文件坏了就是真的把记忆弄丢了。
         tmp = "%s.%d.%d.tmp" % (self.cards_path, os.getpid(), threading.get_ident())
         try:
             with self._cards_lock:
+                os.makedirs(self.data_dir, exist_ok=True)
                 data = sorted(self._cards.values(), key=lambda c: c["id"])
-            with open(tmp, "w", encoding="utf-8") as f:
-                json.dump(data, f, ensure_ascii=False, indent=1)
-            os.replace(tmp, self.cards_path)
+                with open(tmp, "w", encoding="utf-8") as f:
+                    json.dump(data, f, ensure_ascii=False, indent=1)
+                    f.flush()
+                    os.fsync(f.fileno())
+                os.replace(tmp, self.cards_path)
+                self._save_error = None
         except Exception as e:
-            print("[memory_sidecar] 卡片落盘失败: %s" % e, flush=True)
+            self._save_error = str(e)
+            raise
+        finally:
+            if os.path.exists(tmp):
+                try:
+                    os.unlink(tmp)
+                except OSError:
+                    pass
 
     # -- 报告 ------------------------------------------------------------
     def _model_state(self, which):
@@ -2377,6 +2413,7 @@ class MemoryStore:
             # 检索里「模型那一路」没等到预算的次数：>0 说明这几轮是拿词面结果回答的
             "modelTimeouts": self.model_timeouts,
             "dataDir": self.data_dir,
+            "saveError": self._save_error,
         }
 
     def stats(self):
@@ -2402,6 +2439,7 @@ class MemoryStore:
                 "dataDir": self.data_dir,
                 "cardsFile": self.cards_path,
                 "loadError": self._load_error,
+                "saveError": self._save_error,
                 "pendingIndex": len(self._pending_vectors),
                 "vector": {
                     "enabled": self.use_vector,

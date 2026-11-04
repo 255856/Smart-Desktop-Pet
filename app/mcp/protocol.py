@@ -7,6 +7,7 @@ import logging
 import os
 import shutil
 import subprocess
+import sys
 import threading
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -71,9 +72,13 @@ class MCPStdioClient:
         npx / npm 在 Windows 上是 .cmd（shutil.which 返回 npx.CMD），
         直接 Popen(["npx", ...]) 会 WinError 2（系统找不到指定的文件）。
         这种要走 cmd /c。
+        未限定路径的 Python 使用当前运行环境，避免 PATH 选中其他 Python。
         """
         cmd = self.config.command
         args = list(self.config.args)
+        if (cmd.lower() in {"python", "python.exe", "python3", "python3.exe"}
+                and not getattr(sys, "frozen", False)):
+            return [sys.executable, *args]
         if os.name == "nt":
             found = shutil.which(cmd) or cmd
             if found.lower().endswith((".cmd", ".bat")):
@@ -108,6 +113,7 @@ class MCPStdioClient:
                 encoding="utf-8",
                 errors="replace",
                 bufsize=1,           # 行缓冲
+                creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
             )
         except FileNotFoundError as e:
             raise RuntimeError(f"MCP server {self.config.name} 启动失败：{e}")
@@ -226,7 +232,10 @@ class MCPStdioClient:
                 parts.append(item.get("text", ""))
             elif isinstance(item, dict):
                 parts.append(json.dumps(item, ensure_ascii=False))
-        return "\n".join(parts) if parts else "（无返回内容）"
+        text = "\n".join(parts) if parts else "（无返回内容）"
+        if result.get("isError") and not text.startswith("失败："):
+            return "失败：" + text
+        return text
 
     @property
     def is_alive(self) -> bool:

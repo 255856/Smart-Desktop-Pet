@@ -34,6 +34,53 @@ def _client(**kwargs):
     return client, fake
 
 
+@pytest.mark.parametrize("failure", [
+    TimeoutError("temporary timeout"),
+    (503, '{"ok": false, "error": "temporarily unavailable"}'),
+    (200, "not JSON"),
+])
+def test_list_recovers_after_transient_failure(monkeypatch, failure):
+    calls = []
+
+    def http(method, url, payload, timeout):
+        calls.append(url)
+        if len(calls) == 1:
+            if isinstance(failure, Exception):
+                raise failure
+            return failure
+        return 200, json.dumps({"ok": True, "cards": [
+            {"id": "recovered", "text": "memory", "status": "active"},
+        ]})
+
+    client = MemoryClient(http=http)
+    monkeypatch.setattr(client, "_cards_from_file", lambda: [])
+    assert client.list_cards() == []
+    assert client.list_cards()[0]["id"] == "recovered"
+    assert len(calls) == 2
+
+
+def test_list_404_capability_cache_expires(monkeypatch):
+    from app.brain.memory_client import LIST_CAPABILITY_TTL
+
+    now = [100.0]
+    calls = []
+
+    def http(method, url, payload, timeout):
+        calls.append(url)
+        if len(calls) == 1:
+            return 404, '{"ok": false, "error": "not found"}'
+        return 200, json.dumps({"ok": True, "cards": [{"id": "recovered"}]})
+
+    client = MemoryClient(http=http, clock=lambda: now[0])
+    monkeypatch.setattr(client, "_cards_from_file", lambda: [])
+    assert client.list_cards() == []
+    assert client.list_cards() == []
+    assert len(calls) == 1
+    now[0] += LIST_CAPABILITY_TTL + 1
+    assert client.list_cards()[0]["id"] == "recovered"
+    assert len(calls) == 2
+
+
 # ---------------------------------------------------------------------------
 # 端点 + payload 形状（要和 memory_sidecar/server.py 对得上）
 # ---------------------------------------------------------------------------

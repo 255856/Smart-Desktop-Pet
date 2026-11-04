@@ -53,6 +53,27 @@ def test_gateway_dispatches_by_action(qapp):
     assert 'navigated:https://example.com' in str(out), out
 
 
+def test_gateway_schema_accepts_object_in_standard_backend():
+    from app.brain.langchain_agent import _internal_tool_to_langchain
+
+    reg = _reg_with_fake_browser()
+    gw = reg._tools['browser']
+    assert gw.parameters['properties']['args']['type'] == 'object'
+    assert gw.parameters['required'] == ['action']
+    converted = _internal_tool_to_langchain(gw)
+    payload = {'action': 'browser_navigate', 'args': {'url': 'https://example.com'}}
+    validated = converted.args_schema.model_validate(payload)
+    assert validated.model_dump(exclude_unset=True) == payload
+    assert 'navigated:https://example.com' in converted.invoke(payload)
+
+
+def test_gateway_rejects_string_args():
+    reg = _reg_with_fake_browser()
+    out = reg._tools['browser'].fn(action='browser_navigate', args='{"url":"https://example.com"}')
+    assert 'args 必须是 JSON 对象' in str(out)
+    assert 'navigated:' not in str(out)
+
+
 def test_gateway_rejects_unknown_action(qapp):
     reg = _reg_with_fake_browser()
     gw = reg._tools['browser']
@@ -77,3 +98,34 @@ def test_gateway_accepts_prefixed_action(qapp):
     out = gw.fn(action='mcp_playwright_browser_navigate',
                 args={'url': 'https://x.test'})
     assert 'navigated:https://x.test' in str(out), out
+
+
+def test_gateway_enforces_underlying_allowlist(monkeypatch):
+    from app.engine.tools import _core, _unlock
+
+    reg = _reg_with_fake_browser()
+    reg.seal_baseline()
+    policy = _core.AllowlistPolicy(frozenset({'browser'}), (), True)
+    monkeypatch.setattr(_core, 'load_tool_allowlist', lambda: policy)
+    monkeypatch.setattr(_unlock, 'is_loaded', lambda: False)
+
+    result = reg.execute('browser', {'action': 'browser_navigate'})
+
+    assert result.status == 'denied'
+    assert result.error_code == 'not_allowed'
+    assert 'navigated:' not in result.data
+
+
+def test_gateway_enforces_underlying_unlock_level(monkeypatch):
+    from app.engine.tools import _unlock
+
+    reg = _reg_with_fake_browser()
+    monkeypatch.setattr(_unlock, 'is_loaded', lambda: True)
+    monkeypatch.setattr(_unlock, 'is_unlocked',
+                        lambda name, level: name == 'browser')
+
+    result = reg.execute('browser', {'action': 'browser_navigate'})
+
+    assert result.status == 'denied'
+    assert result.error_code == 'level_locked'
+    assert 'navigated:' not in result.data

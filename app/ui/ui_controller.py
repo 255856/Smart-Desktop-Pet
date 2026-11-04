@@ -175,9 +175,12 @@ class UIController(QObject):
         """改设置：落盘在当前线程，应用回主线程（碰 Qt 的活儿）。"""
         prepared = self.settings.prepare(changes)
         if not prepared["accepted"]:
-            return {"ok": prepared["ok"], "applied": [],
-                    "rejected": prepared["rejected"],
-                    "skipped": prepared["skipped"], "restart": []}
+            result = {"ok": prepared["ok"], "applied": [],
+                      "rejected": prepared["rejected"],
+                      "skipped": prepared["skipped"], "restart": []}
+            if prepared.get("error"):
+                result["error"] = prepared["error"]
+            return result
         try:
             self._main_call(self.settings.apply, prepared["accepted"])
         except Exception as e:  # noqa: BLE001

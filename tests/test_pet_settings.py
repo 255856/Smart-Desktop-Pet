@@ -109,6 +109,58 @@ def test_model_config_goes_to_config_yaml(tmp_path):
     assert data["other"] == 1, "写 yaml 时把别的段弄丢了"
 
 
+def test_failed_config_commit_does_not_apply_or_update_cache(tmp_path, monkeypatch):
+    from app.core import pet_settings
+
+    svc, store = _service(tmp_path, project_root=tmp_path)
+    config = tmp_path / "config.yaml"
+    original = "llm:\n  model: old-model\n"
+    config.write_text(original, encoding="utf-8")
+    store.set("model_name", "old-model")
+    applied = []
+    svc.apply_hook = lambda values: applied.append(values)
+
+    def fail_replace(*args):
+        raise OSError("simulated config failure")
+
+    monkeypatch.setattr(pet_settings.os, "replace", fail_replace)
+    result = svc.update({"model_name": "new-model", "scale": 0.8})
+
+    assert result["ok"] is False
+    assert result["applied"] == []
+    assert "simulated config failure" in result["error"]
+    assert not applied
+    assert store.get("model_name") == "old-model"
+    assert store.get("scale") is None
+    assert config.read_text(encoding="utf-8") == original
+    assert not list(tmp_path.glob(".config-*.yaml"))
+
+
+def test_invalid_yaml_does_not_get_overwritten(tmp_path):
+    svc, store = _service(tmp_path, project_root=tmp_path)
+    config = tmp_path / "config.yaml"
+    original = "llm: [invalid"
+    config.write_text(original, encoding="utf-8")
+
+    result = svc.update({"model_name": "new-model"})
+
+    assert result["ok"] is False
+    assert config.read_text(encoding="utf-8") == original
+    assert store.get("model_name") is None
+
+
+def test_model_update_creates_missing_config(tmp_path):
+    import yaml
+
+    svc, store = _service(tmp_path, project_root=tmp_path)
+    result = svc.update({"model_name": "new-model"})
+
+    assert result["ok"] is True
+    assert yaml.safe_load((tmp_path / "config.yaml").read_text(encoding="utf-8")) \
+        == {"llm": {"model": "new-model"}}
+    assert store.get("model_name") == "new-model"
+
+
 # ── 控制服务 ─────────────────────────────────────────────────────────────
 def _start_control(**handlers):
     from app.core.pet_control import PetControlServer

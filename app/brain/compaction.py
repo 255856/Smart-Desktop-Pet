@@ -34,6 +34,7 @@ from __future__ import annotations
 import asyncio
 import logging
 import math
+import time
 from dataclasses import dataclass
 from typing import Any, Callable, Optional, Sequence
 
@@ -304,6 +305,8 @@ async def summarise_history(client: Any, messages: Sequence[Any],
     transcript = build_transcript(messages)
     if not transcript.strip():
         return ""
+    started = time.monotonic()
+    timeout = float(settings.summary_timeout_s)
     try:
         from app.brain.llm_client import ChatMessage
 
@@ -313,10 +316,15 @@ async def summarise_history(client: Any, messages: Sequence[Any],
         )]
         raw = await asyncio.wait_for(
             client.chat_once(req),
-            timeout=float(settings.summary_timeout_s),
+            timeout=timeout,
         )
+    except asyncio.TimeoutError:
+        log.warning("上下文压缩：摘要超时（预算 %.1fs，输入 %d 字符，耗时 %.1fs）",
+                    timeout, len(transcript), time.monotonic() - started)
+        return ""
     except Exception as e:  # noqa: BLE001 - 摘要失败不许炸聊天路径
-        log.warning("上下文压缩：摘要请求失败（%s）", e)
+        log.warning("上下文压缩：摘要请求失败（%s，输入 %d 字符，耗时 %.1fs）",
+                    type(e).__name__, len(transcript), time.monotonic() - started)
         return ""
     text = (raw or "").strip()
     if not text:

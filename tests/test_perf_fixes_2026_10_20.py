@@ -67,11 +67,7 @@ class TestSettingsStoreBatch:
         assert data["a"] == 1 and data["b"] == 2
 
     def test_model_config_write_is_debounced(self, tmp_path, qapp):
-        """模型配置改动不该每次都整份重写 settings.json。
-
-        模型配置归 config.yaml 管（跟主配置在一起），settings.json 不碰它 ——
-        一次改动 = 一次 yaml 写盘，不是逐键 set()。
-        """
+        """模型配置一次批量落盘，并同步控制台读取的设置缓存。"""
         import yaml
         from app.core.settings_store import SettingsStore
         from app.core.pet_settings import SettingsService
@@ -93,7 +89,8 @@ class TestSettingsStoreBatch:
             "model_api_key": "sk-test-1234",
             "model_name": "demo-model",
         })
-        assert not writes, "模型配置不该反复重写 settings.json"
+        assert len(writes) == 1, "模型配置应该批量更新一次设置缓存"
+        assert store.get("model_name") == "demo-model"
         data = yaml.safe_load(cfg.read_text(encoding="utf-8"))
         assert data["llm"]["model"] == "demo-model"
         assert data["llm"]["api_key"] == "sk-test-1234"
