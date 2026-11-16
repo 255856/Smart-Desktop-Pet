@@ -1,5 +1,35 @@
 # 顶层架构
 
+## 2026-11-16 起的架构重构
+
+项目正在从当前的 12 个顶层包（`ui / brain / engine / core / mcp / web / voice /
+animation / games / eval / agents`）重构成企业级分层：
+
+```
+app/domain/       纯逻辑（state / budget / policy / catalog），零依赖
+app/services/     用例编排（chat / agent / memory / voice / mail / tools …）
+app/adapters/     外部依赖实现（llm / tts / storage / net / mcp / render …）
+app/ui/           仅视图 + viewmodel
+app/web/          FastAPI 控制台
+app/composition/  装配根（container / app / bootstrap）
+app/runtime/      进程入口（main / processes / diagnostics）
+```
+
+**双后端（ReAct / LangChain）的处置** —— 目标是「切换 backend 不再改变产品行为」，
+落地方式按 `PLAN.md` Stage 1.1「抽共享层让两者复用」：
+
+1. ReAct 独有的能力（意图收窄工具集、抗幻觉 5 层、工具阶段预算）抽成两边共用的单元；
+2. 两个后端都接同一批单元；**危险工具确认统一成同一张表**（此前 lightweight 只拦 6 个、
+   standard 拦 41 个，是当前最明确的安全缺口）；
+3. `langchain` / `langgraph` 补进 `requirements/runtime.lock`（原先只在 `dev.lock`，
+   新装根本装不上 standard 后端），出厂默认切 `standard`；
+4. `backend: lightweight` 保留为弃用别名，`app/brain/agent.py` 的**删除放到后续版本单独做**。
+
+> 直接删 `agent.py` 不可行：`config.example.yaml` 的出厂默认是 `lightweight`
+> （首次运行由 `app/main.py` 从 example 复制生成），也就是说大部分真实用户跑的是
+> ReAct 路径，而 6 个能力只在 ReAct 侧存在；且 `app/ui/chat_window/__init__.py`
+> 是模块级 `from app.brain.agent import AgentLoop`，删文件 = 新装启动即 `ImportError`。
+
 ## 启动时序
 
 ```mermaid
