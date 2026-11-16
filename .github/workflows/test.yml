@@ -67,6 +67,16 @@ jobs:
           }
           exit $code
 
+      - name: Lint (ruff)
+        shell: pwsh
+        # ruff 配置在 pyproject.toml（挑的是 F401 未用导入 / F821 未定义名 /
+        # B905 这类会咬人的规则）。搬家改造最容易留下的就是没删干净的 import，
+        # 让 CI 直接盯着，别只靠人手敲。
+        run: |
+          python -m ruff check app memory_sidecar scripts tests 2>&1 |
+            Tee-Object -FilePath ruff.log
+          exit $LASTEXITCODE
+
       - name: Check tool inventory vs docs
         env:
           QT_QPA_PLATFORM: offscreen
@@ -82,6 +92,25 @@ jobs:
             "## 工具清单对账失败（exit $code）" | Out-File -FilePath $env:GITHUB_STEP_SUMMARY -Append -Encoding utf8
             '```' | Out-File -FilePath $env:GITHUB_STEP_SUMMARY -Append -Encoding utf8
             Get-Content check-tool-docs.log -Tail 40 | Out-File -FilePath $env:GITHUB_STEP_SUMMARY -Append -Encoding utf8
+            '```' | Out-File -FilePath $env:GITHUB_STEP_SUMMARY -Append -Encoding utf8
+          }
+          exit $code
+
+      - name: Verify features (no GUI)
+        env:
+          QT_QPA_PLATFORM: offscreen
+          PYTHONIOENCODING: utf-8
+        shell: pwsh
+        # 端到端功能自检。以前只在 nightly 跑，模块路径改错要等一整晚
+        # 才暴露 —— 挪到 PR 里，改路径当场就能看见。
+        run: |
+          python scripts/verify_features.py --no-gui 2>&1 |
+            Tee-Object -FilePath verify.log
+          $code = $LASTEXITCODE
+          if ($code -ne 0) {
+            "## verify_features 失败（exit $code）" | Out-File -FilePath $env:GITHUB_STEP_SUMMARY -Append -Encoding utf8
+            '```' | Out-File -FilePath $env:GITHUB_STEP_SUMMARY -Append -Encoding utf8
+            Get-Content verify.log -Tail 40 | Out-File -FilePath $env:GITHUB_STEP_SUMMARY -Append -Encoding utf8
             '```' | Out-File -FilePath $env:GITHUB_STEP_SUMMARY -Append -Encoding utf8
           }
           exit $code
@@ -119,20 +148,3 @@ jobs:
           pytest tests/ -q --no-header --tb=short -rA --run-slow 2>&1 |
             Tee-Object -FilePath pytest-nightly.log
           exit $LASTEXITCODE
-
-      - name: Verify features (no GUI)
-        env:
-          QT_QPA_PLATFORM: offscreen
-          PYTHONIOENCODING: utf-8
-        shell: pwsh
-        run: |
-          python scripts/verify_features.py --no-gui 2>&1 |
-            Tee-Object -FilePath verify.log
-          $code = $LASTEXITCODE
-          if ($code -ne 0) {
-            "## verify_features 失败（exit $code）" | Out-File -FilePath $env:GITHUB_STEP_SUMMARY -Append -Encoding utf8
-            '```' | Out-File -FilePath $env:GITHUB_STEP_SUMMARY -Append -Encoding utf8
-            Get-Content verify.log -Tail 40 | Out-File -FilePath $env:GITHUB_STEP_SUMMARY -Append -Encoding utf8
-            '```' | Out-File -FilePath $env:GITHUB_STEP_SUMMARY -Append -Encoding utf8
-          }
-          exit $code
