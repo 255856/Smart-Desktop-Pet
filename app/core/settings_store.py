@@ -27,15 +27,27 @@ class SettingsStore:
         self._data: dict[str, Any] = {}
         self._lock = threading.Lock()
         self._last_write_ts: float = 0.0
+        self.recovery_warning = ""
         self._load()
 
     def _load(self):
         with self._lock:
             if self.path.is_file():
                 try:
-                    self._data = json.loads(self.path.read_text("utf-8"))
+                    data = json.loads(self.path.read_text("utf-8"))
+                    if not isinstance(data, dict):
+                        raise ValueError("设置文件根节点必须是对象")
+                    self._data = data
                 except Exception as e:  # noqa: BLE001
                     log.warning("设置加载失败：%s", e)
+                    backup = self.path.with_suffix(".bak.json")
+                    try:
+                        data = json.loads(backup.read_text("utf-8"))
+                        if isinstance(data, dict):
+                            self._data = data
+                    except (OSError, ValueError):
+                        pass
+                    self.recovery_warning = "设置文件损坏，已读取备份或默认设置；原文件已保留"
 
     def _save(self):
         """原子写：先写临时文件 + fsync，再 os.replace。
@@ -51,7 +63,10 @@ class SettingsStore:
         )
 
         # 备份旧文件（如果存在）
-        if not rapid and self.path.is_file():
+        if self.recovery_warning and self.path.is_file():
+            preserved = self.path.with_name(self.path.name + f".corrupt-{time.time_ns()}")
+            shutil.copy2(self.path, preserved)
+        elif not rapid and self.path.is_file():
             try:
                 shutil.copy2(self.path, self.path.with_suffix(".bak.json"))
             except Exception as e:  # noqa: BLE001
@@ -65,11 +80,7 @@ class SettingsStore:
             with os.fdopen(fd, "w", encoding="utf-8") as f:
                 f.write(text)
                 f.flush()
-                if not rapid:
-                    try:
-                        os.fsync(f.fileno())
-                    except (OSError, ValueError, KeyError, TypeError) as e:
-                        log.debug("ignored: %s", e)
+                os.fsync(f.fileno())
             os.replace(tmp, self.path)
             self._last_write_ts = time.time()
         except Exception:  # noqa: BLE001
@@ -78,6 +89,7 @@ class SettingsStore:
             except OSError:
                 pass
             log.warning("设置保存失败", exc_info=True)
+            raise
 
     def get(self, key: str, default: Any = None) -> Any:
         """获取设置值，不存在时返回 default。"""
@@ -86,19 +98,17 @@ class SettingsStore:
 
     def set(self, key: str, value: Any) -> None:
         """设置值并立即落盘。"""
-        with self._lock:
-            self._data[key] = value
-            self._save()
+        self.set_many({key: value})
 
     def set_many(self, values: dict[str, Any]) -> None:
-        """批量设置 + **只落盘一次**。
-
-        设置面板一次改动往往涉及多个键（模型配置就是 7 个）。逐个 set()
-        会把整份 JSON 序列化重写 N 遍——输 40 字符 API key 就是 280 次
-        整文件写（实测把面板卡得打字都跟不上）。
-        """
+        """持锁批量更新；落盘成功后生效，失败恢复旧值并上报。"""
         if not values:
             return
         with self._lock:
-            self._data.update(values)
-            self._save()
+            previous = self._data
+            self._data = {**previous, **values}
+            try:
+                self._save()
+            except Exception:
+                self._data = previous
+                raise

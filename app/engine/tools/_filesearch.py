@@ -219,6 +219,7 @@ def register(reg: ToolRegistry) -> None:
                                   "description": "最多返回几条"},
                     },
                     "required": ["keyword"]},
+        strict_args=False,
     )
     def search_files(keyword: str, directory: str = "", limit: int = 50) -> str:
         """在指定目录（默认当前项目根）递归搜文件名含 keyword 的文件。"""
@@ -287,6 +288,7 @@ def register(reg: ToolRegistry) -> None:
                                              "description": "是否大小写不敏感（默认 False）"},
                     },
                     "required": ["pattern"]},
+        strict_args=False,
     )
     def grep_files(pattern: str, directory: str = "", include: str = "",
                    max_results: int = 100, case_insensitive: bool = False) -> str:
@@ -383,6 +385,7 @@ def register(reg: ToolRegistry) -> None:
                                          "description": "是否包含目录（默认仅文件）"},
                     },
                     "required": ["pattern"]},
+        strict_args=False,
     )
     def glob_files(pattern: str, directory: str = "", max_results: int = 200,
                    include_dirs: bool = False) -> str:

@@ -1441,8 +1441,20 @@ function renderDetail(r){
     + '<span class="meta-cell">'+Number(r.total_steps||0)+' 步</span>'
     + (model?'<span class="meta-cell">模型 <b>'+esc(model)+'</b></span>':"")
     + (emo?'<span class="meta-cell">情绪 <b>'+esc(emo)+'</b></span>':"")+'</div>'
-    + tlHtml+'<div id="runCompanionBlock">'+renderCompanionForRun(r)+'</div>'+streamHtml+rawHtml+'</details>'
+    + tlHtml+'<div id="runCompanionBlock">'+renderCompanionForRun(r)+'</div>'+streamHtml+rawHtml
+    + (r.events_next_offset!=null?'<button class="btn" id="moreRunEvents">加载更多事件</button>':'')+'</details>'
     + '</div>';
+  const moreEvents=$("#moreRunEvents");
+  if(moreEvents) moreEvents.onclick=async function(){
+    moreEvents.disabled=true;
+    try{
+      const next=await api("/api/runs/"+encodeURIComponent(r.id)+"?event_offset="+r.events_next_offset);
+      if(state.selectedId===r.id){
+        state.detail={...next,events:[...r.events,...next.events]};
+        renderDetail(state.detail);
+      }
+    }catch(e){moreEvents.disabled=false;moreEvents.textContent="加载失败，点击重试";}
+  };
   if(sameRun){
     $$("#detailPanel details").forEach(function(d){
       const k=d.getAttribute("data-raw")||"";
@@ -2978,6 +2990,9 @@ async function loadSettings(note){
     }else{
       $("#settingsErr").innerHTML=note?'<div class="hint ok" style="margin-bottom:10px;">'+icon("check")+' '+esc(note)+'</div>':"";
     }
+    if(SETTINGS.values._recovery_warning){
+      $("#settingsErr").innerHTML+='<div class="hint warn">'+icon("alert")+' '+esc(SETTINGS.values._recovery_warning)+'</div>';
+    }
     renderSettings();
     document.getElementById("voicePreviewButton").disabled=!data.connected||SETTINGS.values.voice_service_enabled===false;
   }catch(e){
@@ -3114,17 +3129,29 @@ function renderConfigEdit(e){
     return '<label class="cfg-row"><span>'+esc(label)+'</span><input type="text" id="'+id+'" value="'+esc(val)+'"></label>';
   }
   const tk=(e.brain&&e.brain.tavily_key)||{};
+  const mm=e.multimodal||{},mk=mm.api_key||{};
+  const keySources={multimodal:"独立多模态密钥",environment:"环境变量",llm:"共享聊天密钥",none:"未配置"};
   const rows=[
     '<div class="sub-head">提醒</div>'+field("cfg_reminder_enabled","提醒开关","bool",!!(e.reminder&&e.reminder.enabled)),
     '<div class="sub-head">应用</div>'
       +field("cfg_app_open_chat_on_start","启动时打开对话","bool",!!(e.app&&e.app.open_chat_on_start))
       +field("cfg_app_start_minimized","启动最小化","bool",!!(e.app&&e.app.start_minimized))
       +field("cfg_app_log_level","日志级别","select",(e.app&&e.app.log_level)||"INFO",["INFO","DEBUG","WARNING","ERROR"]),
-    '<div class="sub-head">多模态</div>'
-      +field("cfg_mm_enabled","启用多模态","bool",!!(e.multimodal&&e.multimodal.enabled))
-      +field("cfg_mm_image_model","图像模型","text",(e.multimodal&&e.multimodal.image_model)||"")
-      +field("cfg_mm_video_model","视频模型","text",(e.multimodal&&e.multimodal.video_model)||"")
-      +field("cfg_mm_audio_model","音频模型","text",(e.multimodal&&e.multimodal.audio_model)||""),
+    '<div class="sub-head">媒体生成 · 远程 API</div>'
+      +field("cfg_mm_enabled","启用媒体生成","bool",!!mm.enabled)
+      +field("cfg_mm_provider","接口协议","select",mm.provider||"auto",["auto","minimax","openai"])
+      +field("cfg_mm_base_url","API 地址（留空共享聊天配置）","text",mm.base_url||"")
+      +field("cfg_mm_api_key","多模态 API Key","secret","")
+      +'<div class="hint" style="grid-column:1/-1;">仅调用远程 API，无需 ComfyUI 或本地生成模型。协议 auto 按域名识别。当前密钥：'+esc(keySources[mm.api_key_source]||"未配置")+(mk.configured?"（已配置）":"")+'；留空保留。MiniMax 订阅 Key 与多模态权限请按套餐核对。</div>'
+      +'<div class="hint" style="grid-column:1/-1;">当前 API 地址：'+esc(mm.effective_base_url||"未配置")+' · 此处配置保存后，下次生成生效。</div>'
+      +field("cfg_mm_image_model","图像模型（如 image-01）","text",mm.image_model||"")
+      +field("cfg_mm_aspect_ratio","图片宽高比","select",mm.aspect_ratio||"1:1",["1:1","16:9","4:3","3:2","2:3","3:4","9:16","21:9"])
+      +field("cfg_mm_video_model","视频模型（如 MiniMax-H3）","text",mm.video_model||"")
+      +field("cfg_mm_video_resolution","视频分辨率","select",mm.video_resolution||"768P",["480P","768P","2K"])
+      +field("cfg_mm_video_timeout","视频等待上限（秒）","number",mm.video_timeout_s||600)
+      +field("cfg_mm_video_base_url","视频 API 地址（可选）","text",mm.video_base_url||"")
+      +field("cfg_mm_audio_model","音频模型（speech-2.8-hd／music-3.0）","text",mm.audio_model||"")
+      +field("cfg_mm_audio_voice","语音音色 ID","text",mm.audio_voice_id||"female-yujie"),
     '<div class="sub-head">智能中枢</div>'
       +field("cfg_brain_backend","Agent 后端","select",(e.brain&&e.brain.backend)||"lightweight",["lightweight","standard"])
       +field("cfg_brain_tools_enabled","允许工具调用","bool",!!(e.brain&&e.brain.tools_enabled))
@@ -3163,8 +3190,13 @@ async function saveConfigEdit(){
     app:{open_chat_on_start:gb("cfg_app_open_chat_on_start"),
          start_minimized:gb("cfg_app_start_minimized"),
          log_level:gv("cfg_app_log_level")},
-    multimodal:{enabled:gb("cfg_mm_enabled"),image_model:gv("cfg_mm_image_model"),
-                video_model:gv("cfg_mm_video_model"),audio_model:gv("cfg_mm_audio_model")},
+    multimodal:{enabled:gb("cfg_mm_enabled"),provider:gv("cfg_mm_provider"),
+                base_url:gv("cfg_mm_base_url"),api_key:gv("cfg_mm_api_key"),
+                image_model:gv("cfg_mm_image_model"),aspect_ratio:gv("cfg_mm_aspect_ratio"),
+                video_model:gv("cfg_mm_video_model"),video_resolution:gv("cfg_mm_video_resolution"),
+                video_timeout_s:parseInt(gv("cfg_mm_video_timeout")||"600",10),
+                video_base_url:gv("cfg_mm_video_base_url"),audio_model:gv("cfg_mm_audio_model"),
+                audio_voice_id:gv("cfg_mm_audio_voice")},
     brain:{backend:gv("cfg_brain_backend"),tools_enabled:gb("cfg_brain_tools_enabled"),
            tavily_key:gv("cfg_brain_tavily")},
     asr:{enabled:gb("cfg_asr_enabled"),model_size:gv("cfg_asr_model_size"),language:gv("cfg_asr_language")},

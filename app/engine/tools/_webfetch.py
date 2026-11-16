@@ -1,41 +1,17 @@
 """URL 正文提取：抓 HTML + 用 readability-lxml 抽主文。host 走白名单校验。"""
 from __future__ import annotations
 
-import ipaddress
 import logging
-import socket
+import time
 
 import httpx
 
 from . import _http
-from ._core import ToolRegistry, is_safe_url
+from ._core import ToolRegistry
+from app.core.public_http import public_stream, resolve_public_address as _resolve_public_address
 from ._decorator import tool
 
 log = logging.getLogger(__name__)
-
-
-def _resolve_public_address(url: httpx.URL) -> str:
-    """校验全部解析地址，并返回本次连接使用的公网 IP。"""
-    if not is_safe_url(str(url)):
-        raise ValueError("host 在私有 / 环回 / 保留地址段，已拒")
-    try:
-        addresses = [str(ipaddress.ip_address(url.host))]
-    except ValueError:
-        try:
-            records = socket.getaddrinfo(
-                url.host, url.port or (443 if url.scheme == "https" else 80),
-                type=socket.SOCK_STREAM,
-            )
-        except (OSError, UnicodeError) as error:
-            raise ValueError("域名解析失败") from error
-        addresses = list(dict.fromkeys(record[4][0] for record in records))
-    if not addresses:
-        raise ValueError("域名没有可用地址")
-    for address in addresses:
-        parsed = ipaddress.ip_address(address)
-        if not parsed.is_global or parsed.is_multicast:
-            raise ValueError("域名解析到私有 / 环回 / 保留地址，已拒")
-    return addresses[0]
 
 
 def register(reg: ToolRegistry) -> None:
@@ -58,33 +34,21 @@ def register(reg: ToolRegistry) -> None:
         if not url or not url.strip():
             return "错误：url 不能为空"
         try:
-            current_url = httpx.URL(url)
-            for redirect_count in range(6):
-                if current_url.scheme not in ("http", "https"):
-                    return "错误：仅支持 http/https"
-                address = _resolve_public_address(current_url)
-                c = _http.get_client(
-                    15.0, follow_redirects=False, trust_env=False,
-                    headers={"User-Agent": "Mozilla/5.0 (Smart-Desktop-Pet)",
-                             "Host": current_url.netloc.decode("ascii")},
-                )
-                response = c.get(
-                    current_url.copy_with(host=address),
-                    headers={"Host": current_url.netloc.decode("ascii")},
-                    extensions={"sni_hostname": current_url.host},
-                    follow_redirects=False,
-                )
-                if response.status_code in (301, 302, 303, 307, 308):
-                    if redirect_count == 5:
-                        return "错误：网页重定向次数过多"
-                    location = response.headers.get("location")
-                    if not location:
-                        return "错误：网页重定向缺少目标地址"
-                    current_url = current_url.join(location)
-                    continue
-                response.raise_for_status()
-                html = response.text
-                break
+            deadline = time.monotonic() + 15.0
+            c = _http.get_client(15.0, follow_redirects=False, trust_env=False)
+            with public_stream(
+                url, client=c, deadline=deadline, resolve=_resolve_public_address,
+                headers={"User-Agent": "Mozilla/5.0 (Smart-Desktop-Pet)"},
+            ) as (response, _):
+                chunks, received = [], 0
+                for chunk in response.iter_bytes(16384):
+                    received += len(chunk)
+                    if received > 2 * 1024 * 1024 or time.monotonic() >= deadline:
+                        raise ValueError("页面过大或抓取超时")
+                    chunks.append(chunk)
+                if time.monotonic() >= deadline:
+                    raise ValueError("抓取超时")
+                html = b"".join(chunks).decode(response.encoding or "utf-8", "replace")
         except (httpx.HTTPError, httpx.InvalidURL, ValueError) as e:
             return f"错误：抓取失败：{e}"
         # readability 提取

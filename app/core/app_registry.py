@@ -1,6 +1,7 @@
 """应用程序路径映射注册表：内置常用应用 + 用户自定义 JSON 覆盖。"""
 from __future__ import annotations
 
+from app.core.paths import app_root
 import json
 import logging
 import os
@@ -601,6 +602,6 @@ def get_registry() -> AppRegistry:
     """获取全局注册表单例。"""
     global _REGISTRY
     if _REGISTRY is None:
-        user_file = Path(__file__).resolve().parent.parent / "data" / "app_registry.json"
+        user_file = app_root() / "data" / "app_registry.json"
         _REGISTRY = AppRegistry(user_file=user_file)
     return _REGISTRY

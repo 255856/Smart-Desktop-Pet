@@ -2,6 +2,43 @@
 
 复制 `config.example.yaml` 为 `config.yaml` 后填 `llm.api_key` 即可启动。详细字段含义见下。
 
+## multimodal（远程媒体生成）
+
+在控制台「配置 → 媒体生成 · 远程 API」填写地址、密钥和模型；也可编辑 `config.yaml`。保存后下一次生成生效，无需重启桌宠。启动项目只启动已有桌宠服务，不会启动 ComfyUI，不需要下载生成模型或配置工作流。
+
+```yaml
+multimodal:
+  enabled: true
+  provider: minimax
+  base_url: https://api.minimax.cn/v1
+  api_key: "填入具有多模态权限的 API Key"
+  image_model: image-01
+  aspect_ratio: "1:1"
+  video_model: MiniMax-H3
+  video_resolution: "768P"
+  video_timeout_s: 600
+  audio_model: speech-2.8-hd
+  audio_voice_id: female-yujie
+```
+
+地址按所在区域或套餐文档填写；已有 `https://api.minimaxi.com/v1` 配置继续兼容。地址与密钥均支持独立填写，留空时兼容继承聊天 `llm` 段。环境变量 `MULTIMODAL_BASE_URL` / `MULTIMODAL_API_KEY` 优先于聊天回退，低于显式多模态配置。MiniMax 订阅 Key 是否包含图像、视频、语音权限，须按套餐核对；鉴权失败时可在此单独填写多模态 Key，不必更换聊天配置。控制台密钥输入留空保留原值，接口只回报是否配置及来源。
+
+| 字段 | 含义 |
+|---|---|
+| `provider` | `minimax` 使用 MiniMax 官方协议；`openai` 使用兼容协议；旧配置省略时按地址域名识别 |
+| `image_model` | `image-01` / `image-01-live`，留空隐藏图片生成入口 |
+| `aspect_ratio` | 默认 `1:1`；图片工具显式传入 `size` 时优先使用尺寸，MiniMax `image-01` 宽高须在 512–2048 且为 8 的倍数 |
+| `video_model` | MiniMax H3 系列，留空隐藏视频生成入口 |
+| `video_resolution` | H3 标准版：`768P` / `2K`；Highspeed、Lite、Max：`480P` / `768P`；兼容旧的小写 `768p` |
+| `video_base_url` | 可选，视频单独的 API 根地址；省略时继承 `base_url`，程序自动选择 `/v2` 端点 |
+| `video_timeout_s` | 视频任务等待预算，5–900 秒，默认 600；超时不代表远程任务已取消，避免重复提交产生费用 |
+| `audio_model` | `speech-2.8-hd` 等调用语音接口；`music-3.0` / `music-2.6` 等调用音乐接口并按描述生成歌词；留空隐藏入口 |
+| `audio_voice_id` | 远程语音音色 ID，仅用于语音 API，不修改桌宠已有本机音色 |
+
+旧版 `multimodal.enabled` 与三个 `*_model` 字段，以及直接注入工具的平铺参数继续兼容。`provider: comfyui` / 本地工作流不再受支持，需改成上述 API 配置。生成产物写入 `assets/uploads/`，聊天引用本地文件，避免链接过期。媒体生成开关只控制 `generate_image` / `generate_video` / `generate_audio`，桌宠朗读与本机翻唱仍由原有语音服务开关控制。
+
+接口依据：[文生图](https://platform.minimaxi.com/docs/api-reference/image-generation-t2i)、[创建 H3 视频任务](https://platform.minimaxi.com/docs/api-reference/video-generation-v2-create)、[查询视频任务](https://platform.minimaxi.com/docs/api-reference/video-generation-v2-query)、[语音合成](https://platform.minimaxi.com/docs/api-reference/speech-t2a-http)、[音乐生成](https://platform.minimaxi.com/docs/api-reference/music-generation)。
+
 ## llm（大模型 API）
 
 | 字段 | 默认 | 说明 |

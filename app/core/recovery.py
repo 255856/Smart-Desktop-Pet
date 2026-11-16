@@ -7,6 +7,22 @@ import time
 import uuid
 
 
+def atomic_write_bytes(path: Path, data: bytes) -> None:
+    """同目录独占临时文件，写入成功后替换目标。"""
+    import os
+    import tempfile
+    fd, name = tempfile.mkstemp(prefix=".restore-", dir=path.parent)
+    try:
+        with os.fdopen(fd, "wb") as stream:
+            stream.write(data)
+            stream.flush()
+            os.fsync(stream.fileno())
+        os.replace(name, path)
+    finally:
+        if os.path.exists(name):
+            os.unlink(name)
+
+
 def backup_file(path: Path) -> Path | None:
     path = Path(path)
     if not path.is_file():

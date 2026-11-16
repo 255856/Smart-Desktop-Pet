@@ -38,7 +38,7 @@ def wav_bytes():
     return output.getvalue()
 
 
-def test_r1_page_with_link_follows_to_audio(wav_bytes, tmp_path):
+def test_r1_page_with_link_follows_to_audio(wav_bytes, tmp_path, allow_loopback_fetch):
     class H(http.server.BaseHTTPRequestHandler):
         def do_GET(self):
             if self.path.startswith("/song"):
@@ -66,7 +66,7 @@ def test_r1_page_with_link_follows_to_audio(wav_bytes, tmp_path):
         srv.shutdown()
 
 
-def test_r2_page_without_link_is_rejected(wav_bytes, tmp_path):
+def test_r2_page_without_link_is_rejected(wav_bytes, tmp_path, allow_loopback_fetch):
     class H(http.server.BaseHTTPRequestHandler):
         def do_GET(self):
             body = b"<!DOCTYPE html><html><body>nothing here</body></html>"

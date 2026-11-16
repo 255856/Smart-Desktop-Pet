@@ -71,9 +71,9 @@ def test_mail_list_pages_without_reading_message_blobs(mailbox, monkeypatch):
     service, _ = mailbox
     config, _, _ = service.credentials()
     with service.connection() as conn:
-        conn.executemany("INSERT INTO messages VALUES(?,?,?,?,?,?,?,?)", [
+        conn.executemany("INSERT INTO messages(id,account,validity,uid,metadata,raw,read_at,received,subject_search,sender_search) VALUES(?,?,?,?,?,?,?,?,?,?)", [
             (f"list-{i}", config["id"], "100", i, json.dumps({"subject": f"消息 {i}", "sender": "test@example.com"}),
-             b"cached MIME and attachments", None, i) for i in range(67)])
+             b"cached MIME and attachments", None, i, f"消息 {i}", "test@example.com") for i in range(67)])
     connect = service.connection
 
     @contextmanager
@@ -90,6 +90,43 @@ def test_mail_list_pages_without_reading_message_blobs(mailbox, monkeypatch):
     assert len(first["items"]) == len(second["items"]) == 30
     assert {m["id"] for m in first["items"]}.isdisjoint(m["id"] for m in second["items"])
     assert service.list(search="消息 66")["total"] == 1
+
+
+def test_notification_failure_retries_after_restart(mailbox, monkeypatch):
+    service, imap = mailbox
+    service.sync()
+    imap.mails[2] = mail_bytes("稍后补发")
+    publish = service.notifications.publish
+
+    def fail(*args, **kwargs):
+        raise OSError("notification database temporarily unavailable")
+
+    monkeypatch.setattr(service.notifications, "publish", fail)
+    service.sync()
+    with service.connection() as conn:
+        assert conn.execute("SELECT COUNT(*) FROM mail_notification_pending").fetchone()[0] == 1
+    monkeypatch.setattr(service.notifications, "publish", publish)
+    restarted = MailService(service.path.parent, service.notifications)
+    monkeypatch.setattr(restarted, "imap", lambda *args: imap)
+    restarted.sync()
+    with restarted.connection() as conn:
+        assert conn.execute("SELECT COUNT(*) FROM mail_notification_pending").fetchone()[0] == 0
+    assert service.notifications.list(category="email")["total"] == 1
+
+
+def test_search_migration_casefolds_existing_messages(tmp_path):
+    import sqlite3
+    from contextlib import closing
+    path = tmp_path / "mail.db"
+    with closing(sqlite3.connect(path)) as conn:
+        conn.execute("CREATE TABLE messages(id TEXT PRIMARY KEY,account TEXT,validity TEXT,uid INTEGER,metadata TEXT,raw BLOB,read_at REAL,received REAL)")
+        conn.execute("INSERT INTO messages VALUES(?,?,?,?,?,?,?,?)", (
+            "old", "acct", "1", 1, json.dumps({"subject": "Straße", "sender": "朋友"}), b"body", None, 1))
+        conn.commit()
+    service = MailService(tmp_path, None)
+    with service.connection() as conn:
+        row = conn.execute("SELECT subject_search,sender_search FROM messages").fetchone()
+    assert tuple(row) == ("strasse", "朋友")
 
 
 def wait_sent(service, request_id):
@@ -268,7 +305,7 @@ def test_account_switch_and_restart_cleanup(mailbox):
     service.sync()
     service.notifications.publish("系统记录", "应当保留")
     with service.connection() as conn:
-        conn.execute("INSERT INTO outbox VALUES(?,?,?,?,?,?,?,?,?,?)", ("pending", service.status()["account"]["id"], "friend@example.com", "主题", "正文", "", "sending", "", time.time(), "<test@example.com>"))
+        conn.execute("INSERT INTO outbox(id,account,recipient,subject,body,reply_id,state,error,created,message_id) VALUES(?,?,?,?,?,?,?,?,?,?)", ("pending", service.status()["account"]["id"], "friend@example.com", "主题", "正文", "", "sending", "", time.time(), "<test@example.com>"))
     service.start()
     try:
         assert service.sent("pending")["state"] == "unknown"

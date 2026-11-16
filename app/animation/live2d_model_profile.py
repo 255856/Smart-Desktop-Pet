@@ -1,6 +1,7 @@
 """Live2D 模型映射配置（profile）：每个模型一份 YAML。"""
 from __future__ import annotations
 
+from app.core.paths import app_root
 import json
 import logging
 import re
@@ -247,7 +248,7 @@ def _load_yaml(model_dir: Path) -> dict:
         except Exception as e:  # noqa: BLE001
             log.warning("Live2D profile 解析失败 %s: %s", p, e)
     # 仓库内置模板（按模型目录名匹配）
-    repo_dir = Path(__file__).resolve().parent.parent.parent / "assets" / "live2d_profiles"
+    repo_dir = app_root() / "assets" / "live2d_profiles"
     p = repo_dir / f"{model_dir.name}.model.yaml"
     if p.is_file():
         try:

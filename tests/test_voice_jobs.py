@@ -790,7 +790,7 @@ def _fake_source(tmp_path, mode="full", payload=b"", hang_s=60):
 class TestDownloadStreamsToDisk:
     """正常下载：文件完整、有进度输出、不留 .part。"""
 
-    def test_full_download_writes_file_and_prints_progress(self, tmp_path, capsys):
+    def test_full_download_writes_file_and_prints_progress(self, tmp_path, capsys, allow_loopback_fetch):
         mod = _fetch_mod()
         # 头几个字节必须像音频：下载完会校验「是不是音频」，
         # 否则一串无意义字节会被正确地判成「拿到的不是音频」。
@@ -810,7 +810,7 @@ class TestDownloadStreamsToDisk:
         assert lines, "下载期一行进度都没打（父进程就看不到「已 X MB」）：%r" % out
         assert "MB" in lines[0]
 
-    def test_stall_raises_readable_error_and_leaves_no_part(self, tmp_path, capsys):
+    def test_stall_raises_readable_error_and_leaves_no_part(self, tmp_path, capsys, allow_loopback_fetch):
         """吐 1KB 后挂住 → 停滞检测自己认账，不等墙钟。"""
         mod = _fetch_mod()
         url, srv = _fake_source(tmp_path, "stall", b"ID3" + b"y" * 8189, hang_s=60)
@@ -830,7 +830,7 @@ class TestDownloadStreamsToDisk:
         assert not dest.exists() and not (tmp_path / "song.raw.part").exists(), \
             "失败后不许留半成品"
 
-    def test_total_timeout_raises_and_leaves_no_part(self, tmp_path):
+    def test_total_timeout_raises_and_leaves_no_part(self, tmp_path, allow_loopback_fetch):
         """一直吐但特别慢 → 总时长上限兜底（不是靠停滞检测）。"""
         mod = _fetch_mod()
         url, srv = _fake_source(tmp_path, "dribble")

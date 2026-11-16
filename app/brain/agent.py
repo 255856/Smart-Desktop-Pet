@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import asyncio
+from contextlib import aclosing
 import inspect
 import json
 import logging
@@ -15,9 +16,12 @@ from app.brain.llm_client import (COT_ONLY_RETRY_HINT as _COT_ONLY_RETRY_HINT,
                                   LLMClient, MAX_COT_ONLY_RETRIES as _MAX_COT_ONLY_RETRIES,
                                   _build_full_system_prompt,
                                   count_request_actions, detect_action_intent,
-                                  is_low_cjk_reply, resolve_output_budget)
+                                  is_low_cjk_reply, resolve_output_budget,
+                                  request_action_parts)
 from app.brain.prompt_layer import (build_dynamic_block, build_system_prompt,
                                     build_tool_handbook, load_style_guide)
+from app.brain.request_budget import (RequestBudget, RequestBudgetExceeded,
+                                     current_request_budget)
 from app.engine.tools import ToolRegistry
 from app.engine.tools._core import (TOOL_CALL_TIMEOUT_SECONDS,
                                   TOOL_PHASE_BUDGET_SECONDS, TOOL_RESULT_MAX_CHARS,
@@ -542,6 +546,74 @@ _INTENT_BLOCKED_TOOLS: dict[str, dict[str, str]] = {
 }
 
 
+def _pending_actions(text: str, executed_tools: list) -> list[str]:
+    """Match explicit goals to distinct successful calls; retries do not add goals.
+
+    Literal arguments disambiguate repeated tools (open A/open B). A unique
+    intent match also covers parameterless queries and unique normalized targets.
+    Ambiguous goals stay pending for one explicit clarification to the model.
+    """
+    goals = request_action_parts(text)
+    calls = {}
+    for name, raw_args, env in executed_tools:
+        if env.get("status") != "ok":
+            continue
+        try:
+            args = json.loads(raw_args) if isinstance(raw_args, str) else raw_args
+            key = (name, json.dumps(args, sort_keys=True, ensure_ascii=False))
+        except (ValueError, TypeError):
+            continue
+        calls[key] = args
+    remaining = set(range(len(goals)))
+    available = set(calls)
+
+    def normalize(value):
+        return re.sub(r"[\W_]+", "", str(value).casefold())
+
+    def compatible(index, key):
+        intent = detect_action_intent(goals[index])
+        return not intent or key[0] in _INTENT_TOOL_NAMES.get(intent, ())
+
+    def primary(index, key):
+        intent = detect_action_intent(goals[index])
+        names = {"open_app": ("open_app", "open_website", "open_notepad",
+                               "open_terminal", "open_file_explorer"),
+                 "web_search": ("web_search",), "get_weather": ("get_weather",),
+                 "add_reminder": ("add_reminder",), "remember_fact": ("remember_fact",)}
+        return key[0] in names.get(intent, _INTENT_TOOL_NAMES.get(intent, ()))
+
+    for index, goal in enumerate(goals):
+        normalized = normalize(goal)
+        for key in sorted(available):
+            args = calls[key]
+            values = args.values() if isinstance(args, dict) else ()
+            targets = [normalize(v) for v in values if isinstance(v, str) and v.strip()]
+            if compatible(index, key) and any(v and v in normalized for v in targets):
+                remaining.discard(index)
+                available.remove(key)
+                break
+    # Only accept a nonliteral match when there is one possible goal/call pair.
+    for index in sorted(remaining):
+        choices = [key for key in available if compatible(index, key)
+                   and (not any(isinstance(value, str) and value.strip()
+                                for value in (calls[key] or {}).values())
+                        or (primary(index, key) and
+                            sum(primary(other, key) for other in range(len(goals))) == 1))]
+        if len(choices) > 1:
+            # 同一意图下多个工具都兼容时，认「这个意图的正主工具」——
+            # 否则 web_search 的意图列表里也有 open_website，
+            # 两件都做完的事会被判成歧义，白白多刷一轮。
+            primaries = [key for key in choices if primary(index, key)]
+            if len(primaries) == 1:
+                choices = primaries
+        if len(choices) == 1:
+            key = choices[0]
+            if sum(compatible(other, key) for other in remaining) == 1:
+                remaining.remove(index)
+                available.remove(key)
+    return [goal for index, goal in enumerate(goals) if index in remaining]
+
+
 class _ToolPhaseBudget:
     """整轮工具阶段的**墙钟预算**。
 
@@ -881,6 +953,9 @@ class AgentLoop:
                     (f"错误：工具 {name} 超时（{_fmt_seconds(TOOL_CALL_TIMEOUT_SECONDS)}），"
                      "没有返回结果。"),
                     error_code="timeout")
+            except asyncio.CancelledError:
+                task.add_done_callback(_swallow_task_result)
+                raise
             env = _as_envelope(raw, name=name)
             log.info("tool %s(%s) -> %s", name, args[:120],
                      _result_text(env)[:120])
@@ -899,8 +974,30 @@ class AgentLoop:
             task = asyncio.ensure_future(_exec_one(i, tc))
             tasks.append(task)
             index_of[task] = i
-        done, pending = await asyncio.wait(tasks, timeout=budget.remaining())
-        results = [t.result() for t in done]
+        pending = set(tasks)
+        results = []
+        cancelled = False
+        try:
+            while pending and not budget.expired():
+                done, pending = await asyncio.wait(
+                    pending, timeout=min(0.1, budget.remaining()),
+                    return_when=asyncio.FIRST_COMPLETED)
+                for task in done:
+                    result = task.result()
+                    results.append(result)
+                    i, name, args, env = result
+                    yield "meta", {"event": "tool_completed", "index": i,
+                                   "tool_call_id": tool_calls[i]["id"], "name": name,
+                                   "status": _tool_event_status(env)}
+                if cancel_check and cancel_check():
+                    cancelled = True
+                    break
+        finally:
+            # Generator close/cancel must not leak pending coroutine tasks.
+            for task in pending:
+                task.cancel()
+            if pending:
+                await asyncio.gather(*pending, return_exceptions=True)
         for task in pending:
             task.cancel()
             i = index_of[task]
@@ -908,10 +1005,11 @@ class AgentLoop:
             name = tc["name"] or f"unknown_{i}"
             results.append((i, name, tc["arguments"] or "{}", ToolResult(
                 "error",
-                (f"错误：工具阶段预算已用尽（{_fmt_seconds(budget.total_seconds)}），"
-                 f"{name} 未执行。"),
-                truncated=True, error_code="budget_exhausted")))
-        if pending:
+                ("错误：用户已取消，工具未返回结果。" if cancelled else
+                 f"错误：工具阶段预算已用尽（{_fmt_seconds(budget.total_seconds)}），"
+                 f"{name} 未返回结果，后台操作可能仍在执行。"),
+                truncated=True, error_code="cancelled" if cancelled else "budget_exhausted")))
+        if pending and not cancelled:
             budget.mark_exhausted()
             log.warning("AgentLoop: 工具阶段预算 %s 用尽，%d 个工具未执行",
                         _fmt_seconds(budget.total_seconds), len(pending))
@@ -940,7 +1038,24 @@ class AgentLoop:
             messages.append(msg)
             out_envelopes.append((name, args, env))
 
-    async def run(
+    async def run(self, messages, cancel_check=None):
+        request_budget = RequestBudget()
+        token = current_request_budget.set(request_budget)
+        try:
+            async with aclosing(self._run(messages, cancel_check)) as stream:
+                async for event in stream:
+                    yield event
+        except RequestBudgetExceeded as exc:
+            yield "meta", {"event": "request_budget_exhausted",
+                           "requests": request_budget.requests,
+                           "reasons": request_budget.reasons}
+            text = str(exc)
+            yield "text", text
+            yield "done", text
+        finally:
+            current_request_budget.reset(token)
+
+    async def _run(
         self,
         messages: list[dict],
         cancel_check: Optional[Callable[[], bool]] = None,
@@ -1010,6 +1125,13 @@ class AgentLoop:
 
         # 工具裁剪：按意图只下发相关工具；识别不出意图就全量下发
         tools = self._select_tools(intent, all_tools)
+        # A narrowly defined greeting is an explicit text-only phase. Other
+        # unrecognized requests retain tools (including automatic memory).
+        greeting = bool(re.fullmatch(
+            r"\s*(?:你好|你好呀|嗨|哈喽|早上好|晚上好|晚安|早安)[呀啊哦~～！!。\s]*",
+            first_user_text))
+        if greeting:
+            tools = None
         if all_tools and tools is not None and len(tools) < len(all_tools):
             log.info("AgentLoop: 意图 %s → 本轮只下发 %d/%d 个工具 %s",
                      intent, len(tools), len(all_tools),
@@ -1036,6 +1158,14 @@ class AgentLoop:
 
             # 抗幻觉第 3 层：连续多轮纯调工具 → 去掉 tools 强制 final
             force_final = consecutive_tool_only >= MAX_CONSECUTIVE_TOOL_ONLY_TURNS
+            stream_final = (greeting or (not all_tools and not force_first_turn)
+                            or force_final) and not any(
+                result.get("status") != "ok" for _, _, result in executed_tools)
+            streamed = ""
+            visible_raw = ""
+            released_end = 0
+            from app.brain.llm_client import ThinkBlockFilter
+            think_filter = ThinkBlockFilter()
             if force_final:
                 log.warning(
                     "AgentLoop: 已连续 %d 轮纯调工具无文字，强制进入 final 阶段（去掉 tools）",
@@ -1059,6 +1189,21 @@ class AgentLoop:
                 if ev == "text":
                     # 只缓存、不上屏：避免模型先输出工具独白（「我应该使用XX工具…」）被多轮拼成精神污染
                     content_parts.append(data)
+                    if stream_final:
+                        visible_raw += think_filter.feed(data)
+                        # Release complete sentences only. This keeps incomplete
+                        # tags/claims and language checks behind the same guard.
+                        ends = list(re.finditer(r"[。！？!?\n]", visible_raw[released_end:]))
+                        if ends:
+                            end = released_end + ends[-1].end()
+                            prefix = _sanitize_reply(visible_raw[:end])
+                            released_end = end
+                            if (prefix.startswith(streamed) and not _claims_unbacked_action(prefix)
+                                    and not is_low_cjk_reply(prefix)):
+                                delta = prefix[len(streamed):]
+                                if delta:
+                                    streamed = prefix
+                                    yield "text", delta
                 elif ev == "reasoning":
                     # 推理模型思考内容 → UI 折叠的「思考过程」块
                     if data:
@@ -1147,6 +1292,8 @@ class AgentLoop:
                 # 同一个请求（强制提示由 LLMClient 统一注入，tool_choice 降级
                 # 还按模型名缓存着）——等于把同一请求重复发 5 次（费钱且慢）。
                 if (force_retries >= _MAX_FORCE_RETRIES
+                        or (current_request_budget.get() is not None
+                            and not current_request_budget.get().can_force)
                         or turn + 1 >= self.max_turns):
                     # 剩余轮数不足（最后一轮）或重试已用完 → 放弃
                     log.warning(
@@ -1168,22 +1315,28 @@ class AgentLoop:
                 continue
 
             # 多步任务只做了一半：要求数 > 已执行工具数 → 给一次纠正机会
+            pending_actions = (_pending_actions(first_user_text, executed_tools)
+                               if required_actions >= 2 and not tool_calls else [])
             if (force_first_turn and not tool_calls
                     and required_actions >= 2
                     and tools_used >= 1
-                    and len({n for n, _, _ in executed_tools}) < required_actions
+                    and pending_actions
                     and partial_retries < 1
                     and turn + 1 < self.max_turns
                     and not (cancel_check and cancel_check())):
                 partial_retries += 1
-                done = sorted({n for n, _, _ in executed_tools})
+                done = required_actions - len(pending_actions)
                 log.warning(
                     "AgentLoop: 主人要求 %d 件事，本轮只执行了 %d 个（%s），"
-                    "疑似只做一半，要求继续", required_actions, len(done), done)
+                    "疑似只做一半，要求继续", required_actions, done, pending_actions)
                 yield ("meta", {"event": "partial_retry",
-                                "reason": f"{len(done)}/{required_actions} 项已完成",
+                                "reason": f"{done}/{required_actions} 项已完成",
                                 "required": required_actions,
-                                "done": done})
+                                "done": done, "pending": pending_actions})
+                messages.append({"role": "user", "content": (
+                    "[系统·未完成目标] 以下要求尚缺成功工具结果："
+                    + "；".join(pending_actions)
+                    + "。只补做缺失项；已经完成的操作不要重复。若失败或被拒绝，请如实说明。")})
                 consecutive_tool_only = 0
                 continue
 
@@ -1222,7 +1375,11 @@ class AgentLoop:
                         log.warning("AgentLoop: 最终答复仍与工具结果矛盾，改用诚实失败文案")
                         final_text = honest
                 if final_text:
-                    yield "text", final_text
+                    if streamed and final_text.startswith(streamed):
+                        if final_text[len(streamed):]:
+                            yield "text", final_text[len(streamed):]
+                    elif not streamed:
+                        yield "text", final_text
                 break
 
             # 追加 assistant 的工具调用消息（OpenAI 格式）

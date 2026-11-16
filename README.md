@@ -107,6 +107,7 @@ python scripts/eval_memory_recall.py      # 记忆召回评测
 
 | | |
 |---|---|
+| **完整项目文档** | [docs/project-overview.md](docs/project-overview.md) ← 总纲，介绍项目用这份 |
 | 快速上手 | [docs/quickstart.md](docs/quickstart.md) |
 | 架构总览 | [docs/architecture.md](docs/architecture.md) |
 | 工具清单 | [docs/tools-reference.md](docs/tools-reference.md) |

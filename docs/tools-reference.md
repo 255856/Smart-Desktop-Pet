@@ -551,19 +551,19 @@ ActivityWatch 与文件系统那 7 个工具**不在** `_RISKY_TOOLS` 里（只�
 
 ### `generate_image`
 - **触发**：画一张猫的图
-- **作用**：按 prompt 生成图片，返回 http(s) URL（落盘后给本地 file:// 路径）
-- **参数**：`prompt: str`，`size: str`（如 774x774）
-- **后端**：config.yaml 的 `multimodal` 段（base_url / api_key / image_model）
+- **作用**：按 prompt 调用远程图片 API，保存产物并返回本地 file URL
+- **参数**：`prompt: str`，`size: str`（如 1024x1024 / 1536x1024）
+- **后端**：远程 API，控制台配置页或 config.yaml 的 `multimodal` 段（provider / base_url / api_key / image_model）；兼容共享聊天地址和密钥，不使用 ComfyUI。详见[配置参考](config-reference.md#multimodal远程媒体生成)。
 
 ### `generate_video`
 - **触发**：生成一段 5 秒的短视频
-- **作用**：按 prompt 生成短视频（异步任务 + 计费高 → 危险级）
+- **作用**：远程提交视频任务，等待完成并保存到 `assets/uploads/`，返回本地 file URL（异步任务 + 计费高 → 危险级）
 - **参数**：`prompt: str`，`duration_seconds: int`
 - **后端**：config.yaml 的 `multimodal` 段（base_url / api_key / video_model）
 
 ### `generate_audio`
 - **触发**：把这段话做成语音 / 生成一段音乐
-- **作用**：按 prompt 生成音频 / 音乐，返回 http(s) URL
+- **作用**：按 prompt 调用远程语音 / 音乐 API，保存产物并返回本地 file URL；MiniMax speech 模型用于朗读，music 模型用于音乐
 - **参数**：`prompt: str`
 - **后端**：config.yaml 的 `multimodal` 段（base_url / api_key / audio_model）
 

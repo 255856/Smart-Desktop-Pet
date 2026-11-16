@@ -20,6 +20,8 @@ class LangChainAgentConfig:
     """LangChain 后端运行参数（从 brain.langchain 段读取）。"""
     enable_checkpointer: bool = True
     checkpoint_db: str = "data/langchain_checkpoints.db"
+    checkpoint_keep: int = 32
+    checkpoint_max_bytes: int = 8 * 1024 * 1024
     max_iterations: int = 10
     return_intermediate_steps: bool = False
 

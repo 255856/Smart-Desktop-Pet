@@ -4,6 +4,7 @@ import httpx
 import pytest
 
 from app.engine.tools import _webfetch
+from app.core import public_http
 from app.engine.tools._core import ToolRegistry
 
 
@@ -12,7 +13,7 @@ def fetch(monkeypatch):
     registry = ToolRegistry()
     _webfetch.register(registry)
     monkeypatch.setattr(
-        _webfetch.socket, "getaddrinfo",
+        public_http.socket, "getaddrinfo",
         lambda *args, **kwargs: [
             (socket.AF_INET, socket.SOCK_STREAM, 6, "", ("8.8.8.8", 443)),
         ],
@@ -58,7 +59,7 @@ def test_relative_redirect_keeps_original_host(fetch, monkeypatch):
 
 def test_mixed_public_and_private_dns_is_rejected(fetch, monkeypatch):
     monkeypatch.setattr(
-        _webfetch.socket, "getaddrinfo",
+        public_http.socket, "getaddrinfo",
         lambda *args, **kwargs: [
             (socket.AF_INET, socket.SOCK_STREAM, 6, "", ("8.8.8.8", 443)),
             (socket.AF_INET6, socket.SOCK_STREAM, 6, "", ("::1", 443, 0, 0)),
@@ -116,7 +117,7 @@ def test_cross_host_redirect_isolates_connections_and_cookies(fetch, monkeypatch
         _webfetch._http.close_all()
 
     assert "SECOND ARTICLE" in result
-    assert len(options) == 2
+    assert len(options) == 1
     assert all(option["trust_env"] is False for option in options)
     assert all(option["follow_redirects"] is False for option in options)
     assert [request.url.host for request in requests] == ["8.8.8.8", "8.8.8.8"]

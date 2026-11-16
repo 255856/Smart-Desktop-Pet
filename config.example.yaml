@@ -10,6 +10,21 @@ llm:
   max_tokens: 1024
   timeout: 60
 
+# 媒体生成仅调用远程 API，不启动 ComfyUI 或加载本地生成模型。
+# MiniMax 多模态权限与聊天订阅可能不同，请填写对应 API Key。
+multimodal:
+  enabled: false
+  provider: minimax                 # minimax | openai | auto（按域名识别）
+  base_url: "https://api.minimax.cn/v1"
+  api_key: ""                      # 留空兼容共享 llm.api_key，也可用 MULTIMODAL_API_KEY
+  image_model: "image-01"
+  aspect_ratio: "1:1"
+  video_model: "MiniMax-H3"
+  video_resolution: "768P"         # H3: 768P / 2K；Highspeed、Lite、Max: 480P / 768P
+  video_timeout_s: 600
+  audio_model: "speech-2.8-hd"     # music-3.0 用于音乐生成
+  audio_voice_id: "female-yujie"
+
 character:
   name: "小深"
   # 用一段完整人格描述作为 system prompt

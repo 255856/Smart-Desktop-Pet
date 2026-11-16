@@ -9,6 +9,7 @@
 面板是独立进程，跟 sidecar 只能隔着 HTTP 说话。所以这一层只干两件事：
 把 sidecar 算好的计划翻译成「模型该写哪几句话」，再把模型写的话交回去执行。
 """
+from app.core.paths import app_root
 import asyncio
 import datetime
 import json
@@ -307,7 +308,7 @@ class MemorySleepService:
 
     def _llm_config(self):
         from app.core.config import load_config
-        root = self._root or Path(__file__).resolve().parent.parent.parent
+        root = self._root or app_root()
         return load_config(root / "config.yaml").llm
 
     def _chat(self, prompt: str) -> str:

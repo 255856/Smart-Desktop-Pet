@@ -84,6 +84,7 @@ def register(reg: ToolRegistry) -> None:
                                                 "问未来某天时要传够：明天 2、后天 3、"
                                                 "本周 7，否则查不到那一天"},
                     }},
+        strict_args=False,
     )
     def get_weather(location: str = "", days: int = 1) -> str:
         """查天气。location: 城市名（中文 / 拼音 / 英文都行，空则默认北京）；days: 1~7 预报天数。"""

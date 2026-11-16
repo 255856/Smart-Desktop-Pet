@@ -8,6 +8,9 @@ from __future__ import annotations
 import logging
 import os
 import tempfile
+import functools
+import time
+from filelock import FileLock, Timeout
 from pathlib import Path
 
 from ._core import ToolRegistry, is_under_any
@@ -95,6 +98,7 @@ _SKIP_DIR_NAMES = frozenset({
     "site-packages", ".venv", "venv", "cache", "caches",
 })
 _SCAN_BUDGET = 2000
+_SCAN_SECONDS = 8.0
 _BUDGET_EXHAUSTED = object()
 
 
@@ -115,6 +119,10 @@ def _locate_doc(question: str) -> tuple[Path | None, list[Path]]:
     扫描范围里，于是挑中家目录里**别的项目**的同名文档，再用别人的介绍回答
     「这个项目是干什么的」——全错，而且模型毫无察觉。
 
+    预算按根目录独立计算：某个根扫不完（文件太多）只说明它没扫完，
+    不能因此连家目录都不搜——否则项目根一有本地大目录（模型权重之类），
+    「读我家里那个文件」永远找不到。扫不完的事实用 truncated 如实回报。
+
     Returns:
         (命中的文件, 实际搜过的根目录列表)。找不到时返回 (None, 搜过的根)，
         让调用方如实说「找不到 + 我找了哪儿」，而不是继续瞎猜。
@@ -122,6 +130,7 @@ def _locate_doc(question: str) -> tuple[Path | None, list[Path]]:
     kw = (question or "").strip().lower()
     if not kw:
         return None, []
+    deadline = time.monotonic() + _SCAN_SECONDS
     budget = {"left": _SCAN_BUDGET}
     class SearchedRoots(list):
         truncated = False
@@ -144,7 +153,9 @@ def _locate_doc(question: str) -> tuple[Path | None, list[Path]]:
     def _walk(root: Path) -> Path | None:
         from app.core.file_scan import walk, SKIP_DIRS
         state = {}
-        for candidate in walk(root, state, max_entries=max(0, budget["left"]),
+        budget["left"] = _SCAN_BUDGET
+        for candidate in walk(root, state, max_entries=budget["left"],
+                              seconds=max(0.5, deadline - time.monotonic()),
                               skip_dirs=SKIP_DIRS | _SKIP_DIR_NAMES):
             if candidate.is_file():
                 hit = _probe(str(candidate.parent), [candidate.name])
@@ -167,19 +178,19 @@ def _locate_doc(question: str) -> tuple[Path | None, list[Path]]:
         hit = _walk(Path(root))
         if hit is _BUDGET_EXHAUSTED:
             scanned.truncated = True
-            return None, scanned
+            continue
         if hit is not None:
             return hit, scanned
 
     # 家目录顶层（只看文件，不递归）
     scanned.append(_HOME)
     try:
+        budget["left"] = _SCAN_BUDGET
         top_files = [n for n in os.listdir(_HOME) if os.path.isfile(_HOME / n)]
         hit = _probe(str(_HOME), top_files)
         if hit is _BUDGET_EXHAUSTED:
             scanned.truncated = True
-            return None, scanned
-        if hit is not None:
+        elif hit is not None:
             return hit, scanned
     except OSError:
         pass
@@ -198,7 +209,7 @@ def _locate_doc(question: str) -> tuple[Path | None, list[Path]]:
         hit = _walk(d)
         if hit is _BUDGET_EXHAUSTED:
             scanned.truncated = True
-            return None, scanned
+            continue
         if hit is not None:
             return hit, scanned
     return None, scanned
@@ -345,6 +356,7 @@ def list_desktop_files() -> str:
                                   "description": "最大返回字符数"},
                 },
                 "required": ["path"]},
+        strict_args=False,
 )
 def read_text_file(path: str, max_chars: int = _MAX_BYTES) -> str:
     """读取文本文件（沙箱内，最多 max_chars 字符，默认 8000）。"""
@@ -408,6 +420,9 @@ def read_file(path: str = "", question: str = "") -> str:
             note = (f"[注意] 这不是当前项目的文件：{found} 在家目录里，"
                     f"不属于当前项目根 {Path.cwd()}。"
                     f"下面的内容是**别的项目**的，不要拿它回答「当前项目是什么」。\n\n")
+        if getattr(scanned, "truncated", False):
+            note += ("[注意] 有目录没扫完（文件太多超预算），"
+                     "可能还有同名文件没被看到。\n\n")
         path = str(found)
     p, tried = _resolve_user_path(path)
     if p is None:
@@ -446,6 +461,22 @@ def read_file(path: str = "", question: str = "") -> str:
 # 文件编辑:edit_file / multi_edit
 # 跟 read_* 共享沙箱(_is_safe_path)
 # ---------------------------------------------------------------------------
+
+
+def _locked_edit(fn):
+    """所有编辑入口共用规范化路径锁，覆盖完整读取、校验和写入。"""
+    @functools.wraps(fn)
+    def locked(path, *args, **kwargs):
+        p, _ = _resolve_user_path(path)
+        if p is None or not p.is_file() or not _is_safe_path(p):
+            return fn(path, *args, **kwargs)
+        canonical = os.path.normcase(str(p.resolve()))
+        try:
+            with FileLock(canonical + ".pet-edit.lock", timeout=10):
+                return fn(canonical, *args, **kwargs)
+        except (Timeout, OSError) as error:
+            return f"错误：无法取得文件编辑锁：{error}"
+    return locked
 
 
 def _atomic_write_text(path: Path, text: str) -> None:
@@ -506,6 +537,7 @@ def _make_diff(path: str, before: str, after: str) -> str:
         "required": ["path", "old_string", "new_string"],
     },
 )
+@_locked_edit
 def edit_file(path: str, old_string: str, new_string: str,
               replace_all: bool = False, dry_run: bool = False) -> str:
     """精确替换文件中的字符串。
@@ -584,6 +616,7 @@ def edit_file(path: str, old_string: str, new_string: str,
         "required": ["path", "edits"],
     },
 )
+@_locked_edit
 def multi_edit(path: str, edits: list, dry_run: bool = False) -> str:
     """对同一文件做多次精确替换(事务式)。
 

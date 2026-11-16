@@ -451,9 +451,27 @@ class TestNoApiKeyLeak:
         assert cfg["api_key"]["configured"] is True
         assert cfg["api_key"]["length"] == len(key)
         # 配置里的其它字段可以看，但 key 本体不行
-        assert "api_key" not in json.dumps(
-            {k: v for k, v in cfg.items() if k != "api_key"},
-            ensure_ascii=False).lower()
+        rest = {k: v for k, v in cfg.items() if k != "api_key"}
+        assert key not in json.dumps(rest, ensure_ascii=False)
+
+        # 带 api_key 字样的字段只能是「有没有 / 多长 / 哪来的」这类元信息
+        def _walk(node, path=""):
+            if isinstance(node, dict):
+                for k, v in node.items():
+                    yield path + "/" + str(k), str(k), v
+                    yield from _walk(v, path + "/" + str(k))
+            elif isinstance(node, list):
+                for i, v in enumerate(node):
+                    yield from _walk(v, f"{path}[{i}]")
+
+        for path, name, value in _walk(rest):
+            if "api_key" not in name.lower():
+                continue
+            assert key not in json.dumps(value, ensure_ascii=False), path
+            if isinstance(value, dict):
+                assert set(value) <= {"configured", "length", "valid"}, path
+            else:
+                assert value in ("multimodal", "environment", "llm", "none"), path
 
 
 # --------------------------------------------------------------------------

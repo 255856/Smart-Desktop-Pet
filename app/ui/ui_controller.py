@@ -1,6 +1,7 @@
 """UI 控制器：封装所有 UI 窗口管理和信号连接。"""
 from __future__ import annotations
 
+from app.core.paths import app_root
 import logging
 import json
 import time
@@ -166,7 +167,7 @@ class UIController(QObject):
             from app.core.main_thread import MainThreadInvoker
             self._main_invoker = MainThreadInvoker(self)
             self.control_server = PetControlServer(
-                get_settings=lambda: self._main_call(self.settings.values),
+                get_settings=lambda: self._main_call(self._settings_payload),
                 get_schema=lambda: self._main_call(self.settings.schema),
                 update_settings=self._update_settings,
                 get_appearance=lambda: self._main_call(self._control_appearance),
@@ -1009,10 +1010,9 @@ class UIController(QObject):
         if not self._is_sprite():
             log.info("帧时长仅 sprite 模式可用（Live2D 无帧图）")
             return
-        from pathlib import Path as _P
         from app.core.qt_compat import QThread
 
-        script = _P(__file__).resolve().parent.parent / "tools" / "_legacy" / "rename_to_vpet.py"
+        script = app_root() / "tools" / "_legacy" / "rename_to_vpet.py"
 
         class _RetuneWorker(QThread):
             finished_ok = Signal(int, str, str)
@@ -1423,10 +1423,22 @@ class UIController(QObject):
         if cfgd.get("current_voice"):
             c.current_voice = str(cfgd["current_voice"])
         import threading
+        # 重建是异步的：先把状态置为「正在切换」，面板保存后回读它，
+        # 失败时能看到「保存成功但重建失败：<原因>」，而不是只看到 ok。
+        self._tts_rebuild = {"state": "rebuilding", "error": "",
+                             "updated": time.time()}
         self._tts_revision = getattr(self, "_tts_revision", 0) + 1
         threading.Thread(target=self._rebuild_tts_blocking, kwargs={"revision": self._tts_revision}, daemon=True,
                          name="tts-rebuild").start()
         log.info("语音引擎配置已保存，正在切换…")
+
+    def _settings_payload(self) -> dict:
+        """设置值 + TTS 重建状态（控制台据此区分「保存成功 / 重建失败」）。"""
+        values = self.settings.values()
+        values["_tts_rebuild"] = getattr(
+            self, "_tts_rebuild",
+            {"state": "idle", "error": "", "updated": 0})
+        return values
 
     def _rebuild_tts_blocking(self, revision=None) -> None:
         """按 cfg 重建 TTS 引擎（后台线程；minimax 首次克隆可能耗时）。"""
@@ -1442,15 +1454,34 @@ class UIController(QObject):
                 self.tts = new_tts
                 self._tts_rebuild = {"state": "ok", "error": "", "updated": time.time()}
                 return
+            # GPT-SoVITS 的构造函数只存 url、不联网，地址填错也「建成」了。
+            # 这里补一次轻量连通性探测（3 秒），连不上就明确失败，
+            # 别让面板显示「已生效」而下次说话才报错。
+            engine = str(getattr(self.cfg.character, "tts_engine", "") or "")
+            if engine == "gptsovits":
+                url = str(getattr(self.cfg.character, "gptsovits_url", "") or "")
+                if url:
+                    import httpx
+                    try:
+                        httpx.get(url, timeout=3.0, follow_redirects=True)
+                    except Exception as e:  # noqa: BLE001
+                        raise RuntimeError(
+                            "GPT-SoVITS 服务 %s 连不上（%s）——请确认 api_v2 已启动"
+                            % (url, str(e) or type(e).__name__)) from e
             old_tts = self.tts
             if old_tts is not None:
                 old_tts.set_service_enabled(False)
             self.tts = new_tts
             self._setup_lipsync()   # 重新挂口型同步钩子
+            self._tts_rebuild = {"state": "ok", "error": "",
+                                 "updated": time.time()}
             log.info("TTS 引擎已热切换：%s", type(new_tts).__name__)
-        except Exception:  # noqa: BLE001
+        except Exception as e:  # noqa: BLE001
             if revision is not None and revision != self._tts_revision:
                 return
+            self._tts_rebuild = {"state": "failed",
+                                 "error": (str(e) or type(e).__name__)[:300],
+                                 "updated": time.time()}
             log.exception("TTS 引擎重建失败，保留原引擎")
 
     def _on_proactive_changed(self, cfgd: dict) -> None:

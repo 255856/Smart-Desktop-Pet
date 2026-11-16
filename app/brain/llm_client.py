@@ -14,6 +14,7 @@ import httpx
 from app.core.config import LLMConfig
 from app.core.api_keys import is_placeholder_key
 from app.brain.token_ledger import next_request_index, record_usage
+from app.brain.request_budget import current_request_budget, RequestBudgetExceeded
 from app.brain.prompt_layer import (  # noqa: F401  (兼容导出: CHINESE_SYSTEM_SUFFIX / DYNAMIC_CONTEXT_HEADER)
     CHINESE_SYSTEM_SUFFIX,
     DYNAMIC_CONTEXT_HEADER,
@@ -1216,6 +1217,9 @@ class LLMClient:
         避免重试时把「人设 / 中文约束 / 工具规则」丢掉。
         复用同一个 self._client，不新建连接。
         """
+        budget = current_request_budget.get()
+        if budget is not None:
+            budget.claim("non_streaming_fallback")
         url = self.cfg.base_url.rstrip("/") + "/chat/completions"
         payload = {**payload, "stream": False}
         headers = {
@@ -1223,7 +1227,13 @@ class LLMClient:
             "Content-Type": "application/json",
         }
         try:
-            resp = await self._client.post(url, json=payload, headers=headers)
+            request = self._client.post(url, json=payload, headers=headers)
+            resp = (await asyncio.wait_for(request, budget.remaining)
+                    if budget is not None else await request)
+        except asyncio.TimeoutError as exc:
+            if budget is not None:
+                raise RequestBudgetExceeded("本轮模型请求已超时，请稍后重试。") from exc
+            return ""
         except Exception as e:  # noqa: BLE001
             log.warning("非流式 fallback 请求失败: %s", e)
             return ""
@@ -1518,12 +1528,21 @@ class LLMClient:
 
         saw_content = False
         saw_tool_calls = False
+        budget = current_request_budget.get()
+        if budget is not None:
+            forced = bool(tool_choice or (messages and str(messages[-1].get("content", ""))
+                                         .startswith("[系统指令]")))
+            budget.claim("tool_force" if forced else "model", force=forced)
         try:
             async for ev, data in self._do_stream_request(
                     url, payload, headers, cancel_check):
                 if ev == "finish":
                     tc = (data or {}).get("tool_calls") or []
                     saw_tool_calls = bool(tc)
+                    if budget is not None:
+                        budget.tokens += int((data.get("usage") or {}).get("total_tokens") or 0)
+                if budget is not None and budget.remaining <= 0:
+                    raise RequestBudgetExceeded("本轮模型请求已超时，请稍后重试。")
                 yield ev, data
         except LLMError as e:
             # 服务端不支持 tool_choice="required" → 降级
@@ -1580,11 +1599,31 @@ class LLMClient:
         last_err: Exception | None = None
         for attempt in range(_TRANSIENT_MAX_ATTEMPTS):
             if attempt:
+                budget = current_request_budget.get()
+                if budget is not None:
+                    budget.claim("transport_retry")
+                    if budget.remaining <= _TRANSIENT_BACKOFF_S * attempt:
+                        raise RequestBudgetExceeded("本轮模型请求已超时，请稍后重试。")
                 await asyncio.sleep(_TRANSIENT_BACKOFF_S * attempt)
             try:
-                async for ev, data in self._stream_once(
-                        url, payload, headers, cancel_check):
-                    yield ev, data
+                stream = self._stream_once(url, payload, headers, cancel_check)
+                try:
+                    while True:
+                        budget = current_request_budget.get()
+                        try:
+                            if budget is not None:
+                                if budget.remaining <= 0:
+                                    raise RequestBudgetExceeded("本轮模型请求已超时，请稍后重试。")
+                                event = await asyncio.wait_for(stream.__anext__(), budget.remaining)
+                            else:
+                                event = await stream.__anext__()
+                        except StopAsyncIteration:
+                            break
+                        except asyncio.TimeoutError as exc:
+                            raise RequestBudgetExceeded("本轮模型请求已超时，请稍后重试。") from exc
+                        yield event
+                finally:
+                    await stream.aclose()
                 return
             except LLMError as e:
                 if (not _is_transient_llm_error(e)
@@ -1970,6 +2009,13 @@ def detect_action_intent(text: str) -> Optional[str]:
 _NEGATION_RE = re.compile(r"(?:不要|别|不用|不需要|无需|没必要|禁止|甭|勿|取消)")
 
 
+def request_action_parts(text: str) -> list[str]:
+    """Return the explicit action clauses used by completion tracking."""
+    parts = re.split(r"[，,；;]|\s*(?:然后|接着|再帮|并且|并|同时|顺便|另外|以及|还有)\s*",
+                     (text or "").strip())
+    return [p.strip() for p in parts if p.strip() and _ACTION_VERB_RE.search(p)]
+
+
 def count_request_actions(text: str) -> int:
     """数出主人这句话里并列了几件要做的事（0 / 1 / 2 / 3+）。
 
@@ -1981,18 +2027,7 @@ def count_request_actions(text: str) -> int:
         「打开QQ」                            → 1
         「今天天气怎么样」                    → 0（没有动作动词）
     """
-    if not text:
-        return 0
-    # 并列连接词 / 标点。顿号和句号不算并列（「打开QQ、微信」是一个动作的宾语）
-    parts = re.split(r"[，,；;]|\s*(?:然后|接着|再帮|并且|并|同时|顺便|另外|以及|还有)\s*",
-                     text.strip())
-    n = 0
-    for p in parts:
-        if not p.strip():
-            continue
-        if _ACTION_VERB_RE.search(p):
-            n += 1
-    return n
+    return len(request_action_parts(text))
 
 
 # 「要做一件事」的动词信号（保守，宁可少算也不要多数）

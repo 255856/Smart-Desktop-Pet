@@ -123,6 +123,7 @@ def register(reg: ToolRegistry) -> None:
                     "properties": {"level": {"type": "integer",
                                               "minimum": 0, "maximum": 100}},
                     "required": ["level"]},
+        strict_args=False,
     )
     def set_volume(level: int) -> str:
         """把系统主音量调到 0~100。0=静音，100=最大。"""
@@ -153,6 +154,7 @@ def register(reg: ToolRegistry) -> None:
                     "properties": {"level": {"type": "integer",
                                               "minimum": 0, "maximum": 100}},
                     "required": ["level"]},
+        strict_args=False,
     )
     def set_brightness(level: int) -> str:
         """把屏幕亮度调到 0~100。需要管理员权限（首次）。"""

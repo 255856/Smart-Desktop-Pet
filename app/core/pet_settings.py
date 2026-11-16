@@ -30,16 +30,19 @@ SETTING_SCHEMA: dict[str, dict[str, Any]] = {
     "reminder_speech": {"label": "朗读到点提醒", "type": "bool", "group": "界面"},
     # -- 视觉 ------------------------------------------------------------
     "renderer": {"label": "渲染引擎", "type": "str", "group": "视觉",
-                 "options": ["sprite", "live2d"], "restart": True},
+                 "options": ["sprite", "live2d"], "restart": True,
+                 "default": "sprite"},
     "scale": {"label": "桌宠缩放", "type": "float", "group": "视觉",
               "min": 0.2, "max": 1.0, "step": 0.05},
     "opacity": {"label": "窗口透明度", "type": "float", "group": "视觉",
                 "min": 0.7, "max": 1.0, "step": 0.05},
     "always_on_top": {"label": "窗口置顶", "type": "bool", "group": "视觉"},
-    "crossfade_enabled": {"label": "切换动画淡入淡出", "type": "bool", "group": "视觉", "applies_to": "sprite"},
+    "crossfade_enabled": {"label": "切换动画淡入淡出", "type": "bool", "group": "视觉",
+                          "applies_to": "sprite"},
     "crossfade_ms": {"label": "淡入淡出时长（ms）", "type": "int", "group": "视觉",
                      "min": 80, "max": 400, "step": 10, "applies_to": "sprite"},
-    "lock_first_idle": {"label": "永远用第一张 idle", "type": "bool", "group": "视觉", "applies_to": "sprite"},
+    "lock_first_idle": {"label": "永远用第一张 idle", "type": "bool", "group": "视觉",
+                        "applies_to": "sprite"},
     "hide_watermark": {"label": "隐藏模型水印", "type": "bool", "group": "视觉",
                        "restart": True},
     # -- 帧时长 ----------------------------------------------------------
@@ -64,7 +67,8 @@ SETTING_SCHEMA: dict[str, dict[str, Any]] = {
                               "group": "行为", "min": 6, "max": 720, "step": 1},
     "activitywatch_enabled": {"label": "活动感知（ActivityWatch）", "type": "bool",
                               "group": "行为"},
-    "activitywatch_server_url": {"label": "AW 服务地址", "type": "str", "group": "行为"},
+    "activitywatch_server_url": {"label": "AW 服务地址", "type": "str", "group": "行为",
+                                 "default": "http://127.0.0.1:5600"},
     "activitywatch_lookback": {"label": "AW 回看（分）", "type": "int", "group": "行为",
                                "min": 1, "max": 240, "step": 1},
     "activitywatch_max_events": {"label": "AW 最多事件数", "type": "int", "group": "行为",
@@ -91,14 +95,19 @@ SETTING_SCHEMA: dict[str, dict[str, Any]] = {
     "voice_service_enabled": {"label": "启用语音服务", "type": "bool", "group": "语音"},
     "tts_enabled": {"label": "语音朗读", "type": "bool", "group": "语音"},
     "tts_engine": {"label": "TTS 引擎", "type": "str", "group": "语音",
-                   "options": ["edge", "gptsovits", "minimax"]},
-    "tts_voice": {"label": "Edge 音色", "type": "str", "group": "语音", "only_engine": "edge"},
-    "current_voice": {"label": "默认音色", "type": "str", "group": "语音"},
-    "minimax_voice_id": {"label": "MiniMax Voice ID", "type": "str", "group": "语音"},
-    "gptsovits_url": {"label": "GPT-SoVITS 地址", "type": "str", "group": "语音"},
-    "gptsovits_ref_audio": {"label": "GPT-SoVITS 参考音频", "type": "str", "group": "语音"},
+                   "options": ["edge", "gptsovits", "minimax"], "default": "edge"},
+    "tts_voice": {"label": "Edge 音色", "type": "str", "group": "语音",
+                  "only_engine": "edge", "default": "zh-CN-XiaoxiaoNeural"},
+    "current_voice": {"label": "默认音色", "type": "str", "group": "语音",
+                      "default": ""},
+    "minimax_voice_id": {"label": "MiniMax Voice ID", "type": "str", "group": "语音",
+                         "default": ""},
+    "gptsovits_url": {"label": "GPT-SoVITS 地址", "type": "str", "group": "语音",
+                      "default": "http://127.0.0.1:9880"},
+    "gptsovits_ref_audio": {"label": "GPT-SoVITS 参考音频", "type": "str", "group": "语音",
+                            "default": ""},
     "gptsovits_prompt_text": {"label": "GPT-SoVITS 参考文本", "type": "str",
-                               "group": "语音"},
+                               "group": "语音", "default": ""},
     # -- 模型 ------------------------------------------------------------
     "model_base_url": {"label": "API 地址", "type": "str", "group": "模型"},
     "model_api_key": {"label": "API Key", "type": "secret", "group": "模型"},
@@ -166,6 +175,10 @@ def coerce(key: str, raw):
         if not text or set(text) <= set("*") or "*" in text:
             return None
         return text
+    # 枚举校验：带 options 的字符串项只认清单里的值（跟 /api/config 的 enum 校验一致）
+    options = spec.get("options")
+    if options and text not in options:
+        return None
     return text
 
 
@@ -203,6 +216,8 @@ class SettingsService:
                 val = self._default(key)
             out[key] = val
         out["bot_avatar_path"] = getattr(getattr(self.cfg, "chat", None), "bot_avatar_path", "")
+        if getattr(self.store, "recovery_warning", ""):
+            out["_recovery_warning"] = self.store.recovery_warning
         return out
 
     def _default(self, key: str):
@@ -233,11 +248,30 @@ class SettingsService:
                     continue
                 item = {"key": key, "label": spec["label"], "type": spec["type"],
                         "group": group, "restart": bool(spec.get("restart"))}
-                for extra in ("min", "max", "step", "options", "applies_to", "only_engine"):
+                for extra in ("min", "max", "step", "options", "applies_to",
+                              "only_engine"):
                     if extra in spec:
                         item[extra] = spec[extra]
+                # config.yaml 里显式写了 pet.renderer 时，启动以 yaml 为准，
+                # 控制台的渲染器下拉只是只读展示（别让「重启生效」骗人）。
+                if key == "renderer" and self._config_renderer_locked():
+                    item["locked"] = True
+                    item["lock_reason"] = (
+                        "此项由 config.yaml 的 pet.renderer 决定，修改需编辑配置文件")
                 out.append(item)
         return out
+
+    def _config_renderer_locked(self) -> bool:
+        """config.yaml 是否显式指定了 pet.renderer（与启动优先级一致）。"""
+        if self._config_path is None or not self._config_path.is_file():
+            return False
+        try:
+            import yaml
+            raw = yaml.safe_load(self._config_path.read_text(encoding="utf-8")) or {}
+        except Exception:  # noqa: BLE001
+            return False
+        pet = raw.get("pet")
+        return bool(isinstance(pet, dict) and pet.get("renderer"))
 
     # -- 写 ---------------------------------------------------------------
     def update(self, changes: dict) -> dict:
@@ -289,18 +323,29 @@ class SettingsService:
         store_keys = {}
         config_keys = {}
         for key, value in accepted.items():
-            # **模型项也要进 store**：面板回显（values()）和运行时 _setting()
-            # 都只读 store；只写 config.yaml 会导致「保存了但显示/生效都是旧值」。
+            # 模型配置以 YAML 为真值；store 是启动时重建的界面/运行时缓存。
             store_keys[key] = value
             if key.startswith("model_"):
                 config_keys[key] = value
 
         try:
             with self._write_lock:
+                config_before = (self._config_path.read_bytes()
+                                 if config_keys and self._config_path and self._config_path.exists()
+                                 else None)
                 if config_keys:
                     self._write_config(config_keys)
-                if store_keys:
-                    self.store.set_many(store_keys)
+                try:
+                    if store_keys:
+                        self.store.set_many(store_keys)
+                except Exception:
+                    if config_keys and self._config_path:
+                        if config_before is None:
+                            self._config_path.unlink(missing_ok=True)
+                        else:
+                            from app.core.recovery import atomic_write_bytes
+                            atomic_write_bytes(self._config_path, config_before)
+                    raise
         except Exception as error:
             log.exception("保存设置失败")
             result.update(ok=False, accepted={}, error="保存设置失败：%s" % error)
@@ -356,4 +401,7 @@ class SettingsService:
                 changes[key] = int(spec.get("min", 0))
             elif spec["type"] == "float":
                 changes[key] = float(spec.get("min", 0.0))
+            elif spec["type"] in ("str", "secret"):
+                # 字符串项也要回到默认（原来漏了 9 项，导致「恢复默认」名不副实）
+                changes[key] = spec.get("default", "")
         return self.update(changes)

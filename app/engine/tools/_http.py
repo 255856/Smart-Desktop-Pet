@@ -26,22 +26,24 @@ _CLIENTS: dict[tuple, httpx.Client] = {}
 _LIMITS = httpx.Limits(max_keepalive_connections=4, max_connections=8)
 
 
-def get_client(timeout: float, **kwargs) -> httpx.Client:
-    """拿一个按 (timeout, 选项) 缓存的共享 httpx.Client（keep-alive 生效）。
+def get_client(timeout: float, *, follow_redirects: bool = False,
+               trust_env: bool = True) -> httpx.Client:
+    """拿一个按固定超时档和传输策略缓存的共享 httpx.Client。
 
     注意：返回的是**共享** client，调用方**不要** close 它，
     也不要把它当上下文管理器用（`with client:` 会关掉共享连接池）。
     """
-    # kwargs 可能是 headers 这类**不可哈希**的值（dict / list），直接塞进 key
-    # 会炸 unhashable type（fetch_url_text 就这么整条挂掉）。用 repr 折叠成字符串。
-    key = (float(timeout),
-           tuple(sorted((k, repr(v)) for k, v in kwargs.items())))
+    # 少量固定传输策略；精确 timeout、Host 和 UA 由请求参数携带。
+    timeout = next((bucket for bucket in (5.0, 10.0, 15.0, 30.0, 60.0)
+                    if float(timeout) <= bucket), 60.0)
+    key = (timeout, bool(follow_redirects), bool(trust_env))
     with _LOCK:
         c = _CLIENTS.get(key)
         # is_closed 用 getattr 兜底：测试里 httpx.Client 会被替换成假对象，
         # 未必有这个属性
         if c is None or getattr(c, "is_closed", False):
-            c = httpx.Client(timeout=timeout, limits=_LIMITS, **kwargs)
+            c = httpx.Client(timeout=timeout, limits=_LIMITS,
+                             follow_redirects=bool(follow_redirects), trust_env=bool(trust_env))
             _CLIENTS[key] = c
         return c
 

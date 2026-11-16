@@ -1,6 +1,7 @@
 """跨进程读取语音服务总开关。"""
 from __future__ import annotations
 
+from app.core.paths import app_root
 import json
 from functools import lru_cache
 from pathlib import Path
@@ -23,7 +24,7 @@ def _read_enabled(path: str, modified: int, size: int, default: bool) -> bool:
 
 
 def voice_service_enabled(root: Path | None = None, *, default: bool = True) -> bool:
-    root = root or Path(__file__).resolve().parents[2]
+    root = root or app_root()
     for name in ("config.yaml", "settings.json"):
         path = root / name
         try:

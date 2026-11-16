@@ -121,8 +121,8 @@ def _tavily_search(query: str, n: int, api_key: str, timeout_s: float,
     }
     if days is not None:
         payload['days'] = days
-    client = _http.get_client(timeout_s)
-    r = client.post("https://api.tavily.com/search", json=payload)
+    client = _http.get_client(15.0)
+    r = client.post("https://api.tavily.com/search", json=payload, timeout=timeout_s)
     r.raise_for_status()
     obj = r.json()
     raw = obj.get("results") or []

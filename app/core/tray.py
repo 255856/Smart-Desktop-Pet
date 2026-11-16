@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from app.core.paths import app_root
 from pathlib import Path
 from typing import Optional
 
@@ -58,8 +59,7 @@ class TrayController(QObject):
             return QIcon(str(body))
         # 退化 2：项目根下的默认第一帧
         try:
-            from pathlib import Path as _P
-            here = _P(__file__).resolve().parent.parent
+            here = app_root()
             first_idle = next(iter((here / "assets/sprites").glob("*/A_000_*.png")), None)
             if first_idle is not None:
                 return QIcon(str(first_idle))

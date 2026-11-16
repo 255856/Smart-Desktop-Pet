@@ -1,6 +1,7 @@
 """桌面宠物主入口（启动横幅 + Ollama 自动检测 + Dashboard 一键启动）。"""
 from __future__ import annotations
 
+from app.core.paths import app_root
 import argparse
 import json
 import logging
@@ -113,7 +114,7 @@ def _parse_args() -> argparse.Namespace:
 def _resolve_root() -> Path:
     if getattr(sys, "frozen", False):
         return Path(sys.executable).parent
-    return Path(__file__).resolve().parent.parent
+    return app_root()
 
 
 def _get_meipass() -> Path | None:
@@ -816,7 +817,7 @@ class App:
     def open_dashboard(self, page: str = "") -> bool:
         """给 UI 调用的『打开控制台』：先看是否已启动，没启动就拉一个。"""
         port = TRACE_PORT
-        suffix = "#" + page if page in {"today", "settings", "inbox", "memory", "voice", "runs", "health"} else ""
+        suffix = "#" + page if page in {"today", "settings", "inbox", "memory", "voice", "runs", "health", "config"} else ""
         import socket
         try:
             with socket.create_connection(("127.0.0.1", port), timeout=0.3):
@@ -1351,7 +1352,7 @@ def _reclaim_orphan_runs_early() -> None:
     """启动时回收上一个进程遗留的 running run（失败不影响启动）。"""
     try:
         from .brain.trace import TraceRecorder
-        t = TraceRecorder(Path(__file__).resolve().parent.parent / "data" / "traces.db")
+        t = TraceRecorder(app_root() / "data" / "traces.db")
         n = t.reclaim_orphan_runs()
         if n:
             log.info("启动回收：%d 条遗留的 running run 标成 failed（上一次进程没正常收尾）", n)

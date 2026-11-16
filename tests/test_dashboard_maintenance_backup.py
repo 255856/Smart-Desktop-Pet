@@ -24,6 +24,8 @@ import asyncio
 import hashlib
 import json
 import random
+import sqlite3
+from contextlib import closing
 import zipfile
 from pathlib import Path
 
@@ -103,8 +105,10 @@ def _build_panel(root: Path):
         "\n".join(json.dumps(r, ensure_ascii=False) for r in LEDGER_ROWS) + "\n",
         encoding="utf-8")
     # 假 checkpoint 库：确定性随机字节（压不动）
-    (root / "langchain_checkpoints.db").write_bytes(
-        random.Random(20261029).randbytes(FAKE_CKPT_BYTES))
+    with closing(sqlite3.connect(root / "langchain_checkpoints.db")) as conn:
+        conn.execute("CREATE TABLE checkpoint (payload BLOB)")
+        conn.execute("INSERT INTO checkpoint VALUES(?)", (random.Random(20261029).randbytes(FAKE_CKPT_BYTES),))
+        conn.commit()
     (root / "companion_log.txt").write_text("fake companion log\n", encoding="utf-8")
 
     from app.web.dashboard import create_app
@@ -304,6 +308,9 @@ class TestFullBackupScope:
         after = _fingerprint(root)
         # 只有 backups/ 是新出现的，其余文件一字不改
         for name, info in before.items():
+            if name.endswith("-shm"):
+                # 在线备份会获取 SQLite 读锁，允许共享内存里的锁/读标记改变。
+                continue
             assert after.get(name) == info, name
 
 

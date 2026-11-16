@@ -19,6 +19,7 @@
 
 from __future__ import annotations
 
+from app.core.paths import app_root
 import base64
 import json
 import logging
@@ -35,7 +36,7 @@ STICKER_TOOL_NAME = "send_sticker"
 
 def sprites_root() -> Path:
     """表情包素材根目录（assets/sprites）。"""
-    return Path(__file__).resolve().parents[2] / "assets" / "sprites"
+    return app_root() / "assets" / "sprites"
 
 
 #: 情绪 key -> 中文标签（模型和界面都看得懂）

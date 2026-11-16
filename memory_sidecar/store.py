@@ -63,9 +63,10 @@ import time
 from pathlib import Path
 
 from .price_table import KIND_GATE_TABLE_VERSION, resolve_kind_gate
+from app.core.paths import app_root
 
 # ── 常量与配置 ────────────────────────────────────────────────────────────
-PROJECT_ROOT = Path(__file__).resolve().parent.parent
+PROJECT_ROOT = app_root()
 DATA_DIR_ENV = "DESKTOP_PET_MEMORY_DIR"
 DEFAULT_DATA_DIR = os.environ.get(DATA_DIR_ENV) or str(PROJECT_ROOT / "data" / "memory_sidecar")
 CARDS_FILE = "cards.json"

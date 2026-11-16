@@ -42,6 +42,7 @@ r"""语音 MCP server：桌宠**自己决定**要不要发语音 / 唱歌。
 """
 from __future__ import annotations
 
+from app.core.paths import app_root
 import argparse
 import json
 import logging
@@ -68,7 +69,7 @@ from scripts.rvc.audio_source import http_url, probe_audio
 log = logging.getLogger(__name__)
 
 #: 项目根（app/mcp/voice_server.py → 上两级）
-PROJECT_ROOT = Path(__file__).resolve().parents[2]
+PROJECT_ROOT = app_root()
 
 #: 情绪参考库：本地情绪名 ← 主人/模型可能说的各种叫法
 #: 键是本地 voice/<voice_dir>/emotions/<名字>.wav 的文件名（不含扩展名）。

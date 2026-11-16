@@ -363,7 +363,8 @@ class TraceRecorder:
 
     _tool_calls: dict[str, int] = {}
 
-    def list_runs(self, limit: int = 50) -> list[dict]:
+    def list_runs(self, limit: int = 50, *, include_events: bool = False) -> list[dict]:
+        limit = max(1, min(int(limit), 100))
         with self._conn() as c:
             rows = c.execute(
                 # rowid DESC 兜底：started_at 相同（同一次时钟 tick 内开的 run）
@@ -373,7 +374,7 @@ class TraceRecorder:
             # 一次查完所有 run 的 events（原来每个 run 查一次 → 1+limit 次查询）
             ids = [r["id"] for r in rows]
             events_by_run: dict[str, list[dict]] = {}
-            if ids:
+            if ids and include_events:
                 placeholders = ",".join("?" * len(ids))
                 ev_rows = c.execute(
                     f"SELECT * FROM events WHERE run_id IN ({placeholders}) "
@@ -390,14 +391,17 @@ class TraceRecorder:
             for r in rows:
                 run = _row_to_run(r)
                 # list_runs 也带 events，让 UI 一次渲染完整
-                run["events"] = events_by_run.get(run["id"], [])
+                if include_events:
+                    run["events"] = events_by_run.get(run["id"], [])
                 # alive：这条 run 现在还算不算「在跑」——Dashboard 靠它
                 # 决定该不该继续说「进行中」（孤儿一律不许）
                 run["alive"] = run_is_live(run, now)
                 out.append(run)
             return out
 
-    def get_run(self, rid: str) -> Optional[dict]:
+    def get_run(self, rid: str, *, event_limit: int = 200, event_offset: int = 0) -> Optional[dict]:
+        event_limit = max(1, min(int(event_limit), 500))
+        event_offset = max(0, int(event_offset))
         with self._conn() as c:
             row = c.execute("SELECT * FROM runs WHERE id=?",
                             (rid,)).fetchone()
@@ -406,8 +410,10 @@ class TraceRecorder:
             run = _row_to_run(row)
             run["alive"] = run_is_live(run)
             events = c.execute(
-                "SELECT * FROM events WHERE run_id=? ORDER BY seq",
-                (rid,)).fetchall()
+                "SELECT * FROM events WHERE run_id=? ORDER BY seq LIMIT ? OFFSET ?",
+                (rid, event_limit + 1, event_offset)).fetchall()
+            run["events_next_offset"] = event_offset + event_limit if len(events) > event_limit else None
+            events = events[:event_limit]
             run["events"] = [
                 {"seq": e["seq"], "kind": e["kind"],
                  "payload": json.loads(e["payload_json"] or "{}"),

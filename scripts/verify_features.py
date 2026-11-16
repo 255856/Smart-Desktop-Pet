@@ -7,6 +7,7 @@ import argparse
 import asyncio
 import os
 import re
+import shutil
 import sys
 import time
 import inspect
@@ -300,12 +301,19 @@ def main() -> int:
           "def record(" in trc_src and "kind: str" in trc_src)
 
     from app.web.dashboard import create_app
-    dash_src = inspect.getsource(create_app)
     check("Dashboard create_app", callable(create_app))
-    check("  · GET /api/runs", "/api/runs" in dash_src)
-    check("  · GET /api/stats", "/api/stats" in dash_src)
-    check("  · GET /api/memory", "/api/memory" in dash_src)
-    check("  · GET / (HTML)", '"/"' in dash_src)
+    # 看**实际注册上去的路由**，不看 create_app 的源码文本——
+    # 路由拆到独立模块（app/web/run_routes.py）后，源码里就不再有
+    # "/api/runs" 这几个字，字符串检查会误报失败。
+    import tempfile
+    _tmp = tempfile.mkdtemp()
+    dash_app = create_app(Path(_tmp) / "trace.db")
+    paths = set(dash_app.openapi().get("paths") or {})
+    shutil.rmtree(_tmp, ignore_errors=True)
+    check("  · GET /api/runs", "/api/runs" in paths)
+    check("  · GET /api/stats", "/api/stats" in paths)
+    check("  · GET /api/memory", "/api/memory" in paths)
+    check("  · GET / (HTML)", "/" in paths)
 
     from app.eval.cases import Evaluator, EvalCase, MockLLMClient, builtin_cases, run_eval_suite
     check("Evaluator / EvalCase / MockLLMClient",

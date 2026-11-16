@@ -595,6 +595,10 @@ class Tool:
     # 只经**网关**调用的工具（不原生下发给模型）。
     # playwright 那 25 个工具 schema ≈ 9.5k token → 走 browser 网关按需取。
     gateway_only: bool = False
+    # 工具自己兜边界值（夹取 / 认字符串）时置 False：
+    # 注册表就只校验结构（缺必填参数 / 多余参数），值域由工具自己说了算。
+    # schema 里的 min/max/enum 仍是给模型看的提示，照样发给模型。
+    strict_args: bool = True
 
 
 class ToolRegistry:
@@ -626,6 +630,7 @@ class ToolRegistry:
                 description=tool.description,
                 parameters=tool.parameters,
                 fn=tool.fn,
+                strict_args=tool.strict_args,
             )
             return
         # @tool 装饰过的函数:有 .name / .parameters / .fn 三个属性
@@ -638,6 +643,7 @@ class ToolRegistry:
                 description=getattr(tool, "description", ""),
                 parameters=tool.parameters,
                 fn=tool.fn,
+                strict_args=getattr(tool, "strict_args", True),
             )
             return
         # 兜底:普通 callable,装饰一下
@@ -687,7 +693,7 @@ class ToolRegistry:
         prefixes: tuple[str, ...] = DEFAULT_ALLOWLIST_PREFIXES
         if policy is not None and policy.from_yaml:
             exact = policy.exact
-            prefixes = policy.prefixes or prefixes
+            prefixes = policy.prefixes
         if self._sealed:
             if not (policy is not None and policy.from_yaml):
                 exact = (self._baseline if self._baseline is not None
@@ -839,13 +845,28 @@ class ToolRegistry:
                                    "或在聊天窗口顶部点「工具解锁」查看进度。"),
                                   error_code="level_locked")
         try:
-            args = json.loads(arguments) if isinstance(arguments, str) else dict(arguments or {})
-        except json.JSONDecodeError as e:
+            args = json.loads(arguments) if isinstance(arguments, str) else arguments
+        except (json.JSONDecodeError, TypeError, ValueError) as e:
             return ToolResult("error", f"错误：参数不是合法 JSON（{e}）",
                               error_code="bad_args")
+        if args is None:
+            args = {}
         if not isinstance(args, dict):
             return ToolResult("error",
                               f"错误：参数必须是 JSON 对象，收到 {type(args).__name__}",
+                              error_code="bad_args")
+        from jsonschema import Draft7Validator
+        # schema 既是给模型看的提示，也是执行期的入参契约。
+        # 工具自己兜边界值时（strict_args=False）只校验结构，
+        # 值域由工具自己收——它的报错更具体（set_volume 越界要夹取并说明、
+        # set_wifi 的 enable 认 "false" 这类字符串）。
+        errors = list(Draft7Validator(tool.parameters).iter_errors(args))
+        if not tool.strict_args:
+            errors = [e for e in errors
+                      if e.validator in ("required", "additionalProperties")]
+        if errors:
+            return ToolResult("error",
+                              f"错误：{name} 参数不符合 Schema：{errors[0].message}",
                               error_code="bad_args")
         try:
             raw = tool.fn(**args)

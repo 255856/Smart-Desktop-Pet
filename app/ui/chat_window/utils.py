@@ -1,6 +1,7 @@
 """chat_window 常量与无状态工具函数。"""
 from __future__ import annotations
 
+from app.core.paths import app_root
 import json
 import re
 from pathlib import Path
@@ -94,7 +95,7 @@ _VOICE_KIND = {
 
 #: 项目根（app/ui/chat_window/utils.py → 上三级）。
 #: 语音产物目录的相对路径按它解析 —— 跟 MCP 语音 server 的 PROJECT_ROOT 一致。
-_PROJECT_ROOT = Path(__file__).resolve().parents[3]
+_PROJECT_ROOT = app_root()
 
 #: 语音产物旁路文件的后缀（生产端见 app/mcp/voice_server.py::VOICE_META_SUFFIX）。
 #: 这里是消费端：拿不到生产端的约定就退化成纯文本轨迹（界面不编路径）。

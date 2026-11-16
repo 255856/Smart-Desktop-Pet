@@ -5,6 +5,7 @@ import asyncio
 import hashlib
 import logging
 import threading
+from contextlib import aclosing, asynccontextmanager
 from pathlib import Path
 from typing import Any, AsyncIterator, Callable, Optional, TYPE_CHECKING
 
@@ -106,7 +107,7 @@ def _text_fingerprint(text: str) -> str:
 
 
 # 内部 Tool → LangChain StructuredTool 的适配器
-def _internal_tool_to_langchain(tool: Tool) -> StructuredTool:
+def _internal_tool_to_langchain(tool: Tool, registry=None) -> StructuredTool:
     """把桌宠的 Tool(name, description, parameters, fn) 包装为 LangChain StructuredTool。
 
     args_schema 必须来自**手写 JSON Schema**（tool.parameters），不能靠
@@ -114,14 +115,26 @@ def _internal_tool_to_langchain(tool: Tool) -> StructuredTool:
     还会把 run_script 的 args 改名成 v__args（撞 BaseTool.args），
     两种调用方式都失败。转换见 app/brain/tool_schema.py。
 
-    func 不是 tool.fn 本身，而是**受控调用**（app/engine/tools/_core.py::
-    wrap_tool_fn）：标准后端的工具由 LangChain 的 ToolNode 直接调，
-    不经过 ToolRegistry.execute，于是少了三样东西 —— 失败状态（界面会把
-    失败显示成 ✓）、统一裁剪、单工具超时。这里补上，与 ReAct 路径
-    （app/brain/agent.py）用同一套 helper，工具本体/schema/注册表不动。
+    调用统一进入 ToolRegistry.execute，使用与 ReAct 一致的原始参数校验、
+    白名单/等级与结果信封。wrap_tool_fn 只适配标准后端的文本结果和单次超时。
     """
-    return StructuredTool.from_function(
-        func=wrap_tool_fn(tool.name, tool.fn),
+    if registry is None:
+        registry = ToolRegistry()
+        registry.register(tool)
+
+    def execute(**kwargs):
+        return registry.execute(tool.name, kwargs)
+
+    class RegistryTool(StructuredTool):
+        # Preserve the original JSON values for the shared execution service.
+        # Pydantic coercion/default insertion must not change validator semantics.
+        def _to_args_and_kwargs(self, tool_input, tool_call_id=None):
+            if isinstance(tool_input, dict):
+                return (), dict(tool_input)
+            return super()._to_args_and_kwargs(tool_input, tool_call_id)
+
+    return RegistryTool.from_function(
+        func=wrap_tool_fn(tool.name, execute),
         name=tool.name,
         description=tool.description,
         args_schema=tool_to_args_schema(tool),
@@ -131,7 +144,7 @@ def _internal_tool_to_langchain(tool: Tool) -> StructuredTool:
 
 def convert_tools(registry: ToolRegistry) -> list[StructuredTool]:
     """批量转换 ToolRegistry → LangChain tool 列表。"""
-    return [_internal_tool_to_langchain(t) for t in registry._tools.values()]
+    return [_internal_tool_to_langchain(t, registry) for t in registry._tools.values()]
 
 
 def convert_tools_for_level(registry: ToolRegistry, level: int) -> list[StructuredTool]:
@@ -140,12 +153,11 @@ def convert_tools_for_level(registry: ToolRegistry, level: int) -> list[Structur
     白名单语义（标准后端）：白名单外的工具**不下发**给模型
     模型点名也调不到（LangChain 的 ToolNode 只认下发过的工具，
     硬造一个 tool_call 只会拿到「not a valid tool」，工具本体不会执行）。
-    所以标准后端的白名单语义是「不提供给模型」；
-    ReAct 后端（app/brain/agent.py 走 registry.execute）才是「执行期拒绝」。
+    两后端均在 registry.execute 再检查执行期白名单，动态变更同样生效。
     两边都要堵的洞：Task 派出去的子 agent —— 它的注册表现在也 seal 过，
     白名单对它同样生效（见 _build_subagent_registry）。
     """
-    return [_internal_tool_to_langchain(t) for t in registry.tools_for_level(level)]
+    return [_internal_tool_to_langchain(t, registry) for t in registry.tools_for_level(level)]
 
 
 # 主类
@@ -523,6 +535,8 @@ class LangChainAgent:
             # 标准后端 chat_window 状态栏 token 永远 0。OpenAI / MiniMax / DeepSeek
             # 都能返 usage, 老 ollama 不支持时这字段保持 None 不影响。
             stream_usage=True,
+            # Retry decisions are owned by the shared request budget.
+            max_retries=0,
         )
         # 推理强度：OpenAI o1/o3、部分推理模型支持。没设或为空就不传
         effort = getattr(self.llm_cfg, "reasoning_effort", None)
@@ -592,11 +606,22 @@ class LangChainAgent:
             return
         try:
             blob = getattr(tup, "checkpoint", None)
-            size = len(blob) if isinstance(blob, (bytes, bytearray)) else 0
+            size = (len(blob) if isinstance(blob, (bytes, bytearray))
+                    else len(self._checkpointer.serde.dumps_typed(blob)[1]))
             if not size:
                 return
             if size <= max_bytes:
                 return
+            # Interrupts must survive maintenance until confirmation/resume.
+            if any(w[1] == "__interrupt__" for w in (tup.pending_writes or [])):
+                return
+            saver = self._checkpointer
+            if hasattr(saver, "conn"):
+                async with saver.lock, saver.conn.execute(
+                        "SELECT 1 FROM writes WHERE thread_id=? AND channel='__interrupt__' LIMIT 1",
+                        (self.thread_id,)) as cur:
+                    if await cur.fetchone():
+                        return
             await self._checkpointer.adelete_thread(self.thread_id)
             log.info(
                 "LangChainAgent: thread=%s 的 checkpoint 过大（%d 字节），"
@@ -719,6 +744,9 @@ class LangChainAgent:
         except Exception as e:  # noqa: BLE001
             log.warning("HallucinationGuard 加载失败,降级无 middleware: %s", e)
             middlewares = []
+
+        from app.brain.request_budget import model_budget_middleware
+        middlewares.append(model_budget_middleware())
 
         # 最终 system 字符串由**共享层**拼（app/brain/prompt_layer.py）
         # ReAct 后端走同一套函数、同一批输入 ⇒ 两个后端逐字节相同。
@@ -889,7 +917,35 @@ class LangChainAgent:
         tool_msg = ToolMessage(content=content, tool_call_id=tool_call_id)
         return [ai_msg, tool_msg]
 
-    async def run(
+    async def run(self, messages, cancel_check=None):
+        async with self._request_session():
+            async with aclosing(self._run(messages, cancel_check=cancel_check)) as stream:
+                async for event in stream:
+                    yield event
+
+    @asynccontextmanager
+    async def _request_session(self):
+        """Serialize execution and planning, sharing budget and retention policy."""
+        if not hasattr(self, "_run_lock"):
+            self._run_lock = asyncio.Lock()
+        async with self._run_lock:
+            from app.brain.request_budget import RequestBudget, current_request_budget
+            token = current_request_budget.set(RequestBudget())
+            try:
+                yield
+            finally:
+                current_request_budget.reset(token)
+                saver = self._checkpointer
+                if saver is not None and hasattr(saver, "conn"):
+                    from app.brain.checkpoint_maintenance import retain_checkpoints
+                    try:
+                        await retain_checkpoints(
+                            saver, self.thread_id, keep=self.cfg.checkpoint_keep,
+                            max_bytes=self.cfg.checkpoint_max_bytes)
+                    except Exception:
+                        log.exception("checkpoint retention failed")
+
+    async def _run(
         self,
         messages: list[dict],
         cancel_check: Optional[Callable[[], bool]] = None,
@@ -979,13 +1035,14 @@ class LangChainAgent:
             recovered = False
             for attempt in range(2):
                 did_recover = False
-                async for ev in self._astream_with_retry(
+                async with aclosing(self._astream_with_retry(
                     input_payload, config, cancel, recovered_after_retry=recovered,
-                ):
-                    yield ev
-                    if ev[0] == "_recovered_retry":
-                        # 清掉 ckpt 后请求再调一次，清在事件触发时已完成
-                        did_recover = True
+                )) as stream:
+                    async for ev in stream:
+                        yield ev
+                        if ev[0] == "_recovered_retry":
+                            # 清掉 ckpt 后请求再调一次，清在事件触发时已完成
+                            did_recover = True
                 if not did_recover:
                     break
                 # 已经触发重试：把 recovered 标 True
@@ -1196,7 +1253,7 @@ class LangChainAgent:
     # /plan <request> 走这个方法。语义：
     #   - 跟 run() 用同一个 agent、同一个 thread（共享 checkpoint）
     #   - 但追加「只能输出 markdown 计划、不能调任何工具」指令
-    #   - 不写 checkpoint 的 user/assistant（避免污染历史）
+    #   - 和 run() 一样覆盖播种本地历史，避免重复追加
     # 事件协议跟 run() 一致：("text", chunk), ("done", final), ("error", ...)。
     #
     # 设计：直接在最后一条 user 上挂 plan-mode 提示，不另建 agent / 不用不同
@@ -1216,6 +1273,16 @@ class LangChainAgent:
     )
 
     async def plan(
+        self,
+        messages: list[dict],
+        cancel_check: Optional[Callable[[], bool]] = None,
+    ) -> AsyncIterator[tuple]:
+        async with self._request_session():
+            async with aclosing(self._plan(messages, cancel_check=cancel_check)) as stream:
+                async for event in stream:
+                    yield event
+
+    async def _plan(
         self,
         messages: list[dict],
         cancel_check: Optional[Callable[[], bool]] = None,
@@ -1247,7 +1314,7 @@ class LangChainAgent:
                 last_user = (raw or "") + self._PLAN_MODE_PROMPT
 
         input_payload: dict[str, Any] = {
-            "messages": [*history, HumanMessage(content=last_user)]
+            "messages": self._checkpoint_input([*history, HumanMessage(content=last_user)])
         }
         config = {
             "configurable": {"thread_id": self.thread_id},
@@ -1264,47 +1331,48 @@ class LangChainAgent:
         # -> 台账按 key 折叠, 不会重复计数。
         usage_calls = _ModelCallUsageTracker()
         try:
-            async for chunk, _meta in self._agent.astream(
+            async with aclosing(self._agent.astream(
                 input_payload, config=config, stream_mode="messages",
-            ):
-                if cancel and cancel():
-                    yield ("error", "cancelled")
-                    return
-                # 抓 LLM API usage 字典 — AIMessageChunk 有 usage_metadata 字段
-                # (LangChain 1.0+), 走 messages 模式时只在最后一个 chunk 带, 直接 yield
-                # meta 事件 (跟 AgentLoop 路径一致, chat_window._on_meta 接收累加)
-                if isinstance(chunk, (AIMessageChunk, AIMessage)):
-                    usage_meta = getattr(chunk, "usage_metadata", None)
-                    if usage_meta:
-                        log.debug(
-                            "langchain agent.run: chunk type=%s, usage_meta=%r",
-                            type(chunk).__name__, usage_meta)
-                        try:
-                            # 归一化 —— LangChain 的 usage_metadata 里缓存信息
-                            # 在 input_token_details (cache_read / cache_creation),
-                            # 跟 OpenAI 原始字段名不一样, 必须走同一个 normaliser。
-                            usage = normalize_usage(usage_meta)
-                            record_usage(usage, backend="standard",
-                                         model=getattr(self.llm_cfg, "model", ""),
-                                         session_id=getattr(self, "_session_id", "") or "",
-                                         request_index=usage_calls.request_index(_meta))
-                            yield build_usage_event(usage)
-                        except Exception:
-                            pass
-                    text = chunk.content
-                    if isinstance(text, list):
-                        text = "".join(p.get("text", "") if isinstance(p, dict) else str(p)
-                                       for p in text)
-                    text = sanitize_text(text, is_final=False)
-                    if text:
-                        final_text_parts.append(text)
-                        yield ("text", text)
-                elif isinstance(chunk, ToolMessage):
-                    # plan 模式理论上不该走到这里——万一模型还是调了工具，忽略
-                    log.warning(
-                        "plan_mode: 模型在 plan 阶段调了工具 %r —— 忽略(plan 模式不允许)",
-                        chunk.name,
-                    )
+            )) as stream:
+                async for chunk, _meta in stream:
+                    if cancel and cancel():
+                        yield ("error", "cancelled")
+                        return
+                    # 抓 LLM API usage 字典 — AIMessageChunk 有 usage_metadata 字段
+                    # (LangChain 1.0+), 走 messages 模式时只在最后一个 chunk 带, 直接 yield
+                    # meta 事件 (跟 AgentLoop 路径一致, chat_window._on_meta 接收累加)
+                    if isinstance(chunk, (AIMessageChunk, AIMessage)):
+                        usage_meta = getattr(chunk, "usage_metadata", None)
+                        if usage_meta:
+                            log.debug(
+                                "langchain agent.run: chunk type=%s, usage_meta=%r",
+                                type(chunk).__name__, usage_meta)
+                            try:
+                                # 归一化 —— LangChain 的 usage_metadata 里缓存信息
+                                # 在 input_token_details (cache_read / cache_creation),
+                                # 跟 OpenAI 原始字段名不一样, 必须走同一个 normaliser。
+                                usage = normalize_usage(usage_meta)
+                                record_usage(usage, backend="standard",
+                                             model=getattr(self.llm_cfg, "model", ""),
+                                             session_id=getattr(self, "_session_id", "") or "",
+                                             request_index=usage_calls.request_index(_meta))
+                                yield build_usage_event(usage)
+                            except Exception:
+                                pass
+                        text = chunk.content
+                        if isinstance(text, list):
+                            text = "".join(p.get("text", "") if isinstance(p, dict) else str(p)
+                                           for p in text)
+                        text = sanitize_text(text, is_final=False)
+                        if text:
+                            final_text_parts.append(text)
+                            yield ("text", text)
+                    elif isinstance(chunk, ToolMessage):
+                        # plan 模式理论上不该走到这里——万一模型还是调了工具，忽略
+                        log.warning(
+                            "plan_mode: 模型在 plan 阶段调了工具 %r —— 忽略(plan 模式不允许)",
+                            chunk.name,
+                        )
             yield ("done", "".join(final_text_parts))
         except asyncio.CancelledError:
             raise
@@ -1333,78 +1401,80 @@ class LangChainAgent:
         call_chunks: dict[str, AIMessageChunk] = {}
         grounded_texts: list[str] = []
         try:
-            async for chunk, _meta in self._agent.astream(input_payload, config=config,
-                                                          stream_mode="messages"):
-                if cancel and cancel():
-                    yield ("error", "cancelled")
-                    return
-                if isinstance(chunk, (AIMessageChunk, AIMessage)):
-                    if isinstance(chunk, AIMessageChunk) and chunk.tool_call_chunks:
-                        message_key = str(chunk.id or _meta.get("langgraph_step", "current"))
-                        previous = call_chunks.get(message_key)
-                        merged = previous + chunk if previous is not None else chunk
-                        call_chunks[message_key] = merged
-                        for call in merged.tool_calls:
-                            if call.get("id"):
-                                tool_args[call["id"]] = call.get("args") or {}
-                    else:
-                        for call in chunk.tool_calls:
-                            if call.get("id"):
-                                tool_args[call["id"]] = call.get("args") or {}
-                    # 抓 LLM API usage — AIMessageChunk 末尾带 usage_metadata 字段
-                    # (LangChain 1.0+ 在 stream_usage=True 时返)。chat_window._on_meta
-                    # 累加到 self._accum_tokens, 状态栏精确显示。
-                    usage_meta = getattr(chunk, "usage_metadata", None)
-                    if usage_meta:
-                        # 归一化 + 落台账; 事件形状跟轻量后端完全一致
-                        # (多了 cache_hit / cache_miss / cache_write 三个桶)。
-                        usage = normalize_usage(usage_meta)
-                        record_usage(usage, backend="standard",
-                                     model=getattr(self.llm_cfg, "model", ""),
-                                     session_id=getattr(self, "_session_id", "") or "",
-                                     request_index=usage_calls.request_index(_meta))
-                        yield build_usage_event(usage)
-                    text = chunk.content
-                    if isinstance(text, list):
-                        text = "".join(p.get("text", "") if isinstance(p, dict) else str(p)
-                                       for p in text)
-                    text = sanitize_text(text, is_final=False,
-                                         grounded_texts=tuple(grounded_texts))
-                    if text:
-                        final_text_parts.append(text)
-                        yield ("text", text)
-                elif isinstance(chunk, ToolMessage):
-                    name = chunk.name or ""
-                    import json as _json
-                    args_text = _json.dumps(tool_args.get(chunk.tool_call_id, {}), ensure_ascii=False)
-                    result = chunk.content if isinstance(chunk.content, str) else str(chunk.content)
-                    # 高风险工具 confirm 拦截 sentinel:ToolMessage 内容是 JSON,
-                    # status="awaiting_confirmation" / "rejected"。识别后除了
-                    # yield tool 事件让 UI 正常显示,还要 yield confirm_needed
-                    # 让上层有机会弹 confirm dialog + 调 confirm_tool_call。
-                    try:
+            async with aclosing(self._agent.astream(
+                input_payload, config=config, stream_mode="messages",
+            )) as stream:
+                async for chunk, _meta in stream:
+                    if cancel and cancel():
+                        yield ("error", "cancelled")
+                        return
+                    if isinstance(chunk, (AIMessageChunk, AIMessage)):
+                        if isinstance(chunk, AIMessageChunk) and chunk.tool_call_chunks:
+                            message_key = str(chunk.id or _meta.get("langgraph_step", "current"))
+                            previous = call_chunks.get(message_key)
+                            merged = previous + chunk if previous is not None else chunk
+                            call_chunks[message_key] = merged
+                            for call in merged.tool_calls:
+                                if call.get("id"):
+                                    tool_args[call["id"]] = call.get("args") or {}
+                        else:
+                            for call in chunk.tool_calls:
+                                if call.get("id"):
+                                    tool_args[call["id"]] = call.get("args") or {}
+                        # 抓 LLM API usage — AIMessageChunk 末尾带 usage_metadata 字段
+                        # (LangChain 1.0+ 在 stream_usage=True 时返)。chat_window._on_meta
+                        # 累加到 self._accum_tokens, 状态栏精确显示。
+                        usage_meta = getattr(chunk, "usage_metadata", None)
+                        if usage_meta:
+                            # 归一化 + 落台账; 事件形状跟轻量后端完全一致
+                            # (多了 cache_hit / cache_miss / cache_write 三个桶)。
+                            usage = normalize_usage(usage_meta)
+                            record_usage(usage, backend="standard",
+                                         model=getattr(self.llm_cfg, "model", ""),
+                                         session_id=getattr(self, "_session_id", "") or "",
+                                         request_index=usage_calls.request_index(_meta))
+                            yield build_usage_event(usage)
+                        text = chunk.content
+                        if isinstance(text, list):
+                            text = "".join(p.get("text", "") if isinstance(p, dict) else str(p)
+                                           for p in text)
+                        text = sanitize_text(text, is_final=False,
+                                             grounded_texts=tuple(grounded_texts))
+                        if text:
+                            final_text_parts.append(text)
+                            yield ("text", text)
+                    elif isinstance(chunk, ToolMessage):
+                        name = chunk.name or ""
                         import json as _json
-                        parsed = _json.loads(result)
-                        if isinstance(parsed, dict) and parsed.get("status") in (
-                            "awaiting_confirmation", "rejected",
-                        ):
-                            tc_id = getattr(chunk, "tool_call_id", "") or ""
-                            args_view = parsed.get("args") or {}
-                            yield ("tool", name, _json.dumps(args_view, ensure_ascii=False),
-                                   result, parsed["status"])
-                            yield ("confirm_needed", tc_id, name, args_view)
-                            continue
-                    except (ValueError, TypeError):
-                        pass  # 普通工具结果,走默认路径
-                    # LangChain 自己判失败（参数 schema 校验不过等）→ 内容是
-                    # "Error: ..."，界面按前缀判不出失败 → 会显示 ✓。
-                    # 补上「失败：」前缀（同一套前缀契约，同 ensure_failure_prefix）。
-                    if str(getattr(chunk, "status", "") or "") == "error":
-                        result = ensure_failure_prefix(result)
-                    status, _ = classify_tool_result(name, result)
-                    if status == "ok":
-                        grounded_texts.append(result)
-                    yield ("tool", name, args_text, result, status)
+                        args_text = _json.dumps(tool_args.get(chunk.tool_call_id, {}), ensure_ascii=False)
+                        result = chunk.content if isinstance(chunk.content, str) else str(chunk.content)
+                        # 高风险工具 confirm 拦截 sentinel:ToolMessage 内容是 JSON,
+                        # status="awaiting_confirmation" / "rejected"。识别后除了
+                        # yield tool 事件让 UI 正常显示,还要 yield confirm_needed
+                        # 让上层有机会弹 confirm dialog + 调 confirm_tool_call。
+                        try:
+                            import json as _json
+                            parsed = _json.loads(result)
+                            if isinstance(parsed, dict) and parsed.get("status") in (
+                                "awaiting_confirmation", "rejected",
+                            ):
+                                tc_id = getattr(chunk, "tool_call_id", "") or ""
+                                args_view = parsed.get("args") or {}
+                                yield ("tool", name, _json.dumps(args_view, ensure_ascii=False),
+                                       result, parsed["status"])
+                                yield ("confirm_needed", tc_id, name, args_view)
+                                continue
+                        except (ValueError, TypeError):
+                            pass  # 普通工具结果,走默认路径
+                        # LangChain 自己判失败（参数 schema 校验不过等）→ 内容是
+                        # "Error: ..."，界面按前缀判不出失败 → 会显示 ✓。
+                        # 补上「失败：」前缀（同一套前缀契约，同 ensure_failure_prefix）。
+                        if str(getattr(chunk, "status", "") or "") == "error":
+                            result = ensure_failure_prefix(result)
+                        status, _ = classify_tool_result(name, result)
+                        if status == "ok":
+                            grounded_texts.append(result)
+                        yield ("tool", name, args_text, result, status)
             yield ("done", "".join(final_text_parts))
             return
         except Exception as e:

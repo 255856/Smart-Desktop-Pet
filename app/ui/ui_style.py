@@ -1,13 +1,13 @@
 """统一 UI 皮肤：聊天面板 / 右键菜单 / 托盘菜单共用。"""
 from __future__ import annotations
 
-from pathlib import Path
+from app.core.paths import app_root
 import string
 
 from app.core.qt_compat import Qt, QMenu
 
 # 图标资源（统一用 PNG，SVG 在 QSS 里支持不稳定）
-_ICON_DIR = Path(__file__).resolve().parent.parent.parent / "assets" / "icons"
+_ICON_DIR = app_root() / "assets" / "icons"
 _ARROW_URL = (_ICON_DIR / "arrow_down.png").as_posix()
 _ARROW_UP_URL = (_ICON_DIR / "arrow_up.png").as_posix()
 _CHECK_URL = (_ICON_DIR / "check.png").as_posix()

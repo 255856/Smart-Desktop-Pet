@@ -113,6 +113,9 @@ class TestPlanPromptAppend:
         ]
         asyncio.run(_drain_plan(agent, msgs))
         msgs_in = captured["input"]["messages"]
+        from langchain_core.messages import RemoveMessage
+        assert isinstance(msgs_in[0], RemoveMessage)
+        msgs_in = msgs_in[1:]
         # 3 条:1 history user + 1 history assistant + 1 新 user(带 plan 提示)
         assert len(msgs_in) == 3
         assert msgs_in[0].content == "hi"
@@ -135,9 +138,10 @@ class TestPlanEdgeCases:
         agent = TestPlanPromptAppend()._make_agent_with_mock_astream(captured)
         # 不传任何消息
         asyncio.run(_drain_plan(agent, []))
-        # messages 列表里有 1 条 HumanMessage(content="")
+        # 覆盖指令 + 1 条 HumanMessage(content="")
         msgs_in = captured["input"]["messages"]
-        assert len(msgs_in) == 1
+        assert len(msgs_in) == 2
+        assert msgs_in[-1].content == ""
 
     def test_non_user_last_message_does_not_get_prompt(self):
         """最后一条不是 user(role 异常)时,不要强行附加 plan 提示。"""

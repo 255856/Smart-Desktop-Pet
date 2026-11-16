@@ -191,6 +191,67 @@ def _cleanup_test_token_ledger():
         pass
 
 
+# 真的 schtasks 入口（被下面的 fixture 暂时换掉时用）
+_REAL_SCHTASKS_RUN = None
+
+
+@pytest.fixture(scope="session", autouse=True)
+def _no_system_alarm_shell():
+    """测试期间**不许碰 Windows 计划任务**。
+
+    win_alarm 会真的调 schtasks 注册 / 删除 desktop-pet-alarm-* 任务：
+      · cleanup_stale() 扫到就删 —— 跑一遍测试可能把主人**真的**设好的
+        闹钟删掉（「关掉也会响」就成了假话）；
+      · 它跑在后台线程里，subprocess 调用会漏到别的用例的断言上
+        （test_open_tools_pytest 的「没用 Popen」就是这么被打破的）；
+      · schtasks /query 最长 25 秒，测试慢得没道理。
+    真要验真计划任务的用例用 real_schtasks fixture 临时换回来。
+    """
+    global _REAL_SCHTASKS_RUN
+    from app.core import win_alarm
+
+    _REAL_SCHTASKS_RUN = win_alarm._run
+    win_alarm._run = lambda *args, **kwargs: (1, "")
+    yield
+    win_alarm._run = _REAL_SCHTASKS_RUN
+
+
+@pytest.fixture
+def real_schtasks(_no_system_alarm_shell):
+    """临时把 win_alarm 的 _run 换回真的（真系统计划任务用例专用）。"""
+    from app.core import win_alarm
+
+    noop = win_alarm._run
+    win_alarm._run = _REAL_SCHTASKS_RUN
+    try:
+        yield
+    finally:
+        win_alarm._run = noop
+
+
+@pytest.fixture
+def allow_loopback_fetch(monkeypatch):
+    """让公网抓取在测试里可以连本机临时起的 HTTP 服务器。
+
+    公网抓取默认拒绝解析到环回 / 私有地址的域名（SSRF 防护，
+    见 app/core/public_http.py）。测试要抓的正是本机测试服务器，
+    所以这里把解析器放宽到环回地址，其余地址照旧按公网规则拒。
+    """
+    from app.core import public_http
+
+    def _resolve(url):
+        host = url.host or ""
+        if host in ("127.0.0.1", "::1", "localhost"):
+            return host
+        return public_http.resolve_public_address(url)
+
+    def _stream(*args, **kwargs):
+        kwargs["resolve"] = _resolve
+        return public_http.public_stream(*args, **kwargs)
+
+    monkeypatch.setattr("scripts.rvc.audio_source.public_stream", _stream)
+
+
 @pytest.fixture(scope="session")
 def qapp():
     """提供 QApplication 单例（Qt 测试需要）。"""

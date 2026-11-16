@@ -189,11 +189,16 @@ class TestLoadProjectDocsInLangChainAgent:
         assert agent._cached_project_docs  # 已断言过
 
     def test_no_cwd_means_no_project_docs(self, tmp_path):
+        """没给 cwd → 只认项目根往上，不认 tmp_path（它跟项目根没关系）。
+
+        项目根自己有没有 AGENTS.md / CLAUDE.md 跟这个用例无关，
+        所以只断言「tmp_path 那份没被加载」。
+        """
         _write(tmp_path / "AGENTS.md", "应该不被加载\n")
         agent = self._make_agent(persona="我是桌宠")
         import asyncio
         asyncio.run(agent._ensure_agent())
-        assert agent._cached_project_docs == ""
+        assert "应该不被加载" not in agent._cached_project_docs
 
     def test_extra_path_only_without_cwd(self, tmp_path):
         standalone = tmp_path / "instructions.md"

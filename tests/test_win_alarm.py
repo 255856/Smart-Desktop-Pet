@@ -111,11 +111,14 @@ def test_non_windows_is_noop(monkeypatch):
 # =============================================================================
 
 @pytest.fixture
-def real_task():
+def real_task(real_schtasks):
+    """真 Windows 计划任务：用真 schtasks，建了必须清干净。"""
     created: list[str] = []
-    yield created
-    for n in created:
-        win_alarm.disarm(n)
+    try:
+        yield created
+    finally:
+        for n in created:
+            win_alarm.disarm(n)
 
 
 def test_real_register_and_disarm(real_task):
@@ -162,7 +165,7 @@ def test_disarm_key_derives_name(real_task):
 # 工具层：如实回报 + 同步撤销
 # =============================================================================
 
-def test_add_reminder_reports_backup_honestly(qapp, tmp_path):
+def test_add_reminder_reports_backup_honestly(qapp, tmp_path, real_schtasks):
     from app.engine.reminder import ReminderStore
     from app.engine.tools import _reminder as R
     from app.engine.tools._core import ToolRegistry
@@ -197,7 +200,7 @@ def test_add_reminder_short_says_no_backup(qapp, tmp_path):
     assert "系统级兜底" not in out or "没能加" in out, out
 
 
-def test_delete_reminder_withdraws_backup(qapp, tmp_path):
+def test_delete_reminder_withdraws_backup(qapp, tmp_path, real_schtasks):
     from app.core import win_alarm as wa
     from app.engine.reminder import ReminderStore
     from app.engine.tools import _reminder as R
@@ -221,7 +224,7 @@ def test_delete_reminder_withdraws_backup(qapp, tmp_path):
         wa.cleanup_stale()
 
 
-def test_countdown_cancel_withdraws_backup(qapp):
+def test_countdown_cancel_withdraws_backup(qapp, real_schtasks):
     from app.core import win_alarm as wa
     from app.engine.tools import _timer as T
 

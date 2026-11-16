@@ -24,3 +24,6 @@ websockets>=13,<18
 requests>=2.32,<3
 urllib3>=2,<3
 chardet<6
+# Cross-process locks for atomic file editing; schema validation before tool calls.
+filelock
+jsonschema

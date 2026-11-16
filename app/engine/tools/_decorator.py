@@ -126,6 +126,8 @@ class _DecoratedTool:
     fn: Callable[..., str]
     # 仅装饰器内部用:被装饰的原函数(供 `_internal_tool_to_langchain` 复用)
     raw_fn: Callable = field(repr=False)
+    # 工具自己兜边界值时置 False（见 Tool.strict_args）
+    strict_args: bool = True
 
 
 def tool(
@@ -134,6 +136,7 @@ def tool(
     name: Optional[str] = None,
     description: Optional[str] = None,
     parameters: Optional[dict] = None,
+    strict_args: bool = True,
 ) -> Any:
     """`@tool` 装饰器:无参(只写 `@tool`)或带参(`@tool(name=..., description=...)`)。
 
@@ -142,6 +145,7 @@ def tool(
     - description: 优先显式传入,否则取 docstring 第一段,否则空字符串
     - parameters: 显式传入则跳过自动推断(给 JSON schema 手写控制权);
                   否则从 type hints + defaults 推
+    - strict_args: 默认按 schema 拦值域;工具自己夹取 / 认字符串时置 False
     - 返回值: 仍然 callable(直接 `tool_fn(**args)` 也能调),同时暴露
               .name / .description / .parameters / .fn 四个属性,
               方便 ToolRegistry.register 统一处理
@@ -167,6 +171,7 @@ def tool(
         _callable.description = tool_desc
         _callable.parameters = tool_params
         _callable.fn = target_fn
+        _callable.strict_args = strict_args
         _callable.raw_fn = target_fn
         _callable.__wrapped__ = target_fn
         return _callable

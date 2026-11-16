@@ -110,6 +110,7 @@ def register(reg: ToolRegistry) -> None:
                         "limit": {"type": "integer", "minimum": 1, "maximum": 200,
                                   "description": "最多返回几条"},
                     }},
+        strict_args=False,
     )
     def list_processes(filter_name: str = "", limit: int = 30) -> str:
         """列出当前进程名 + PID。filter_name 为空则按内存倒序。"""
@@ -180,6 +181,7 @@ def register(reg: ToolRegistry) -> None:
         parameters={"type": "object",
                     "properties": {"enable": {"type": "boolean",
                                               "description": "True=开，False=关"}}},
+        strict_args=False,
     )
     def set_wifi(enable: bool = True) -> str:
         """开 / 关 Wi-Fi（危险工具，需要管理员）。"""
@@ -228,6 +230,7 @@ def register(reg: ToolRegistry) -> None:
         parameters={"type": "object",
                     "properties": {"enable": {"type": "boolean",
                                               "description": "True=开，False=关"}}},
+        strict_args=False,
     )
     def set_bluetooth(enable: bool = True) -> str:
         """开 / 关蓝牙（危险工具，需要管理员）。"""

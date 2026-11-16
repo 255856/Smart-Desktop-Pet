@@ -1,6 +1,7 @@
 """聊天窗口：消息渲染、工具卡片、命令补全、Agent/Stream Worker、拖放上传。"""
 from __future__ import annotations
 
+from app.core.paths import app_root
 import asyncio
 import inspect
 import logging
@@ -743,7 +744,7 @@ class ChatWindow(QWidget, VoiceJobActions, ToolRendering):
             _full_cfg = {}
         try:
             from app.engine.tools import _multimodal as _mm
-            _mm.setup_config(_full_cfg)
+            _mm.setup_config(_full_cfg, config_path=cfg_path)
         except Exception:  # noqa: BLE001
             log.debug("multimodal.setup_config 注入失败 (非致命)", exc_info=True)
         self.sprite_dir = Path(sprite_dir)
@@ -823,7 +824,7 @@ class ChatWindow(QWidget, VoiceJobActions, ToolRendering):
         self._mic_busy = False
         # 共享历史桶 —— 一只桌宠一份记忆, 三个人设读写同一段历史
         self.chat_store = ChatStore(character_name=SHARED_BUCKET)  # 聊天历史持久化
-        _ico = Path(__file__).resolve().parent.parent.parent / "assets" / "icon.ico"
+        _ico = app_root() / "assets" / "icon.ico"
         if _ico.is_file():
             from app.core.qt_compat import QIcon
             self.setWindowIcon(QIcon(str(_ico)))
@@ -989,7 +990,7 @@ class ChatWindow(QWidget, VoiceJobActions, ToolRendering):
             return pm
 
         # bot 默认: assets/icon.ico → 角色首帧 → 首字渐变
-        icon = Path(__file__).resolve().parent.parent.parent / "assets" / "icon.ico"
+        icon = app_root() / "assets" / "icon.ico"
         src = QPixmap(str(icon)) if icon.is_file() else QPixmap()
         if src.isNull() and self._avatar_path:
             src = QPixmap(str(self._avatar_path))
@@ -1019,7 +1020,7 @@ class ChatWindow(QWidget, VoiceJobActions, ToolRendering):
 
         if role == "bot":
             # 聊天窗桌宠头像统一使用 assets/icon.ico；缺失时回退角色首帧
-            icon = Path(__file__).resolve().parent.parent.parent / "assets" / "icon.ico"
+            icon = app_root() / "assets" / "icon.ico"
             src = QPixmap(str(icon)) if icon.is_file() else QPixmap()
             if src.isNull() and self._avatar_path:
                 src = QPixmap(str(self._avatar_path))
@@ -1123,7 +1124,7 @@ class ChatWindow(QWidget, VoiceJobActions, ToolRendering):
         except Exception:  # noqa: BLE001
             pass
         try:
-            cands.append(Path(__file__).resolve().parents[3])
+            cands.append(app_root())
         except Exception:  # noqa: BLE001
             pass
         for p in cands:
@@ -1584,17 +1585,11 @@ class ChatWindow(QWidget, VoiceJobActions, ToolRendering):
         self.media_btn.setPopupMode(QToolButton.ToolButtonPopupMode.InstantPopup)
         self.media_btn.setMinimumHeight(28)
         self.media_btn.setCursor(Qt.CursorShape.PointingHandCursor)
-        self.media_btn.setToolTip("让 agent 生成图 / 视频（需 model provider 支持）")
+        self.media_btn.setToolTip("通过远程 API 生成图片、视频或音频")
         media_menu = QMenu(self.media_btn)
         self._media_menu = media_menu
-        from app.engine.tools._multimodal import available_actions
-        available = available_actions()
-        registered = set(self.registry.names()) if self.registry else set()
-        for kind, label in (("image", "生成图片"), ("video", "生成视频"), ("audio", "生成音频")):
-            if kind in available and f"generate_{kind}" in registered:
-                action = media_menu.addAction(label)
-                action.triggered.connect(lambda _=False, k=kind: self._on_media_action(k))
-        self.media_btn.setVisible(bool(media_menu.actions()))
+        self._refresh_media_menu()
+        media_menu.aboutToShow.connect(self._refresh_media_menu)
         ui_style.style_menu(media_menu)
         self.media_btn.setMenu(media_menu)
         bottom_row.addWidget(self.media_btn)
@@ -1874,11 +1869,11 @@ class ChatWindow(QWidget, VoiceJobActions, ToolRendering):
             app.open_dashboard(page=page) if page else app.open_dashboard()
             return
         from app.main import (start_dashboard_subprocess, wait_dashboard_ready,
-                              open_in_browser, TRACE_PORT)
+                              open_dashboard_in_browser, TRACE_PORT)
         from pathlib import Path
         pid = start_dashboard_subprocess(Path.cwd(), port=TRACE_PORT)
         if pid is not None and wait_dashboard_ready(port=TRACE_PORT, timeout=8.0):
-            open_in_browser(f"http://127.0.0.1:{TRACE_PORT}" + ("#inbox" if page == "inbox" else ""))
+            open_dashboard_in_browser(TRACE_PORT, page)
             self._append_system_msg("控制台已打开 (http://127.0.0.1:8766)")
         else:
             self._append_system_msg("控制台启动失败，查看 data/dashboard.log")
@@ -2485,8 +2480,12 @@ class ChatWindow(QWidget, VoiceJobActions, ToolRendering):
                 used += cost
             kept.reverse()
             # 裁剪后可能以 assistant 开头（它的 user 问题被丢了），
-            # 开头的孤立助手回复对模型是噪声，去掉
+            # 开头的孤立助手回复对模型是噪声，去掉。
+            # **但别把历史清空**：只剩一条时留着 —— 摘要失败退回来的这条路
+            # 要是把整段对话抹掉，主人看到的就是「聊的东西凭空没了」。
             while kept and kept[0].role == "assistant":
+                if len(kept) == 1 and not tail:
+                    break
                 kept.pop(0)
             self.history = kept + tail
 
@@ -2761,7 +2760,7 @@ class ChatWindow(QWidget, VoiceJobActions, ToolRendering):
 
     def _uploads_dir(self) -> Path:
         """计算项目根下的 assets/uploads, 自动 mkdir."""
-        root = Path(__file__).resolve().parent.parent.parent.parent
+        root = app_root()
         d = root / "assets" / self._UPLOAD_DIR_NAME
         try:
             d.mkdir(parents=True, exist_ok=True)
@@ -2955,6 +2954,20 @@ class ChatWindow(QWidget, VoiceJobActions, ToolRendering):
         self.pending_strip.setVisible(False)
         return out
 
+    def _refresh_media_menu(self) -> None:
+        from app.engine.tools._multimodal import available_actions
+        self._media_menu.clear()
+        available = available_actions()
+        registered = set(self.registry.names()) if self.registry else set()
+        for kind, label in (("image", "生成图片"), ("video", "生成视频"), ("audio", "生成音频")):
+            if kind in available and f"generate_{kind}" in registered:
+                action = self._media_menu.addAction(label)
+                action.triggered.connect(lambda _=False, k=kind: self._on_media_action(k))
+        if self._media_menu.actions():
+            self._media_menu.addSeparator()
+        action = self._media_menu.addAction("配置生成 API…")
+        action.triggered.connect(lambda: self._open_dashboard("config"))
+
     def _on_media_action(self, kind: str) -> None:
         """多模态下拉 (图片 / 视频 / 音频) 入口。
 
@@ -2967,9 +2980,9 @@ class ChatWindow(QWidget, VoiceJobActions, ToolRendering):
                 role="assistant",
                 content=(
                     "**多模态配置**\n\n"
-                    "在 `config.yaml` 的 `multimodal:` 段填 base_url / api_key / "
-                    "image_model / video_model / audio_model 以及对应的 endpoint "
-                    "路径。跟 llm 段同源就能用, 不需要再选 provider。"
+                    "打开控制台「配置 → 媒体生成 · 远程 API」，选择 MiniMax 并填写 "
+                    "API 地址、Key 和模型名称。也可以编辑 `config.yaml` 的 `multimodal` 段。"
+                    "地址和 Key 留空兼容共享聊天配置；无需 ComfyUI 或本地生成模型。"
                 )
             ))
             return
@@ -5002,7 +5015,14 @@ class ChatWindow(QWidget, VoiceJobActions, ToolRendering):
         # 桌宠坏了。完整重试过程照常进 Trace（_on_meta 开头已经 record）。
         if kind == "meta" and isinstance(payload, dict):
             ev = payload.get("event")
-            if ev == "force_retry":
+            if ev == "tool_completed":
+                index = int(payload.get("index", 0)) + 1
+                status = payload.get("status")
+                label = getattr(self, "input_status", None)
+                if label is not None:
+                    label.setText(f"第 {index} 项操作已返回" if status == "ok"
+                                  else f"第 {index} 项操作未成功，正在核对")
+            elif ev == "force_retry":
                 if not getattr(self, "_retry_notice_shown", False):
                     self._retry_notice_shown = True
                     self._append_system_msg(
@@ -5077,7 +5097,16 @@ class ChatWindow(QWidget, VoiceJobActions, ToolRendering):
         # 改成按累积增长量节流：值跟以前完全一样（同一个函数、同一个输入），
         # 只是更新点变稀。第一块 token 必算（气泡要立刻有内容）。
         changed = False
-        if (len(self._streaming_raw) - self._san_len) >= self._SAN_STEP or self._san_len == 0:
+        now = time.monotonic()
+        growth = len(self._streaming_raw) - self._san_len
+        # Geometric growth bounds repeated full scans during bursts. A timed
+        # update keeps normal network streaming responsive; finalization always
+        # performs the full authoritative normalization in _on_done.
+        step = max(self._SAN_STEP, self._san_len // 16)
+        if (self._san_len == 0 or growth >= step
+                or (growth >= self._SAN_STEP
+                    and now - getattr(self, "_san_updated_at", now) >= 0.1)):
+            self._san_updated_at = now
             self._san_len = len(self._streaming_raw)
             sanitized = sanitize_text(self._streaming_raw,
                                       grounded_texts=self._reply_source_texts()).strip()
@@ -6538,249 +6567,12 @@ class ChatWindow(QWidget, VoiceJobActions, ToolRendering):
         return pattern.sub(_replace, text)
 
     def _render_markdown(self, text: str) -> str:
-        """把 Markdown 文本渲染为 HTML（MiniMax Code 风格的 CommonMark 子集）。
-
-        支持:
-          - ```fenced code``` 代码块 (映射到 <pre><code>)
-          - `inline code` 行内代码
-          - **bold** / *italic* / ~~strike~~ (忽略 strike,treat as italic 防止 XSS-like pattern)
-          - ## / ### / #### 标题 (H2/H3/H4，MiniMax Code 不真的用 H1 给正文)
-          - - / * 无序列表 (整段包成 <ul><li>)
-          - 1. / 2. 有序列表 (整段包成 <ol><li>)
-          - > blockquote 引用块
-          - --- hr 水平分隔线
-          - [text](url) 链接
-          - | col | col | 表格 (简化 GFM 表格)
-
-        实现约束：块元素 (代码块 / 标题 / 列表 / 引用 / 表格) 必须在 HTML 转义
-        之前抽出来匹配 (因为 `>` 转义后会变成 `&gt;` 而 blockquote 的 `^>` 模式
-        看不见了), 用 placeholder 保留位置, 最后再还原成 HTML。
-        """
-        import re
-
-        if not text:
-            return ""
-
-        # 在 HTML 转义前先把所有块元素抽出来, 留给最后还原
-        blocks: list[str] = []
-        def _stash(html: str) -> str:
-            blocks.append(html)
-            return f"\x00B{len(blocks) - 1}\x00"
-
-        def _inline_md(src: str) -> str:
-            """行内 markdown → HTML（行内代码 / 图片 / 链接 / 加粗 / 斜体）。
-
-            提成函数是因为**块级元素里的行内标记也要渲染**：
-            列表项里的加粗、引用里的行内代码，原来显示成原样标记
-            （块元素是在行内处理之前被抽走的，行内规则够不着它们）。
-            """
-            # 行内元素 —— 先做 code (避免被误判)
-            src = re.sub(r"\x60([^\x60\n]+)\x60", r"<code>\1</code>", src)
-
-            # v8 markdown 图片 ![alt](url) → <img src=url>
-            # 缩略图固定上限 (340px) + 点击放大看原图。KEY 用 sha1[:10] 稳定，
-            # 同一 URL 同一 key，重渲染不丢映射，避免 QUrl 对 data: 长 base64 截断
-            def _img(m: "re.Match[str]") -> str:
-                alt = m.group(1)
-                url = m.group(2)
-                if not re.match(r"^(https?|file|data):", url, re.IGNORECASE):
-                    return m.group(0)
-                # 上限 340 防大屏时图过大，下限 200 防小屏时图过窄
-                try:
-                    vp_w = self.chat_view.viewport().width()
-                except Exception:
-                    vp_w = 0
-                if vp_w and vp_w > 200:
-                    thumb_w = max(200, min(340, int(vp_w * 0.85)))
-                else:
-                    thumb_w = 340  # 没 layout / 测试环境 fallback
-                key = _img_open_key(url)
-                self._img_open_map[key] = url
-                return (
-                    f'<a href="#img-{key}" title="点击放大" '
-                    f'style="text-decoration:none;display:inline-block;">'
-                    f'<img src="{url}" alt="{alt}" width="{thumb_w}" '
-                    f'style="display:block;width:{thumb_w}px;height:auto;'
-                    f'max-width:100%;border-radius:8px;margin:2px 0;'
-                    f'cursor:zoom-in;"/>'
-                    f'</a>'
-                )
-            src = re.sub(r"!\[([^\]]*)\]\(([^)\s]+)\)", _img, src)
-
-            # 链接 [text](url)  (允许 http/https/mailto/img-open; 后者由
-            #    _on_chat_anchor_clicked 路由到 _show_image_popup 弹原图 QDialog)
-            def _link(m: "re.Match[str]") -> str:
-                label = m.group(1)
-                url = m.group(2)
-                if re.match(r"^(https?|mailto|img-open):", url, re.IGNORECASE):
-                    return f'<a href="{url}">{label}</a>'
-                return m.group(0)
-            src = re.sub(r"\[([^\]]+)\]\(([^)]+)\)", _link, src)
-
-            # 加粗 (必须先于斜体,避免被斜体提前消耗)
-            src = re.sub(r"\*\*([^*\n]+)\*\*", r"<strong>\1</strong>", src)
-            src = re.sub(r"__([^_\n]+)__", r"<strong>\1</strong>", src)
-
-            # 斜体
-            src = re.sub(r"(?<!\*)\*([^*\n]+)\*(?!\*)", r"<em>\1</em>", src)
-            src = re.sub(r"(?<!_)_([^_\n]+)_(?!_)", r"<em>\1</em>", src)
-            return src
-
-        # 1a. ```fenced code``` —— 同时保留原 char 内容, 不转义
-        def _save_code(m: "re.Match[str]") -> str:
-            lang = m.group(1) or ""
-            body = m.group(2)
-            # 代码正文必须**转义**：它是代码，不是 HTML。
-            # 原来原文直接塞进去 → "if a < b and c > d:" 里的 "< b and c >"
-            # 被当成标签吞掉，代码显示成 "if a  d:"（内容凭空少一截）。
-            return _stash(
-                f'<pre><code data-lang="{_html_escape(lang)}">'
-                f'{_html_escape(body)}</code></pre>'
-            )
-        text = re.sub(r'```(\w+)?\n(.*?)```', _save_code, text, flags=re.DOTALL)
-
-        # 1b. 水平分隔线 (3+ 个 -)
-        text = re.sub(r'(?m)^-{3,}\s*$',
-                      lambda _: _stash('<hr/>'), text)
-
-        # 1c. 标题 (## ... / ### ... / #### ...)
-        text = re.sub(r'(?m)^####\s+(.+?)\s*$',
-                      lambda m: _stash(
-                          f'<h4>{_inline_md(_html_escape(m.group(1)))}</h4>'), text)
-        text = re.sub(r'(?m)^###\s+(.+?)\s*$',
-                      lambda m: _stash(
-                          f'<h3>{_inline_md(_html_escape(m.group(1)))}</h3>'), text)
-        text = re.sub(r'(?m)^##\s+(.+?)\s*$',
-                      lambda m: _stash(
-                          f'<h2>{_inline_md(_html_escape(m.group(1)))}</h2>'), text)
-        text = re.sub(r'(?m)^#\s+(.+?)\s*$',
-                      lambda m: _stash(
-                          f'<h1>{_inline_md(_html_escape(m.group(1)))}</h1>'), text)
-
-        # 1d. 引用块 (> ...)
-        def _save_blockquote(m: "re.Match[str]") -> str:
-            inner = m.group(0)
-            inner = re.sub(r'(?m)^>\s?', '', inner)
-            # 引用块正文同样要转义（块元素是在转义**之前**抽出来的），
-            # 块里的行内标记也要渲染
-            inner_html = _inline_md(_html_escape(inner)).replace("\n", "<br/>")
-            return _stash(f'<blockquote>{inner_html}</blockquote>')
-        text = re.sub(r'(?:^>.*\n?)+', _save_blockquote, text, flags=re.MULTILINE)
-
-        # 1e. 无序列表 (整段连续 - / * 行包一个 <ul>)
-        def _save_ul(m: "re.Match[str]") -> str:
-            items = re.findall(r'^[-*]\s+(.+?)\s*$', m.group(0), flags=re.MULTILINE)
-            return _stash('<ul>' + ''.join(
-                f'<li>{_inline_md(_html_escape(it))}</li>' for it in items) + '</ul>')
-        text = re.sub(r'(?:^[-*]\s+.+\n?)+', _save_ul, text, flags=re.MULTILINE)
-
-        # 1f. 有序列表 (整段连续 "1. ..." 行包一个 <ol>)
-        def _save_ol(m: "re.Match[str]") -> str:
-            items = re.findall(r'^\d+\.\s+(.+?)\s*$', m.group(0), flags=re.MULTILINE)
-            return _stash('<ol>' + ''.join(
-                f'<li>{_inline_md(_html_escape(it))}</li>' for it in items) + '</ol>')
-        text = re.sub(r'(?:^\d+\.\s+.+\n?)+', _save_ol, text, flags=re.MULTILINE)
-
-        # 1g. 表格 (简化 GFM)
-        #
-        # 三件必须做对，否则表格会「变形」（实测）：
-        # 首尾竖线**可有可无**（GFM 允许 `a | b` 这种写法）——
-        #    原来要求每行都以 | 开头，无竖线的表整张退回成带 | 的纯文本；
-        # 单元格里的 `\|` 是**内容**不是分隔符 —— 原来会把它切开，列就错位了；
-        # 行列数不齐（模型少写一列 / 多写一列）—— 原来直接照抄，
-        #    Qt 会按最大列数排版，短行留空 → 表格参差不齐。
-        def _split_row(line: str) -> list:
-            """一行表格 → 单元格列表（首尾竖线可省；转义竖线还原成 |）。"""
-            s = line.strip()
-            if s.startswith('|'):
-                s = s[1:]
-            if s.endswith('|') and not s.endswith('\\|'):
-                s = s[:-1]
-            cells = re.split(r'(?<!\\)\|', s)
-            return [c.strip().replace('\\|', '|') for c in cells]
-
-        def _is_delimiter(line: str) -> bool:
-            """是不是 GFM 的分隔行（|---|---| / :---:|）。"""
-            cells = _split_row(line)
-            if len(cells) < 2:
-                return False
-            return all(re.fullmatch(r':?-{1,}:?', c.replace(' ', ''))
-                       for c in cells)
-
-        def _save_table(m: "re.Match[str]") -> str:
-            lines = [ln for ln in m.group(0).splitlines() if ln.strip()]
-            if len(lines) < 2 or not _is_delimiter(lines[1]):
-                return m.group(0)
-            header_cells = _split_row(lines[0])
-            ncol = max(1, len(header_cells))
-            body_rows = []
-            for ln in lines[2:]:
-                cells = _split_row(ln)[:ncol]          # 多余的列丢掉
-                cells += [''] * (ncol - len(cells))   # 缺的列补空 → 行列对齐
-                body_rows.append(
-                    '<tr>' + ''.join(
-                        f'<td>{_inline_md(_html_escape(c))}</td>'
-                        for c in cells) + '</tr>'
-                )
-            head = (
-                '<tr>' + ''.join(
-                    f'<th>{_inline_md(_html_escape(c))}</th>'
-                    for c in header_cells) + '</tr>'
-            )
-            return _stash('<table>' + head + ''.join(body_rows) + '</table>')
-
-        # 表头行 + **第二行必须是分隔行**才当表格 —— 靠这条把普通正文挡在外面，
-        # 又能让「正文里有竖线」的段落不被误吞（分隔行不成立时整段原样返回）。
-        text = re.sub(
-            r'^[ \t]*(?P<head>[^\n]*\|[^\n]*)\n'
-            r'[ \t]*(?P<sep>[ \t]*\|?[ \t]*:?-+:?[ \t]*'
-            r'(?:\|[ \t]*:?-+:?[ \t]*)*\|?)[ \t]*\n'
-            r'(?P<body>(?:[ \t]*[^\n]*\|[^\n]*\n?)*)',
-            _save_table, text, flags=re.MULTILINE,
-        )
-
-        # 现在可以安全 HTML 转义 (因为块元素都已抽走, 不会误伤)
-        text = text.replace("&", "&amp;")
-        text = text.replace("<", "&lt;")
-        text = text.replace(">", "&gt;")
-
-        # 行内元素（行内代码 / 图片 / 链接 / 加粗 / 斜体）
-        text = _inline_md(text)
-
-        # 段落: 双换行分段 + **块元素必须自己成块**
-        #
-        # 占位符**最后才还原**（第 8 步）：代码块正文里有换行，
-        # 先还原再分段的话，段落切分会切进 <pre> 里 →
-        # 生成 "<p>…<pre><code>a = 1<p>return a</code></pre></p>" 这种坏 HTML
-        #（代码块变形 + 后面的正文被吞进代码块里）。实测：带空行的代码块必坏。
-        paragraphs = re.split(r'\n{2,}', text)
-        out_paragraphs: list[str] = []
-        for para in paragraphs:
-            if not para.strip():
-                continue
-            # 段落里的块占位符要摘出来单独成块 —— 块元素不能待在 <p> 里
-            for part in re.split(r'(\x00B\d+\x00)', para):
-                if not part.strip():
-                    continue
-                if re.fullmatch(r'\x00B\d+\x00', part):
-                    out_paragraphs.append(part)
-                    continue
-                chunk = part.strip()
-                if (chunk.startswith('<h') or chunk.startswith('<ul')
-                        or chunk.startswith('<ol') or chunk.startswith('<pre')
-                        or chunk.startswith('<blockquote')
-                        or chunk.startswith('<hr') or chunk.startswith('<table')):
-                    out_paragraphs.append(chunk)
-                else:
-                    out_paragraphs.append(
-                        '<p>' + chunk.replace("\n", "<br/>") + '</p>'
-                    )
-
-        # 还原所有占位 (代码块 + 其他块元素) —— 必须排在分段之后
-        html_out = "".join(out_paragraphs)
-        for i, blk in enumerate(blocks):
-            html_out = html_out.replace(f"\x00B{i}\x00", blk)
-        return html_out
+        from .markdown import render_markdown
+        try:
+            width = self.chat_view.viewport().width()
+        except Exception:
+            width = 0
+        return render_markdown(text, viewport_width=width, image_map=self._img_open_map)
 
     def _insert_placeholder(self, msg: Message) -> int:
         """在 chat_view 文档末尾插入占位 div，返回该 div 起始的字符位置（作为 patch anchor）。

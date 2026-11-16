@@ -104,6 +104,7 @@ def register(reg: ToolRegistry) -> None:
                         "minutes": {"type": "number", "minimum": 0.1, "maximum": 480,
                                    "description": "静音分钟数，0 = 默认 30，最长 480"},
                     }},
+        strict_args=False,
     )(set_tts_mute_until))
 
     reg.register(tool(description="立即取消 TTS 静音。",

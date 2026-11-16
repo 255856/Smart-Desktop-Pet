@@ -87,7 +87,8 @@ def test_prompt_echo_is_no_longer_emptied():
     echo = "唯一允许的输出语言是简体中文。1. 不要用 emoji"
     evs = _run(GarbageClient(echo))
     texts = [d for ev, d in evs if ev == "text"]
-    assert " ".join(texts) == echo
+    # 流式按句释放，text 事件是增量，拼接后才是完整回复
+    assert "".join(texts) == echo
 
 
 def test_tool_monologue_is_no_longer_emptied():
@@ -95,7 +96,7 @@ def test_tool_monologue_is_no_longer_emptied():
     raw = "让我调用工具查一下天气。"
     evs = _run(GarbageClient(raw))
     texts = [d for ev, d in evs if ev == "text"]
-    assert " ".join(texts) == raw
+    assert "".join(texts) == raw
 
 
 def test_normal_reply_passes_through_untouched():

@@ -2,7 +2,9 @@
 from __future__ import annotations
 
 import logging
+import os
 import platform
+import signal
 import subprocess
 from pathlib import Path
 
@@ -62,6 +64,7 @@ def register(reg: ToolRegistry) -> None:
                                  "description": "传给脚本的参数，shlex 切分"},
                     },
                     "required": ["script_path"]},
+        strict_args=False,
     )
     def run_script(script_path: str, timeout_s: int = 60, args: str = "") -> str:
         """执行本地脚本（沙箱限定家目录）。危险工具，需用户确认。
@@ -95,25 +98,34 @@ def register(reg: ToolRegistry) -> None:
             return f"错误：timeout_s 必须是数字，收到 {timeout_s!r}"
         log.info("run_script: %s (timeout=%ds)", cmd, timeout)
         try:
-            proc = subprocess.run(
+            proc = subprocess.Popen(
                 cmd,
-                capture_output=True,
+                stdout=subprocess.PIPE,
+                stderr=subprocess.PIPE,
                 text=True,
                 # 不指定就用系统 locale（中文 Windows 是 cp936），脚本只要吐一点
                 # UTF-8（emoji / 某些路径）就会 UnicodeDecodeError 让整个工具失败。
                 encoding="utf-8",
                 errors="replace",
-                timeout=timeout,
-                check=False,
                 cwd=str(p.parent),
+                creationflags=subprocess.CREATE_NEW_PROCESS_GROUP if IS_WINDOWS else 0,
+                start_new_session=not IS_WINDOWS,
             )
-        except subprocess.TimeoutExpired:
-            return f"错误：执行超时（>{timeout}s）"
+            try:
+                out, err = proc.communicate(timeout=timeout)
+            except subprocess.TimeoutExpired:
+                if IS_WINDOWS:
+                    subprocess.run(["taskkill", "/PID", str(proc.pid), "/T", "/F"],
+                                   capture_output=True, timeout=10, check=False)
+                else:
+                    os.killpg(proc.pid, signal.SIGKILL)
+                proc.communicate(timeout=5)
+                return f"错误：执行超时（>{timeout}s），已终止脚本进程树"
         except Exception as e:  # noqa: BLE001
             log.exception("run_script failed")
             return f"错误：{e}"
-        out = proc.stdout or ""
-        err = proc.stderr or ""
+        out = out or ""
+        err = err or ""
         if len(out) > 4000:
             out = out[:4000] + f"\n... (截断，原 {len(out)} 字)"
         if len(err) > 2000:

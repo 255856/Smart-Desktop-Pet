@@ -26,6 +26,7 @@
 """
 from __future__ import annotations
 
+from app.core.paths import app_root
 import logging
 import json
 import os
@@ -43,7 +44,7 @@ _ORPHAN_PATTERNS = ("infer.cli", "rvc_sing.py", "rvc_fetch.py")
 _PROTECT_PATTERNS = ("api_v2.py", "memory_sidecar", "app.mcp.", "main.py", "pytest")
 
 _OWNER_ENV = "DESKTOP_PET_PROCESS_OWNER"
-_ROOT = Path(__file__).resolve().parents[2]
+_ROOT = app_root()
 
 
 def owned_process_env(env=None) -> dict:

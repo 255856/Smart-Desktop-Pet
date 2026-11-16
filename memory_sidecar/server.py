@@ -23,10 +23,10 @@ import signal
 import sys
 import threading
 import time
-from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, urlparse
 
-from app.core.local_http import local_request_error
+from app.core.local_http import (local_request_error, BoundedHTTPServer,
+                                 LocalRequestHandler, validate_local_bind)
 
 from .store import LIST_DEFAULT_LIMIT, MemoryStore, prewarm_imports
 
@@ -63,7 +63,7 @@ def make_handler(store, on_search=None, on_write=None):
     回调必须是**非阻塞**的：写路径要的是毫秒级，不等模型。
     """
 
-    class MemoryHandler(BaseHTTPRequestHandler):
+    class MemoryHandler(LocalRequestHandler):
         server_version = "DesktopPetMemorySidecar/1.0"
         store_ = store
 
@@ -94,12 +94,10 @@ def make_handler(store, on_search=None, on_write=None):
             return {k: v[0] for k, v in raw.items() if v}
 
         def _read_json(self):
-            length = int(self.headers.get("content-length") or 0)
-            if length > MAX_BODY_BYTES:
-                raise ValueError("请求体过大：%d 字节（上限 %d）" % (length, MAX_BODY_BYTES))
-            if length <= 0:
+            body = self.read_body(MAX_BODY_BYTES)
+            if not body:
                 return {}
-            data = json.loads(self.rfile.read(length).decode("utf-8"))
+            data = json.loads(body.decode("utf-8"))
             if isinstance(data, list):
                 return {"cards": data}
             if not isinstance(data, dict):
@@ -355,6 +353,7 @@ class MemorySidecarServer:
         except Exception:  # noqa: BLE001 - 预热失败不许影响起服务
             pass
         self.host = host or DEFAULT_HOST
+        validate_local_bind(self.host)
         self.requested_port = int(port or 0)
         self.warmup = bool(warmup)
         self.port = None
@@ -369,7 +368,7 @@ class MemorySidecarServer:
 
     # -- 组装 ------------------------------------------------------------
     def _make_httpd(self):
-        httpd = ThreadingHTTPServer((self.host, self.requested_port),
+        httpd = BoundedHTTPServer((self.host, self.requested_port),
                                    make_handler(self.store,
                                                on_search=self._on_search,
                                                on_write=self._on_write))

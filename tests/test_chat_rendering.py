@@ -1366,7 +1366,7 @@ def test_v8_skills_deep_link():
 
 
 def test_v8_upload_and_media_buttons():
-    """附件入口支持拖放，生成菜单只列出配置和工具均可用的能力。"""
+    """附件支持拖放；生成菜单展示可用能力并保留 API 配置入口。"""
     from app.ui.chat_window import ChatWindow
     from app.core.config import LLMConfig, CharacterConfig
 
@@ -1383,8 +1383,11 @@ def test_v8_upload_and_media_buttons():
     registered = set(cw.registry.names()) if cw.registry else set()
     expected = [label for kind, label in (("image", "生成图片"), ("video", "生成视频"), ("audio", "生成音频"))
                 if kind in available_actions() and "generate_" + kind in registered]
+    if expected:
+        expected.append("")
+    expected.append("配置生成 API…")
     assert actions == expected
-    assert cw.media_btn.isHidden() == (not bool(expected))
+    assert not cw.media_btn.isHidden()
 
     # 整个窗接 drag&drop
     assert cw.acceptDrops() is True, (
@@ -2397,7 +2400,7 @@ def test_v13_extract_first_url_minimax_official_schema():
     print("[OK] v13: _extract_first_url 兼容 MiniMax / OpenAI / 代理 schema")
 
 
-def test_v13_generate_image_uses_minimax_schema():
+def test_v13_generate_image_uses_minimax_schema(monkeypatch):
     """base_url 配 minimaxi.com 时, generate_image 走 MiniMax 官方 schema
     (aspect_ratio + response_format=url), 不是 OpenAI 的 size。
 
@@ -2405,8 +2408,15 @@ def test_v13_generate_image_uses_minimax_schema():
     测试需要 mock urlopen 两次: POST (拿 MiniMax 响应) + GET (落盘时下载)。
     """
     import io
+    from contextlib import contextmanager
+    import httpx
+    from app.core import public_http
     from app.engine.tools import _multimodal
     captured = {}
+    @contextmanager
+    def _fake_public_stream(url, **kwargs):
+        yield httpx.Response(200, content=b"fake image"), url
+    monkeypatch.setattr(public_http, "public_stream", _fake_public_stream)
     def _fake_urlopen(req, timeout=60):
         # POST: 拿 MiniMax 响应, 含 image_urls
         if req.data is not None:
@@ -2538,17 +2548,19 @@ def test_v14_download_to_uploads_data_url_writes_to_uploads():
     print("[OK] v14: _download_to_uploads data: URL 落盘")
 
 
-def test_v14_download_to_uploads_http_downloads_via_urlopen():
-    """http(s):// 输入走 urlopen 下载到 uploads。"""
-    import io
+def test_v14_download_to_uploads_http_downloads_via_public_stream(monkeypatch):
+    """HTTP 产物通过公网校验下载，并保存为可重复读取的本地文件。"""
+    from contextlib import contextmanager
+    import httpx
+    from app.core import public_http
     from app.engine.tools import _multimodal
     _multimodal.setup_config({})
     captured = {}
-    def _fake_urlopen(req, timeout=120):
-        captured["url"] = req.full_url
-        return io.BytesIO(b"FAKE_HTTP_BODY_v14")
-    real = _multimodal.urllib.request.urlopen
-    _multimodal.urllib.request.urlopen = _fake_urlopen  # type: ignore[attr-defined]
+    @contextmanager
+    def _fake_public_stream(url, **kwargs):
+        captured["url"] = url
+        yield httpx.Response(200, content=b"FAKE_HTTP_BODY_v14"), url
+    monkeypatch.setattr(public_http, "public_stream", _fake_public_stream)
     try:
         out = _multimodal._download_to_uploads(
             "https://example.com/v14.png", "image",
@@ -2559,13 +2571,12 @@ def test_v14_download_to_uploads_http_downloads_via_urlopen():
         assert abs_path.is_file()
         assert abs_path.read_bytes() == b"FAKE_HTTP_BODY_v14"
     finally:
-        _multimodal.urllib.request.urlopen = real  # type: ignore[attr-defined]
         try:
             Path(out[len("file:///"):]).unlink(missing_ok=True)
         except (OSError, UnboundLocalError):
             pass
 
-    print("[OK] v14: _download_to_uploads http(s):// URL 走 urlopen 下载")
+    print("[OK] HTTP 产物下载并保存成功")
 
 
 def test_v14_inline_local_images_missing_file_shows_placeholder():

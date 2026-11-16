@@ -31,6 +31,8 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Optional
 
+from app.core.paths import app_root
+
 from ._core import ToolRegistry
 from ._decorator import tool
 
@@ -75,22 +77,11 @@ _lock = threading.RLock()
 _library_path: Optional[Path] = None
 
 
-def _app_root() -> Path:
-    """项目根目录（源码运行时 = <root>/app/engine/tools/_slang.py 的上上级）。"""
-    try:
-        here = Path(__file__).resolve()
-        if len(here.parents) >= 4:
-            return here.parents[3]
-    except Exception:  # noqa: BLE001
-        pass
-    return Path.cwd()
-
-
 def library_path() -> Path:
     """黑话库文件路径（默认 data/slang.json）。"""
     if _library_path is not None:
         return Path(_library_path)
-    return _app_root() / "data" / "slang.json"
+    return app_root() / "data" / "slang.json"
 
 
 def set_library_path(path) -> None:

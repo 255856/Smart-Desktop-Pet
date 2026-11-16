@@ -86,6 +86,7 @@ class _AgentWorker(QThread):
             if hasattr(self.agent, "run_sync_streaming"):
                 # standard 后端：**边跑边回调**（首句立刻上屏，别等整轮跑完）
                 def _on_event(ev):
+                    nonlocal done_fallback
                     kind, *payload = ev
                     if kind == "text":
                         full.append(payload[0])
@@ -189,7 +190,9 @@ class _AgentWorker(QThread):
                         "content": "".join(reasoning_box),
                     })
             # 拼接最终文本：full 为空时用 done 的 payload 兜底
-            final_text = "".join(full) or done_fallback
+            # done is the authoritative normalized result. Streamed prefixes may
+            # be replaced by final grounding/language checks or cancellation.
+            final_text = done_fallback or "".join(full)
             self.done.emit(final_text)
         except LLMError as e:
             self.failed.emit(str(e))

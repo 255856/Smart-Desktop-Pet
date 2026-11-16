@@ -1,11 +1,14 @@
 """Agent 可观测性 Dashboard（FastAPI）。"""
 from __future__ import annotations
 
+from app.core.paths import app_root
 import argparse
 import hashlib
 import threading
 import json
 import logging
+import os
+import re
 import shutil
 import sqlite3
 import time
@@ -90,7 +93,7 @@ def _read_companion_log(log_path: Path) -> tuple[list, list]:
 
 # dashboard.py 自己所在仓库（app/web/dashboard.py -> 上两级）。
 # 工具注册表与对账脚本永远以"代码所在仓库"为准，跟面板的工作目录无关。
-_REPO_ROOT = Path(__file__).resolve().parents[2]
+_REPO_ROOT = app_root()
 
 # 工具清单/对账结果比较重（要真的建一遍注册表），缓存 60s。
 _TOOLS_TTL = 60.0
@@ -154,9 +157,9 @@ def _secret_values(root: Path) -> set:
     def _walk(node):
         if isinstance(node, dict):
             for k, v in node.items():
-                if isinstance(v, str) and "api_key" in str(k).lower():
+                if isinstance(v, str) and re.search(r"(^|_)(api_key|password|secret|token)$", str(k), re.I):
                     v = v.strip()
-                    if len(v) >= 8:
+                    if v:
                         out.add(v)
                 else:
                     _walk(v)
@@ -165,6 +168,11 @@ def _secret_values(root: Path) -> set:
                 _walk(item)
 
     _walk(raw)
+    _walk(dict(os.environ))
+    try:
+        _walk(json.loads((root / "settings.json").read_text(encoding="utf-8")))
+    except (OSError, ValueError):
+        pass
     return out
 
 
@@ -679,9 +687,17 @@ _CONFIG_EDITABLE = {
     },
     "multimodal": {
         "enabled": ("bool", False),
+        "provider": ("enum", ["auto", "minimax", "openai"]),
+        "base_url": ("url", ""),
+        "api_key": ("secret", ""),
+        "video_base_url": ("url", ""),
         "image_model": ("str", ""),
         "video_model": ("str", ""),
         "audio_model": ("str", ""),
+        "aspect_ratio": ("enum", ["1:1", "16:9", "4:3", "3:2", "2:3", "3:4", "9:16", "21:9"]),
+        "video_resolution": ("enum", ["480P", "768P", "2K"]),
+        "video_timeout_s": ("int", 600),
+        "audio_voice_id": ("str", "female-yujie"),
     },
     "brain": {
         "backend": ("enum", ["lightweight", "standard"]),
@@ -721,11 +737,25 @@ def _coerce_config_value(kind: str, raw, extra) -> Any:
         if not s or "*" in s or set(s) <= set("*"):
             return None
         return s
+    if kind == "url":
+        from urllib.parse import urlsplit
+        value = str(raw or "").strip().rstrip("/")
+        if not value:
+            return ""
+        try:
+            url = urlsplit(value)
+            if url.scheme not in {"http", "https"} or not url.hostname or url.username or url.password or url.query or url.fragment:
+                return None
+            if url.port is not None and not 1 <= url.port <= 65535:
+                return None
+        except ValueError:
+            return None
+        return value
     return str(raw if raw is not None else "").strip()
 
 
 def _config_edit_view(raw: dict, cfg) -> dict:
-    """控制台可编辑的 config 段当前值（tavily key 只报 configured / length）。"""
+    """控制台可编辑配置；密钥只返回是否配置及其来源。"""
     def _pick(obj, field, default):
         try:
             v = getattr(obj, field, default)
@@ -764,11 +794,26 @@ def _config_edit_view(raw: dict, cfg) -> dict:
     mm = raw.get("multimodal") if isinstance(raw, dict) else None
     mm = mm if isinstance(mm, dict) else {}
     edit["multimodal"] = {
-        "enabled": bool(mm.get("enabled", False)),
+        "enabled": mm.get("enabled", True) not in (False, "false", "0", 0, ""),
+        "provider": str(mm.get("provider", "auto")),
+        "base_url": str(mm.get("base_url") or ""),
+        "video_base_url": str(mm.get("video_base_url") or ""),
         "image_model": str(mm.get("image_model", "")),
         "video_model": str(mm.get("video_model", "")),
         "audio_model": str(mm.get("audio_model", "")),
+        "aspect_ratio": str(mm.get("aspect_ratio") or "1:1"),
+        "video_resolution": str(mm.get("video_resolution") or "768P").upper(),
+        "video_timeout_s": mm.get("video_timeout_s", 600),
+        "audio_voice_id": str(mm.get("audio_voice_id") or "female-yujie"),
     }
+    llm = raw.get("llm") or {}
+    key = str(mm.get("api_key") or os.environ.get("MULTIMODAL_API_KEY") or llm.get("api_key") or "").strip()
+    edit["multimodal"]["api_key"] = {"configured": bool(key), "length": len(key)}
+    edit["multimodal"]["api_key_source"] = (
+        "multimodal" if mm.get("api_key") else "environment" if os.environ.get("MULTIMODAL_API_KEY")
+        else "llm" if llm.get("api_key") else "none"
+    )
+    edit["multimodal"]["effective_base_url"] = str(mm.get("base_url") or os.environ.get("MULTIMODAL_BASE_URL") or llm.get("base_url") or "")
     tk = ""
     if isinstance(raw, dict):
         tk = str((raw.get("brain") or {}).get("tavily_api_key", ""))
@@ -808,11 +853,17 @@ def _apply_config_update(payload: dict) -> tuple[dict, list, list, list]:
                 continue
             v = _coerce_config_value(kind, fields[fname], extra)
             if v is None:
+                if kind == "secret" and (not fields[fname] or "*" in str(fields[fname])):
+                    continue
+                rejected.append(f"{sec}.{fname}")
+                continue
+            if sec == "multimodal" and fname == "video_timeout_s" and not 5 <= v <= 900:
                 rejected.append(f"{sec}.{fname}")
                 continue
             out_fields[fname] = v
             applied.append(f"{sec}.{fname}")
-            restart.append(f"{sec}.{fname}")
+            if sec != "multimodal":
+                restart.append(f"{sec}.{fname}")
         if out_fields:
             if sec == "brain" and "tavily_key" in out_fields:
                 out_fields["tavily_api_key"] = out_fields.pop("tavily_key")
@@ -1051,6 +1102,9 @@ def _pack_files(srcs, dest_dir: Path, archive_name: str) -> dict:
     packed（每个文件的字节数）/ skipped（打不进去的）/ error。
     """
     import zipfile
+    import sqlite3
+    import tempfile
+    from contextlib import closing
     dest_dir = Path(dest_dir)
     try:
         dest_dir.mkdir(parents=True, exist_ok=True)
@@ -1062,16 +1116,23 @@ def _pack_files(srcs, dest_dir: Path, archive_name: str) -> dict:
     packed = []
     skipped = []
     try:
-        with zipfile.ZipFile(archive, "w", zipfile.ZIP_DEFLATED) as zf:
+        with tempfile.TemporaryDirectory(prefix="pet-backup-") as temporary, \
+                zipfile.ZipFile(archive, "w", zipfile.ZIP_DEFLATED) as zf:
             for src in srcs:
                 src = Path(src)
-                if not src.is_file():
-                    continue
                 try:
-                    zf.write(src, arcname=src.name)
+                    if not src.is_file():
+                        raise FileNotFoundError(str(src))
+                    packed_src = src
+                    if src.suffix.lower() in {".db", ".sqlite", ".sqlite3"}:
+                        packed_src = Path(temporary) / src.name
+                        with closing(sqlite3.connect(src.resolve().as_uri() + "?mode=ro", uri=True)) as source:
+                            with closing(sqlite3.connect(packed_src)) as snapshot:
+                                source.backup(snapshot)
+                    zf.write(packed_src, arcname=src.name)
                     packed.append({"name": src.name,
-                                   "bytes": src.stat().st_size})
-                except OSError as e:
+                                   "bytes": packed_src.stat().st_size})
+                except (OSError, sqlite3.Error) as e:
                     skipped.append({"name": src.name, "error": str(e)})
     except Exception as e:  # noqa: BLE001
         return {"ok": False, "dir": str(dest_dir), "archive": str(archive),
@@ -1079,7 +1140,7 @@ def _pack_files(srcs, dest_dir: Path, archive_name: str) -> dict:
                 "files": [p["name"] for p in packed],
                 "skipped": skipped, "noop": False, "error": str(e)}
     return {
-        "ok": True,
+        "ok": not skipped,
         "dir": str(dest_dir),
         "archive": str(archive),
         "bytes": archive.stat().st_size if archive.exists() else 0,
@@ -1087,7 +1148,7 @@ def _pack_files(srcs, dest_dir: Path, archive_name: str) -> dict:
         "files": [p["name"] for p in packed],
         "skipped": skipped,
         "noop": False,
-        "error": None,
+        "error": "部分必需文件未能备份" if skipped else None,
     }
 
 
@@ -1248,7 +1309,8 @@ def create_app(trace_db: str | Path,
             from fastapi.responses import JSONResponse
             return JSONResponse({"ok": False, "error": error}, status_code=403)
         response = await call_next(request)
-        _secrets.update(_secret_values(_root))
+        from starlette.concurrency import run_in_threadpool
+        _secrets.update(await run_in_threadpool(_secret_values, _root))
         content_type = response.headers.get("content-type", "")
         if not _secrets or not (
                 "json" in content_type or content_type.startswith("text/")
@@ -1267,20 +1329,8 @@ def create_app(trace_db: str | Path,
             headers={"Cache-Control": "no-store"},
         )
 
-    @app.get("/api/stats")
-    async def stats():
-        return _recorder.stats()
-
-    @app.get("/api/runs")
-    async def runs(limit: int = 50):
-        return _recorder.list_runs(limit=limit)
-
-    @app.get("/api/runs/{rid}")
-    async def run_detail(rid: str):
-        r = _recorder.get_run(rid)
-        if not r:
-            raise HTTPException(404, f"Run {rid} not found")
-        return r
+    from app.web.run_routes import run_router
+    app.include_router(run_router(_recorder))
 
     @app.get("/api/companion")
     def companion(decision_limit: int = 30, outcome_limit: int = 30):
@@ -1565,7 +1615,7 @@ def create_app(trace_db: str | Path,
     def config_update(payload: Optional[dict] = None):
         """配置 Tab：把「可编辑段」merge 写回 config.yaml（不整份重写）。
 
-        只收 _CONFIG_EDITABLE 白名单字段；API key / 未知字段一律不动。
+        只收 _CONFIG_EDITABLE 白名单字段；密钥留空不改，响应不回显密钥。
         返回新的生效配置 + applied / rejected / restart 清单。
         """
         with _CONFIG_WRITE_LOCK:
@@ -1848,6 +1898,8 @@ def main():
                         help="桌宠进程的控制端口（设置 Tab 靠它实时驱动桌宠）")
     parser.add_argument("--reload", action="store_true")
     args = parser.parse_args()
+    from app.core.local_http import validate_local_bind
+    validate_local_bind(args.host)
 
     # 默认在当前目录的 data/ 下找
     trace_db = Path(args.trace_db)

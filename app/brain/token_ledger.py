@@ -54,6 +54,7 @@ tpm·rpm 超限）—— 已经被限流过，却没有任何可见信号。
 """
 from __future__ import annotations
 
+from app.core.paths import app_root
 import json
 import logging
 import os
@@ -133,7 +134,7 @@ def default_ledger_path() -> Path:
         except Exception:  # noqa: BLE001
             pass
     try:
-        return Path(__file__).resolve().parents[2] / "data" / "token-usage.jsonl"
+        return app_root() / "data" / "token-usage.jsonl"
     except Exception:  # noqa: BLE001
         return Path("data") / "token-usage.jsonl"
 

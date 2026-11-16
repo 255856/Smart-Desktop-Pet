@@ -5,9 +5,18 @@ import html
 import json
 import re
 import time
-import urllib.error
 import urllib.parse
-import urllib.request
+from email.message import Message
+
+import httpx
+
+try:
+    from app.core.public_http import public_stream
+except ModuleNotFoundError:
+    import sys
+    from pathlib import Path
+    sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
+    from app.core.public_http import public_stream
 from dataclasses import dataclass
 from html.parser import HTMLParser
 
@@ -124,23 +133,44 @@ class AudioResponse:
     referer: str
 
 
-class _Redirects(urllib.request.HTTPRedirectHandler):
-    max_redirections = 4
-    max_repeats = 2
+class _AudioStream:
+    """适配下载器的 read1/headers 接口，关闭时释放 HTTP 流和客户端。"""
 
-    def __init__(self, deadline, timeout, check):
-        self.deadline, self.timeout, self.check = deadline, timeout, check
+    def __init__(self, context, response, url, deadline, check):
+        self.context, self.url = context, url
+        self.deadline, self.check = deadline, check
+        self.parts = response.iter_bytes()
+        self.pending = b''
+        self.headers = Message()
+        for key, value in response.headers.items():
+            self.headers[key] = value
 
-    def http_error_302(self, req, fp, code, msg, headers):
+    def geturl(self):
+        return self.url
+
+    def read1(self, size):
         self.check()
-        remaining = self.deadline - time.monotonic()
-        if remaining <= 0:
-            fp.close()
+        if time.monotonic() >= self.deadline:
             raise RuntimeError('音源解析超时')
-        req.timeout = min(self.timeout, remaining)
-        return super().http_error_302(req, fp, code, msg, headers)
+        try:
+            part = self.pending or next(self.parts, b'')
+        except httpx.TimeoutException as error:
+            raise TimeoutError('音源读取超时') from error
+        except httpx.HTTPError as error:
+            raise RuntimeError('下载不完整：音源流中断') from error
+        self.pending = part[size:]
+        return part[:size]
 
-    http_error_301 = http_error_303 = http_error_307 = http_error_308 = http_error_302
+    read = read1
+
+    def close(self):
+        self.context.__exit__(None, None, None)
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *args):
+        self.close()
 
 
 def open_audio(url: str, *, deadline: float, timeout: float = 8.0,
@@ -149,7 +179,6 @@ def open_audio(url: str, *, deadline: float, timeout: float = 8.0,
     queue = [(http_url(url), '', 0)]
     seen = set()
     errors = []
-    opener = urllib.request.build_opener(_Redirects(deadline, timeout, check))
     while queue and len(seen) < MAX_REQUESTS:
         check()
         remaining = deadline - time.monotonic()
@@ -164,9 +193,10 @@ def open_audio(url: str, *, deadline: float, timeout: float = 8.0,
             headers['Referer'] = referer
         response = None
         try:
-            response = opener.open(
-                urllib.request.Request(current, headers=headers),
-                timeout=max(0.05, min(timeout, remaining)))
+            context = public_stream(current, headers=headers, deadline=deadline,
+                                    timeout=timeout, check=check)
+            raw_response, final_url = context.__enter__()
+            response = _AudioStream(context, raw_response, final_url, deadline, check)
             final_url = response.geturl()
             seen.add(final_url)
             read = getattr(response, 'read1', None) or response.read
@@ -201,10 +231,8 @@ def open_audio(url: str, *, deadline: float, timeout: float = 8.0,
                     queue[0:0] = [(u, final_url, depth + 1) for u in audio_urls(text, final_url)
                                   if u not in seen]
             errors.append('下载到的不是音频：播放页或接口未提供可用音频')
-        except (OSError, ValueError) as exc:
+        except (OSError, ValueError, httpx.HTTPError) as exc:
             errors.append('音源请求失败：%s' % exc)
-            if isinstance(exc, urllib.error.HTTPError):
-                exc.close()
         except BaseException:
             if response is not None:
                 response.close()

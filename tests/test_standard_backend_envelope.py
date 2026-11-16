@@ -23,6 +23,7 @@ import time
 from app.brain.langchain_agent import convert_tools
 from app.engine.tools import Tool, ToolRegistry
 from app.engine.tools import _core as tool_core
+from app.engine.tools._core import _ERROR_PREFIXES
 
 # QApplication 必须先于任何 QWidget 存在（跟 tests/test_tool_status_truth.py 同款）
 from app.core.qt_compat import QApplication
@@ -46,14 +47,14 @@ def _lc_tool(reg: ToolRegistry, name: str):
 # ---------------------------------------------------------------------------
 
 def test_standard_tool_exception_is_reported_as_failure():
-    """工具抛异常 → 结果带「失败：」前缀 → 界面判 fail（✕）。"""
+    """工具抛异常 → 结果带失败前缀 → 界面判 fail（✕）。"""
     def boom():
         raise RuntimeError("磁盘炸了")
 
     reg = _reg(Tool(name="boom", description="总是失败",
                     parameters={"type": "object", "properties": {}}, fn=boom))
     out = _lc_tool(reg, "boom").invoke({})
-    assert out.startswith("失败：")
+    assert out.startswith(_ERROR_PREFIXES)
     assert "磁盘炸了" in out
     assert _tool_status(out, "") == "fail"
 

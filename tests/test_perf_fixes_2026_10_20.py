@@ -238,7 +238,7 @@ class TestTraceQueries:
     def test_list_runs_includes_events(self, tmp_path):
         rec = self._recorder(tmp_path)
         try:
-            runs = rec.list_runs(limit=5)
+            runs = rec.list_runs(limit=5, include_events=True)
             assert len(runs) == 5
             assert all(len(r["events"]) == 2 for r in runs)
         finally:

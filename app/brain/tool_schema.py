@@ -29,9 +29,10 @@
 ------------
 - 不改任何工具的 parameters：手写 schema 是单源真相，标准后端向它看齐；
 - 不用 Literal / Field(ge=..., le=...) 把 enum / 边界变成**运行时**强校验：
-  手写 schema 里的 enum / min-max 是给模型看的提示（轻量后端也不校验），
-  真正执行时各工具自己兜底（例如 run_script 自己 clamp timeout_s）。
-  约束只出现在暴露给模型的 schema 里（走 Annotated metadata，见 _SchemaExtra）。
+  约束通过 metadata 暴露给模型；两后端实际执行都交给 ToolRegistry.execute，
+  避免 Pydantic 转换改变输入值语义。注册表只校验结构（缺必填参数 / 多余参数），
+  类型与取值范围由各工具自己收——它们才知道边界值该怎么处理
+  （set_volume 越界要夹取并说明，set_wifi 的 enable 认 "false" 这类字符串）。
 """
 from __future__ import annotations
 

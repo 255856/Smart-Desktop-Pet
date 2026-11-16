@@ -685,3 +685,106 @@ def test_tts_engine_options_are_listed():
     from app.core.pet_settings import SETTING_SCHEMA
     assert SETTING_SCHEMA["tts_engine"]["options"] == \
         ["edge", "gptsovits", "minimax"]
+
+
+# ---------- 2026-11-03 修复：模型组回显、枚举校验、门控、重建反馈 ----------
+
+def _temp_service(tmpdir, cfg_text=""):
+    from app.core.pet_settings import SettingsService
+    from app.core.settings_store import SettingsStore
+    root = Path(tmpdir)
+    if cfg_text:
+        (root / "config.yaml").write_text(cfg_text, encoding="utf-8")
+    return SettingsService(SettingsStore(root / "settings.json"), project_root=root)
+
+
+def test_model_keys_written_to_store_so_panel_echoes_them():
+    """模型项保存后必须同时进 store —— 否则面板回显/运行时都是旧值。
+
+    依赖：values() 和 UIController._setting() 都只读 store。
+    """
+    import tempfile
+    from app.core.pet_settings import SETTING_SCHEMA
+    with tempfile.TemporaryDirectory() as td:
+        svc = _temp_service(td, "llm:\n  model: old-model\n  timeout: 30\n")
+        svc.prepare({"model_name": "new-model", "model_timeout": 120})
+        assert svc.values()["model_name"] == "new-model", "面板回显仍是旧模型名"
+        assert svc.values()["model_timeout"] == 120, "面板回显仍是旧超时"
+        assert SETTING_SCHEMA["model_name"]["type"] == "str"
+        # config.yaml 也要同步（重启后 seed 的来源）
+        yaml_text = (Path(td) / "config.yaml").read_text(encoding="utf-8")
+        assert "new-model" in yaml_text, "config.yaml 没同步模型名"
+
+
+def test_secret_mask_never_reaches_store():
+    """掩码值（*abcd）不能写进 store，否则真 key 被冲掉。"""
+    import tempfile
+    with tempfile.TemporaryDirectory() as td:
+        svc = _temp_service(td, "llm:\n  api_key: sk-REAL-1234\n")
+        svc.store.set_many({"model_api_key": "sk-REAL-1234"})
+        svc.prepare({"model_api_key": "******1234"})
+        assert svc.store.get("model_api_key") == "sk-REAL-1234", \
+            "掩码把 store 里的真 key 覆盖了"
+
+
+def test_enum_options_are_validated():
+    """带 options 的字符串项，非法值必须 rejected（和 /api/config 一致）。"""
+    import tempfile
+    with tempfile.TemporaryDirectory() as td:
+        svc = _temp_service(td)
+        assert svc.prepare({"tts_engine": "bogus"})["accepted"] == {}
+        assert svc.prepare({"renderer": "bogus"})["accepted"] == {}
+        assert svc.prepare({"tts_engine": "gptsovits"})["accepted"] == {
+            "tts_engine": "gptsovits"}
+        # 无 options 的字符串仍按 strip 逻辑
+        assert svc.prepare({"gptsovits_url": "  http://x  "})["accepted"] == {
+            "gptsovits_url": "http://x"}
+
+
+def test_reset_defaults_covers_all_non_model_keys():
+    """恢复默认要覆盖全部非模型项（含 9 个字符串项）。"""
+    import tempfile
+    from app.core.pet_settings import SETTING_SCHEMA
+    with tempfile.TemporaryDirectory() as td:
+        svc = _temp_service(td)
+        want = len([k for k in SETTING_SCHEMA if not k.startswith("model_")])
+        got = len(svc.reset_defaults()["applied"])
+        assert got == want, f"恢复默认只覆盖 {got}/{want} 项"
+        vals = svc.values()
+        assert vals["tts_engine"] == "edge"
+        assert vals["activitywatch_server_url"] == "http://127.0.0.1:5600"
+        assert vals["renderer"] == "sprite"
+
+
+def test_renderer_locked_by_config_and_gating_flags():
+    """config.yaml 显式写 renderer → schema 标只读；帧图专属项带门控标记。"""
+    import tempfile
+    from app.core.pet_settings import SETTING_SCHEMA
+    with tempfile.TemporaryDirectory() as td:
+        svc = _temp_service(td, "pet:\n  renderer: live2d\n")
+        items = {i["key"]: i for i in svc.schema()}
+        assert items["renderer"].get("locked") is True
+        assert "config.yaml" in items["renderer"].get("lock_reason", "")
+        for key in ("frame_ms", "crossfade_enabled", "crossfade_ms",
+                    "lock_first_idle"):
+            assert SETTING_SCHEMA[key].get("applies_to") == "sprite", \
+                f"{key} 没标 applies_to=sprite"
+        assert SETTING_SCHEMA["tts_voice"].get("only_engine") == "edge"
+        # 没有 config.yaml 时不锁
+        with tempfile.TemporaryDirectory() as td2:
+            svc2 = _temp_service(td2)
+            items2 = {i["key"]: i for i in svc2.schema()}
+            assert not items2["renderer"].get("locked")
+
+
+def test_dashboard_gates_and_reports_tts_rebuild():
+    """前端要按 renderer/engine 置灰并说明原因；TTS 重建失败要显示原因。"""
+    src = _src("app/web/dashboard.py")
+    assert "_rowGateReason" in src, "前端没按渲染器/引擎门控"
+    assert "applies_to" in src and "only_engine" in src, "前端没读门控标记"
+    assert "lock_reason" in src, "没显示只读原因"
+    assert "item.restart&&!item.locked" in src, "只读项还在显示「重启生效」"
+    assert "语音引擎重建失败" in src, "重建失败没回显给用户"
+    ui = _src("app/ui/ui_controller.py")
+    assert "_settings_payload" in ui and "_tts_rebuild" in ui, \
+        "TTS 重建状态没通过控制服务暴露给面板"

@@ -249,6 +249,25 @@ def test_drop_oldest_history_protect_tail_never_loses_newest_messages(qapp):
     assert cw.history[-1].content.endswith("内" * 10)
 
 
+def test_drop_oldest_history_never_wipes_everything(qapp):
+    """裁剪**不能把历史清空**。
+
+    开头那条孤立助手回复要被去掉（它的问题被裁掉了，对模型是噪声），
+    但历史只剩这一条时必须留着 —— 摘要失败退回来的这条路要是抹掉整段对话，
+    主人看到的就是「聊的东西凭空没了」。
+    """
+    cw = _make_window()
+    cw.history = [Message(role="assistant", content="语音条：念给你听~")]
+    cw._drop_oldest_history()
+    assert len(cw.history) == 1
+    assert cw.history[0].content == "语音条：念给你听~"
+
+    # 正常的混合历史不受影响
+    cw.history = _messages(4, size=10)
+    cw._drop_oldest_history()
+    assert len(cw.history) == 4
+
+
 # ---------------------------------------------------------------------------
 # A3：摘要失败 → 退回「丢最旧」，这一轮照样能聊
 # ---------------------------------------------------------------------------

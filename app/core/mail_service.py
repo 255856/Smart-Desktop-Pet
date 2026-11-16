@@ -65,6 +65,8 @@ class MailService:
         self._syncing = False
         self._error = ""
         self._last_sync = 0
+        self._schema_lock = threading.Lock()
+        self._schema_ready = False
 
     @contextmanager
     def connection(self):
@@ -72,6 +74,18 @@ class MailService:
         conn = sqlite3.connect(self.path, timeout=5)
         conn.row_factory = sqlite3.Row
         try:
+            with self._schema_lock:
+                if not self._schema_ready:
+                    self._initialize(conn)
+                    self._schema_ready = True
+            with conn:
+                yield conn
+        finally:
+            conn.close()
+
+    @staticmethod
+    def _initialize(conn):
+        with conn:
             conn.executescript("""
                 CREATE TABLE IF NOT EXISTS account (slot INTEGER PRIMARY KEY, config TEXT, secret BLOB,
                     validity TEXT DEFAULT '', cursor INTEGER DEFAULT 0, initialized INTEGER DEFAULT 0);
@@ -80,11 +94,26 @@ class MailService:
                 CREATE INDEX IF NOT EXISTS mail_recent ON messages(account,received DESC);
                 CREATE TABLE IF NOT EXISTS outbox (id TEXT PRIMARY KEY, account TEXT, recipient TEXT, subject TEXT,
                     body TEXT, reply_id TEXT, state TEXT, error TEXT, created REAL, message_id TEXT);
+                CREATE TABLE IF NOT EXISTS mail_notification_pending (message_id TEXT PRIMARY KEY);
             """)
-            with conn:
-                yield conn
-        finally:
-            conn.close()
+            # 串行化跨进程迁移，并让新增列和回填作为一个事务提交。
+            conn.execute("BEGIN IMMEDIATE")
+            for table in ("messages", "outbox"):
+                columns = {row[1] for row in conn.execute(f"PRAGMA table_info({table})")}
+                if "subject_search" not in columns:
+                    conn.execute(f"ALTER TABLE {table} ADD COLUMN subject_search TEXT NOT NULL DEFAULT ''")
+                    conn.execute(f"ALTER TABLE {table} ADD COLUMN sender_search TEXT NOT NULL DEFAULT ''")
+                    last = 0
+                    while True:
+                        batch = conn.execute(f"SELECT rowid,* FROM {table} WHERE rowid>? ORDER BY rowid LIMIT 200", (last,)).fetchall()
+                        if not batch:
+                            break
+                        for row in batch:
+                            metadata = json.loads(row["metadata"]) if table == "messages" else row
+                            subject = metadata["subject"].casefold()
+                            sender = (metadata["sender"] if table == "messages" else row["recipient"]).casefold()
+                            conn.execute(f"UPDATE {table} SET subject_search=?,sender_search=? WHERE rowid=?", (subject, sender, row["rowid"]))
+                        last = batch[-1]["rowid"]
 
     def account(self):
         with self.connection() as conn:
@@ -115,6 +144,7 @@ class MailService:
                     conn.execute("UPDATE account SET config=?,secret=? WHERE slot=1", (json.dumps(config), encrypted))
                 else:
                     conn.execute("DELETE FROM messages")
+                    conn.execute("DELETE FROM mail_notification_pending")
                     conn.execute("DELETE FROM outbox")
                     conn.execute("INSERT OR REPLACE INTO account(slot,config,secret) VALUES(1,?,?)",
                                  (json.dumps(config), encrypted))
@@ -131,6 +161,7 @@ class MailService:
             with self.connection() as conn:
                 conn.execute("DELETE FROM account")
                 conn.execute("DELETE FROM messages")
+                conn.execute("DELETE FROM mail_notification_pending")
                 conn.execute("DELETE FROM outbox")
             self.notifications.clear_category("email")
             self._error = ""
@@ -223,6 +254,7 @@ class MailService:
         with self._config_lock:
             self._syncing = True
         try:
+            self.flush_notifications()
             config, password, account = self.credentials()
             client = self.imap(config, password)
             _, response = client.response("UIDVALIDITY")
@@ -250,18 +282,18 @@ class MailService:
                 message_id = config["id"] + ":" + validity + ":" + str(uid)
                 now = time.time()
                 with self.connection() as conn:
-                    inserted = conn.execute("INSERT OR IGNORE INTO messages VALUES(?,?,?,?,?,NULL,?,?)",
-                        (message_id, config["id"], validity, uid, json.dumps(metadata), now if seen else None, now)).rowcount
-                if inserted and not fresh and not seen:
-                    self.notifications.publish(metadata["subject"], metadata["sender"], category="email", target="inbox",
-                                               source="邮箱", key="mail:" + message_id,
-                                               metadata={"mail_id": message_id})
+                    inserted = conn.execute("INSERT OR IGNORE INTO messages(id,account,validity,uid,metadata,raw,read_at,received,subject_search,sender_search) VALUES(?,?,?,?,?,NULL,?,?,?,?)",
+                        (message_id, config["id"], validity, uid, json.dumps(metadata), now if seen else None, now,
+                         metadata["subject"].casefold(), metadata["sender"].casefold())).rowcount
+                    if inserted and not fresh and not seen:
+                        conn.execute("INSERT OR IGNORE INTO mail_notification_pending VALUES(?)", (message_id,))
                 cursor = uid
             with self.connection() as conn:
                 if fresh:
                     conn.execute("DELETE FROM messages WHERE account=? AND validity!=?", (config["id"], validity))
                 conn.execute("UPDATE account SET validity=?,cursor=?,initialized=1 WHERE slot=1", (validity, cursor))
             self._last_sync, self._error = time.time(), ""
+            self.flush_notifications()
         except Exception as exc:
             self._error = self.error(exc)
         finally:
@@ -269,6 +301,19 @@ class MailService:
                 self.logout(client)
             self._syncing = False
             self._sync_lock.release()
+
+    def flush_notifications(self):
+        """持久化 outbox；固定通知 key 允许提交后崩溃时安全重试。"""
+        with self.connection() as conn:
+            conn.execute("DELETE FROM mail_notification_pending WHERE message_id NOT IN (SELECT id FROM messages)")
+            rows = conn.execute("SELECT p.message_id,m.metadata,m.read_at FROM mail_notification_pending p JOIN messages m ON m.id=p.message_id LIMIT 100").fetchall()
+        for row in rows:
+            metadata = json.loads(row["metadata"])
+            if row["read_at"] is None:
+                self.notifications.publish(metadata["subject"], metadata["sender"], category="email", target="inbox",
+                                           source="邮箱", key="mail:" + row["message_id"], metadata={"mail_id": row["message_id"]})
+            with self.connection() as conn:
+                conn.execute("DELETE FROM mail_notification_pending WHERE message_id=?", (row["message_id"],))
 
     @staticmethod
     def error(exc):
@@ -290,18 +335,18 @@ class MailService:
         offset = max(0, offset)
         with self.connection() as conn:
             if folder == "outbox":
-                table, columns, order = "outbox", "*", "created DESC"
+                table, columns, order = "outbox", "id,recipient,subject,state,error,created,message_id", "created DESC,rowid DESC"
             elif folder == "inbox":
                 table, columns, order = "messages", "id,metadata,read_at", "received DESC,uid DESC"
             else:
                 raise ValueError("无效的邮箱文件夹")
-            total = conn.execute(f"SELECT COUNT(*) FROM {table} WHERE account=?", (config["id"],)).fetchone()[0]
-            query = f"SELECT {columns} FROM {table} WHERE account=? ORDER BY {order}"
+            predicate = "account=?"
             args = (config["id"],)
-            if not search:
-                query += " LIMIT ? OFFSET ?"
-                args += (30, offset)
-            records = conn.execute(query, args).fetchall()
+            if search:
+                predicate += " AND (instr(subject_search,?)>0 OR instr(sender_search,?)>0)"
+                args += (search.casefold(), search.casefold())
+            total = conn.execute(f"SELECT COUNT(*) FROM {table} WHERE " + predicate, args).fetchone()[0]
+            records = conn.execute(f"SELECT {columns} FROM {table} WHERE " + predicate + f" ORDER BY {order} LIMIT ? OFFSET ?", (*args, 30, offset)).fetchall()
             if folder == "outbox":
                 rows = [dict(r) for r in records]
                 for r in rows:
@@ -309,10 +354,6 @@ class MailService:
             else:
                 rows = [{**json.loads(r["metadata"]), "id": r["id"], "read_at": r["read_at"]}
                         for r in records]
-        if search:
-            rows = [r for r in rows if search.casefold() in (r["subject"] + r["sender"]).casefold()]
-            total = len(rows)
-            rows = rows[offset:offset+30]
         return {"items": [{k: v for k, v in r.items() if k not in {"body", "attachments", "references"}} for r in rows], "total": total}
 
     def message(self, message_id, *, download=True):
@@ -341,7 +382,7 @@ class MailService:
                 raw = parts[0]
                 metadata = parse_message(raw)
                 with self.connection() as conn:
-                    conn.execute("UPDATE messages SET raw=?,metadata=? WHERE id=?", (raw, json.dumps(metadata), message_id))
+                    conn.execute("UPDATE messages SET raw=?,metadata=?,subject_search=?,sender_search=? WHERE id=?", (raw, json.dumps(metadata), metadata["subject"].casefold(), metadata["sender"].casefold(), message_id))
             finally:
                 self.logout(client)
         return {**(parse_message(raw) if raw else json.loads(row["metadata"])), "id": row["id"], "read_at": row["read_at"], "raw": raw}
@@ -401,8 +442,8 @@ class MailService:
                         result = existing_result(existing)
                         self._send_lock.release()
                         return result
-                    conn.execute("INSERT INTO outbox VALUES(?,?,?,?,?,?,?,?,?,?)",
-                        (request_id, config["id"], recipient, subject, body, reply_id, "sending", "", time.time(), str(message["Message-ID"])))
+                    conn.execute("INSERT INTO outbox(id,account,recipient,subject,body,reply_id,state,error,created,message_id,subject_search,sender_search) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)",
+                        (request_id, config["id"], recipient, subject, body, reply_id, "sending", "", time.time(), str(message["Message-ID"]), subject.casefold(), recipient.casefold()))
             except Exception:
                 self._send_lock.release()
                 raise

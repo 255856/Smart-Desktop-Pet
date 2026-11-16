@@ -1,6 +1,7 @@
 """GPT-SoVITS 本地 TTS 引擎（方案 B）：完全免费的自定义音色。"""
 from __future__ import annotations
 
+from app.core.paths import app_root
 import logging
 from pathlib import Path
 
@@ -33,7 +34,7 @@ class GPTSoVITSTTS(TTS):
         p = Path(ref)
         if p.is_absolute():
             return str(p)
-        root = Path(__file__).resolve().parent.parent.parent
+        root = app_root()
         return str((root / ref).resolve())
 
     def _voice_tag(self) -> str:
@@ -94,9 +95,8 @@ class GPTSoVITSTTS(TTS):
                     log.warning("GPT-SoVITS 连接失败（%s），尝试自动重启 api_v2…", e)
                     try:
                         from app.main import start_tts_api_subprocess
-                        from pathlib import Path
                         pid = start_tts_api_subprocess(
-                            Path(__file__).resolve().parent.parent.parent,
+                            app_root(),
                             port=9880)
                         import asyncio
                         # 自己拉起的等 8 秒；别人已经在拉起（pid <= 0）就等久一点

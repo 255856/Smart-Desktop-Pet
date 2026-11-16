@@ -11,7 +11,17 @@ from scripts.rvc.rvc_fetch import download
 
 
 @pytest.fixture
-def source_site():
+def source_site(monkeypatch):
+    from app.core import public_http
+    resolve = public_http.resolve_public_address
+
+    def local_test_resolve(url):
+        if url.host == '127.0.0.1' and url.port == server.server_port:
+            return '127.0.0.1'
+        return resolve(url)
+
+    monkeypatch.setattr('scripts.rvc.audio_source.public_stream',
+                        lambda *a, **kw: public_http.public_stream(*a, **kw, resolve=local_test_resolve))
     routes, requests = {}, []
 
     class Handler(http.server.BaseHTTPRequestHandler):
@@ -23,7 +33,8 @@ def source_site():
             self.send_response(code)
             for k, v in headers.items():
                 self.send_header(k, v)
-            self.send_header('Content-Length', str(len(body)))
+            if 'Content-Length' not in headers:
+                self.send_header('Content-Length', str(len(body)))
             self.end_headers()
             self.wfile.write(body)
 
@@ -181,7 +192,7 @@ def test_song_search_does_not_filter_out_older_pages(monkeypatch):
             return {'results': [{'title': '座位 承桓', 'url': 'https://example.org/song'}]}
 
     class Client:
-        def post(self, url, *, json):
+        def post(self, url, *, json, timeout=None):
             calls.append(json)
             return Response()
 

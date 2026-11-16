@@ -19,11 +19,11 @@ import json
 import logging
 import threading
 import time
-from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from typing import Optional
 from urllib.parse import urlparse
 
-from app.core.local_http import local_request_error
+from app.core.local_http import (local_request_error, BoundedHTTPServer,
+                                 LocalRequestHandler, validate_local_bind)
 
 log = logging.getLogger(__name__)
 
@@ -78,6 +78,7 @@ class PetControlServer:
 
     def __init__(self, host=DEFAULT_HOST, port=DEFAULT_PORT, **handlers):
         self.host = host or DEFAULT_HOST
+        validate_local_bind(self.host)
         self.requested_port = int(port or 0)
         self.handlers = dict(handlers)
         self._httpd = None
@@ -91,7 +92,7 @@ class PetControlServer:
         if self._httpd is not None:
             return self.port
         try:
-            self._httpd = ThreadingHTTPServer((self.host, self.requested_port),
+            self._httpd = BoundedHTTPServer((self.host, self.requested_port),
                                              self._make_handler())
         except OSError as e:
             log.warning("桌宠控制端口起不来（%s:%s）：%s", self.host,
@@ -124,7 +125,7 @@ class PetControlServer:
     def _make_handler(self):
         outer = self
 
-        class Handler(BaseHTTPRequestHandler):
+        class Handler(LocalRequestHandler):
             server_version = "DesktopPetControl/1.0"
 
             def log_message(self, fmt, *args):
@@ -142,12 +143,10 @@ class PetControlServer:
                     pass
 
             def _read_json(self):
-                length = int(self.headers.get("content-length") or 0)
-                if length > MAX_BODY_BYTES:
-                    raise ValueError("请求体过大")
-                if length <= 0:
+                body = self.read_body(MAX_BODY_BYTES)
+                if not body:
                     return {}
-                data = json.loads(self.rfile.read(length).decode("utf-8"))
+                data = json.loads(body.decode("utf-8"))
                 return data if isinstance(data, dict) else {}
 
             def do_GET(self):
