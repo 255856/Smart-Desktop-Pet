@@ -1,5 +1,7 @@
 """界面美化与体验收口的回归（令牌表、深色映射、各窗口收口）。"""
 
+import pytest
+
 # 本轮补齐的 13 个新令牌
 NEW_TOKENS = (
     "input-bg", "input-focus-bg", "field-border",
@@ -117,3 +119,57 @@ def test_theme_translate_maps_new_tokens_and_rgba(qapp):
             % (DARK["card"], DARK["input-focus-bg"]))
     finally:
         install_theme("light")
+
+
+def test_bubble_geometry_never_exceeds_window():
+    from app.ui.pet_window import bubble_geometry
+
+    width, x = bubble_geometry(400, 477)
+    assert width <= 400 - 24, "气泡比窗口还宽，会被裁掉"
+    assert x >= 0, "左边距不能是负数（负数 = 左边被切）"
+
+    width, x = bubble_geometry(400, 120)
+    assert width == 120
+    assert x == (400 - 120) // 2
+
+
+@pytest.fixture
+def pet_window(qapp, tmp_path):
+    """真桌宠窗（空 sprite 目录 → 渲染器降级，不碰真实素材）。"""
+    from app.core.pet_control import unregister_poke_handler
+    from app.ui.pet_window import PetWindow
+
+    pet = PetWindow(tmp_path, fallback_image=None, scale=0.4)
+    yield pet
+    unregister_poke_handler(pet._emit_pat_from_console)
+    pet.close()
+
+
+def test_bubble_stays_inside_pet_window(pet_window):
+    """气泡是桌宠窗的子控件，比窗宽的部分会被父窗裁掉。
+
+    40 个中文字的气泡原本宽 477px，桌宠窗只有 400px，长台词只剩中间一条。
+    """
+    pet = pet_window
+    win_w = pet._window_size.width()
+
+    pet.show_bubble("短")
+    short_h = pet._bubble_label.height()
+
+    pet.show_bubble("这是一段用来测试气泡限宽换行的中文台词" * 2)   # 40 字
+    geo = pet._bubble_label.geometry()
+    assert geo.left() >= 0, "气泡左边被切掉了"
+    assert geo.right() < win_w, "气泡比桌宠窗还宽，会被裁掉"
+    assert pet._bubble_label.wordWrap(), "气泡没开换行"
+    assert pet._bubble_label.height() > short_h, "长台词没有折行"
+
+
+def test_streaming_bubble_stays_inside_pet_window(pet_window):
+    """流式气泡允许 120 字，同样不能超出桌宠窗。"""
+    pet = pet_window
+    win_w = pet._window_size.width()
+
+    pet.show_streaming_bubble("流" * 120)
+    geo = pet._bubble_label.geometry()
+    assert geo.left() >= 0, "气泡左边被切掉了"
+    assert geo.right() < win_w, "流式气泡比桌宠窗还宽，会被裁掉"

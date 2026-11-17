@@ -37,6 +37,17 @@ def _current_anim_ms(player) -> int:
     return anim.frames[idx].duration_ms
 
 
+def bubble_geometry(window_width: int, label_width: int, padding: int = 24) -> tuple[int, int]:
+    """气泡在桌宠窗内的宽度与左边距。
+
+    气泡是桌宠窗的子控件（窗体 setFixedSize），比窗宽的部分会被父窗裁掉，
+    长台词就只剩中间一条。这里把宽度夹到窗宽以内，并保证左边距非负。
+    """
+    max_width = max(80, int(window_width) - padding)
+    width = min(int(label_width), max_width)
+    return width, max(0, (int(window_width) - width) // 2)
+
+
 # 触摸热区（在 sprite 坐标系内的相对比例，0.0-1.0）
 @dataclass
 class TouchArea:
@@ -426,10 +437,12 @@ class PetWindow(QWidget):
         log.info("拖拽图已切换显示")
 
     def _place_bubble(self) -> None:
-        """把气泡 + 尖角一起居中定位在窗口顶部。"""
+        """把气泡 + 尖角一起居中定位在窗口顶部（宽度夹在窗内，不被裁）。"""
+        max_width = max(80, self._window_size.width() - 24)
+        self._bubble_label.setMaximumWidth(max_width)
+        self._bubble_label.setWordWrap(True)
         self._bubble_label.adjustSize()
-        bw = self._bubble_label.width()
-        bx = (self._window_size.width() - bw) // 2
+        bw, bx = bubble_geometry(self._window_size.width(), self._bubble_label.width())
         self._bubble_label.move(bx, 10)
         tw = self._bubble_tail.width()
         self._bubble_tail.move(bx + (bw - tw) // 2,
