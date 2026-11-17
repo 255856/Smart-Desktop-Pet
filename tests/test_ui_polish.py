@@ -125,6 +125,88 @@ def test_theme_translate_maps_new_tokens_and_rgba(qapp):
         install_theme("light")
 
 
+def test_window_chrome_no_longer_hardcodes_chrome_colors():
+    """这几个 chrome 色值在深色主题下不跟随，导致浅底浅字。
+
+    注意：记忆分类色（#a5f3fc 等）与狼人杀角色色是有意的语义色板，
+    不属于 chrome，不在本次收口范围内。
+    """
+    banned = ("#fefeff", "#fbfbff", "#4a4a5e", "#9a97a8", "#f5f5fa", "#e8e8f0")
+    for rel in ("app/ui/memory_panel.py", "app/ui/games/werewolf_window.py"):
+        src = (ROOT / rel).read_text("utf-8").lower()
+        for color in banned:
+            assert color not in src, f"{rel} 还留着 chrome 色 {color}"
+
+
+def test_danger_token_exists_in_both_themes(qapp):
+    """danger 是给按钮语义用的红色令牌，两张表都要有。"""
+    from app.core.qt.ui_theme import DARK, LIGHT
+    from app.ui.theme_manager import install_theme
+
+    assert LIGHT["danger"] == "#B34248"
+    assert DARK["danger"] == "#F29C9E"
+
+    manager = install_theme("dark")
+    try:
+        assert manager.translate("border-color: @danger;") == "border-color: %s;" % DARK["danger"]
+    finally:
+        install_theme("light")
+
+
+def test_memory_panel_qss_follows_theme_tokens(qapp):
+    """记忆面板输入框聚焦底色要跟着主题走：深色下不再是近白底。
+
+    浅色与深色的 input-focus-bg 色值不同，按名字解析才不会取错令牌。
+    """
+    from app.core.qt.ui_theme import DARK, LIGHT
+    from app.ui.memory_panel import _MEMORY_QSS
+    from app.ui.theme_manager import install_theme
+
+    manager = install_theme("dark")
+    try:
+        dark_qss = manager.translate(_MEMORY_QSS).lower()
+    finally:
+        install_theme("light")
+
+    assert DARK["input-focus-bg"].lower() in dark_qss, "深色下聚焦底色没换成深色令牌"
+    assert LIGHT["input-focus-bg"].lower() not in dark_qss, "深色下还留着浅色的聚焦底色"
+    assert DARK["input-bg"].lower() in dark_qss
+    assert DARK["field-border"].lower() in dark_qss
+
+
+def test_werewolf_dialog_card_qss_follows_theme(qapp):
+    """狼人杀卡片对话框：深色下底色变深，文字必须一起变浅。
+
+    之前底色被主题改深、文字还是深灰，浅底浅字反过来也看不清。
+    """
+    from app.core.qt.ui_theme import DARK
+    from app.ui.games.werewolf_window import _DIALOG_CARD_QSS
+    from app.ui.theme_manager import install_theme
+
+    manager = install_theme("dark")
+    try:
+        dark_qss = manager.translate(_DIALOG_CARD_QSS).lower()
+    finally:
+        install_theme("light")
+
+    assert DARK["dialog-text"].lower() in dark_qss, "对话框文字没跟着主题变浅"
+    assert DARK["dialog-sub"].lower() in dark_qss
+    assert "#4a4a5e" not in dark_qss, "还留着深灰文字，深色下压深底看不清"
+
+
+def test_console_accent_states_use_theme_bg_for_text():
+    """控制台选中态是浅玫瑰底，白字压在上面看不清。
+
+    底色用 var(--accent)，字色改成 var(--bg)：浅色主题是深底浅字，
+    深色主题是浅底深字，两边都跟主题走。
+    """
+    html = (ROOT / "app/modules/console/static/dashboard.html").read_text("utf-8")
+    assert (".pg-btns button.active{background:var(--accent);border-color:var(--accent);"
+            "color:var(--bg);") in html
+    assert (".set-toggle-grid .set-chip.on{background:var(--accent);border-color:var(--accent);"
+            "color:var(--bg);") in html
+
+
 def test_bubble_geometry_never_exceeds_window():
     from app.ui.pet_window import bubble_geometry
 
@@ -201,11 +283,47 @@ def test_game_fit_helpers_shrink_to_available_height():
     assert fit_window_height(1000, 720) == 720
 
 
-def test_game_windows_do_not_hardcode_height():
-    from pathlib import Path
-    for name in ("gomoku_window.py", "xiangqi_window.py", "werewolf_window.py"):
-        src = (ROOT / "app/ui/games" / name).read_text("utf-8")
-        assert "fit_window_height" in src, f"{name} 又开始写死窗口高度了"
+def test_game_windows_keep_full_size_on_large_screen(monkeypatch, qapp):
+    """大屏上不能把棋盘缩到最小档。
+
+    矮屏用例只验证「装得下」，把象棋的 cell_max 从 40 改成 28 它照样是绿的；
+    这里再补一档大屏：象棋回到 40 格，五子棋回到 28 格，窗口保持原高度。
+    """
+    from app.ui.games import fit
+
+    monkeypatch.setattr(fit, "available_height", lambda: 2000)
+
+    from app.ui.games.gomoku_window import GomokuWindow
+    from app.ui.games.xiangqi_window import XiangqiWindow
+    from app.ui.games.werewolf_window import WerewolfWindow
+
+    made = []
+    try:
+        gomoku = GomokuWindow()
+        xiangqi = XiangqiWindow()
+        werewolf = WerewolfWindow()
+        made.extend((gomoku, xiangqi, werewolf))
+        for win in made:
+            win.show()
+        qapp.processEvents()
+
+        assert gomoku.height() == 720, "大屏上五子棋窗口不该变矮"
+        assert gomoku.board.cell == 28, "五子棋大屏上不该缩格子"
+
+        assert xiangqi.height() == 720, "大屏上象棋窗口不该变矮"
+        assert xiangqi.board.cell == 40, "象棋大屏上格子必须回到 40，否则棋盘缩成小屏样"
+        assert xiangqi.board.height() == 404, "象棋大屏上棋盘高度不对"
+        # 走法面板下限跟着棋盘高度走：棋盘 404 时面板下限是 404（不是写死的 420），
+        # 实际渲染 417px，比改前少 3px，这是有意取舍（面板不该把窗口撑得比棋盘高）
+        assert xiangqi.history_lbl.minimumHeight() == 404
+        assert xiangqi.history_lbl.height() == 417
+
+        assert werewolf.height() == 920, "大屏上狼人杀窗口不该变矮"
+        assert werewolf.feed.height() == 330, "大屏上发言区应保持满高"
+    finally:
+        for win in made:
+            win.close()
+            win.deleteLater()
 
 
 def test_game_windows_fit_in_short_screen(monkeypatch, qapp):

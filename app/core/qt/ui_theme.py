@@ -10,6 +10,8 @@ LIGHT = {
     "accent-bg": "#F2E4E7", "accent-lt": "#C792A2",
     "green": "#367565", "green-bg": "#E7F1EB",
     "red": "#B34248", "red-bg": "#F9E8E6",
+    # danger 与 red 同值，只给按钮/边框语义用（深色下单独给一档更亮的红）
+    "danger": "#B34248",
     "amber": "#986218", "amber-bg": "#F8EEDC",
     "blue": "#526C85", "blue-bg": "#EAF0F5",
     # 输入与对话框（原来散在各个窗口里，深色下不跟随）
@@ -32,6 +34,7 @@ DARK = {
     "accent-bg": "#493139", "accent-lt": "#9B6C7A",
     "green": "#8BC9B0", "green-bg": "#263D32",
     "red": "#F29C9E", "red-bg": "#492D2D",
+    "danger": "#F29C9E",
     "amber": "#E4BA79", "amber-bg": "#453823",
     "blue": "#A0BCD6", "blue-bg": "#2C3744",
     "input-bg": "#24211F", "input-focus-bg": "#35302D",

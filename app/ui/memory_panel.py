@@ -51,17 +51,17 @@ QWidget {{
 }}
 QWidget#memory_root {{ background: transparent; }}
 QLineEdit {{
-    background: #ffffff;
-    border: 1.5px solid #e3e1f0;
+    background: @input-bg;
+    border: 1.5px solid @field-border;
     border-radius: 10px;
     padding: 7px 12px;
     font-size: 10pt;
-    selection-background-color: #c4b5fd;
+    selection-background-color: @accent-bg;
 }}
-QLineEdit:focus {{ border-color: {ui_style.ACCENT_LT}; background: #fefeff; }}
+QLineEdit:focus {{ border-color: {ui_style.ACCENT_LT}; background: @input-focus-bg; }}
 QComboBox {{
-    background: #ffffff;
-    border: 1.5px solid #e3e1f0;
+    background: @input-bg;
+    border: 1.5px solid @field-border;
     border-radius: 10px;
     padding: 6px 10px;
     font-size: 9pt;
@@ -69,14 +69,14 @@ QComboBox {{
 }}
 QComboBox:hover {{ border-color: {ui_style.ACCENT_LT}; }}
 QComboBox QAbstractItemView {{
-    background: #fff; border: 1px solid #e3e1f0;
+    background: @input-bg; border: 1px solid @field-border;
     selection-background-color: {ui_style.ACCENT_BG};
     selection-color: {ui_style.ACCENT_DK};
     outline: none;
 }}
 QPushButton {{
-    background: #ffffff;
-    border: 1.5px solid #e0e0ee;
+    background: @input-bg;
+    border: 1.5px solid @field-border;
     border-radius: 10px;
     padding: 7px 16px;
     font-weight: 600;
@@ -89,19 +89,19 @@ QPushButton#add_btn {{
 }}
 QPushButton#add_btn:hover {{ background: qlineargradient(x1:0, y1:0, x2:1, y2:1, stop:0 #9a7ef8, stop:1 {ui_style.ACCENT_DK}); }}
 QPushButton#del_btn {{
-    background: transparent; border: none; color: #c2c2d0;
+    background: transparent; border: none; color: @faint;
     font-size: 13pt; font-weight: 700; padding: 2px 8px;
 }}
-QPushButton#del_btn:hover {{ color: {ui_style.DANGER}; background: #fee2e2; border-radius: 8px; }}
+QPushButton#del_btn:hover {{ color: {ui_style.DANGER}; background: @red-bg; border-radius: 8px; }}
 QScrollArea#mem_scroll {{ background: transparent; border: none; }}
 QWidget#mem_list_host {{ background: transparent; }}
 QFrame#mem_row {{
-    background: #ffffff;
-    border: 1.5px solid #e7e3f5;
+    background: @input-bg;
+    border: 1.5px solid @field-border;
     border-radius: 14px;
     padding: 1.5px;
 }}
-QFrame#mem_row:hover {{ border-color: {ui_style.ACCENT_LT}; background: #fcfbff; }}
+QFrame#mem_row:hover {{ border-color: {ui_style.ACCENT_LT}; background: @surface-hover; }}
 QFrame#add_card {{
     background: qlineargradient(x1:0, y1:0, x2:1, y2:1,
         stop:0 {ui_style.ACCENT_BG}, stop:1 #fdf4fb);

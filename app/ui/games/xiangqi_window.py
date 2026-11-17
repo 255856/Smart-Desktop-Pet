@@ -672,7 +672,9 @@ class XiangqiWindow(QDialog):
         self.history_lbl.setMinimumWidth(120)
         self.history_lbl.setMaximumWidth(150)
         # 最低高度跟随棋盘：矮屏上棋盘缩小，面板跟着缩，
-        # 否则这里写死的 420 会把整个窗口撑到装不下
+        # 否则这里写死的 420 会把整个窗口撑到装不下。
+        # 这是有意取舍：大屏上棋盘渲染高 404，面板下限因此是 404（不是写死的 420），
+        # 实际渲染 417px，比改前少 3px —— 面板不该把窗口撑得比棋盘还高。
         self.history_lbl.setMinimumHeight(min(420, self.board.height()))
         side.addWidget(self.history_lbl, 1)
         board_row.addLayout(side)

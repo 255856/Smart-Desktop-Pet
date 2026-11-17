@@ -35,15 +35,15 @@ QWidget {{
 }}
 QDialog {{ background: transparent; }}
 QPushButton {{
-    background: #ffffff;
-    border: 1.5px solid #e0e0ee;
+    background: @input-bg;
+    border: 1.5px solid @field-border;
     border-radius: 10px;
     padding: 6px 14px;
     font-weight: 600;
     font-size: 9pt;
 }}
 QPushButton:hover {{ border-color: {ui_style.ACCENT_LT}; color: {ui_style.ACCENT_DK}; background: {ui_style.ACCENT_BG}; }}
-QPushButton:disabled {{ color: #b3b3c2; background: #f5f5fa; border-color: #e8e8f0; }}
+QPushButton:disabled {{ color: @faint; background: @surface-sunken; border-color: @line; }}
 QPushButton#primary_btn {{
     background: qlineargradient(x1:0, y1:0, x2:1, y2:1, stop:0 #a78bfa, stop:1 #7c6cf0);
     color: #fff; border: none; padding: 8px 24px;
@@ -52,12 +52,12 @@ QPushButton#primary_btn:hover {{ background: qlineargradient(x1:0, y1:0, x2:1, y
 QPushButton#danger_btn {{ color: {ui_style.DANGER}; border-color: #f3c6cf; }}
 QPushButton#danger_btn:hover {{ background: #fdeef1; border-color: {ui_style.DANGER}; }}
 QLineEdit {{
-    background: #fff; border: 1.5px solid #e0e0ee; border-radius: 10px;
+    background: @input-bg; border: 1.5px solid @field-border; border-radius: 10px;
     padding: 8px 12px; font-size: 10pt;
 }}
 QLineEdit:focus {{ border-color: {ui_style.ACCENT_LT}; }}
 QFrame#seat {{
-    background: #fbfbff; border: 1.5px solid #e6e4f5; border-radius: 10px;
+    background: @dialog-surface; border: 1.5px solid @field-border; border-radius: 10px;
 }}
 QFrame#seat_me {{
     background: {ui_style.ACCENT_BG}; border: 1.5px solid {ui_style.ACCENT_LT};
@@ -69,41 +69,42 @@ QFrame#seat_dead {{
 QFrame#seat_wolf {{
     background: #fff1f2; border: 1.5px solid #f3b6bd; border-radius: 10px;
 }}
-QScrollArea#feed {{ border: 1px solid #ececf3; background: #f7f6fc; border-radius: 10px; }}
-QWidget#feed_host {{ background: #f7f6fc; }}
-QWidget#msg_host {{ background: #f1ecff; border: 1.5px solid #d8ccfa; border-radius: 12px; }}
+QScrollArea#feed {{ border: 1px solid @line; background: @surface-sunken; border-radius: 10px; }}
+QWidget#feed_host {{ background: @surface-sunken; }}
+QWidget#msg_host {{ background: @accent-bg; border: 1.5px solid @accent-lt; border-radius: 12px; }}
 QWidget#msg_private {{ background: #fbf7ea; border: 1.2px dashed #e2cf8d; border-radius: 10px; }}
-QWidget#msg_wolf {{ background: #fdecec; border: 1.5px solid #f1b4b4; border-radius: 10px; }}
-QWidget#msg_plain {{ background: #f7f7fb; border: 1px solid #ececf3; border-radius: 10px; }}
+QWidget#msg_wolf {{ background: @red-bg; border: 1.5px solid @danger; border-radius: 10px; }}
+QWidget#msg_plain {{ background: @surface; border: 1px solid @line; border-radius: 10px; }}
 QLabel#day_lbl {{ font-weight: 700; font-size: 11pt; color: {ui_style.ACCENT_DK}; }}
 QLabel#role_lbl {{ font-weight: 800; font-size: 11pt; }}
 QLabel#phase_lbl {{ color: {ui_style.TEXT_SUB}; font-size: 9pt; }}
 """
 
 
-# 通用「浅色卡片对话框」样式（配音 / 复盘）：固定浅色，不跟随系统深色
+# 通用「卡片对话框」样式（配音 / 复盘）：底色与文字都跟主题走。
+# 之前底色会被主题改深、文字还是深灰，深色下深底深字看不清。
 _DIALOG_CARD_QSS = """
 QFrame#card_dialog {
-    background: #ffffff; border: 1.5px solid #e6e4f5; border-radius: 16px;
+    background: @dialog-surface; border: 1.5px solid @field-border; border-radius: 16px;
 }
-QLabel { color: #4a4a5e; background: transparent; }
-QLabel#dlg_title { font-weight: 800; font-size: 13pt; color: #4a4a5e; }
-QLabel#dlg_sub { color: #9a97a8; font-size: 9pt; }
+QLabel { color: @dialog-text; background: transparent; }
+QLabel#dlg_title { font-weight: 800; font-size: 13pt; color: @dialog-text; }
+QLabel#dlg_sub { color: @dialog-sub; font-size: 9pt; }
 QLabel#dlg_day { font-weight: 800; font-size: 11pt; color: #7c6cf0; }
 QLabel#dlg_x { font-size: 13pt; color: #a8a8b8; }
 QLabel#dlg_x:hover { color: #d6455d; }
-QComboBox { background: #ffffff; color: #4a4a5e; border: 1.5px solid #e0e0ee; border-radius: 8px; padding: 4px 8px; }
+QComboBox { background: @input-bg; color: @dialog-text; border: 1.5px solid @field-border; border-radius: 8px; padding: 4px 8px; }
 QComboBox:hover { border-color: #c4b8f5; }
-QComboBox QAbstractItemView { background: #ffffff; color: #4a4a5e; selection-background-color: #f1ecff; selection-color: #6a58e0; border: 1px solid #e0e0ee; }
-QPushButton { background: #ffffff; border: 1.5px solid #e0e0ee; border-radius: 10px; padding: 6px 14px; font-weight: 600; color: #4a4a5e; }
+QComboBox QAbstractItemView { background: @input-bg; color: @dialog-text; selection-background-color: #f1ecff; selection-color: #6a58e0; border: 1px solid @field-border; }
+QPushButton { background: @input-bg; border: 1.5px solid @field-border; border-radius: 10px; padding: 6px 14px; font-weight: 600; color: @dialog-text; }
 QPushButton:hover { border-color: #c4b8f5; color: #6a58e0; }
 QPushButton#primary_btn { background: qlineargradient(x1:0,y1:0,x2:1,y2:1, stop:0 #a78bfa, stop:1 #7c6cf0); color: #fff; border: none; padding: 8px 22px; }
-QScrollArea { border: 1px solid #ececf3; background: #ffffff; border-radius: 10px; }
-QWidget#dlg_scroll { background: #ffffff; }
-QFrame#j_host { background: #f1ecff; border: 1.2px solid #d8ccfa; border-radius: 10px; }
-QFrame#j_public { background: #f7f6fc; border: 1px solid #ececf3; border-radius: 10px; }
-QFrame#j_speech { background: #f7f7fb; border: 1px solid #ececf3; border-radius: 10px; }
-QFrame#j_wolf { background: #fdecec; border: 1.5px solid #f1b4b4; border-radius: 10px; }
+QScrollArea { border: 1px solid @line; background: @dialog-surface; border-radius: 10px; }
+QWidget#dlg_scroll { background: @dialog-surface; }
+QFrame#j_host { background: @accent-bg; border: 1.2px solid @accent-lt; border-radius: 10px; }
+QFrame#j_public { background: @surface-sunken; border: 1px solid @line; border-radius: 10px; }
+QFrame#j_speech { background: @surface; border: 1px solid @line; border-radius: 10px; }
+QFrame#j_wolf { background: @red-bg; border: 1.5px solid @danger; border-radius: 10px; }
 """
 
 
@@ -125,7 +126,7 @@ class _DragFilter(QObject):
 
 
 class _CardDialog(QDialog):
-    """浅色卡片对话框基类：无边框、白色圆角、自定义标题栏（可拖动）。"""
+    """卡片对话框基类：无边框、圆角卡片、自定义标题栏（可拖动）。"""
 
     def __init__(self, title: str, width: int = 420, parent=None):
         super().__init__(parent)
@@ -318,7 +319,10 @@ class WerewolfWindow(QDialog):
         body.addWidget(self.action_box)
 
         self.resize(680, fit.fit_window_height(fit.available_height(), 920))
-        # 最小尺寸: 容纳座位区 + 操作区, 拖角缩到更小就看不见任何东西了
+        # 最小尺寸：保证操作区（固定 86px）不会被挤出窗口。
+        # 布局真实下限是 646×587（座位框自然高 67px），这里放宽到 560×520：
+        # 620 在 1366×768@125%（可用 614）上装不下，520 时底部按钮仍在窗内；
+        # 代价是拖到 587 以下时座位框被压扁（67px → 44px），座位文字会裁掉。
         self.setMinimumSize(560, 520)
 
     def _make_seat(self, seat: int) -> QFrame:
