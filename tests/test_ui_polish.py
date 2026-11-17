@@ -1,6 +1,10 @@
 """界面美化与体验收口的回归（令牌表、深色映射、各窗口收口）。"""
 
+from pathlib import Path
+
 import pytest
+
+ROOT = Path(__file__).resolve().parent.parent
 
 # 本轮补齐的 13 个新令牌
 NEW_TOKENS = (
@@ -183,6 +187,60 @@ def test_streaming_bubble_stays_inside_pet_window(pet_window):
     geo = pet._bubble_label.geometry()
     assert geo.left() >= 0, "气泡左边被切掉了"
     assert geo.right() < win_w, "流式气泡比桌宠窗还宽，会被裁掉"
+
+
+def test_game_fit_helpers_shrink_to_available_height():
+    from app.ui.games.fit import fit_cell, fit_window_height
+
+    # 1366×768 @125% → 可用逻辑高度约 614
+    assert fit_cell(614, chrome=220) < 28, "小屏上格子必须缩小"
+    assert fit_cell(2000, chrome=220) == 28, "大屏保持原尺寸"
+    assert fit_cell(300, chrome=220) >= 20, "再小也不能低于下限"
+
+    assert fit_window_height(614, 920) <= 614
+    assert fit_window_height(1000, 720) == 720
+
+
+def test_game_windows_do_not_hardcode_height():
+    from pathlib import Path
+    for name in ("gomoku_window.py", "xiangqi_window.py", "werewolf_window.py"):
+        src = (ROOT / "app/ui/games" / name).read_text("utf-8")
+        assert "fit_window_height" in src, f"{name} 又开始写死窗口高度了"
+
+
+def test_game_windows_fit_in_short_screen(monkeypatch, qapp):
+    """1366×768 @125% → 可用逻辑高度约 614。
+
+    窗口高度不能超过可用高度，否则底部按钮直接被挤出屏幕看不见。
+    """
+    from app.ui.games import fit
+
+    monkeypatch.setattr(fit, "available_height", lambda: 614)
+
+    from app.ui.games.gomoku_window import GomokuWindow
+    from app.ui.games.xiangqi_window import XiangqiWindow
+    from app.ui.games.werewolf_window import WerewolfWindow
+
+    def _bottom_inside(win, wid):
+        """控件底边是否还在窗口内（换算成窗口坐标）"""
+        return wid.mapTo(win, wid.rect().bottomLeft()).y() <= win.height()
+
+    made = []
+    try:
+        for cls in (GomokuWindow, XiangqiWindow, WerewolfWindow):
+            win = cls()
+            win.show()
+            qapp.processEvents()
+            made.append(win)
+            assert win.height() <= 614, f"{cls.__name__} 比屏幕还高，底部按钮看不见"
+
+        assert _bottom_inside(made[0], made[0].btn_again), "五子棋底部按钮被切掉了"
+        assert _bottom_inside(made[1], made[1].btn_again), "象棋底部按钮被切掉了"
+        assert _bottom_inside(made[2], made[2].action_box), "狼人杀操作区被切掉了"
+    finally:
+        for win in made:
+            win.close()
+            win.deleteLater()
 
 
 def test_bubble_tail_is_centered_under_bubble(pet_window):

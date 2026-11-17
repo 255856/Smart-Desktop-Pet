@@ -13,12 +13,17 @@ from app.core.qt.qt_compat import (
     QTimer,
 )
 from app.ui import ui_style
+from app.ui.games import fit
 from app.modules.games.gomoku import (
     GomokuGame, GomokuAI, BLACK, WHITE, EMPTY, SIZE, DIFFICULTIES,
     analyze_move,
 )
 
 log = logging.getLogger(__name__)
+
+# 棋盘以外要占的高度（标题栏 + 信息行 + 回合 + 结算 + 按钮 + 边距）：
+# 实测约 280px，这里留一点余量，矮屏上棋盘才不会把底部按钮顶出屏幕
+_CHROME_H = 300
 
 # 难度 → 中文 / 金币奖励
 DIFF_LABEL = {"easy": "简单", "normal": "普通", "hard": "困难"}
@@ -142,7 +147,8 @@ class GomokuBoardWidget(QWidget):
     def __init__(self, game: GomokuGame, parent=None):
         super().__init__(parent)
         self.game = game
-        self.cell = 28
+        # 格子按屏幕可用高度算：矮屏上格子缩小，棋盘才不会把底部按钮顶出屏幕
+        self.cell = fit.fit_cell(fit.available_height(), chrome=_CHROME_H)
         self.margin = 22
         self.radius = self.cell // 2 - 3
         self.interactive = True
@@ -424,7 +430,7 @@ class GomokuWindow(QDialog):
         self._ai_timer.setSingleShot(True)
         self._ai_timer.timeout.connect(self._ai_move)
 
-        self.resize(520, 720)
+        self.resize(520, fit.fit_window_height(fit.available_height(), 720))
 
     # ------------------------------------------------------------ 游戏流程
     def _new_game(self) -> None:

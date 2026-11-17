@@ -14,10 +14,15 @@ from app.core.qt.qt_compat import (
     QGridLayout, QWidget, QDialog, Signal, QScrollArea, QTimer, QComboBox,
 )
 from app.ui import ui_style
+from app.ui.games import fit
 from app.modules.games.werewolf import ROLE_LABEL
 from app.modules.games.werewolf_director import WerewolfDirector
 
 log = logging.getLogger(__name__)
+
+# 发言区高度范围：矮屏上压缩（发言区本来就是滚动区），高屏上保持 330
+_FEED_MAX_H = 330
+_FEED_MIN_H = 120
 
 ROLE_EMOJI = {"wolf": "🐺", "seer": "🔮", "witch": "🧪", "hunter": "🏹",
               "villager": "👤"}
@@ -289,7 +294,10 @@ class WerewolfWindow(QDialog):
         self.feed.setObjectName("feed")
         self.feed.setWidgetResizable(True)
         self.feed.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
-        self.feed.setFixedHeight(330)
+        # 发言区高度自适应：矮屏上压到 _FEED_MIN_H，高屏上不超过 _FEED_MAX_H，
+        # 剩下的高度由布局分给它，底部按钮不会被挤出屏幕
+        self.feed.setMinimumHeight(_FEED_MIN_H)
+        self.feed.setMaximumHeight(_FEED_MAX_H)
         feed_host = QWidget()
         feed_host.setObjectName("feed_host")
         self.feed_layout = QVBoxLayout(feed_host)
@@ -309,9 +317,9 @@ class WerewolfWindow(QDialog):
         self.action_layout.setSpacing(6)
         body.addWidget(self.action_box)
 
-        self.resize(680, 920)
+        self.resize(680, fit.fit_window_height(fit.available_height(), 920))
         # 最小尺寸: 容纳座位区 + 操作区, 拖角缩到更小就看不见任何东西了
-        self.setMinimumSize(560, 620)
+        self.setMinimumSize(560, 520)
 
     def _make_seat(self, seat: int) -> QFrame:
         f = QFrame()

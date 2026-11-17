@@ -13,6 +13,7 @@ from app.core.qt.qt_compat import (
     QTimer,
 )
 from app.ui import ui_style
+from app.ui.games import fit
 from app.modules.games.xiangqi import (
     XiangqiGame, XiangqiAI, RED, BLACK, EMPTY,
     COLS, ROWS, Move, name_of,
@@ -198,8 +199,9 @@ class XiangqiBoardWidget(QWidget):
     def __init__(self, game: XiangqiGame, parent=None):
         super().__init__(parent)
         self.game = game
-        # 格子边长与外缘留白（与五子棋接近但稍宽，让棋子有呼吸感）
-        self.cell = 40
+        # 格子边长与外缘留白（与五子棋接近但稍宽，让棋子有呼吸感）；
+        # 格子按屏幕可用高度算，矮屏上缩小，窗口才装得下
+        self.cell = fit.fit_cell(fit.available_height(), chrome=240, cell_max=40, cell_min=28)
         self.margin_x = 28          # 左右多留些以放九宫外的车
         self.margin_y = 22            # 上下留出楚河汉字位置
         board_w = (COLS - 1) * self.cell + 2 * self.margin_x
@@ -669,7 +671,9 @@ class XiangqiWindow(QDialog):
         self.history_lbl.setWordWrap(True)
         self.history_lbl.setMinimumWidth(120)
         self.history_lbl.setMaximumWidth(150)
-        self.history_lbl.setMinimumHeight(420)
+        # 最低高度跟随棋盘：矮屏上棋盘缩小，面板跟着缩，
+        # 否则这里写死的 420 会把整个窗口撑到装不下
+        self.history_lbl.setMinimumHeight(min(420, self.board.height()))
         side.addWidget(self.history_lbl, 1)
         board_row.addLayout(side)
         body.addLayout(board_row)
@@ -717,7 +721,7 @@ class XiangqiWindow(QDialog):
         self._ai_timer.setSingleShot(True)
         self._ai_timer.timeout.connect(self._ai_move)
 
-        self.resize(620, 720)
+        self.resize(620, fit.fit_window_height(fit.available_height(), 720))
 
     # ------------------------------------------------------------ 游戏流程
     def _new_game(self) -> None:
