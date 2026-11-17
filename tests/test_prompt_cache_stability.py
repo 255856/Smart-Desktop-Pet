@@ -34,13 +34,13 @@ if (ROOT / ".local-packages").is_dir():
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
-from app.brain.llm_client import (  # noqa: E402
+from app.agents.llm_client import (  # noqa: E402
     DYNAMIC_CONTEXT_HEADER,
     build_dynamic_context,
     inject_dynamic_context,
 )
 from fake_sidecar import install  # noqa: E402
-from app.brain.hallucination_guard import grounding_dynamic_prompt  # noqa: E402
+from app.agents.hallucination_guard import grounding_dynamic_prompt  # noqa: E402
 
 
 class _FakeRequest:
@@ -84,8 +84,8 @@ def brain(tmp_path_factory):
     QApplication.instance() or QApplication(sys.argv[:1])
 
     from app.core.config import load_config
-    from app.engine.state_manager import StateManager
-    from app.brain.brain_controller import BrainController
+    from app.modules.pet.state_manager import StateManager
+    from app.agents.brain_controller import BrainController
 
     tmp = tmp_path_factory.mktemp("brain_ctx")
     skill_dst = tmp / ".agents" / "skills" / "desktop-pet-tool-usage"
@@ -147,7 +147,7 @@ def chat_window(qapp):
 
 def test_chat_window_injects_dynamic_context_into_user_message(chat_window):
     """易变上下文作为**独立 user 消息**插在主人本轮发言前面。"""
-    from app.brain.llm_client import ChatMessage
+    from app.agents.llm_client import ChatMessage
 
     msgs = [ChatMessage(role="user", content="帮我打开记事本")]
     out = chat_window._inject_dynamic_context(msgs)
@@ -162,7 +162,7 @@ def test_chat_window_injects_dynamic_context_into_user_message(chat_window):
 
 def test_chat_window_dynamic_context_is_injected_only_once(chat_window):
     """重复注入是幂等的：时间不会在同一轮里出现两次。"""
-    from app.brain.llm_client import ChatMessage
+    from app.agents.llm_client import ChatMessage
 
     msgs = [ChatMessage(role="user", content="你好")]
     once = chat_window._inject_dynamic_context(msgs)
@@ -246,7 +246,7 @@ def test_real_chat_window_request_carries_time_and_state_exactly_once(
 
 def test_inject_dynamic_context_supports_dict_and_chatmessage():
     """两种消息形状都认（LangChain 走 dict，聊天窗口走 ChatMessage）。"""
-    from app.brain.llm_client import ChatMessage
+    from app.agents.llm_client import ChatMessage
 
     ctx = build_dynamic_context()
     dicts = inject_dynamic_context([{"role": "user", "content": "hi"}],
@@ -276,7 +276,7 @@ def test_build_dynamic_context_contains_time_once():
 #   所以「时间 / 桌宠状态 / 状态策略」只能走易变通道（独立 user 消息）。
 
 def _low_state():
-    from app.engine.state import PetState
+    from app.modules.pet.state import PetState
     ps = PetState()
     ps.feeling = 0
     ps.strength_food = 0
@@ -286,7 +286,7 @@ def _low_state():
 
 
 def _high_state():
-    from app.engine.state import PetState
+    from app.modules.pet.state import PetState
     ps = PetState()
     ps.feeling = 95
     ps.strength_food = 95
@@ -297,10 +297,10 @@ def _high_state():
 
 def test_shared_layer_system_prompt_is_identical_for_two_now_state_pairs():
     """**两个后端的** system 字符串，换 now / state 也必须逐字节相同。"""
-    from app.brain.agent import AgentLoop
-    from app.brain.langchain_agent import LangChainAgent
-    from app.brain.llm_client import LLMConfig
-    from app.brain.prompt_layer import (
+    from app.agents.agent import AgentLoop
+    from app.agents.langchain_agent import LangChainAgent
+    from app.agents.llm_client import LLMConfig
+    from app.agents.prompt_layer import (
         build_dynamic_block,
         build_system_prompt,
         build_tool_handbook,
@@ -339,7 +339,7 @@ def test_volatile_channel_is_the_only_thing_that_changes_with_now_state():
     """易变通道**确实**随 now / state 变 —— 否则上面的恒等就是假象。"""
     import datetime
 
-    from app.brain.prompt_layer import build_turn_context
+    from app.agents.prompt_layer import build_turn_context
 
     t1 = datetime.datetime(2026, 1, 2, 3, 4, 5)
     t2 = datetime.datetime(2026, 5, 6, 7, 8, 9)
@@ -388,7 +388,7 @@ def test_system_prompt_is_byte_identical_for_two_different_queries(brain):
 
 def test_shared_layer_stable_block_never_contains_the_memory():
     """共享层的稳定块（build_dynamic_block）里**不许**出现记忆块。"""
-    from app.brain import prompt_layer
+    from app.agents import prompt_layer
 
     marker = "【你记得的事】\n- 这是一条只该出现在易变通道的记忆"
     old_provider = prompt_layer._memory_block_provider
@@ -405,9 +405,9 @@ def test_shared_layer_stable_block_never_contains_the_memory():
 
 def test_memory_block_is_not_in_the_final_system_prompt(brain):
     """真实生产路径：最终 system 串里没有记忆块。"""
-    from app.brain.agent import AgentLoop
-    from app.brain.langchain_agent import LangChainAgent
-    from app.brain.llm_client import LLMConfig
+    from app.agents.agent import AgentLoop
+    from app.agents.langchain_agent import LangChainAgent
+    from app.agents.llm_client import LLMConfig
 
     brain.memory.add("主人养了一只叫豆豆的猫", category="fact", importance=0.9)
 
@@ -428,7 +428,7 @@ def test_memory_block_is_not_in_the_final_system_prompt(brain):
 
 def test_state_strategy_never_leaks_into_the_stable_system_prompt():
     """状态策略（LOW 状态）不许出现在 system prompt 里。"""
-    from app.brain.prompt_layer import (
+    from app.agents.prompt_layer import (
         build_dynamic_block,
         build_system_prompt,
         build_tool_handbook,

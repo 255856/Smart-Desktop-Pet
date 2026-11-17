@@ -6,8 +6,8 @@ import unittest.mock as mock
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 
-from app.engine.tools._system import register
-from app.engine.tools._core import ToolRegistry
+from app.agents.tools._system import register
+from app.agents.tools._core import ToolRegistry
 
 reg = ToolRegistry()
 register(reg)

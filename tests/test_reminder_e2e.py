@@ -13,9 +13,9 @@ sys.path.insert(0, str(ROOT))
 
 from PyQt5.QtCore import QCoreApplication  # noqa: E402
 
-from app.engine.reminder import ReminderStore  # noqa: E402
-from app.engine.tools import _reminder  # noqa: E402
-from app.engine.tools._core import Tool, ToolRegistry  # noqa: E402
+from app.modules.reminders.service import ReminderStore  # noqa: E402
+from app.agents.tools import _reminder  # noqa: E402
+from app.agents.tools._core import Tool, ToolRegistry  # noqa: E402
 
 
 def _pump(app, seconds):
@@ -33,7 +33,7 @@ def _no_asr_native_load(monkeypatch):
     `QTimer.singleShot(1000, _do_warmup)`，被本模块 processEvents() 引爆
     → CTranslate2 Windows fatal access violation。
     """
-    from app.voice import asr as asr_mod
+    from app.modules.voice import asr as asr_mod
     monkeypatch.setattr(asr_mod.SpeechRecognizer, "_get_model",
                         lambda self, *a, **k: None, raising=False)
 

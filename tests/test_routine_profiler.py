@@ -32,7 +32,7 @@ if PROJECT_ROOT not in sys.path:
 
 
 def test_normalize_app_name_strips_path_and_exe():
-    from app.brain.routine_profiler import _normalize_app_name
+    from app.agents.routine_profiler import _normalize_app_name
     assert _normalize_app_name("C:\\Program Files\\Code.exe") == "Code"
     assert _normalize_app_name("/usr/bin/python") == "python"
     assert _normalize_app_name("chrome.exe") == "chrome"
@@ -45,7 +45,7 @@ def test_normalize_app_name_strips_path_and_exe():
 
 
 def test_fetch_aw_window_events_returns_list_on_success():
-    from app.brain import routine_profiler as rp
+    from app.agents import routine_profiler as rp
 
     fake_buckets = [{"id": "aw-watcher-window_host"}]
     fake_events = [{"timestamp": "2025-10-01T08:00:00Z", "data": {"app": "Code"}}]
@@ -63,7 +63,7 @@ def test_fetch_aw_window_events_returns_list_on_success():
 
 
 def test_fetch_aw_window_events_returns_empty_on_no_bucket():
-    from app.brain import routine_profiler as rp
+    from app.agents import routine_profiler as rp
 
     with mock.patch.object(rp, "_http_get_json", return_value=[]):
         events = rp._fetch_aw_window_events("http://127.0.0.1:5600", "host")
@@ -80,7 +80,7 @@ def _make_fake_event(timestamp_iso: str, app: str) -> dict:
 
 
 def test_refresh_groups_by_weekday_hour():
-    from app.brain.routine_profiler import RoutineProfiler
+    from app.agents.routine_profiler import RoutineProfiler
 
     with tempfile.TemporaryDirectory() as d:
         rp = RoutineProfiler(d)
@@ -112,7 +112,7 @@ def test_refresh_groups_by_weekday_hour():
 
 
 def test_hint_for_now_empty_when_no_data():
-    from app.brain.routine_profiler import RoutineProfiler
+    from app.agents.routine_profiler import RoutineProfiler
     with tempfile.TemporaryDirectory() as d:
         rp = RoutineProfiler(d)
         rp._hist = {}
@@ -120,7 +120,7 @@ def test_hint_for_now_empty_when_no_data():
 
 
 def test_hint_for_now_generates_natural_language():
-    from app.brain.routine_profiler import RoutineProfiler
+    from app.agents.routine_profiler import RoutineProfiler
     with tempfile.TemporaryDirectory() as d:
         rp = RoutineProfiler(d)
         # 把所有 weekday 都填上 Code
@@ -137,7 +137,7 @@ def test_hint_for_now_generates_natural_language():
 
 
 def test_hint_for_now_respects_top_n():
-    from app.brain.routine_profiler import RoutineProfiler
+    from app.agents.routine_profiler import RoutineProfiler
     with tempfile.TemporaryDirectory() as d:
         rp = RoutineProfiler(d)
         rp._hist = {"0": {"Code": 10, "chrome": 3, "Word": 1, "WPS": 0.5}}
@@ -150,7 +150,7 @@ def test_hint_for_now_respects_top_n():
 
 
 def test_is_stale_threshold():
-    from app.brain.routine_profiler import RoutineProfiler
+    from app.agents.routine_profiler import RoutineProfiler
     with tempfile.TemporaryDirectory() as d:
         rp = RoutineProfiler(d)
         # 刚聚合 → 不陈旧
@@ -162,7 +162,7 @@ def test_is_stale_threshold():
 
 
 def test_persistence_roundtrip():
-    from app.brain.routine_profiler import RoutineProfiler
+    from app.agents.routine_profiler import RoutineProfiler
     with tempfile.TemporaryDirectory() as d:
         rp1 = RoutineProfiler(d)
         rp1._hist = {"0": {"Code": 5}}
@@ -176,8 +176,8 @@ def test_persistence_roundtrip():
 
 def test_refresh_from_aw_no_data_returns_false():
     """AW 不可达 → refresh 返 False, 不抛异常。"""
-    from app.brain import routine_profiler as rp_mod
-    from app.brain.routine_profiler import RoutineProfiler
+    from app.agents import routine_profiler as rp_mod
+    from app.agents.routine_profiler import RoutineProfiler
     with tempfile.TemporaryDirectory() as d:
         rp = RoutineProfiler(d)
         with mock.patch.object(
@@ -193,7 +193,7 @@ def test_refresh_from_aw_no_data_returns_false():
 
 
 def test_proactive_routine_hint_empty_when_rp_none():
-    from app.brain.proactive import ProactiveBrain
+    from app.agents.proactive import ProactiveBrain
 
     fake_llm = mock.MagicMock()
     fake_llm.model = "test"
@@ -219,7 +219,7 @@ def test_proactive_routine_hint_empty_when_rp_none():
 
 
 def test_proactive_routine_hint_uses_rp():
-    from app.brain.proactive import ProactiveBrain
+    from app.agents.proactive import ProactiveBrain
 
     fake_llm = mock.MagicMock()
     fake_llm.model = "test"
@@ -247,7 +247,7 @@ def test_proactive_routine_hint_uses_rp():
 
 
 def test_proactive_maybe_refresh_routine_skips_when_not_stale():
-    from app.brain.proactive import ProactiveBrain
+    from app.agents.proactive import ProactiveBrain
 
     fake_llm = mock.MagicMock()
     fake_llm.model = "test"

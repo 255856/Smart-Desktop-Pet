@@ -6,7 +6,7 @@ from pathlib import Path
 
 import pytest
 
-from app.web.dashboard import create_app
+from app.modules.console.dashboard import create_app
 
 
 @pytest.fixture

@@ -12,7 +12,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 import pytest  # noqa: E402
 
-from app.animation.live2d_model_profile import (
+from app.infra.rendering.live2d_model_profile import (
     Category,
     Live2DModelProfile,
     load_model_profile,
@@ -178,7 +178,7 @@ def test_chaopin_profile_full():
 @requires_chaopin
 def test_chaopin_settings_payload_injection():
     """model3.json 动态注入：Expressions + Motions，原文件不动。"""
-    from app.animation.live2d_renderer import _build_settings_payload
+    from app.infra.rendering.live2d_renderer import _build_settings_payload
     payload = _build_settings_payload(_CHAOPIN_DIR, "超频猫猫.model3.json",
                                       load_model_profile(_CHAOPIN_DIR))
     data = json.loads(payload.decode("utf-8"))

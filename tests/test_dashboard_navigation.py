@@ -6,7 +6,7 @@ from fastapi import FastAPI
 from fastapi.testclient import TestClient
 from starlette.websockets import WebSocketDisconnect
 
-from app.web.navigation import register_navigation_routes
+from app.modules.console.navigation import register_navigation_routes
 
 
 @pytest.fixture

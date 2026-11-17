@@ -52,7 +52,7 @@ def test_settings_failure_rolls_back_memory_and_yaml(tmp_path, monkeypatch):
 
 
 def test_wal_backup_contains_committed_rows_and_missing_is_failure(tmp_path):
-    from app.web.dashboard import _pack_files
+    from app.modules.console.dashboard import _pack_files
     source = tmp_path / "source.db"
     with closing(sqlite3.connect(source)) as live:
         live.execute("PRAGMA journal_mode=WAL")
@@ -70,7 +70,7 @@ def test_wal_backup_contains_committed_rows_and_missing_is_failure(tmp_path):
 
 @pytest.mark.parametrize("arguments", [42, ["x"], "[]", "null"])
 def test_bad_tool_arguments_return_result(arguments):
-    from app.engine.tools._core import Tool, ToolRegistry
+    from app.agents.tools._core import Tool, ToolRegistry
     reg = ToolRegistry()
     reg.register(Tool("probe", "probe", {"type": "object", "required": ["x"],
                      "properties": {"x": {"type": "integer"}}}, lambda x: "ok"))
@@ -80,7 +80,7 @@ def test_bad_tool_arguments_return_result(arguments):
 
 def test_explicit_empty_prefix_does_not_restore_defaults(monkeypatch):
     from types import SimpleNamespace
-    from app.engine.tools import _core
+    from app.agents.tools import _core
     reg = _core.ToolRegistry()
     reg.seal_baseline()
     monkeypatch.setattr(_core, "load_tool_allowlist", lambda: SimpleNamespace(
@@ -89,7 +89,7 @@ def test_explicit_empty_prefix_does_not_restore_defaults(monkeypatch):
 
 
 def test_concurrent_edit_and_multi_edit_keep_both_updates(tmp_path, monkeypatch):
-    from app.engine.tools import _file
+    from app.agents.tools import _file
     path = tmp_path / "shared.txt"
     path.write_text("alpha beta")
     monkeypatch.setattr(_file, "_HOME", tmp_path)
@@ -116,8 +116,8 @@ def test_private_audio_address_rejected_before_network(monkeypatch):
 
 
 def test_fetch_stops_large_decompressed_stream(monkeypatch):
-    from app.engine.tools import _webfetch
-    from app.engine.tools._core import ToolRegistry
+    from app.agents.tools import _webfetch
+    from app.agents.tools._core import ToolRegistry
     from app.core import public_http
     monkeypatch.setattr(public_http.socket, "getaddrinfo", lambda *a, **k: [(2, 1, 6, "", ("8.8.8.8", 80))])
     seen = []
@@ -137,7 +137,7 @@ def test_fetch_stops_large_decompressed_stream(monkeypatch):
 
 
 def test_http_cache_has_fixed_policy_cardinality():
-    from app.engine.tools import _http
+    from app.agents.tools import _http
     try:
         for i in range(100):
             _http.get_client(1 + i / 100)
@@ -148,8 +148,8 @@ def test_http_cache_has_fixed_policy_cardinality():
 
 def test_run_summary_and_event_pages(tmp_path):
     from fastapi.testclient import TestClient
-    from app.web.dashboard import create_app
-    from app.brain.trace import TraceRecorder
+    from app.modules.console.dashboard import create_app
+    from app.agents.trace import TraceRecorder
     path = tmp_path / "traces.db"
     recorder = TraceRecorder(path)
     rid = recorder.begin_run("paged")
@@ -175,7 +175,7 @@ def test_local_services_deny_public_bind():
 
 
 def test_response_redacts_environment_credentials(tmp_path, monkeypatch):
-    from app.web import dashboard
+    from app.modules.console import dashboard
     from fastapi.testclient import TestClient
     secret = "synthetic-environment-secret-12345"
     monkeypatch.setenv("TAVILY_API_KEY", secret)
@@ -192,8 +192,8 @@ def test_response_redacts_environment_credentials(tmp_path, monkeypatch):
 
 def test_script_timeout_terminates_child_before_it_can_write(tmp_path, monkeypatch):
     import sys
-    from app.engine.tools import _runner
-    from app.engine.tools._core import ToolRegistry
+    from app.agents.tools import _runner
+    from app.agents.tools._core import ToolRegistry
     child = tmp_path / "child.py"
     marker = tmp_path / "late.txt"
     child.write_text("import time\nfrom pathlib import Path\ntime.sleep(2)\nPath('late.txt').write_text('alive')\n")
@@ -290,8 +290,8 @@ def test_public_stream_revalidates_redirect_and_embedded_audio(monkeypatch):
 
 def test_stats_disk_work_does_not_block_event_loop(tmp_path, monkeypatch):
     import asyncio
-    from app.brain.trace import TraceRecorder
-    from app.web import dashboard
+    from app.agents.trace import TraceRecorder
+    from app.modules.console import dashboard
     monkeypatch.setattr(dashboard, "_project_root", lambda: tmp_path)
     app = dashboard.create_app(tmp_path / "trace.db")
 

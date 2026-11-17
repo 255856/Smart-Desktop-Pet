@@ -13,7 +13,7 @@ from pathlib import Path
 
 import httpx
 
-from app.brain.llm_client import (
+from app.agents.llm_client import (
     ChatMessage,
     LLMClient,
     UsageEvent,
@@ -57,7 +57,7 @@ def _rows(path):
 
 
 def _use_tmp_ledger(monkeypatch, tmp_path):
-    from app.brain import token_ledger
+    from app.agents import token_ledger
     path = tmp_path / "token-usage.jsonl"
     monkeypatch.setattr(token_ledger, "_SINGLETON",
                         token_ledger.TokenLedger(path))
@@ -129,7 +129,7 @@ def test_standard_path_yields_the_same_usage_shape(tmp_path, monkeypatch):
     """B2: 标准（LangChain）路径的 usage 事件形状跟轻量路径一致。"""
     from langchain_core.messages import AIMessageChunk
 
-    from app.brain.langchain_agent import LangChainAgent
+    from app.agents.langchain_agent import LangChainAgent
 
     ledger_path = _use_tmp_ledger(monkeypatch, tmp_path)
 
@@ -182,8 +182,8 @@ def test_lightweight_and_standard_paths_use_the_same_session_id(tmp_path,
     """
     from langchain_core.messages import AIMessageChunk
 
-    from app.brain import token_ledger
-    from app.brain.langchain_agent import LangChainAgent
+    from app.agents import token_ledger
+    from app.agents.langchain_agent import LangChainAgent
 
     ledger_path = _use_tmp_ledger(monkeypatch, tmp_path)
     session_id = "char:台账测试娘:main"
@@ -246,7 +246,7 @@ def test_default_ledger_file_is_created_and_populated():
     测试会话里台账路径被 DESKTOP_PET_TOKEN_LEDGER 覆盖到临时文件 ——
     仓库的 data/token-usage.jsonl 是 0.5 的基线测量文件，测试不许碰它。
     """
-    from app.brain import token_ledger
+    from app.agents import token_ledger
 
     usage = {
         "prompt_tokens": 120,

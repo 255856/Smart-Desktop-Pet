@@ -17,8 +17,8 @@ ROOT = Path(__file__).resolve().parent.parent
 
 
 def _src(rel: str) -> str:
-    if rel == "app/web/dashboard.py":
-        rel = "app/web/static/dashboard.html"
+    if rel == "app/modules/console/dashboard.py":
+        rel = "app/modules/console/static/dashboard.html"
     return (ROOT / rel).read_text(encoding="utf-8")
 
 
@@ -57,7 +57,7 @@ def test_renderer_tip_explains_config_priority():
 
 def test_sprite_lock_first_idle_is_implemented():
     """sprite 的 set_lock_first_idle 不能再是空壳。"""
-    node = _func_node("app/animation/sprite_renderer.py", "set_lock_first_idle")
+    node = _func_node("app/infra/rendering/sprite_renderer.py", "set_lock_first_idle")
     assert node is not None, "sprite_renderer.set_lock_first_idle 缺失"
     body = _ast.dump(node)
     assert "_lock_first_idle" in body, "set_lock_first_idle 没存开关状态"
@@ -65,7 +65,7 @@ def test_sprite_lock_first_idle_is_implemented():
 
 def test_sprite_idle_respects_lock():
     """锁了之后待机固定选第一个，不再随机。"""
-    node = _func_node("app/animation/sprite_renderer.py", "set_idle")
+    node = _func_node("app/infra/rendering/sprite_renderer.py", "set_idle")
     assert node is not None
     body = _ast.dump(node)
     assert "_lock_first_idle" in body, "set_idle 没看 _lock_first_idle 标志"
@@ -94,7 +94,7 @@ def test_sprite_lock_first_idle_behaviour(qapp):
     """行为：勾上后待机只播第一张 idle。"""
     from types import SimpleNamespace
 
-    from app.animation.sprite_renderer import PetAnimator
+    from app.infra.rendering.sprite_renderer import PetAnimator
 
     class _Anim(PetAnimator):
         def get_widget(self):
@@ -123,11 +123,11 @@ def test_sprite_lock_first_idle_behaviour(qapp):
 
 def test_langchain_agent_respects_stream_setting():
     """langchain_agent 不能硬编码 streaming=True。"""
-    src = _src("app/brain/langchain_agent.py")
+    src = _src("app/agents/langchain_agent.py")
     assert "streaming=True" not in src, (
         "langchain_agent 又硬编码 streaming=True —— 流式开关还是死的"
     )
-    node = _func_node("app/brain/langchain_agent.py", "_build_model")
+    node = _func_node("app/agents/langchain_agent.py", "_build_model")
     assert node is not None
     body = _ast.dump(node)
     assert "streaming" in body
@@ -136,7 +136,7 @@ def test_langchain_agent_respects_stream_setting():
 
 def test_llm_client_chat_stream_honors_stream_flag():
     """关流式时别再发 SSE + 再 fallback 重发一次（一个请求发两遍）。"""
-    node = _func_node("app/brain/llm_client.py", "chat_stream")
+    node = _func_node("app/agents/llm_client.py", "chat_stream")
     assert node is not None
     body = _ast.dump(node)
     assert "_fetch_non_streaming" in body
@@ -240,7 +240,7 @@ def test_proactive_interval_range_matches_backend():
     assert '"min": 6, "max": 720' in src, "间隔上限范围不是 6~720"
 
     # 后端同一套规则（主人要求: 下限最低 2, 上限最低 6）
-    backend = _src("app/brain/proactive.py")
+    backend = _src("app/agents/proactive.py")
     assert "max(2, int(min_minutes))" in backend, "后端下限钳制不是 2"
     assert "max(6, self.min_minutes, int(max_minutes))" in backend, "后端上限钳制不是 6"
 
@@ -265,7 +265,7 @@ def test_api_preset_clears_key():
 
 def test_proactive_follows_llm_timeout():
     """面板的「超时时间」要管主动关心（之前它固定走 20 秒）。"""
-    node = _func_node("app/brain/proactive.py", "set_request_timeout")
+    node = _func_node("app/agents/proactive.py", "set_request_timeout")
     assert node is not None, "ProactiveBrain 缺 set_request_timeout"
     src = _src("app/ui/ui_controller.py")
     assert "set_request_timeout" in src, "模型配置变更时没同步主动关心的超时"
@@ -446,7 +446,7 @@ def test_settings_window_has_avatar_picker_entry():
     assert node is not None
     assert "set_avatar" in _ast.dump(node), "控制台没接换头像动作"
     # 控制台前端要有头像选择控件
-    web = _src("app/web/dashboard.py")
+    web = _src("app/modules/console/dashboard.py")
     assert "settingsAvatars" in web, "控制台没渲染头像区"
     assert "set_avatar" in web, "控制台没发换头像请求"
 
@@ -779,7 +779,7 @@ def test_renderer_locked_by_config_and_gating_flags():
 
 def test_dashboard_gates_and_reports_tts_rebuild():
     """前端要按 renderer/engine 置灰并说明原因；TTS 重建失败要显示原因。"""
-    src = _src("app/web/dashboard.py")
+    src = _src("app/modules/console/dashboard.py")
     assert "_rowGateReason" in src, "前端没按渲染器/引擎门控"
     assert "applies_to" in src and "only_engine" in src, "前端没读门控标记"
     assert "lock_reason" in src, "没显示只读原因"

@@ -206,11 +206,11 @@ ffmpeg 截：`ffmpeg -i input.wav -ss 00:00:01 -t 5 -c copy ref.wav`
 
 ### MCP server 连不上
 
-- `app/mcp/filesystem_server.py` 是 stdio JSON-RPC，需正确启动命令
+- `app/infra/mcp/filesystem_server.py` 是 stdio JSON-RPC，需正确启动命令
 - 看 Dashboard 里 MCP 工具列表是否带绿色对勾
 
 ### Dashboard 打不开
 
-- `python -m app.web.dashboard --port 8765` 手动启动看 stderr
+- `python -m app.modules.console.dashboard --port 8765` 手动启动看 stderr
 - 端口占用：`netstat -ano | findstr 8765` 杀掉冲突进程
 - 防火墙：第一次启动会弹 Windows 防火墙提示

@@ -26,7 +26,7 @@ import pytest
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 
-from app.engine.reminder import ReminderStore  # noqa: E402
+from app.modules.reminders.service import ReminderStore  # noqa: E402
 
 
 @pytest.fixture(autouse=True)
@@ -39,7 +39,7 @@ def _no_asr_native_load(monkeypatch):
     **Windows fatal access violation**（try/except 接不住，原生崩溃）。
     本模块的用例跟语音识别毫无关系，直接短路即可。
     """
-    from app.voice import asr as asr_mod
+    from app.modules.voice import asr as asr_mod
     monkeypatch.setattr(asr_mod.SpeechRecognizer, "_get_model",
                         lambda self, *a, **k: None, raising=False)
 

@@ -1,7 +1,7 @@
 """提醒系统单元测试。"""
 import pytest
 import time
-from app.engine.reminder import parse_quick_reminder
+from app.modules.reminders.service import parse_quick_reminder
 
 
 class TestReminder:

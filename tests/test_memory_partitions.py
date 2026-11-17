@@ -32,9 +32,9 @@ ROOT = Path(__file__).resolve().parent.parent
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
-from app.brain import memory_partitions as mp  # noqa: E402
-from app.brain import prompt_layer  # noqa: E402
-from app.brain.memory_client import MemoryClient, category_to_kind  # noqa: E402
+from app.agents import memory_partitions as mp  # noqa: E402
+from app.agents import prompt_layer  # noqa: E402
+from app.agents.memory_client import MemoryClient, category_to_kind  # noqa: E402
 
 
 # --------------------------------------------------------------------------
@@ -424,7 +424,7 @@ def test_two_blocks_are_byte_identical_across_three_queries(parts):
     程序性（procedural）条目多、变化快 → **不进稳定段**（走易变段按需召回）。
     """
     _seed_partitions(parts)
-    import app.brain.self_memory as sm
+    import app.agents.self_memory as sm
 
     class _NoStore:
         """假客户端（取不到 → 走文件兜底，不联网）。"""
@@ -490,9 +490,9 @@ def test_blocks_do_not_leak_a_timestamp(parts):
 def test_backend_parity_still_holds_with_the_new_blocks(parts):
     """两个后端拿到的 system 串仍然**逐字节相同**（含新加的三块）。"""
     _seed_partitions(parts)
-    from app.brain.agent import AgentLoop
-    from app.brain.langchain_agent import LangChainAgent
-    from app.brain.llm_client import LLMConfig
+    from app.agents.agent import AgentLoop
+    from app.agents.langchain_agent import LangChainAgent
+    from app.agents.llm_client import LLMConfig
 
     class _Reg:
         def names(self, level=None):
@@ -502,7 +502,7 @@ def test_backend_parity_still_holds_with_the_new_blocks(parts):
     reg = _Reg()
     llm = LLMConfig(api_key="sk-test", model="test-model", stream=False)
     # 自我记忆块（身份/价值）要进 system —— 注册一个提供者（测试里不联网）
-    import app.brain.self_memory as sm
+    import app.agents.self_memory as sm
 
     class _NoStore:
         last_error = ""

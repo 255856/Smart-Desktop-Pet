@@ -16,8 +16,8 @@ from app.core.qt_compat import QApplication  # noqa: E402
 _app = QApplication.instance() or QApplication(sys.argv)
 
 from app.core.config import CharacterConfig  # noqa: E402
-from app.brain.llm_client import LLMConfig  # noqa: E402
-from app.brain.sessions import SessionStore  # noqa: E402
+from app.agents.llm_client import LLMConfig  # noqa: E402
+from app.agents.sessions import SessionStore  # noqa: E402
 
 
 def _make_chat_window(**extra):
@@ -38,10 +38,10 @@ class TestBrainControllerWiring:
 
     def test_brain_creates_session_store(self, tmp_path):
         """BrainController.__init__ 在 data/ 下建一个 pet_sessions.db SessionStore。"""
-        from app.brain.brain_controller import BrainController
+        from app.agents.brain_controller import BrainController
         from app.core.config import load_config
-        from app.engine.state import PetState
-        from app.engine.reminder import ReminderStore
+        from app.modules.pet.state import PetState
+        from app.modules.reminders.service import ReminderStore
 
         cfg = load_config()
         cfg.brain.memory_file = str(tmp_path / "memory.json")
@@ -107,7 +107,7 @@ class TestLangChainAgentTransparentPass:
 
     def test_plan_sync_method_exists(self):
         """接线(a):LangChainAgent 必须暴露 plan_sync 方法,跟 run_sync 平行。"""
-        from app.brain.langchain_agent import LangChainAgent
+        from app.agents.langchain_agent import LangChainAgent
         assert hasattr(LangChainAgent, "plan_sync")
         assert callable(LangChainAgent.plan_sync)
         # 签名平行(messages, cancel_check, timeout)

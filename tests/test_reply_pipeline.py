@@ -23,16 +23,16 @@ import os
 
 import pytest
 
-# Qt 单例：app.brain.agent 会拉起 Qt 相关模块，离线跑也不能弹窗
+# Qt 单例：app.agents.agent 会拉起 Qt 相关模块，离线跑也不能弹窗
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
-from app.brain.agent import (  # noqa: E402
+from app.agents.agent import (  # noqa: E402
     AgentLoop,
     _EMPTY_REPLY_FALLBACK,
     _EMPTY_REPLY_FALLBACKS,
     _next_empty_reply_fallback,
 )
-from app.brain.llm_client import (  # noqa: E402
+from app.agents.llm_client import (  # noqa: E402
     is_low_cjk_reply,
     sanitize_text,
 )
@@ -70,7 +70,7 @@ class TestNarrationBracket:
 
     def test_meta_regex_family_is_gone(self):
         """结构性钉子：改写模型散文的那族正则已从模块里消失。"""
-        import app.brain.llm_client as llm
+        import app.agents.llm_client as llm
         for name in (
             "_META_NARRATION_RE", "_LONG_PAREN_RE",
             "_META_TOOL_TALK_RE", "_META_SHOULD_USE_TOOL_RE",

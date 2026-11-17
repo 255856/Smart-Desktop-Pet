@@ -15,9 +15,9 @@ import pytest
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 
-from app.brain.agent import AgentLoop  # noqa: E402
-from app.brain.prompt_layer import build_tool_list  # noqa: E402
-from app.engine.tools._core import (  # noqa: E402
+from app.agents.agent import AgentLoop  # noqa: E402
+from app.agents.prompt_layer import build_tool_list  # noqa: E402
+from app.agents.tools._core import (  # noqa: E402
     DEFAULT_ALLOWLIST_PREFIXES, TOOL_RESULT_HEAD_CHARS, TOOL_RESULT_MAX_CHARS,
     TOOL_RESULT_TAIL_CHARS, Tool, ToolRegistry, ToolResult,
     fit_tool_payload, load_tool_allowlist, trim_tool_result,
@@ -31,7 +31,7 @@ from app.engine.tools._core import (  # noqa: E402
 def _default_registry() -> ToolRegistry:
     """真·默认工具集（61 个内置工具）。"""
     from app.core.companion_config import companion_config as cc
-    from app.engine.tools import build_default_tools
+    from app.agents.tools import build_default_tools
 
     class _State:
         def get(self, *a, **k):
@@ -135,7 +135,7 @@ def test_tool_exception_becomes_tool_error():
 
 def test_keyword_tables_are_gone():
     """_TOOL_FAIL_MARKERS / _HONEST_FAIL_WORDS 两张词表整体删除。"""
-    src = (ROOT / "app" / "brain" / "agent.py").read_text(encoding="utf-8")
+    src = (ROOT / "app" / "agents" / "agent.py").read_text(encoding="utf-8")
     assert "_TOOL_FAIL_MARKERS" not in src
     assert "_HONEST_FAIL_WORDS" not in src
 
@@ -227,7 +227,7 @@ def test_twenty_big_results_stay_under_budget():
 
 def test_single_tool_timeout_is_reported():
     """单工具超时 → error_code='timeout'（不静默挂死）。"""
-    import app.brain.agent as agent_mod
+    import app.agents.agent as agent_mod
 
     old = agent_mod.TOOL_CALL_TIMEOUT_SECONDS
     agent_mod.TOOL_CALL_TIMEOUT_SECONDS = 0.2
@@ -256,7 +256,7 @@ def test_single_tool_timeout_is_reported():
 
 def test_tool_phase_budget_stops_further_tools():
     """整轮工具阶段预算用尽 → 停止执行新工具，并可观测（meta 事件 + 错误码）。"""
-    import app.brain.agent as agent_mod
+    import app.agents.agent as agent_mod
 
     old = agent_mod.TOOL_PHASE_BUDGET_SECONDS
     agent_mod.TOOL_PHASE_BUDGET_SECONDS = 0.3
@@ -352,7 +352,7 @@ EXCLUDED_SAFE_TOOL = "ocr_image"
 
 def _policy_without(monkeypatch, drop_exact=(), drop_prefixes=()):
     """把某些工具从执行期白名单里剔掉（模拟主人改了 yaml 的 tool_allowlist）。"""
-    from app.engine.tools import _core
+    from app.agents.tools import _core
     orig = _core.load_tool_allowlist
 
     def fake(*a, **k):
@@ -369,7 +369,7 @@ def _policy_without(monkeypatch, drop_exact=(), drop_prefixes=()):
 def test_excluded_tool_is_not_offered_to_the_standard_backend(monkeypatch):
     """标准后端：白名单外的工具**不下发**给模型（tools_for_level 就滤掉了）。"""
     _policy_without(monkeypatch, drop_exact={EXCLUDED_TOOL})
-    from app.brain.langchain_agent import convert_tools_for_level
+    from app.agents.langchain_agent import convert_tools_for_level
 
     reg = _default_registry()
     reg.seal_baseline()
@@ -385,7 +385,7 @@ def test_handcrafted_tool_call_cannot_reach_excluded_tool(monkeypatch):
     根本没收到这个工具（下发时就被滤掉了）→ 报错，不执行工具本体。
     """
     _policy_without(monkeypatch, drop_exact={EXCLUDED_TOOL})
-    from app.brain.langchain_agent import convert_tools_for_level
+    from app.agents.langchain_agent import convert_tools_for_level
     from langchain.agents import create_agent
     from langchain_core.language_models import BaseChatModel
     from langchain_core.messages import AIMessage
@@ -439,7 +439,7 @@ def test_subagent_registry_honors_execution_allowlist(monkeypatch):
     主 agent 被挡掉的工具，子 agent 照样能调。
     """
     _policy_without(monkeypatch, drop_exact={EXCLUDED_SAFE_TOOL})
-    from app.brain.langchain_agent import LangChainAgent, convert_tools_for_level
+    from app.agents.langchain_agent import LangChainAgent, convert_tools_for_level
 
     reg = _default_registry()
     reg.seal_baseline()
@@ -457,7 +457,7 @@ def test_subagent_registry_honors_execution_allowlist(monkeypatch):
 
 def test_aw_prefetch_respects_execution_allowlist(monkeypatch):
     """AW 预取走集成层（不经过注册表）→ 必须自己查一次白名单。"""
-    from app.brain.langchain_agent import LangChainAgent
+    from app.agents.langchain_agent import LangChainAgent
 
     reg = _default_registry()
     reg.seal_baseline()
@@ -490,7 +490,7 @@ def test_ui_tool_status_uses_the_shared_classifier():
 
 def test_ui_fail_markers_come_from_the_tool_layer():
     """UI 侧不再自己抄一份失败前缀表 —— 直接转发工具层那份。"""
-    from app.engine.tools._core import _ERROR_PREFIXES
+    from app.agents.tools._core import _ERROR_PREFIXES
     from app.ui.chat_window.utils import _TOOL_FAIL_MARKERS
 
     assert tuple(_TOOL_FAIL_MARKERS) == tuple(_ERROR_PREFIXES)

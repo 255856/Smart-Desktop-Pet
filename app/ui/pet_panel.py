@@ -4,8 +4,9 @@ from __future__ import annotations
 import logging
 
 from app.core.qt_compat import (
-    QComboBox, QFrame, QGridLayout, QGuiApplication, QHBoxLayout, QLabel, QPoint, QPushButton,
+    QApplication, QEvent, QComboBox, QFrame, QGridLayout, QGuiApplication, QHBoxLayout, QLabel, QPoint, QPushButton,
     QScrollArea, QSizePolicy, QTabWidget, Qt, QTimer, QVBoxLayout, QWidget,
+    event_global_pos,
 )
 from app.ui import ui_style
 
@@ -14,7 +15,7 @@ log = logging.getLogger(__name__)
 
 class PetPanel(QWidget):
     def __init__(self, pet):
-        super().__init__(pet, Qt.WindowType.Tool | Qt.WindowType.FramelessWindowHint)
+        super().__init__(pet, Qt.WindowType.Popup | Qt.WindowType.FramelessWindowHint)
         self.pet = pet
         self.setObjectName("pet_panel")
         self.setWindowTitle("桌宠面板")
@@ -282,7 +283,24 @@ class PetPanel(QWidget):
 
     def hideEvent(self, event):
         self._timer.stop()
+        QApplication.instance().removeEventFilter(self)
         super().hideEvent(event)
+
+    def showEvent(self, event):
+        super().showEvent(event)
+        QApplication.instance().installEventFilter(self)
+
+    def eventFilter(self, obj, event):
+        if self.isVisible():
+            if event.type() == QEvent.Type.MouseButtonPress:
+                inside = obj is self or (isinstance(obj, QWidget) and self.isAncestorOf(obj))
+                if not inside and not self.frameGeometry().contains(event_global_pos(event)):
+                    self.hide()
+            elif event.type() == QEvent.Type.WindowDeactivate and obj is self:
+                popup = QApplication.activePopupWidget()
+                if popup is None or popup is self or not self.isAncestorOf(popup):
+                    self.hide()
+        return super().eventFilter(obj, event)
 
     def keyPressEvent(self, event):
         if event.key() == Qt.Key.Key_Escape:

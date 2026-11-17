@@ -113,7 +113,7 @@ multimodal:
 |------|------|------|
 | `backend` | `lightweight` | `lightweight`（手写 ReAct，零依赖）/ `standard`（LangChain，带创新点 2 决策耦合） |
 | `tools_enabled` | `true` | 允许模型调用工具 |
-| `memory_file` | `data/memory.json` | **已弃用**：长期记忆走后端 sidecar 进程（`app/brain/memory_client.py`，默认 `http://127.0.0.1:8788`，卡片落 `data/memory_sidecar/cards.json`），这个字段现在没人读 |
+| `memory_file` | `data/memory.json` | **已弃用**：长期记忆走后端 sidecar 进程（`app/agents/memory_client.py`，默认 `http://127.0.0.1:8788`，卡片落 `data/memory_sidecar/cards.json`），这个字段现在没人读 |
 | `proactive_enabled` | `true` | 空闲主动搭话 |
 | `proactive_min_minutes` | `25` | 主动搭话随机间隔下限 |
 | `proactive_max_minutes` | `45` | 主动搭话随机间隔上限 |
@@ -167,9 +167,9 @@ multimodal:
 
 | name | 默认 | 说明 |
 |------|------|------|
-| `fs` | enabled | stdio JSON-RPC，`-m app.mcp.filesystem_server`（文件沙箱，3 个工具） |
-| `voice` | enabled | 本机语音（念一段话 / 按旋律唱 / 查本机音色），`-m app.mcp.voice_server`（3 个工具） |
-| `aw` | disabled（示例默认关） | ActivityWatch 活动感知，`-m app.mcp.activitywatch_server`（4 个工具），详见 [activitywatch-integration.md](activitywatch-integration.md) |
+| `fs` | enabled | stdio JSON-RPC，`-m app.infra.mcp.filesystem_server`（文件沙箱，3 个工具） |
+| `voice` | enabled | 本机语音（念一段话 / 按旋律唱 / 查本机音色），`-m app.infra.mcp.voice_server`（3 个工具） |
+| `aw` | disabled（示例默认关） | ActivityWatch 活动感知，`-m app.infra.mcp.activitywatch_server`（4 个工具），详见 [activitywatch-integration.md](activitywatch-integration.md) |
 
 要扩到第四台 server 在 `mcp_servers.yaml` 加一段 `- name: ...` 即可。
 

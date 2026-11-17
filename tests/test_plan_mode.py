@@ -17,12 +17,12 @@ import inspect
 
 import pytest
 
-from app.brain.langchain_agent import LangChainAgent
+from app.agents.langchain_agent import LangChainAgent
 
 
 def _make_agent(**kwargs):
-    from app.brain.llm_client import LLMConfig
-    from app.engine.tools import ToolRegistry
+    from app.agents.llm_client import LLMConfig
+    from app.agents.tools import ToolRegistry
 
     defaults = dict(
         llm_cfg=LLMConfig(),

@@ -20,10 +20,10 @@ import sys
 sys.path.insert(0, os.path.dirname(os.path.dirname(
     os.path.dirname(os.path.abspath(__file__)))))
 
-from app.brain.langchain_agent import LangChainAgent, LangChainAgentConfig
-from app.brain.llm_client import LLMConfig
-from app.brain.hallucination_guard import _RISKY_TOOLS
-from app.engine.tools import ToolRegistry, Tool, build_default_tools
+from app.agents.langchain_agent import LangChainAgent, LangChainAgentConfig
+from app.agents.llm_client import LLMConfig
+from app.agents.hallucination_guard import _RISKY_TOOLS
+from app.agents.tools import ToolRegistry, Tool, build_default_tools
 
 
 def main():
@@ -36,7 +36,7 @@ def main():
     print(f"  - Task 已注册(总工具数 {len(reg.names())})")
 
     print("\n[step 2] 没 factory 时调 Task → 友好错误")
-    from app.engine.tools import _subagent
+    from app.agents.tools import _subagent
     _subagent.set_subagent_factory(None)
     task_fn = reg.get("Task").fn
     result = task_fn(task="hello")

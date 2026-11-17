@@ -25,9 +25,9 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(
 
 from langchain.agents import create_agent as _real_create_agent
 
-from app.brain.langchain_agent import LangChainAgent, LangChainAgentConfig
-from app.brain.llm_client import LLMConfig
-from app.engine.tools import ToolRegistry
+from app.agents.langchain_agent import LangChainAgent, LangChainAgentConfig
+from app.agents.llm_client import LLMConfig
+from app.agents.tools import ToolRegistry
 
 
 def main():
@@ -66,7 +66,7 @@ def main():
 
         import unittest.mock
         with unittest.mock.patch(
-            "app.brain.langchain_agent.create_agent", side_effect=patched_create_agent,
+            "app.agents.langchain_agent.create_agent", side_effect=patched_create_agent,
         ):
             agent._agent = None
             asyncio.run(agent._ensure_agent())

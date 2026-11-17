@@ -14,8 +14,8 @@ from __future__ import annotations
 
 import pytest
 
-from app.engine.tools import _subagent
-from app.engine.tools._core import ToolRegistry
+from app.agents.tools import _subagent
+from app.agents.tools._core import ToolRegistry
 
 
 @pytest.fixture(autouse=True)
@@ -122,9 +122,9 @@ class TestTaskInvocation:
 
 class TestLangChainAgentIntegration:
     def test_init_sets_factory(self):
-        from app.brain.langchain_agent import LangChainAgent, LangChainAgentConfig
-        from app.brain.llm_client import LLMConfig
-        from app.engine.tools import ToolRegistry
+        from app.agents.langchain_agent import LangChainAgent, LangChainAgentConfig
+        from app.agents.llm_client import LLMConfig
+        from app.agents.tools import ToolRegistry
 
         agent = LangChainAgent(
             llm_cfg=LLMConfig(),
@@ -134,13 +134,13 @@ class TestLangChainAgentIntegration:
             thread_id="t-sub",
         )
         # __init__ 应该装上 factory
-        assert _subagent.get_subagent_factory() is not None
+        assert _subagent.get_subagent_factory(agent.registry) is not None
 
     def test_init_factory_returns_string_for_task(self):
         """factory 被 LangChainAgent 装上后,传 task 给它会得到字符串结果。"""
-        from app.brain.langchain_agent import LangChainAgent, LangChainAgentConfig
-        from app.brain.llm_client import LLMConfig
-        from app.engine.tools import ToolRegistry
+        from app.agents.langchain_agent import LangChainAgent, LangChainAgentConfig
+        from app.agents.llm_client import LLMConfig
+        from app.agents.tools import ToolRegistry
 
         agent = LangChainAgent(
             llm_cfg=LLMConfig(),
@@ -163,10 +163,10 @@ class TestLangChainAgentIntegration:
         assert result == "mock-result: hello"
 
     def test_build_subagent_registry_excludes_task_and_risky(self):
-        from app.brain.langchain_agent import LangChainAgent, LangChainAgentConfig
-        from app.brain.hallucination_guard import _RISKY_TOOLS
-        from app.brain.llm_client import LLMConfig
-        from app.engine.tools import Tool, ToolRegistry
+        from app.agents.langchain_agent import LangChainAgent, LangChainAgentConfig
+        from app.agents.hallucination_guard import _RISKY_TOOLS
+        from app.agents.llm_client import LLMConfig
+        from app.agents.tools import Tool, ToolRegistry
 
         reg = ToolRegistry()
         reg.register(Tool(name="noop", description="d", parameters={},
@@ -190,9 +190,9 @@ class TestLangChainAgentIntegration:
             assert r not in sub_reg.names(), f"{r} 不该出现在子 agent 工具集"
 
     def test_build_subagent_registry_removes_task(self):
-        from app.brain.langchain_agent import LangChainAgent, LangChainAgentConfig
-        from app.brain.llm_client import LLMConfig
-        from app.engine.tools import Tool, ToolRegistry
+        from app.agents.langchain_agent import LangChainAgent, LangChainAgentConfig
+        from app.agents.llm_client import LLMConfig
+        from app.agents.tools import Tool, ToolRegistry
 
         reg = ToolRegistry()
         reg.register(Tool(name="Task", description="d", parameters={},
@@ -215,8 +215,8 @@ class TestLangChainAgentIntegration:
 class TestMainRegistryIncludesTask:
     def test_build_default_tools_registers_task(self):
         """build_default_tools() 跑过后,Task 工具必须在默认 registry 里。"""
-        from app.engine.tools import build_default_tools
-        from app.engine.tools import ToolRegistry
+        from app.agents.tools import build_default_tools
+        from app.agents.tools import ToolRegistry
         from unittest.mock import MagicMock
 
         # build_default_tools 需要 state / reminders / memory

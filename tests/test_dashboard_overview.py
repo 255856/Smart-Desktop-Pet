@@ -118,7 +118,7 @@ DANGEROUS_OPS = {
 # --------------------------------------------------------------------------
 def _memory_client_cards(fake):
     """假 sidecar 里预置几张记忆卡（面板应当原样列出来）。"""
-    from app.brain.memory_client import card_id, category_to_kind
+    from app.agents.memory_client import card_id, category_to_kind
 
     for n, (text, category, importance, hits) in enumerate(MEMORY_CARDS):
         cid = card_id(text, kind=category_to_kind(category), key="")
@@ -138,7 +138,7 @@ def _install_fake_sidecar():
     面板是独立进程、记忆只走 HTTP —— 测试里既不能连真 sidecar（会写 data/
     或用真模型），也不能让它去连 8788（机器上可能真有一个在跑）。
     """
-    from app.brain import memory_client as mc
+    from app.agents import memory_client as mc
     from fake_sidecar import FakeSidecar
 
     fake = _memory_client_cards(FakeSidecar())
@@ -155,7 +155,7 @@ def _build_panel(root: Path):
     """
     root.mkdir(parents=True, exist_ok=True)
 
-    from app.brain.trace import TraceRecorder
+    from app.agents.trace import TraceRecorder
     rec = TraceRecorder(root / "traces.db")
     rid = rec.begin_run("测试会话：喝水提醒", mode="react")
     rec.record(rid, "plan", {"steps": [{"id": "1", "kind": "tool"}]})
@@ -174,7 +174,7 @@ def _build_panel(root: Path):
                    ensure_ascii=False),
         encoding="utf-8")
 
-    from app.web.dashboard import create_app
+    from app.modules.console.dashboard import create_app
     app = create_app(root / "traces.db", "http://127.0.0.1:8788")
     meta = {"root": root, "memory_count": len(MEMORY_CARDS)}
     return app, meta
@@ -360,7 +360,7 @@ class TestMemoryEndpoint:
 
     def test_memory_is_empty_and_honest_when_the_sidecar_is_down(self, panel):
         """sidecar 不在 → 200 + ok=False + 空列表（面板显示「没连上」，不是 500）。"""
-        from app.brain import memory_client as mc
+        from app.agents import memory_client as mc
 
         def _refused(method, url, payload, timeout):
             raise ConnectionRefusedError("nothing on 8788")
@@ -572,7 +572,7 @@ class TestEstimatedAmounts:
 
     def test_unknown_model_stays_estimated(self, panel):
         """价目表里没有的模型必须继续标「估算」（不许假装是准数）。"""
-        from app.web.dashboard import _estimate_cost
+        from app.modules.console.dashboard import _estimate_cost
         known = _estimate_cost({"prompt_tokens": 1000}, model="MiniMax-M3")
         assert known["estimated"] is False
         unknown = _estimate_cost({"prompt_tokens": 1000}, model="No-Such-Model-XYZ")
@@ -616,7 +616,7 @@ class TestEstimatedAmounts:
 # --------------------------------------------------------------------------
 class TestLive2dCurrentModel:
     def test_absolute_renderer_path_matches_relative_model(self, tmp_path, monkeypatch):
-        from app.web import dashboard
+        from app.modules.console import dashboard
         monkeypatch.setattr(dashboard, "_project_root", lambda: tmp_path)
         relative = "assets/live2d/DeepSeek/DeepSeek"
         ap = dashboard._live2d_model_state({
@@ -627,7 +627,7 @@ class TestLive2dCurrentModel:
         assert ap["currentModel"] == ap["configuredModel"] == relative
 
     def test_renderer_model_is_the_single_source_of_truth(self):
-        from app.web.dashboard import _live2d_model_state
+        from app.modules.console.dashboard import _live2d_model_state
         ap = _live2d_model_state({
             "available": True,
             "model": "assets/live2d/real",
@@ -641,7 +641,7 @@ class TestLive2dCurrentModel:
         assert ap["modelMismatch"] is True
 
     def test_no_mismatch_when_they_agree(self):
-        from app.web.dashboard import _live2d_model_state
+        from app.modules.console.dashboard import _live2d_model_state
         ap = _live2d_model_state({
             "model": "assets/live2d/real",
             "models": [{"path": "assets/live2d/real", "current": True}],
@@ -706,7 +706,7 @@ class TestSidecarDownDegrades:
         raise ConnectionRefusedError("nothing on 8788")
 
     def test_every_endpoint_answers_200(self, panel):
-        from app.brain import memory_client as mc
+        from app.agents import memory_client as mc
         with pytest.MonkeyPatch.context() as mp:
             mp.setattr(mc, "_urllib_http", self._refused)
             for method, url in self.ENDPOINTS:
@@ -715,7 +715,7 @@ class TestSidecarDownDegrades:
                     method, url, r.status_code)
 
     def test_memory_tab_says_the_service_is_down(self, panel):
-        from app.brain import memory_client as mc
+        from app.agents import memory_client as mc
         with pytest.MonkeyPatch.context() as mp:
             mp.setattr(mc, "_urllib_http", self._refused)
             data = _get_json(panel["app"], "/api/memory")
@@ -727,7 +727,7 @@ class TestSidecarDownDegrades:
         assert data["sidecar"]["error"]
 
     def test_sleep_plan_says_why(self, panel):
-        from app.brain import memory_client as mc
+        from app.agents import memory_client as mc
         with pytest.MonkeyPatch.context() as mp:
             mp.setattr(mc, "_urllib_http", self._refused)
             data = _get_json(panel["app"], "/api/memory/sleep")
@@ -736,7 +736,7 @@ class TestSidecarDownDegrades:
         assert data["plan"]["reason"]
 
     def test_health_and_overview_still_work(self, panel):
-        from app.brain import memory_client as mc
+        from app.agents import memory_client as mc
         with pytest.MonkeyPatch.context() as mp:
             mp.setattr(mc, "_urllib_http", self._refused)
             health = _get_json(panel["app"], "/api/health")
@@ -746,7 +746,7 @@ class TestSidecarDownDegrades:
         assert ov["memory"]["count"] == 0
 
     def test_rebuild_index_answers_200_when_sidecar_is_down(self, panel):
-        from app.brain import memory_client as mc
+        from app.agents import memory_client as mc
         with pytest.MonkeyPatch.context() as mp:
             mp.setattr(mc, "_urllib_http", self._refused)
             r = _request(panel["app"], "POST",
@@ -875,7 +875,7 @@ class TestVoiceEndpoint:
 
         主人原话：「大肥鱼有自己的音色文件啊，你好像没有同步到控制台里面」。
         """
-        from app.mcp import voice_server
+        from app.infra.mcp import voice_server
         data = _get_json(panel["app"], "/api/voice")
         tool_text = voice_server.handle_status()["content"][0]["text"]
         assert "本机语音服务状态" in tool_text
@@ -886,7 +886,7 @@ class TestVoiceEndpoint:
 
     def test_voice_endpoint_degrades_when_unreachable(self, panel, monkeypatch):
         """语音服务不可达 → 200 + ok=false + 说明（**绝不 500**）。"""
-        from app.mcp import voice_server
+        from app.infra.mcp import voice_server
 
         def _boom(*a, **k):
             raise RuntimeError("语音服务没起来")

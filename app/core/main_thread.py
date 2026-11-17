@@ -10,8 +10,9 @@ from __future__ import annotations
 
 import logging
 import threading
+import time
 
-from app.core.qt_compat import QObject, Signal
+from app.core.qt_compat import QObject, Signal, QThread
 
 log = logging.getLogger(__name__)
 
@@ -41,20 +42,40 @@ class MainThreadInvoker(QObject):
 
         主线程抛的异常原样抛回来（HTTP 层会转成错误响应）。
         """
-        box: dict = {}
+        if QThread.currentThread() == self.thread():
+            return fn()
+        box: dict = {"state": "queued"}
+        lock = threading.Lock()
         done = threading.Event()
+        deadline = time.monotonic() + timeout
 
         def _run():
+            with lock:
+                if box["state"] != "queued" or time.monotonic() >= deadline:
+                    box["state"] = "expired"
+                    done.set()
+                    return
+                box["state"] = "running"
             try:
                 box["value"] = fn()
             except Exception as e:  # noqa: BLE001
                 box["error"] = e
             finally:
-                done.set()
+                with lock:
+                    box["state"] = "done"
+                    done.set()
 
         self.invoke.emit(_run)
         if not done.wait(timeout):
-            raise TimeoutError("主线程忙，等超时了")
+            with lock:
+                state = box["state"]
+                if state == "queued":
+                    box["state"] = "expired"
+            if state != "done":
+                raise TimeoutError("主线程调用超时，操作已经开始，可能仍在执行" if state == "running"
+                                   else "主线程忙，调用已过期，未执行操作")
+        if box["state"] == "expired":
+            raise TimeoutError("主线程忙，调用已过期，未执行操作")
         if "error" in box:
             raise box["error"]
         return box.get("value")

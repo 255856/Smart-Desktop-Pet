@@ -9,8 +9,8 @@ import pytest
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 
-from app.brain.agent import _sanitize_reply  # noqa: E402
-from app.brain.llm_client import (  # noqa: E402
+from app.agents.agent import _sanitize_reply  # noqa: E402
+from app.agents.llm_client import (  # noqa: E402
     _TOOL_CHOICE_IGNORED, _is_pollution_sentence, _note_tool_choice_ignored,
     _tool_choice_is_ignored, sanitize_text,
 )
@@ -124,7 +124,7 @@ def test_tool_choice_ignore_memory_is_per_model():
 
 def test_tool_choice_memory_survives_new_client_instance():
     """记忆必须跨 LLMClient 实例。"""
-    from app.brain.llm_client import LLMClient, LLMConfig
+    from app.agents.llm_client import LLMClient, LLMConfig
     _note_tool_choice_ignored("fake-model-persist")
     try:
         cfg = LLMConfig(base_url="http://x/v1", api_key="k",
@@ -156,7 +156,7 @@ TOOLS = [{
 def _client_with_fake_stream(model, payloads):
     """把 _do_stream_request 换掉，记录每次请求的 payload。"""
     import asyncio
-    from app.brain.llm_client import LLMClient, LLMConfig
+    from app.agents.llm_client import LLMClient, LLMConfig
 
     cfg = LLMConfig(base_url="http://fake/v1", api_key="k", model=model,
                     stream=True, max_tokens=256)

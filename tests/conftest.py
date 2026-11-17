@@ -98,7 +98,7 @@ def pytest_collection_modifyitems(config, items):
 @pytest.fixture(autouse=True)
 def _isolate_tool_choice_denylist(tmp_path):
     """把 tool_choice 黑名单（落盘路径 + 内存态）整体隔离到临时目录，逐用例重置。"""
-    from app.brain import llm_client as lc
+    from app.agents import llm_client as lc
 
     lc._TOOL_CHOICE_CACHE = tmp_path / "denylist.json"
     lc._TOOL_CHOICE_IGNORED.clear()
@@ -123,7 +123,7 @@ def _mock_asr_model_load():
     由 tests/test_asr_warmup_thread.py 专门覆盖。
     """
     try:
-        from app.voice import asr as asr_mod
+        from app.modules.voice import asr as asr_mod
     except Exception:  # noqa: BLE001
         yield
         return
@@ -144,9 +144,9 @@ def _isolate_repo_data_dir(tmp_path_factory):
     """测试会话期间，**仓库 data/ 一个字节都不许被写**。
 
     应用里有两处「相对路径」默认值（相对进程 CWD = 仓库根）：
-      · app/engine/chat_store.py —— ChatStore 默认 data/chat_history.db：
+      · app/modules/chat/chat_store.py —— ChatStore 默认 data/chat_history.db：
         建一个 ChatWindow 就会把**测试消息追加进用户的真实聊天历史**；
-      · app/brain/_companion_log.py —— _default_log_path() → data/companion_log.txt：
+      · app/agents/_companion_log.py —— _default_log_path() → data/companion_log.txt：
         写一条决策 trace 就往用户的真实日志里追加一行。
 
     数据红线：测试不许碰用户数据。（记忆那边同样有一条闸：
@@ -156,13 +156,13 @@ def _isolate_repo_data_dir(tmp_path_factory):
     tmp = tmp_path_factory.mktemp("repo_data_isolation")
 
     # 决策 trace 日志 → 临时文件
-    from app.brain import _companion_log as cl_mod
+    from app.agents import _companion_log as cl_mod
     _orig_log_path = cl_mod._default_log_path
     log_path = tmp / "companion_log.txt"
     cl_mod._default_log_path = lambda: log_path
 
     # 聊天历史 → 临时 db（ChatWindow 建的 ChatStore 没显式传路径）
-    from app.engine import chat_store as cs_mod
+    from app.modules.chat import chat_store as cs_mod
     _orig_init = cs_mod.ChatStore.__init__
     chat_db = tmp / "chat_history.db"
     legacy_json = tmp / "chat_history.json"

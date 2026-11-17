@@ -8,8 +8,8 @@ import pytest
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 
-from app.engine.tools._system import register
-from app.engine.tools._core import ToolRegistry
+from app.agents.tools._system import register
+from app.agents.tools._core import ToolRegistry
 from app.core.app_registry import AppRegistry, _BUILTIN_MAP, _normalize_key
 
 
@@ -25,7 +25,7 @@ def tools():
 def open_website_fn(tools, monkeypatch):
     # open_website 现在会**先探可达性**（本机连不上 YouTube/X/Twitter）→
     # 单测里把它固定成「连得上」，免得真去联网。
-    from app.engine.tools import _system
+    from app.agents.tools import _system
     monkeypatch.setattr(_system, "_probe_reachable", lambda *a, **k: True)
     return tools.get("open_website").fn
 

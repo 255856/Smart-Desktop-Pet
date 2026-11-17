@@ -1,12 +1,12 @@
 """sanitize_text + 中文约束 单测。"""
 import pytest
 
-from app.brain.llm_client import sanitize_text, CHINESE_SYSTEM_SUFFIX
+from app.agents.llm_client import sanitize_text, CHINESE_SYSTEM_SUFFIX
 
 
 @pytest.mark.parametrize("text", ["3973", "137 × 29 = 3973。", "-12.5%", "(2 + 3) / 4 = 1.25"])
 def test_numeric_answers_are_preserved(text):
-    from app.brain.llm_client import is_low_cjk_reply
+    from app.agents.llm_client import is_low_cjk_reply
     assert sanitize_text(text) == text
     assert is_low_cjk_reply(text) is False
 

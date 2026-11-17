@@ -6,8 +6,8 @@ import logging
 from dataclasses import dataclass, field
 from typing import Optional
 
-from app.brain.llm_client import ChatMessage, LLMClient
-from app.engine.tools import Tool, ToolRegistry
+from app.agents.llm_client import ChatMessage, LLMClient
+from app.agents.tools import Tool, ToolRegistry
 
 log = logging.getLogger(__name__)
 

@@ -5,7 +5,7 @@ import time
 
 import pytest
 
-from app.mcp import voice_server as vs
+from app.infra.mcp import voice_server as vs
 from scripts.rvc.audio_source import MAX_REQUESTS, audio_urls, probe_audio
 from scripts.rvc.rvc_fetch import download
 
@@ -181,7 +181,7 @@ def test_song_title_quotes_preserve_song_name():
 
 
 def test_song_search_does_not_filter_out_older_pages(monkeypatch):
-    from app.engine.tools import _search
+    from app.agents.tools import _search
     calls = []
 
     class Response:
@@ -212,7 +212,7 @@ def test_search_deadline_stops_new_requests(monkeypatch):
 
 
 def test_cancellation_and_service_switch_stop_search(monkeypatch):
-    from app.voice import service
+    from app.modules.voice import service
     monkeypatch.setattr(service, 'voice_service_enabled', lambda: False)
     monkeypatch.setattr(vs, '_project_web_search', lambda *a: pytest.fail('service disabled'))
     with pytest.raises(vs.JobCancelled, match='关闭'):

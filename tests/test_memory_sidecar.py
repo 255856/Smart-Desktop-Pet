@@ -1195,19 +1195,20 @@ def test_rerank_model_env_override_still_wins(monkeypatch):
     assert store_mod.resolve_rerank_model("x/y", cuda_ok=True)[0] == "x/y"
 
 
-def test_store_picks_the_auto_reranker_and_says_why(tmp_path, monkeypatch, capsys):
+def test_store_picks_the_auto_reranker_and_says_why(tmp_path, monkeypatch, caplog):
+    caplog.set_level("INFO", logger="memory_sidecar.store")
     monkeypatch.delenv(store_mod.RERANK_MODEL_ENV, raising=False)
     monkeypatch.setattr(store_mod, "_cuda_available", lambda: True)
     store = MemoryStore(tmp_path, embedder=FakeEmbedder(), reranker=None, retry_cooldown=0)
     assert store.rerank_model == "BAAI/bge-reranker-v2-m3"
     assert store._reranker.model_name == "BAAI/bge-reranker-v2-m3"
-    assert "CUDA" in capsys.readouterr().err, "必须把「选了哪个、为什么」记下来"
+    assert "CUDA" in caplog.text, "必须把「选了哪个、为什么」记下来"
     store.close()
 
     monkeypatch.setattr(store_mod, "_cuda_available", lambda: False)
     store = MemoryStore(tmp_path, embedder=FakeEmbedder(), reranker=None, retry_cooldown=0)
     assert store.rerank_model == "BAAI/bge-reranker-base"
-    assert "没有 CUDA" in capsys.readouterr().err
+    assert "没有 CUDA" in caplog.text
     store.close()
 
 

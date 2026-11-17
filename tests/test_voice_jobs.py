@@ -26,7 +26,7 @@ ROOT = Path(__file__).resolve().parent.parent
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
-from app.mcp import voice_server as vs  # noqa: E402
+from app.infra.mcp import voice_server as vs  # noqa: E402
 
 
 # ---------------------------------------------------------------------------
@@ -692,7 +692,7 @@ class TestStatusTellsTheTruth:
 class TestSearchDegradation:
     def test_problems_are_reported(self, monkeypatch):
         """_project_web_search 现在返回 (结果, 后端, problems)。"""
-        import app.engine.tools._search as s
+        import app.agents.tools._search as s
         monkeypatch.setattr(vs, "_tavily_key", lambda: "")
         monkeypatch.setattr(s, "_ddg_search", lambda *a, **k: [])
         res, backend, problems = vs._project_web_search("x", 8)

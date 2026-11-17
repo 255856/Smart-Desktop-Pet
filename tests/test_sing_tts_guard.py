@@ -11,7 +11,7 @@ os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
 def test_sing_reports_tts_offline_clearly(qapp, tmp_path, monkeypatch):
     """TTS 不在线 → 明确说「GPT-SoVITS 服务没启动」，别报「RVC 返回码 1」。"""
-    from app.mcp import voice_server as vs
+    from app.infra.mcp import voice_server as vs
 
     monkeypatch.setattr(vs, "_check_rvc_python", lambda *a, **k: (True, "ok"))
     monkeypatch.setattr(vs, "_ensure_tts_running", lambda *a, **k: (False, "GPT-SoVITS 服务没启动"))
@@ -32,7 +32,7 @@ def test_sing_does_not_block_on_the_self_check(qapp, tmp_path, monkeypatch):
     中途砍掉自检进程（import torch 砍在半路）会留下坏掉的 CUDA 上下文，
     后面真正的合成就会卡在 CUDA 初始化上。
     """
-    from app.mcp import voice_server as vs
+    from app.infra.mcp import voice_server as vs
 
     seen = []
 

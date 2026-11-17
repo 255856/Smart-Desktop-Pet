@@ -231,7 +231,7 @@ def test_control_server_reports_bad_json():
 
 
 def test_control_client_without_url_reports_not_connected():
-    from app.web.pet_control_client import PetControlClient
+    from app.modules.console.pet_control_client import PetControlClient
     client = PetControlClient("")
     body = client.health()
     assert body["ok"] is False
@@ -239,7 +239,7 @@ def test_control_client_without_url_reports_not_connected():
 
 
 def test_control_client_calls_the_server():
-    from app.web.pet_control_client import PetControlClient
+    from app.modules.console.pet_control_client import PetControlClient
     srv, port = _start_control(
         get_settings=lambda: {"scale": 0.6},
         update_settings=lambda changes: {"ok": True, "applied": list(changes)},
@@ -256,7 +256,7 @@ def test_control_client_calls_the_server():
 
 # ── 控制台路由 ───────────────────────────────────────────────────────────
 def _panel(tmp_path, control_url=""):
-    from app.web.dashboard import create_app
+    from app.modules.console.dashboard import create_app
     app = create_app(tmp_path / "traces.db", "http://127.0.0.1:8788",
                      control_url or None)
     return app
@@ -338,7 +338,7 @@ def test_dashboard_collects_unchecked_switches(tmp_path):
     node = shutil.which("node")
     if not node:
         pytest.skip("需要 Node.js 验证浏览器设置草稿")
-    src = (ROOT / "app/web/static/dashboard.html").read_text("utf-8")
+    src = (ROOT / "app/modules/console/static/dashboard.html").read_text("utf-8")
     collect = src[src.index('function _collectSettings('):src.index('function updateSettingsDirtyCount(')]
     capture = src[src.index('function captureSettingsDraft('):src.index('async function loadSettings(')]
     script = """
@@ -376,7 +376,7 @@ def test_list_models_finds_model_dirs(tmp_path):
 def test_scene_catalog_covers_all_scene_groups():
     """场景清单要含聊天情绪 / 状态 / 互动三组 + 游戏场景。"""
     from app.core.live2d_config import scene_catalog
-    from app.animation.live2d_scene import (SCENE_GROUP_CHAT, SCENE_GROUP_INTERACT,
+    from app.infra.rendering.live2d_scene import (SCENE_GROUP_CHAT, SCENE_GROUP_INTERACT,
                                             SCENE_GROUP_STATE)
     catalog = scene_catalog()
     groups = {c["group"] for c in catalog}

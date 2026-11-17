@@ -13,9 +13,9 @@ from app.core.qt_compat import QApplication  # noqa: E402
 
 def _reg_with_fake_browser():
     """造一个注册表：里面塞两个假的 playwright 工具。"""
-    from app.engine.tools import Tool
-    from app.engine.tools._browser_gateway import register
-    from app.engine.tools._core import ToolRegistry
+    from app.agents.tools import Tool
+    from app.agents.tools._browser_gateway import register
+    from app.agents.tools._core import ToolRegistry
 
     reg = ToolRegistry()
     reg.register(Tool(
@@ -54,7 +54,7 @@ def test_gateway_dispatches_by_action(qapp):
 
 
 def test_gateway_schema_accepts_object_in_standard_backend():
-    from app.brain.langchain_agent import _internal_tool_to_langchain
+    from app.agents.langchain_agent import _internal_tool_to_langchain
 
     reg = _reg_with_fake_browser()
     gw = reg._tools['browser']
@@ -101,7 +101,7 @@ def test_gateway_accepts_prefixed_action(qapp):
 
 
 def test_gateway_enforces_underlying_allowlist(monkeypatch):
-    from app.engine.tools import _core, _unlock
+    from app.agents.tools import _core, _unlock
 
     reg = _reg_with_fake_browser()
     reg.seal_baseline()
@@ -117,7 +117,7 @@ def test_gateway_enforces_underlying_allowlist(monkeypatch):
 
 
 def test_gateway_enforces_underlying_unlock_level(monkeypatch):
-    from app.engine.tools import _unlock
+    from app.agents.tools import _unlock
 
     reg = _reg_with_fake_browser()
     monkeypatch.setattr(_unlock, 'is_loaded', lambda: True)

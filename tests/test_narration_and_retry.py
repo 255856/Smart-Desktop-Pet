@@ -19,8 +19,8 @@ import asyncio
 
 import pytest
 
-from app.brain.agent import AgentLoop, _MAX_SAME_TOOL_FAIL
-from app.brain.llm_client import sanitize_text
+from app.agents.agent import AgentLoop, _MAX_SAME_TOOL_FAIL
+from app.agents.llm_client import sanitize_text
 
 
 # ------------------------------------------------------------------ P11

@@ -12,7 +12,7 @@ from pathlib import Path
 
 import pytest
 
-from app.engine.tools import _filesearch
+from app.agents.tools import _filesearch
 
 
 def _norm(s: str) -> str:
@@ -41,7 +41,7 @@ def sandbox(tmp_path, monkeypatch):
 
 
 def _build_reg_with_filesearch():
-    from app.engine.tools._core import ToolRegistry
+    from app.agents.tools._core import ToolRegistry
     reg = ToolRegistry()
     _filesearch.register(reg)
     return reg
@@ -180,7 +180,7 @@ def test_default_directory_is_project_cwd(tmp_path, monkeypatch):
 
 
 def test_tool_schema_is_valid():
-    from app.engine.tools._core import ToolRegistry
+    from app.agents.tools._core import ToolRegistry
     reg = ToolRegistry()
     _filesearch.register(reg)
     tool_obj = reg.get("glob_files")
@@ -192,7 +192,7 @@ def test_tool_schema_is_valid():
 
 def test_all_three_tools_registered_together():
     """register() 应该一次性把 search_files / grep_files / glob_files 都注册了。"""
-    from app.engine.tools._core import ToolRegistry
+    from app.agents.tools._core import ToolRegistry
     reg = ToolRegistry()
     _filesearch.register(reg)
     assert {"search_files", "grep_files", "glob_files"} <= set(reg.names())

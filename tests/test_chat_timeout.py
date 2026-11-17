@@ -72,7 +72,7 @@ class _DummyAsyncClient:
 
 def test_llm_client_uses_explicit_request_timeout(monkeypatch):
     """传入 request_timeout_s 时,httpx.AsyncClient 拿到的是它（覆盖 cfg.timeout）。"""
-    import app.brain.llm_client as llm_mod
+    import app.agents.llm_client as llm_mod
 
     monkeypatch.setattr(llm_mod.httpx, "AsyncClient", _DummyAsyncClient)
     _DummyAsyncClient.instances.clear()
@@ -92,7 +92,7 @@ def test_llm_client_uses_explicit_request_timeout(monkeypatch):
 
 def test_llm_client_falls_back_to_cfg_timeout(monkeypatch):
     """不传 request_timeout_s 时,httpx.AsyncClient 用 cfg.timeout。"""
-    import app.brain.llm_client as llm_mod
+    import app.agents.llm_client as llm_mod
 
     monkeypatch.setattr(llm_mod.httpx, "AsyncClient", _DummyAsyncClient)
     _DummyAsyncClient.instances.clear()
@@ -108,7 +108,7 @@ def test_llm_client_falls_back_to_cfg_timeout(monkeypatch):
 
 def _make_brain(chat_cfg=None):
     """构造 ProactiveBrain 但不走 _fire（避开 timer + memory.recent 的副作用）。"""
-    from app.brain.proactive import ProactiveBrain
+    from app.agents.proactive import ProactiveBrain
 
     class FakeMemory:
         def short_term(self): return []
@@ -138,7 +138,7 @@ def test_proactive_brain_chat_cfg_none_means_none():
 
 def test_chat_once_worker_init_saves_request_timeout(monkeypatch):
     """_ChatOnceWorker(__init__) 真的把 request_timeout_s 存到 self 上,后续传给 LLMClient。"""
-    from app.brain.proactive import _ChatOnceWorker
+    from app.agents.proactive import _ChatOnceWorker
 
     # 不调 start() / run(),只测 __init__ 存住字段
     worker = _ChatOnceWorker(
@@ -154,7 +154,7 @@ def test_chat_once_worker_init_saves_request_timeout(monkeypatch):
 
 def test_werewolf_director_stores_chat_timeout():
     """WerewolfDirector(chat_cfg=ChatConfig(12))._chat_timeout_s == 12。"""
-    from app.games.werewolf_director import WerewolfDirector
+    from app.modules.games.werewolf_director import WerewolfDirector
 
     d = WerewolfDirector(llm_cfg=SimpleNamespace(api_key="x"),
                          chat_cfg=ChatConfig(request_timeout_s=12))
@@ -162,7 +162,7 @@ def test_werewolf_director_stores_chat_timeout():
 
 
 def test_werewolf_director_chat_cfg_none_means_none():
-    from app.games.werewolf_director import WerewolfDirector
+    from app.modules.games.werewolf_director import WerewolfDirector
 
     d = WerewolfDirector(llm_cfg=SimpleNamespace(api_key="x"))
     assert d._chat_timeout_s is None

@@ -43,10 +43,10 @@ def main() -> int:
     _app = QApplication.instance() or QApplication([])
 
     from app.core.config import load_config
-    from app.brain.brain_controller import BrainController
-    from app.engine.state import PetState
-    from app.brain.langchain_agent import LangChainAgent
-    from app.brain.prompt_layer import build_system_prompt, build_tool_handbook
+    from app.agents.brain_controller import BrainController
+    from app.modules.pet.state import PetState
+    from app.agents.langchain_agent import LangChainAgent
+    from app.agents.prompt_layer import build_system_prompt, build_tool_handbook
 
     cfg = load_config(str(ROOT / "config.yaml"))
     state = PetState()

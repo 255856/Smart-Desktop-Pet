@@ -23,8 +23,8 @@ from app.core.qt_compat import QApplication
 app = QApplication.instance() or QApplication(sys.argv)
 
 from app.core.config import CharacterConfig
-from app.engine import stickers as st
-from app.engine.stickers import (catalogue, catalogue_digest, get_sticker,
+from app.modules.chat import stickers as st
+from app.modules.chat.stickers import (catalogue, catalogue_digest, get_sticker,
                                  normalize_emotion, parse_sticker_marker,
                                  pick_sticker, resolve_sticker_artifact,
                                  sticker_data_url)
@@ -38,7 +38,7 @@ def _cw(name: str = "小汐") -> ChatWindow:
 
 
 def _registry():
-    from app.engine.tools import build_default_tools
+    from app.agents.tools import build_default_tools
 
     class _S:
         def get(self, *a, **k):

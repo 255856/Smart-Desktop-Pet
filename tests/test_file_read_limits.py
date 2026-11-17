@@ -4,8 +4,8 @@ from pathlib import Path
 
 import pytest
 
-from app.engine.tools import _file
-from app.mcp.filesystem_server import handle_call
+from app.agents.tools import _file
+from app.infra.mcp.filesystem_server import handle_call
 
 
 def test_plain_reader_requests_only_visible_content(monkeypatch):

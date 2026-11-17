@@ -6,8 +6,8 @@ import asyncio
 
 import pytest
 
-from app.brain.agent import AgentLoop
-from app.brain.llm_client import count_request_actions
+from app.agents.agent import AgentLoop
+from app.agents.llm_client import count_request_actions
 
 
 # ------------------------------------------------------------ 分句计数
@@ -198,7 +198,7 @@ def test_agent_never_emits_an_empty_bubble():
 
     这里构造最窄的缝：模型既没调工具、也没吐出任何内容。
     """
-    from app.brain.agent import _EMPTY_REPLY_FALLBACKS
+    from app.agents.agent import _EMPTY_REPLY_FALLBACKS
 
     class _SilentClient:
         def __init__(self):

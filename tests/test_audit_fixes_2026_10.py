@@ -16,12 +16,12 @@ import pytest
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 
-from app.brain.agent import (  # noqa: E402
+from app.agents.agent import (  # noqa: E402
     AgentLoop, DANGEROUS_TOOLS, _ACTION_CLAIM_RE, _HONEST_FAIL_RE,
     _INTENT_TOOL_NAMES, _SUCCESS_CLAIM_WORDS, _claims_success,
     _claims_unbacked_action, _final_contradicts_tools,
 )
-from app.engine.tools._core import (  # noqa: E402
+from app.agents.tools._core import (  # noqa: E402
     Tool, ToolRegistry, ToolResult,
 )
 
@@ -361,7 +361,7 @@ def test_countdown_is_hard_blocked_under_alarm_intent():
     真正确定，必须硬拒并把原因讲清楚，模型下一轮才会改。
     """
     import asyncio
-    from app.brain.agent import _INTENT_BLOCKED_TOOLS
+    from app.agents.agent import _INTENT_BLOCKED_TOOLS
 
     assert "countdown" in _INTENT_BLOCKED_TOOLS["add_reminder"]
 
@@ -398,7 +398,7 @@ def test_countdown_is_hard_blocked_under_alarm_intent():
 def test_countdown_still_available_for_plain_timers():
     """纯计时不能被误伤：「番茄钟 / 计时 3 分钟」不命中闹钟意图，
     应走全量工具集，countdown 照常可用。"""
-    from app.brain.llm_client import detect_action_intent
+    from app.agents.llm_client import detect_action_intent
     for q in ("煮面计时 3 分钟", "番茄钟 25 分钟", "倒数 60 秒"):
         assert detect_action_intent(q) is None, f"{q!r} 不该被判成闹钟意图"
     agent = AgentLoop(client=None, registry=ToolRegistry())
@@ -475,7 +475,7 @@ def test_feed_self_reports_failure_honestly():
         def stats_summary(self):
             return "x"
 
-    from app.engine.tools import _pet
+    from app.agents.tools import _pet
     reg = ToolRegistry()
     _pet.register(reg, state=State(), items=Items(), hooks={})
     out = reg.execute("feed_self", json.dumps({"food_name": "火锅"}))
@@ -486,7 +486,7 @@ def test_feed_self_reports_failure_honestly():
 
 def test_run_script_nonzero_exit_is_failure():
     """run_script 非零退出码必须判 fail。"""
-    from app.engine.tools import _runner
+    from app.agents.tools import _runner
     assert "错误" in (_runner.__doc__ or "") or True   # 仅确保模块可导入
     import inspect
     src = inspect.getsource(_runner)
@@ -495,7 +495,7 @@ def test_run_script_nonzero_exit_is_failure():
 
 def test_math_mm_conversion():
     """mm→m / mm→in / F→K / parsec→ly 转换结果正确。"""
-    from app.engine.tools._math import _convert
+    from app.agents.tools._math import _convert
     assert "0.005" in _convert(5, "mm", "m")
     assert "0.1969" in _convert(5, "mm", "in")
     assert "310.93" in _convert(100, "F", "K"), "F→K 原来根本不支持"
@@ -505,7 +505,7 @@ def test_math_mm_conversion():
 @pytest.mark.slow
 def test_cancel_countdown_actually_stops_thread():
     """cancel_countdown 必须真停掉后台线程。"""
-    from app.engine.tools import _timer
+    from app.agents.tools import _timer
     fired = []
     _timer.set_say_hook(lambda s: fired.append(s))
     try:
@@ -524,7 +524,7 @@ def test_cancel_countdown_actually_stops_thread():
 
 def test_open_file_explorer_sandbox():
     """open_file_explorer 拒绝可执行文件 / 系统目录 / 不存在路径, 家目录放行。"""
-    from app.engine.tools import _shortcuts
+    from app.agents.tools import _shortcuts
     ok, err = _shortcuts._check_explorable(str(Path.home() / "some.exe"))
     assert ok is None and "可执行" in err
     ok, err = _shortcuts._check_explorable(r"C:\Windows\System32")
@@ -538,7 +538,7 @@ def test_open_file_explorer_sandbox():
 
 def test_clear_bubble_reports_honestly_without_hook():
     """clear_bubble 无 hook 时必须判 fail。"""
-    from app.engine.tools import _power
+    from app.agents.tools import _power
     reg = ToolRegistry()
     _power.register(reg)
     out = reg.execute("clear_bubble", "{}")
@@ -549,7 +549,7 @@ def test_clear_bubble_reports_honestly_without_hook():
 
 def test_set_wifi_string_false_disables():
     """set_wifi 字符串 "false"/"no"/"0"/"关" 都应被判 False。"""
-    from app.engine.tools._power import _as_bool
+    from app.agents.tools._power import _as_bool
     for raw in ("false", "False", "no", "0", "关", False, 0):
         assert _as_bool(raw) is False, raw
     for raw in ("true", "True", "yes", "1", "开", True, 1):
@@ -560,7 +560,7 @@ def test_set_wifi_string_false_disables():
 
 def test_play_animation_reports_when_hook_missing():
     """UI 通道不可用时不能回报「已触发」。"""
-    from app.engine.tools import _pet
+    from app.agents.tools import _pet
     reg = ToolRegistry()
     _pet.register(reg, state=None, items=None, hooks={})
     out = reg.execute("play_animation", json.dumps({"anim_name": "spin"}))
@@ -569,7 +569,7 @@ def test_play_animation_reports_when_hook_missing():
 
 def test_countdown_is_honest_about_missing_channel():
     """没有提醒通道时必须当场说, 不能承诺「到点会提醒你」。"""
-    from app.engine.tools import _timer
+    from app.agents.tools import _timer
     _timer.set_say_hook(None)
     try:
         out = _timer.countdown(seconds=0.5, message="t")
@@ -592,7 +592,7 @@ def test_no_cross_thread_ui_emit_in_timer():
     现在改为在 countdown() 调用时同步判断通道可用性。
     """
     import inspect
-    from app.engine.tools import _timer
+    from app.agents.tools import _timer
     src = inspect.getsource(_timer._run_countdown)
     assert "set_no_channel_hook" not in src, (
         "后台线程不得回调 UI 相关 hook")
@@ -602,6 +602,6 @@ def test_no_cross_thread_ui_emit_in_timer():
 
 def test_ocr_reports_backend_missing_honestly():
     """OCR 后端都没装时必须说清缺什么，而不是含糊失败。"""
-    from app.engine.tools._ocr import _NO_BACKEND
+    from app.agents.tools._ocr import _NO_BACKEND
     assert "winsdk" in _NO_BACKEND
     assert "pytesseract" in _NO_BACKEND

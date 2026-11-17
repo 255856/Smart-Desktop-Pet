@@ -17,7 +17,7 @@ os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 from app.core.qt_compat import QApplication  # noqa: E402
 app = QApplication.instance() or QApplication(sys.argv)
 
-from app.brain.memory_client import (  # noqa: E402
+from app.agents.memory_client import (  # noqa: E402
     CATEGORY_TO_KIND, MemoryClient, category_to_kind,
 )
 from app.core.config import CharacterConfig  # noqa: E402

@@ -10,7 +10,7 @@ PLAN.md「已知遗留问题 1」：前缀缓存**命中时**能覆盖 99.5% 的
 
 这个脚本是「把原因量出来」的那把尺子：
 
-  * 走**生产请求路径**（app/brain/llm_client.py 的 LLMClient.chat_stream_events），
+  * 走**生产请求路径**（app/agents/llm_client.py 的 LLMClient.chat_stream_events），
     请求形状与线上逐字节一致：system 段 +（可选）易变 user 段 + 主人原话，
     stream=True + stream_options.include_usage；
   * 每条请求记：prompt_tokens / cached_tokens（provider 原始 usage 里的
@@ -55,7 +55,7 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 # --------------------------------------------------------------------------
-# 台账必须指到临时文件 —— 必须在 import app.brain.* 之前设好，
+# 台账必须指到临时文件 —— 必须在 import app.agents.* 之前设好，
 # 否则 record_usage() 第一次建单例时会把仓库里的基线台账 data/token-usage.jsonl 写脏。
 # --------------------------------------------------------------------------
 _LEDGER_DIR = tempfile.mkdtemp(prefix="dp-cache-probe-")
@@ -160,7 +160,7 @@ def build_tool_names() -> list[str]:
     不会真的去碰这些子系统（也不会写 data/）。
     """
     try:
-        from app.engine.tools import build_default_tools
+        from app.agents.tools import build_default_tools
         reg = build_default_tools(state=None, reminders=None, memory=None)
         return list(reg.names())
     except Exception:  # noqa: BLE001
@@ -169,11 +169,11 @@ def build_tool_names() -> list[str]:
 
 def build_session_block_text() -> str:
     """生产会话块（SKILL + 【记忆规则】 + 【可用工具列表】）—— 线上 system 段里占大头的那部分。"""
-    from app.brain.brain_controller import MEMORY_RULE_BLOCK
-    from app.brain.prompt_layer import build_session_block, build_tool_list
+    from app.agents.brain_controller import MEMORY_RULE_BLOCK
+    from app.agents.prompt_layer import build_session_block, build_tool_list
     skill = ""
     try:
-        from app.brain.brain_controller import _get_skill_text
+        from app.agents.brain_controller import _get_skill_text
         skill = _get_skill_text(ROOT)
     except Exception:  # noqa: BLE001
         skill = ""
@@ -189,14 +189,14 @@ def build_system_prompt(cfg, mode: str = "production",
                        unique_tag: str = "") -> str:
     """造出 system prompt。
 
-    production：走生产拼装点（app.brain.llm_client._build_full_system_prompt）
+    production：走生产拼装点（app.agents.llm_client._build_full_system_prompt）
       —— 人设 + style guide + 项目文档/skills + 防幻觉段 + 中文约束 + 长度策略
       + 说话方式 + 任务协议，全部逐字节固定。
     short：一段很短固定文本（用来测「前缀长度有没有门槛」）。
     """
     if mode == "short":
         return "你是一个桌面宠物助手，请用简短中文回答。"
-    from app.brain.prompt_layer import (
+    from app.agents.prompt_layer import (
         build_dynamic_block,
         build_system_prompt as assemble_system_prompt,
         build_tool_handbook,
@@ -211,13 +211,13 @@ def build_system_prompt(cfg, mode: str = "production",
         # ReAct / standard 后端会再拼一段【工具解锁】手册（轻量后端不拼）——
         # 线上默认后端是 standard，这里补上，保证 system 与生产一致。
         try:
-            from app.engine.tools import build_default_tools
+            from app.agents.tools import build_default_tools
             reg = build_default_tools(state=None, reminders=None, memory=None)
             handbook = build_tool_handbook(registry=reg, level=None)
         except Exception:  # noqa: BLE001
             handbook = ""
-    # 共享层拼装点（app/brain/prompt_layer.build_system_prompt）——
-    # 与 app/brain/agent.py 的 assemble_system_prompt 走同一条路、同一批输入。
+    # 共享层拼装点（app/agents/prompt_layer.build_system_prompt）——
+    # 与 app/agents/agent.py 的 assemble_system_prompt 走同一条路、同一批输入。
     system = assemble_system_prompt(
         persona=persona,
         style_guide=load_style_guide(),
@@ -238,7 +238,7 @@ def build_system_prompt(cfg, mode: str = "production",
 
 def build_dynamic_context(query: str) -> str:
     """本轮易变上下文（时间戳那条独立 user 消息）—— 生产同一个函数。"""
-    from app.brain.llm_client import build_dynamic_context as _bdc
+    from app.agents.llm_client import build_dynamic_context as _bdc
     return _bdc(state=None, now=None, query=query)
 
 
@@ -349,8 +349,8 @@ def format_table(records: list[dict], label: str = "") -> str:
 # --------------------------------------------------------------------------
 
 async def _run(args, cfg, records: list[dict], unique_tag: str = "") -> None:
-    from app.brain.llm_client import LLMClient
-    import app.brain.llm_client as llm_client
+    from app.agents.llm_client import LLMClient
+    import app.agents.llm_client as llm_client
 
     # 抓 provider 的**原始** usage（prompt_tokens_details.cached_tokens 等）——
     # 只在内存里，不打印 key，不落盘。
@@ -411,7 +411,7 @@ async def _run(args, cfg, records: list[dict], unique_tag: str = "") -> None:
                 # 多轮：维护一条增长的历史。
                 #   history=drop（生产形状）：历史里只有主人原话 + 上一轮回复，
                 #     易变段每轮重新生成、插在**最后一条主人原话前面**
-                #     —— 与 app/brain/llm_client.inject_dynamic_context 一致。
+                #     —— 与 app/agents/llm_client.inject_dynamic_context 一致。
                 #   history=keep（对照）：易变段也留在历史里，位置固定不动。
                 cur = build_messages(user_text=user_text, dynamic=(args.dynamic == "on"),
                                      order=args.order, tail=tail,

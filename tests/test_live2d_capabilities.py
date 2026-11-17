@@ -76,7 +76,7 @@ def _setvisible_with_attr(node, attr: str) -> bool:
 
 def test_model_capabilities_defaults():
     """ModelCapabilities 默认全 False（sprite 渲染器恒为空能力）。"""
-    from app.animation.pet_renderer import ModelCapabilities
+    from app.infra.rendering.pet_renderer import ModelCapabilities
     caps = ModelCapabilities()
     assert caps.has_emotion_group is False
     assert caps.has_hairstyle_group is False
@@ -90,7 +90,7 @@ def test_model_capabilities_defaults():
 
 def test_pet_renderer_base_capabilities_empty():
     """基类 PetRenderer.capabilities() 返回空能力，不抛异常。"""
-    from app.animation.pet_renderer import PetRenderer
+    from app.infra.rendering.pet_renderer import PetRenderer
 
     class _Fake(PetRenderer):
         def set_idle(self): ...
@@ -121,7 +121,7 @@ def test_profile_capabilities_reflects_profile_flags():
     """profile.capabilities() 按 profile 自身声明算能力矩阵。"""
     from pathlib import Path as _P
 
-    from app.animation.live2d_model_profile import (
+    from app.infra.rendering.live2d_model_profile import (
         Category, Live2DModelProfile, MenuItem,
     )
 
@@ -154,7 +154,7 @@ def test_profile_capabilities_minimal_model_all_false():
     """最小模型（只有表情组、没贴纸没水印没随机）：能力全 False。"""
     from pathlib import Path as _P
 
-    from app.animation.live2d_model_profile import (
+    from app.infra.rendering.live2d_model_profile import (
         Category, Live2DModelProfile, MenuItem,
     )
 
@@ -177,7 +177,7 @@ def test_renderer_capabilities_drops_missing_sticker_dir():
     profile 只声明目录名，真实有效性要渲染层查文件系统 —— 否则面板会显示
     贴纸控件，用户调半天什么也不弹。
     """
-    node = _func_node("app/animation/live2d_renderer.py", "capabilities")
+    node = _func_node("app/infra/rendering/live2d_renderer.py", "capabilities")
     assert node is not None, "Live2DRenderer.capabilities() 缺失"
     body = _ast.dump(node)
     assert "get_sticker_config" in body, (
@@ -269,7 +269,7 @@ class _FakeRenderer:
         return self._caps.has_random_expressions
 
     def get_scene_bundle(self, sid):
-        from app.animation.live2d_scene import SceneBundle
+        from app.infra.rendering.live2d_scene import SceneBundle
         return SceneBundle()
 
     def get_custom_actions(self):
@@ -285,7 +285,7 @@ class _FakeRenderer:
 
 def _appearance(caps, rtype="live2d"):
     """跑一遍控制服务的「外观」handler，返回它报出来的内容。"""
-    from app.animation.pet_renderer import ModelCapabilities  # noqa: F401
+    from app.infra.rendering.pet_renderer import ModelCapabilities  # noqa: F401
     from app.ui.ui_controller import UIController
 
     class _Ctrl(UIController):
@@ -305,7 +305,7 @@ def _appearance(caps, rtype="live2d"):
 
 def test_appearance_reports_groups_for_live2d():
     """Live2D：控制台要能拿到分类外观。"""
-    from app.animation.pet_renderer import ModelCapabilities
+    from app.infra.rendering.pet_renderer import ModelCapabilities
 
     caps = ModelCapabilities(has_emotion_group=True, has_watermark=True)
     out = _appearance(caps, rtype="live2d")
@@ -316,7 +316,7 @@ def test_appearance_reports_groups_for_live2d():
 
 def test_appearance_not_available_for_sprite():
     """sprite 没有分类外观 —— 控制台该说清楚，而不是给个空列表。"""
-    from app.animation.pet_renderer import ModelCapabilities
+    from app.infra.rendering.pet_renderer import ModelCapabilities
 
     caps = ModelCapabilities()
     out = _appearance(caps, rtype="sprite")

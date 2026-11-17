@@ -310,7 +310,8 @@ def test_graceful_shutdown_and_idempotent_stop(tmp_path):
     store.close()
 
 
-def test_serve_forever_prints_port_and_data_dir(tmp_path, capsys):
+def test_serve_forever_logs_port_and_data_dir(tmp_path, caplog):
+    caplog.set_level("INFO", logger="memory_sidecar.server")
     store = make_store(tmp_path)
     store.init()
     srv = MemorySidecarServer(store, port=0, warmup=False)
@@ -324,9 +325,9 @@ def test_serve_forever_prints_port_and_data_dir(tmp_path, capsys):
         srv.stop()
         thread.join(timeout=5)
         store.close()
-    out = capsys.readouterr().out
-    assert str(port) in out, "启动行必须打印端口：%r" % out
-    assert store.data_dir in out, "启动行必须打印数据目录：%r" % out
+    out = caplog.text
+    assert str(port) in out, "启动日志必须包含端口：%r" % out
+    assert store.data_dir in out, "启动日志必须包含数据目录：%r" % out
 
 
 # ── 写卡不等模型（A1 / HTTP 层） ──────────────────────────────────────────

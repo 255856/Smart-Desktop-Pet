@@ -160,4 +160,4 @@
 
 视觉验收使用真实应用截图对比，不仅检查颜色常量。行为验收覆盖键盘、DPI、长文本、无模型／离线、任务取消与页面切换；实际模型调用和完整桌面手测在实现时单独执行并记录。当前浏览器连接不可用，原型本次只做结构、脚本语法与静态设计图检查，不声称已完成浏览器交互验收。
 
-涉及源码：`app/web/static/dashboard.html`、`app/web/dashboard.py`、`app/ui/ui_style.py`、`app/ui/chat_window/`、`app/ui/pet_window.py`、`app/core/tray.py` 及各配套弹窗。本文记录设计依据，运行界面的实施结果与验证边界见 `implementation.md`；原型中的示例数据仅用于设计展示。
+涉及源码：`app/modules/console/static/dashboard.html`、`app/modules/console/dashboard.py`、`app/ui/ui_style.py`、`app/ui/chat_window/`、`app/ui/pet_window.py`、`app/core/tray.py` 及各配套弹窗。本文记录设计依据，运行界面的实施结果与验证边界见 `implementation.md`；原型中的示例数据仅用于设计展示。

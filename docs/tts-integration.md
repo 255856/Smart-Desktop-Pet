@@ -102,7 +102,7 @@ python tools/clone_voice.py            # 走交互式向导
 3. emit `streaming_chunk(sanitized)` → 桌宠头顶气泡 + 口型
 4. 模型 done 后发整段 `final_answer` → 触发 TTS 合成
 
-详见 `app/ui/chat_window.py: _on_chunk` + `app/voice/voice.py: on_speak_start / on_speak_end`。
+详见 `app/ui/chat_window.py: _on_chunk` + `app/modules/voice/voice.py: on_speak_start / on_speak_end`。
 
 ## 参考音频 3~10 秒限制
 

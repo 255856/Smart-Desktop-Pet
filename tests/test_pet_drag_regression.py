@@ -16,7 +16,7 @@ sys.path.insert(0, str(ROOT))
 
 
 def test_live2d_renderer_exposes_webengine_hook():
-    from app.animation.live2d_renderer import Live2DRenderer
+    from app.infra.rendering.live2d_renderer import Live2DRenderer
 
     assert hasattr(Live2DRenderer, "set_webengine_hook"), "渲染器没有『WebEngine 就绪』回调入口"
     src = inspect.getsource(Live2DRenderer._build_webengine)

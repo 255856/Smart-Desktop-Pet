@@ -21,7 +21,7 @@ TESTS_DIR = os.path.dirname(os.path.abspath(__file__))
 if TESTS_DIR not in sys.path:
     sys.path.insert(0, TESTS_DIR)
 
-from app.brain.memory_client import (  # noqa: E402
+from app.agents.memory_client import (  # noqa: E402
     CATEGORY_TO_KIND, MemoryClient, category_to_kind,
 )
 from fake_sidecar import install  # noqa: E402
@@ -106,8 +106,8 @@ class TestSharedCategoryBasics:
 
 def test_remember_fact_enum_accepts_shared():
     """remember_fact 工具的 category enum 必须含 shared, 否则 LLM 没法调。"""
-    from app.engine.tools._memory import register
-    from app.engine.tools import ToolRegistry
+    from app.agents.tools._memory import register
+    from app.agents.tools import ToolRegistry
 
     reg = ToolRegistry()
     register(reg, memory=_client())
@@ -119,8 +119,8 @@ def test_remember_fact_enum_accepts_shared():
 
 def test_remember_fact_shared_lands_as_topic_card():
     """category=shared → sidecar 的 topic 卡（category 字段原样保留）。"""
-    from app.engine.tools._memory import register
-    from app.engine.tools import ToolRegistry
+    from app.agents.tools._memory import register
+    from app.agents.tools import ToolRegistry
 
     client = _client()
     reg = ToolRegistry()
@@ -139,7 +139,7 @@ def test_remember_fact_shared_lands_as_topic_card():
 
 def test_proactive_context_includes_shared_memories():
     """ProactiveBrain 构造 context_base 时, 应包含 shared_memories 字段。"""
-    from app.brain.proactive import ProactiveBrain
+    from app.agents.proactive import ProactiveBrain
 
     fake_llm = mock.MagicMock()
     fake_llm.model = "test"
@@ -173,7 +173,7 @@ def test_proactive_context_includes_shared_memories():
     )
     # 模拟 _fire 内的 context_base 构造 (核心字段)
     import datetime as _dt
-    from app.engine.state import is_night
+    from app.modules.pet.state import is_night
     now = _dt.datetime.now()
     wd = "一二三四五六日"[now.weekday()]
     mem = brain.memory.recent(10)
@@ -195,7 +195,7 @@ def test_proactive_context_includes_shared_memories():
 
 def test_proactive_survives_memory_read_failure():
     """记忆读失败（sidecar 挂了 / 没有 recent_shared）→ 空列表，不抛。"""
-    from app.brain.proactive import ProactiveBrain
+    from app.agents.proactive import ProactiveBrain
 
     fake_llm = mock.MagicMock()
     fake_llm.model = "test"

@@ -23,9 +23,9 @@ from pathlib import Path
 sys.path.insert(0, os.path.dirname(os.path.dirname(
     os.path.dirname(os.path.abspath(__file__)))))
 
-from app.brain.langchain_agent import LangChainAgent, LangChainAgentConfig
-from app.brain.llm_client import LLMConfig
-from app.engine.tools import ToolRegistry
+from app.agents.langchain_agent import LangChainAgent, LangChainAgentConfig
+from app.agents.llm_client import LLMConfig
+from app.agents.tools import ToolRegistry
 
 
 def main():
@@ -68,7 +68,7 @@ def main():
         captured = {}
         import unittest.mock
         with unittest.mock.patch(
-            "app.brain.langchain_agent.create_agent",
+            "app.agents.langchain_agent.create_agent",
             side_effect=lambda **kw: captured.update(kw) or object(),
         ):
             agent._agent = None

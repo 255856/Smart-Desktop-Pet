@@ -43,7 +43,7 @@ def _snapshot_data_dir() -> dict:
 
 def _install_fake_http(monkeypatch, handler):
     """把 memory_client 的默认 IO 换掉（探测自己会 new 一个客户端）。"""
-    from app.brain import memory_client
+    from app.agents import memory_client
 
     monkeypatch.setattr(memory_client, "_urllib_http", handler)
 

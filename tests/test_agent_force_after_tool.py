@@ -2,8 +2,8 @@
 import asyncio
 from types import SimpleNamespace
 
-from app.brain.agent import AgentLoop
-from app.engine.tools import Tool, ToolRegistry
+from app.agents.agent import AgentLoop
+from app.agents.tools import Tool, ToolRegistry
 
 
 def test_force_tool_use_stops_after_tool_result():

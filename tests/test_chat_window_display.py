@@ -39,7 +39,7 @@ from app.ui.chat_window import ChatWindow, Message
 @pytest.fixture(autouse=True)
 def _no_asr_native_load(monkeypatch):
     """挡住 ASR 预热真加载 CTranslate2（Windows 上会崩进程）。"""
-    from app.voice import asr as asr_mod
+    from app.modules.voice import asr as asr_mod
     monkeypatch.setattr(asr_mod.SpeechRecognizer, "_get_model",
                         lambda self, *a, **k: None, raising=False)
 
@@ -56,7 +56,7 @@ def _cw(name: str = "小汐", persona: str = "") -> ChatWindow:
 
 def test_summary_entry_is_rendered_as_summary_block():
     """压缩摘要条目（内容以【历史摘要】开头）→ 独立摘要块，不是「主人」说的话。"""
-    from app.brain.compaction import SUMMARY_MARKER
+    from app.agents.compaction import SUMMARY_MARKER
     cw = _cw()
     msg = Message(role="user", content=SUMMARY_MARKER + "（更早的对话已经压缩成下面这段）\n以前聊过天气")
     html = cw._msg_html(msg)
@@ -67,7 +67,7 @@ def test_summary_entry_is_rendered_as_summary_block():
 
 def test_user_message_mentioning_summary_marker_is_not_a_summary():
     """主人自己写到「【历史摘要】」→ 仍然是主人的话，不能被改标成摘要条。"""
-    from app.brain.compaction import SUMMARY_MARKER
+    from app.agents.compaction import SUMMARY_MARKER
     cw = _cw()
     msg = Message(role="user", content="刚才那个【历史摘要】是什么意思？")
     html = cw._msg_html(msg)
@@ -82,7 +82,7 @@ def test_user_message_mentioning_summary_marker_is_not_a_summary():
 
 def test_history_message_keeps_its_own_timestamp(tmp_path):
     """从库里读出来的历史消息必须显示**当时**的时间，不是「现在」。"""
-    from app.engine.chat_store import ChatStore, StoredMessage
+    from app.modules.chat.chat_store import ChatStore, StoredMessage
     cw = _cw()
     store = ChatStore(data_file=tmp_path / "hist.db", legacy_json=None)
     old_ts = time.time() - 3600 * 5
@@ -458,10 +458,10 @@ def _voice_artifact(tmp_path, *, name="speak_20260101-120000.wav", kind="speak",
                     duration=3.4, size=24647, make_wav=True):
     """造一份语音产物（wav + 旁路文件），返回 wav 路径。
 
-    旁路文件 = 生产端（app/mcp/voice_server.py）落盘时写下的那份结构化信息
+    旁路文件 = 生产端（app/infra/mcp/voice_server.py）落盘时写下的那份结构化信息
     （路径 / 时长 / 体积）—— 模型看不到它，界面靠它做语音条。
     """
-    from app.mcp import voice_server
+    from app.infra.mcp import voice_server
     out_dir = tmp_path / "voice_out"
     out_dir.mkdir(parents=True, exist_ok=True)
     wav = out_dir / name
@@ -692,7 +692,7 @@ def test_voice_tool_result_text_unchanged_meta_goes_out_of_band(tmp_path, monkey
     语音是**两段式**的：工具**立刻**返回「已经受理」（里面没有机器标记），
     合成好了之后结构化信息（路径 / 时长 / 体积）在旁路文件里。
     """
-    from app.mcp import voice_server
+    from app.infra.mcp import voice_server
     out_dir = tmp_path / "voice_out"
     monkeypatch.setattr(voice_server, "_cfg", lambda: {
         "output_dir": str(out_dir), "tts_url": "http://127.0.0.1:9880",

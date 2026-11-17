@@ -28,8 +28,8 @@ from pathlib import Path
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from app.brain.agent import AgentLoop  # noqa: E402
-from app.brain.llm_client import (LLMClient, load_output_budget,  # noqa: E402
+from app.agents.agent import AgentLoop  # noqa: E402
+from app.agents.llm_client import (LLMClient, load_output_budget,  # noqa: E402
                                   resolve_output_budget)
 from app.core.config import LLMConfig  # noqa: E402
 
@@ -280,7 +280,7 @@ class TestWasteAbort:
     def test_abort_can_be_switched_off(self, monkeypatch):
         """开关关掉 → 行为跟以前一样（跑完整个请求）。"""
         import dataclasses
-        import app.brain.llm_client as lc
+        import app.agents.llm_client as lc
         base = lc.load_output_budget(force=True)
         monkeypatch.setattr(
             lc, "load_output_budget",

@@ -97,7 +97,7 @@ def test_pet_panel_routes_model_actions_and_stays_on_screen(qapp):
 
 def test_pet_panel_foods_are_direct_actions_with_category_and_price(qapp):
     from app.core.qt_compat import QComboBox
-    from app.engine.works import Item, ItemStore
+    from app.modules.pet.works import Item, ItemStore
     from app.ui.pet_panel import PetPanel
     pet = PanelPet()
     food = Item(name="测试点心", type="Snack", price=10)

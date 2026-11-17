@@ -6,8 +6,8 @@ import json
 
 import pytest
 
-from app.engine.tools import _weather
-from app.engine.tools._core import ToolRegistry
+from app.agents.tools import _weather
+from app.agents.tools._core import ToolRegistry
 
 # 复刻那份矛盾数据（真实抓的，2026-10-14 15:15 广州）
 _CONTRADICTORY = {

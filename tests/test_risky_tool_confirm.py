@@ -23,7 +23,7 @@ import pytest
 from langchain_core.messages import ToolMessage
 from langgraph.prebuilt.tool_node import ToolCallRequest
 
-from app.brain.hallucination_guard import (
+from app.agents.hallucination_guard import (
     _CONFIRM_KEY,
     _RISKY_TOOLS,
     RiskyToolConfirm,
@@ -335,7 +335,7 @@ class TestMiddlewareOnBlockedCallback:
 
 class TestBuildReturnsTuple:
     def test_returns_middlewares_and_controller(self):
-        from app.brain.hallucination_guard import build_hallucination_middlewares
+        from app.agents.hallucination_guard import build_hallucination_middlewares
         mws, ctrl = build_hallucination_middlewares()
         assert isinstance(mws, list)
         assert len(mws) == 3  # orphan_pruner + grounding + logger(confirm 拆出)
@@ -343,7 +343,7 @@ class TestBuildReturnsTuple:
 
     def test_fresh_build_returns_fresh_controller(self):
         """每次 build 都是新 controller —— 旧 ID 不污染新 session。"""
-        from app.brain.hallucination_guard import build_hallucination_middlewares
+        from app.agents.hallucination_guard import build_hallucination_middlewares
         _, ctrl1 = build_hallucination_middlewares()
         _, ctrl2 = build_hallucination_middlewares()
         ctrl1.confirm("call_abc")
@@ -358,9 +358,9 @@ class TestLangChainAgentConfirmAPI:
     在 _ensure_agent 跑之前也能用(UI 早订阅)。"""
 
     def _make_agent(self):
-        from app.brain.langchain_agent import LangChainAgent, LangChainAgentConfig
-        from app.brain.llm_client import LLMConfig
-        from app.engine.tools import ToolRegistry
+        from app.agents.langchain_agent import LangChainAgent, LangChainAgentConfig
+        from app.agents.llm_client import LLMConfig
+        from app.agents.tools import ToolRegistry
 
         reg = ToolRegistry()
         agent = LangChainAgent(
@@ -399,7 +399,7 @@ class TestLangChainAgentConfirmAPI:
         """_ensure_agent 跑完后,middlewares 里 confirm 那个用的 controller
         必须 == self._confirm_ctrl(否则 UI 端 confirm() 不生效)。"""
         import asyncio
-        from app.engine.tools import Tool, ToolRegistry
+        from app.agents.tools import Tool, ToolRegistry
 
         agent = self._make_agent()
         # 注册一个工具确保 registry 有内容
@@ -439,7 +439,7 @@ class TestLangChainAgentConfirmAPI:
     def test_ensure_agent_middleware_sees_new_confirms(self):
         """__init__ 后调 confirm_tool_call,_ensure_agent 之后该 ID 在中间件里仍然有效。"""
         import asyncio
-        from app.engine.tools import Tool
+        from app.agents.tools import Tool
         from langgraph.prebuilt.tool_node import ToolCallRequest
 
         agent = self._make_agent()

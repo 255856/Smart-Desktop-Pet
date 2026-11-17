@@ -18,7 +18,7 @@ from pathlib import Path
 
 import pytest
 
-from app.brain import project_docs
+from app.agents import project_docs
 
 
 @pytest.fixture(autouse=True)
@@ -36,20 +36,20 @@ def _write(p: Path, content: str) -> None:
 class TestFindInAncestors:
     def test_finds_agents_md_in_cwd(self, tmp_path):
         _write(tmp_path / "AGENTS.md", "be concise\n")
-        from app.brain.project_docs import _find_in_ancestors
+        from app.agents.project_docs import _find_in_ancestors
         found = _find_in_ancestors(tmp_path, stop=tmp_path)
         assert found == tmp_path / "AGENTS.md"
 
     def test_agents_md_takes_priority_over_claude_md(self, tmp_path):
         _write(tmp_path / "AGENTS.md", "agents wins\n")
         _write(tmp_path / "CLAUDE.md", "claude loses\n")
-        from app.brain.project_docs import _find_in_ancestors
+        from app.agents.project_docs import _find_in_ancestors
         found = _find_in_ancestors(tmp_path, stop=tmp_path)
         assert found == tmp_path / "AGENTS.md"
 
     def test_falls_back_to_claude_md(self, tmp_path):
         _write(tmp_path / "CLAUDE.md", "claude only\n")
-        from app.brain.project_docs import _find_in_ancestors
+        from app.agents.project_docs import _find_in_ancestors
         found = _find_in_ancestors(tmp_path, stop=tmp_path)
         assert found == tmp_path / "CLAUDE.md"
 
@@ -58,7 +58,7 @@ class TestFindInAncestors:
         sub = tmp_path / "sub" / "deep"
         sub.mkdir(parents=True)
         _write(tmp_path / "AGENTS.md", "parent doc\n")
-        from app.brain.project_docs import _find_in_ancestors
+        from app.agents.project_docs import _find_in_ancestors
         found = _find_in_ancestors(sub, stop=tmp_path)
         assert found == tmp_path / "AGENTS.md"
 
@@ -66,7 +66,7 @@ class TestFindInAncestors:
         """目录树里都没 AGENTS.md / CLAUDE.md。"""
         sub = tmp_path / "a" / "b"
         sub.mkdir(parents=True)
-        from app.brain.project_docs import _find_in_ancestors
+        from app.agents.project_docs import _find_in_ancestors
         found = _find_in_ancestors(sub, stop=tmp_path)
         assert found is None
 
@@ -109,7 +109,7 @@ class TestLoadProjectDocs:
 
     def test_size_cap_truncates_huge_file(self, tmp_path, monkeypatch):
         # 把单文件 cap 调小以便测试
-        from app.brain import project_docs as pd
+        from app.agents import project_docs as pd
         monkeypatch.setattr(pd, "_MAX_FILE_BYTES", 100)
         monkeypatch.setattr(pd, "_MAX_CHARS", 50)
         big = tmp_path / "AGENTS.md"
@@ -149,9 +149,9 @@ class TestLoadProjectDocsInLangChainAgent:
     """端到端:LangChainAgent 构造时传入 cwd,AGENTS.md 内容真的进 system_prompt。"""
 
     def _make_agent(self, persona="base persona", **kwargs):
-        from app.brain.langchain_agent import LangChainAgent, LangChainAgentConfig
-        from app.brain.llm_client import LLMConfig
-        from app.engine.tools import ToolRegistry
+        from app.agents.langchain_agent import LangChainAgent, LangChainAgentConfig
+        from app.agents.llm_client import LLMConfig
+        from app.agents.tools import ToolRegistry
 
         reg = ToolRegistry()
         return LangChainAgent(

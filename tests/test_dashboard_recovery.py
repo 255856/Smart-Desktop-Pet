@@ -1,6 +1,6 @@
 from fastapi.testclient import TestClient
 
-from app.web import dashboard
+from app.modules.console import dashboard
 
 
 def test_config_actual_changes_can_be_restored_without_overwriting_newer_edits(tmp_path, monkeypatch):

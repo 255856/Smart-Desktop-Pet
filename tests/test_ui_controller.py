@@ -128,7 +128,7 @@ def controller(qapp, tmp_path):
 
 def test_lightweight_chat_opens_without_langchain(controller, tmp_path, monkeypatch):
     import builtins
-    from app.brain.langchain_config import LangChainAgentConfig
+    from app.agents.langchain_config import LangChainAgentConfig
     from app.ui import ui_controller
 
     controller.root = tmp_path
@@ -137,11 +137,11 @@ def test_lightweight_chat_opens_without_langchain(controller, tmp_path, monkeypa
     controller.cfg.brain.langchain.checkpoint_db = "data/checkpoints.db"
     chat = MagicMock()
     monkeypatch.setattr(ui_controller, "ChatWindow", chat)
-    monkeypatch.setattr("app.brain.trace.TraceRecorder", MagicMock())
+    monkeypatch.setattr("app.agents.trace.TraceRecorder", MagicMock())
     original_import = builtins.__import__
 
     def import_without_langchain(name, *args, **kwargs):
-        if name == "app.brain.langchain_agent" or name.startswith(("langchain", "langgraph")):
+        if name == "app.agents.langchain_agent" or name.startswith(("langchain", "langgraph")):
             raise ModuleNotFoundError(name)
         return original_import(name, *args, **kwargs)
 
@@ -229,10 +229,10 @@ class TestFeeding:
 
     def test_food_selected_speaks_when_apply_food_fails(self, controller):
         """找到食物但 apply_food 失败（钱不够）→ _pet_speak 兜底。"""
-        # apply_food 在 _on_food_selected 内 from app.engine.works import apply_food，
+        # apply_food 在 _on_food_selected 内 from app.modules.pet.works import apply_food，
         # 所以 patch 模块级 works.apply_food
         controller.brain.items.by_name.return_value = MagicMock()
-        with patch("app.engine.works.apply_food", return_value=False):
+        with patch("app.modules.pet.works.apply_food", return_value=False):
             controller._on_food_selected("可乐")
         # 内部 _pet_speak 也会触发 pet.show_bubble
         controller.pet.show_bubble.assert_called()
@@ -317,7 +317,7 @@ class TestSignalRouting:
 
 
 def test_alarm_inbox_tracks_completion_and_snooze(controller, tmp_path, monkeypatch):
-    from app.core.notifications import NotificationStore
+    from app.modules.notifications.repository import NotificationStore
     controller.notifications = NotificationStore(tmp_path / "inbox.db")
     monkeypatch.setattr("app.core.toast.show", lambda *args: None)
     controller.settings.update({"reminder_sound": False, "reminder_speech": False})
@@ -342,7 +342,7 @@ def test_alarm_inbox_tracks_completion_and_snooze(controller, tmp_path, monkeypa
 
 
 def test_quiet_growth_notifications_are_saved_without_bubble_or_speech(controller, tmp_path):
-    from app.core.notifications import NotificationStore
+    from app.modules.notifications.repository import NotificationStore
     controller.notifications = NotificationStore(tmp_path / "inbox.db")
     controller.settings.update({"notification_quiet": True})
     controller.pet.show_bubble.reset_mock()

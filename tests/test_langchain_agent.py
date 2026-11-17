@@ -15,13 +15,13 @@ from unittest.mock import MagicMock, patch
 
 import pytest
 
-from app.brain.langchain_agent import (
+from app.agents.langchain_agent import (
     LangChainAgent,
     LangChainAgentConfig,
     convert_tools,
 )
-from app.brain.llm_client import LLMConfig
-from app.engine.tools import Tool, ToolRegistry
+from app.agents.llm_client import LLMConfig
+from app.agents.tools import Tool, ToolRegistry
 
 
 def _make_registry() -> ToolRegistry:
@@ -307,7 +307,7 @@ def test_persistent_loop_start_timeout_raises():
     """_PersistentLoop.start() 在 _ready 超时后必须 raise,不能沉默返回。
     旧实现 5s timeout,LangChain 1.0+ import 慢时会让后续 run_coro 卡死。
     """
-    from app.brain.langchain_agent import _PersistentLoop
+    from app.agents.langchain_agent import _PersistentLoop
 
     loop = _PersistentLoop()
     # 把 _START_TIMEOUT_S 改成 0s,模拟「线程永远跑不到 _ready.set()」
@@ -322,7 +322,7 @@ def test_persistent_loop_records_runner_exception():
     """_runner 里 import 失败,start() 应该把异常 raise 出去,而不是沉默。
     验证:模拟一个「跑出异常」的 runner,start() 检测到 _runner_exc 后 raise。
     """
-    from app.brain.langchain_agent import _PersistentLoop
+    from app.agents.langchain_agent import _PersistentLoop
 
     # 准备一个坏的 runner:不创建 loop,直接 raise
     # 我们手动模拟 start() 的检测逻辑(因为它是内嵌的 _runner 函数,不能直接换)
@@ -347,7 +347,7 @@ def test_langchain_agent_init_failure_resets_loop_singleton():
     模拟:_get_loop() 抛异常(模拟后台 loop 启动失败),
     LangChainAgent 构造应该 raise 且清掉 _LOOP,下次能再 _get_loop() 重建。
     """
-    from app.brain import langchain_agent as mod
+    from app.agents import langchain_agent as mod
 
     # 把 _LOOP 先设成「启动会爆」的对象
     class _BrokenLoop:
@@ -378,7 +378,7 @@ class TestHallucinationGuard:
 
     def test_prune_keeps_valid_tool_pair(self):
         """完整 Human + AIMessage(tool_call) + ToolMessage + Human 应全部保留。"""
-        from app.brain.hallucination_guard import _prune_orphan_tool_messages
+        from app.agents.hallucination_guard import _prune_orphan_tool_messages
         from langchain_core.messages import AIMessage, HumanMessage, ToolMessage
 
         msgs = [
@@ -393,7 +393,7 @@ class TestHallucinationGuard:
 
     def test_prune_drops_orphan_tool_message(self):
         """孤立的 ToolMessage(前面没有匹配 AIMessage.tool_call)要被丢。"""
-        from app.brain.hallucination_guard import _prune_orphan_tool_messages
+        from app.agents.hallucination_guard import _prune_orphan_tool_messages
         from langchain_core.messages import AIMessage, HumanMessage, ToolMessage
 
         msgs = [
@@ -416,7 +416,7 @@ class TestHallucinationGuard:
         从只返回 list 改为返回 tuple;并把 confirm 中间件拆出去,
         让 caller 自己用 ctrl.as_middleware() 生成。
         """
-        from app.brain.hallucination_guard import (
+        from app.agents.hallucination_guard import (
             RiskyToolConfirm,
             build_hallucination_middlewares,
         )

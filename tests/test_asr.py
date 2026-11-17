@@ -1,6 +1,6 @@
 """ASR 模块单元测试（不依赖真实麦克风）。"""
 import pytest
-from app.voice.asr import asr_available
+from app.modules.voice.asr import asr_available
 
 
 class TestASR:

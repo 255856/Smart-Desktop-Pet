@@ -1,4 +1,4 @@
-"""app/engine/tools/_system.py 的回归测试。
+"""app/agents/tools/_system.py 的回归测试。
 
 钉死两件事：
 
@@ -19,7 +19,7 @@ from pathlib import Path
 import pytest
 
 ROOT = Path(__file__).resolve().parent.parent
-SYSTEM_PATH = ROOT / "app" / "engine" / "tools" / "_system.py"
+SYSTEM_PATH = ROOT / "app" / "agents" / "tools" / "_system.py"
 
 # 删死副本之前抓的快照（2026-10 的树）：_system 负责注册的 7 个工具
 SYSTEM_TOOL_NAMES = (
@@ -41,7 +41,7 @@ SYSTEM_TOOL_SNAPSHOT: dict[str, tuple[str, dict, str]] = {
             "properties": {"text": {"type": "string", "description": "要复制的文本"}},
             "required": ["text"],
         },
-        "app.engine.tools._system.clipboard_copy",
+        "app.agents.tools._system.clipboard_copy",
     ),
     "list_installed_apps": (
         "列出系统中已安装的应用（扫描开始菜单 / 桌面 / App Paths / "
@@ -61,7 +61,7 @@ SYSTEM_TOOL_SNAPSHOT: dict[str, tuple[str, dict, str]] = {
                 "limit": {"type": "integer", "description": "最多返回多少条（默认 20）"},
             },
         },
-        "app.engine.tools._system.list_installed_apps_tool",
+        "app.agents.tools._system.list_installed_apps_tool",
     ),
     "open_app": (
         "启动一个 Windows 应用程序。智能查找顺序：\n"
@@ -78,7 +78,7 @@ SYSTEM_TOOL_SNAPSHOT: dict[str, tuple[str, dict, str]] = {
             "properties": {"app_name": {"type": "string"}},
             "required": ["app_name"],
         },
-        "app.engine.tools._system.open_app",
+        "app.agents.tools._system.open_app",
     ),
     "open_website": (
         "用默认浏览器打开一个网址。自动补全协议头："
@@ -89,7 +89,7 @@ SYSTEM_TOOL_SNAPSHOT: dict[str, tuple[str, dict, str]] = {
             "properties": {"url": {"type": "string"}},
             "required": ["url"],
         },
-        "app.engine.tools._system.open_website",
+        "app.agents.tools._system.open_website",
     ),
     "send_notification": (
         "发送 Windows 系统通知（右下角弹窗）。需要安装 win10toast 库。",
@@ -101,17 +101,17 @@ SYSTEM_TOOL_SNAPSHOT: dict[str, tuple[str, dict, str]] = {
             },
             "required": ["title", "message"],
         },
-        "app.engine.tools._system.send_notification",
+        "app.agents.tools._system.send_notification",
     ),
     "system_info": (
         "获取系统信息：OS版本、CPU使用率、内存、磁盘、电池电量。",
         {"type": "object", "properties": {}},
-        "app.engine.tools._system.system_info",
+        "app.agents.tools._system.system_info",
     ),
     "take_screenshot_tool": (
         "截取当前屏幕截图（返回 base64 编码的 PNG）。用于让你看到屏幕内容。",
         {"type": "object", "properties": {}},
-        "app.engine.tools._system.take_screenshot_tool",
+        "app.agents.tools._system.take_screenshot_tool",
     ),
 }
 
@@ -139,15 +139,15 @@ FULL_BUILTIN_TOOL_NAMES = (
 
 @pytest.fixture(scope="module")
 def system_module():
-    """app.engine.tools._system（活的那份 register 所在的模块）。"""
-    from app.engine.tools import _system
+    """app.agents.tools._system（活的那份 register 所在的模块）。"""
+    from app.agents.tools import _system
     return _system
 
 
 @pytest.fixture(scope="module")
 def system_registry(system_module):
     """只跑 _system.register 的注册表（7 个工具）。"""
-    from app.engine.tools._core import ToolRegistry
+    from app.agents.tools._core import ToolRegistry
     reg = ToolRegistry()
     system_module.register(reg)
     return reg
@@ -226,7 +226,7 @@ def test_tool_description_digest_is_stable(system_registry):
 
 def test_full_registry_tool_names_unchanged():
     """整个注册表的工具名跟删死副本之前一模一样（A4）。"""
-    from app.engine.tools import build_default_tools
+    from app.agents.tools import build_default_tools
 
     class _StubState:
         def get(self, *a, **k):

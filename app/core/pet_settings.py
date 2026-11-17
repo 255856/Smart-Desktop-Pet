@@ -136,6 +136,52 @@ MODEL_CONFIG_KEYS = {
 }
 
 
+# 配置路径与产品默认值集中在这里，数值下限只用于校验。
+_CONFIG_DEFAULT_PATHS = {
+    "scale": "window.scale", "always_on_top": "window.always_on_top",
+    "renderer": "pet.renderer", "hide_watermark": "pet.live2d.hide_watermark",
+    "max_fps": "pet.live2d.max_fps", "live2d_idle_fps": "pet.live2d.idle_fps",
+    "random_exp_enabled": "pet.live2d.random_expression",
+    "random_min_s": "pet.live2d.random_expression_min_s",
+    "random_max_s": "pet.live2d.random_expression_max_s",
+    "activitywatch_enabled": "activitywatch.enabled",
+    "activitywatch_server_url": "activitywatch.server_url",
+    "activitywatch_lookback": "activitywatch.proactive_lookback_minutes",
+    "activitywatch_max_events": "activitywatch.proactive_max_events",
+    **{key: "character." + key for key in (
+        "voice_service_enabled", "tts_enabled", "tts_engine", "tts_voice", "current_voice",
+        "minimax_voice_id", "gptsovits_url", "gptsovits_ref_audio", "gptsovits_prompt_text")},
+    **{key: "brain." + key for key in (
+        "proactive_enabled", "proactive_min_minutes", "proactive_max_minutes")},
+    **{key: "llm." + name for key, name in MODEL_CONFIG_KEYS.items()},
+}
+_PRODUCT_DEFAULTS = {
+    "notification_quiet": False, "reminder_sound": True, "reminder_speech": True,
+    "opacity": 1.0, "crossfade_enabled": False, "crossfade_ms": 200,
+    "lock_first_idle": False, "frame_ms": 50, "fps_monitor": False,
+    "motion_idle_s": 45, "motion_walk_s": 10, "motion_decide_s": 30,
+    "developer_mode": False, "random_sticker_enabled": True,
+    "sticker_size": 180, "sticker_rotation": 45, "sticker_min_s": 30,
+    "sticker_max_s": 90, "sticker_duration_s": 4,
+}
+
+
+def setting_defaults(cfg=None) -> dict:
+    from app.core.config import Config
+    # model_construct 不读 .env / 用户文件，也不受当前环境中的密钥影响。
+    fallback = Config.model_construct()
+    defaults = {key: spec.get("default", _PRODUCT_DEFAULTS.get(key))
+                for key, spec in SETTING_SCHEMA.items()}
+    for key, path in _CONFIG_DEFAULT_PATHS.items():
+        configured, standard = cfg, fallback
+        for part in path.split("."):
+            configured = getattr(configured, part, None)
+            standard = getattr(standard, part)
+        defaults[key] = standard if configured is None else configured
+    return {key: coerce(key, value) if value is not None else None
+            for key, value in defaults.items()}
+
+
 def _clamp(value, lo, hi):
     return max(lo, min(hi, value))
 
@@ -201,6 +247,7 @@ class SettingsService:
         self.apply_hook = None      # callable(values: dict) -> None
         self._config_path = (self.root / "config.yaml") if self.root else None
         self._write_lock = threading.RLock()
+        self._defaults = setting_defaults(cfg)
 
     # -- 读 ---------------------------------------------------------------
     def values(self) -> dict:
@@ -221,23 +268,7 @@ class SettingsService:
         return out
 
     def _default(self, key: str):
-        if key == "voice_service_enabled":
-            return getattr(getattr(self.cfg, "character", None), key, True)
-        if key == "ui_theme":
-            return "system"
-        if key in {"reminder_sound", "reminder_speech"}:
-            return True
-        spec = SETTING_SCHEMA.get(key) or {}
-        kind = spec.get("type")
-        if kind == "bool":
-            return False
-        if kind == "int":
-            return int(spec.get("min", 0))
-        if kind == "float":
-            return float(spec.get("min", 0.0))
-        if kind == "secret":
-            return ""
-        return ""
+        return self._defaults.get(key)
 
     def schema(self) -> list:
         """给面板用的设置项清单（含标签、范围、选项）。"""
@@ -391,17 +422,5 @@ class SettingsService:
     # -- 其它动作 ---------------------------------------------------------
     def reset_defaults(self) -> dict:
         """把有默认值的项恢复默认（模型配置不动 —— 那是主人特意填的）。"""
-        changes = {}
-        for key, spec in SETTING_SCHEMA.items():
-            if key.startswith("model_"):
-                continue
-            if spec["type"] == "bool":
-                changes[key] = False
-            elif spec["type"] == "int":
-                changes[key] = int(spec.get("min", 0))
-            elif spec["type"] == "float":
-                changes[key] = float(spec.get("min", 0.0))
-            elif spec["type"] in ("str", "secret"):
-                # 字符串项也要回到默认（原来漏了 9 项，导致「恢复默认」名不副实）
-                changes[key] = spec.get("default", "")
-        return self.update(changes)
+        return self.update({key: value for key, value in self._defaults.items()
+                            if not key.startswith("model_") and value is not None})

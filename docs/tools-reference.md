@@ -455,7 +455,7 @@
 ## 八、MCP 外部工具（10）
 
 > 这些不是内置工具，是**运行时**由 MCP（Model Context Protocol）server 桥接进来的，
-> 命名规则 `mcp_<server 别名>_<工具名>`（app/mcp/protocol.py）。
+> 命名规则 `mcp_<server 别名>_<工具名>`（app/infra/mcp/protocol.py）。
 > 三个 server：`aw`（ActivityWatch，4 个工具）+ `fs`（文件系统沙箱，3 个工具）
 > + `voice`（本机语音，3 个工具）。
 
@@ -490,7 +490,7 @@
 
 ### 8.2 文件系统沙箱（3）
 
-> 内置的 filesystem MCP server（`app/mcp/filesystem_server.py`），
+> 内置的 filesystem MCP server（`app/infra/mcp/filesystem_server.py`），
 > 只允许访问 `mcp_servers.yaml` 里 `--root` 指定的沙箱根目录（默认项目目录）。
 
 ### `mcp_fs_fs_read_file`
@@ -510,7 +510,7 @@
 
 ### 8.3 本机语音（3）
 
-> 内置的 voice MCP server（`app/mcp/voice_server.py`）。**只复用本机已经装好的模型**：
+> 内置的 voice MCP server（`app/infra/mcp/voice_server.py`）。**只复用本机已经装好的模型**：
 > 合成走本机 GPT-SoVITS 服务（默认 `http://127.0.0.1:9880`），唱歌走本机 RVC 权重
 > （默认 `da_fei_yu.pth`，配在 `app/core/companion_config.yaml` 的 `voice.rvc` 段）。
 > **绝不下载任何模型**：本机没有的音色，工具会如实说「音色不在本地」。
@@ -574,7 +574,7 @@ ActivityWatch 与文件系统那 7 个工具**不在** `_RISKY_TOOLS` 里（只�
 
 ## 十、语音唤醒（非工具）
 
-**模块名**：`WakeWordRecognizer`（`app/voice/wake_word.py`）
+**模块名**：`WakeWordRecognizer`（`app/modules/voice/wake_word.py`）
 
 | 触发词 | 行为 |
 |--------|------|
@@ -594,7 +594,7 @@ ActivityWatch 与文件系统那 7 个工具**不在** `_RISKY_TOOLS` 里（只�
 
 ## 危险工具清单（25 个）
 
-集中在 `app/engine/tools/_risk.py` 的 `TOOL_RISK_LEVEL`（5 档：SAFE / LOW / MEDIUM / HIGH / IRREVERSIBLE），自动派生 `_RISKY_TOOLS`（≥ MEDIUM）。`backend=lightweight` 走 `app/brain/agent.py` 的 `DANGEROUS_TOOLS` 弹窗拦截，`backend=standard` 走 `app/brain/hallucination_guard.RiskyToolConfirm` 中间件 + `PostLLMStateGuard` post-LLM 拦截器。
+集中在 `app/agents/tools/_risk.py` 的 `TOOL_RISK_LEVEL`（5 档：SAFE / LOW / MEDIUM / HIGH / IRREVERSIBLE），自动派生 `_RISKY_TOOLS`（≥ MEDIUM）。`backend=lightweight` 走 `app/agents/agent.py` 的 `DANGEROUS_TOOLS` 弹窗拦截，`backend=standard` 走 `app/agents/hallucination_guard.RiskyToolConfirm` 中间件 + `PostLLMStateGuard` post-LLM 拦截器。
 
 弹窗 confirm 的 6 个：
 
@@ -656,7 +656,7 @@ DANGEROUS_TOOLS = {"lock_screen", "kill_process", "run_script",
 每个工具是一个独立 Python 文件，模板：
 
 ```python
-# app/engine/tools/_xxx.py
+# app/agents/tools/_xxx.py
 """简短说明。"""
 from __future__ import annotations
 
@@ -694,12 +694,12 @@ __all__ = ["register"]
 
 ### 危险工具
 
-如果工具涉及"开 / 关硬件 / 杀进程 / 执行脚本"，加入 `app/brain/agent.py` 的 `DANGEROUS_TOOLS` 集合，会自动走确认弹窗。
+如果工具涉及"开 / 关硬件 / 杀进程 / 执行脚本"，加入 `app/agents/agent.py` 的 `DANGEROUS_TOOLS` 集合，会自动走确认弹窗。
 
 ### 接入 `build_default_tools`
 
 ```python
-# app/engine/tools/__init__.py
+# app/agents/tools/__init__.py
 from . import ..., _xxx    # 加在 import 行
 
 def build_default_tools(...):
@@ -719,7 +719,7 @@ def build_default_tools(...):
 ## 文件位置
 
 ```
-app/engine/tools/
+app/agents/tools/
 ├── __init__.py     # ToolRegistry + 统一注册 + is_safe_url
 ├── _core.py        # Tool / ToolRegistry / is_safe_url（核心类型 + host 校验）
 ├── _time.py        # 时间 / 桌宠状态
@@ -744,11 +744,11 @@ app/engine/tools/
 
 | 内容 | 文件 |
 |------|------|
-| 工具核心类型（Tool / ToolRegistry / is_safe_url） | `app/engine/tools/_core.py` |
-| 工具注册入口 | `app/engine/tools/__init__.py` |
-| 各工具模块 | `app/engine/tools/_*.py` |
-| 危险工具集合 | `app/brain/agent.py`（`DANGEROUS_TOOLS`） |
-| 语音唤醒 | `app/voice/wake_word.py` |
+| 工具核心类型（Tool / ToolRegistry / is_safe_url） | `app/agents/tools/_core.py` |
+| 工具注册入口 | `app/agents/tools/__init__.py` |
+| 各工具模块 | `app/agents/tools/_*.py` |
+| 危险工具集合 | `app/agents/agent.py`（`DANGEROUS_TOOLS`） |
+| 语音唤醒 | `app/modules/voice/wake_word.py` |
 | 单元测试 | `tests/test_*.py` |
 
 ## 统计

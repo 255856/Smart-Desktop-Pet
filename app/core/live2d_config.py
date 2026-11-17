@@ -15,7 +15,7 @@ import logging
 from pathlib import Path
 from typing import Optional
 
-from app.animation.live2d_scene import (
+from app.infra.rendering.live2d_scene import (
     BUILTIN_SCENES, GAME_SCENES, TOOL_ACTION_HOOKS, SceneBundle, SceneStore,
 )
 

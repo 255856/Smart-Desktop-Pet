@@ -8,7 +8,7 @@ import pytest
 from app.core.config import CharacterConfig, Config, add_local_voice_profiles, load_config
 from app.core.pet_settings import SettingsService
 from app.core.settings_store import SettingsStore
-from app.voice.service import voice_service_enabled
+from app.modules.voice.service import voice_service_enabled
 
 
 def test_service_switch_defaults_on_and_updates_across_process_reads(tmp_path):
@@ -63,8 +63,8 @@ def test_disabled_service_builds_without_synthesis_or_model_start(qapp, tmp_path
 
 
 def test_disabled_service_blocks_mcp_and_automatic_recovery(tmp_path, monkeypatch):
-    from app.mcp import voice_server
-    from app.voice import service
+    from app.infra.mcp import voice_server
+    from app.modules.voice import service
 
     monkeypatch.setattr(service, "voice_service_enabled", lambda *a, **k: False)
     forbidden = Mock(side_effect=AssertionError("不能启动服务"))
@@ -107,7 +107,7 @@ def test_avatar_updates_real_chat_configuration_and_persists(qapp, tmp_path):
 
 
 def test_service_shutdown_clears_queued_speech(tmp_path):
-    from app.voice.voice import TTS
+    from app.modules.voice.voice import TTS
 
     tts = TTS(cache_dir=tmp_path)
     tts._enqueue_speak("排队的朗读", None)
@@ -122,7 +122,7 @@ def test_disabling_running_service_skips_rebuild_network_probe(qapp, tmp_path, m
     import httpx
     from app.core.qt_compat import QObject
     from app.ui.ui_controller import UIController
-    from app.voice.voice import TTS
+    from app.modules.voice.voice import TTS
 
     ui = UIController.__new__(UIController)
     QObject.__init__(ui)
@@ -144,7 +144,7 @@ def test_disabled_service_blocks_recognition_and_model_warmup():
     import sys
 
     subprocess.run([sys.executable, "-c", """
-from app.voice.asr import SpeechRecognizer
+from app.modules.voice.asr import SpeechRecognizer
 asr = SpeechRecognizer()
 asr.service_enabled_fn = lambda: False
 asr.start_recording()

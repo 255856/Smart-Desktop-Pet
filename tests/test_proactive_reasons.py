@@ -34,7 +34,7 @@ def _app():
 
 def _brain(**kw):
     """造一个真 ProactiveBrain（不调模型、不连 sidecar）。"""
-    from app.brain.proactive import ProactiveBrain
+    from app.agents.proactive import ProactiveBrain
     llm = type("L", (), {"api_key": "sk-test", "model": "test"})()
     return ProactiveBrain(llm_cfg=llm, persona="我是小汐。", state=None,
                           memory=None, char_name="小汐", **kw)

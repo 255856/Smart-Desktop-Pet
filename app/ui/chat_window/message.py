@@ -5,7 +5,7 @@ import time
 from dataclasses import dataclass, field
 from typing import Optional
 
-from app.voice.character import Emotion
+from app.modules.voice.character import Emotion
 
 
 @dataclass

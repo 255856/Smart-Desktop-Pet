@@ -9,7 +9,7 @@ from pathlib import Path
 
 import pytest
 
-from app.engine.tools import _filesearch
+from app.agents.tools import _filesearch
 
 
 @pytest.fixture
@@ -23,14 +23,14 @@ def isolated_sandbox(tmp_path, monkeypatch):
 
 class TestSetExtraSafeRoots:
     def test_default_blocks_outside_home(self, isolated_sandbox):
-        from app.engine.tools._core import ToolRegistry
+        from app.agents.tools._core import ToolRegistry
         reg = ToolRegistry()
         _filesearch.register(reg)
         out = reg.get("search_files").fn(keyword="x", directory=str(isolated_sandbox / "project"))
         assert "不在沙箱内" in out
 
     def test_extra_root_allows_outside_home(self, isolated_sandbox):
-        from app.engine.tools._core import ToolRegistry
+        from app.agents.tools._core import ToolRegistry
         proj = isolated_sandbox / "project"
         proj.mkdir()
         (proj / "code.py").write_text("TODO huge\n", encoding="utf-8")
@@ -42,7 +42,7 @@ class TestSetExtraSafeRoots:
         assert "code.py" in out, f"白名单目录应能搜,但被拒: {out}"
 
     def test_unrelated_path_still_blocked(self, isolated_sandbox):
-        from app.engine.tools._core import ToolRegistry
+        from app.agents.tools._core import ToolRegistry
         proj = isolated_sandbox / "project"
         proj.mkdir()
         elsewhere = isolated_sandbox / "elsewhere"
@@ -57,7 +57,7 @@ class TestSetExtraSafeRoots:
 
     def test_multiple_extra_roots_all_each(self, isolated_sandbox):
         """多个白名单,各自能进,互不干扰。"""
-        from app.engine.tools._core import ToolRegistry
+        from app.agents.tools._core import ToolRegistry
         a = isolated_sandbox / "a"
         b = isolated_sandbox / "b"
         a.mkdir(); b.mkdir()
@@ -87,7 +87,7 @@ class TestExtraRootsAcrossTools:
     """白名单同时影响 search_files / grep_files / glob_files。"""
 
     def test_grep_files_respects_extra_roots(self, isolated_sandbox):
-        from app.engine.tools._core import ToolRegistry
+        from app.agents.tools._core import ToolRegistry
         proj = isolated_sandbox / "project"
         proj.mkdir()
         (proj / "a.py").write_text("# TODO foo\n", encoding="utf-8")
@@ -99,7 +99,7 @@ class TestExtraRootsAcrossTools:
         assert "a.py" in out
 
     def test_glob_files_respects_extra_roots(self, isolated_sandbox):
-        from app.engine.tools._core import ToolRegistry
+        from app.agents.tools._core import ToolRegistry
         proj = isolated_sandbox / "project"
         proj.mkdir()
         (proj / "thing.py").write_text("x", encoding="utf-8")
@@ -133,7 +133,7 @@ class TestChatWindowIntegration:
 
     def test_set_extra_roots_empty_clears(self, isolated_sandbox):
         """set_extra_safe_roots([]) 应清空白名单(回到只允许家目录)。"""
-        from app.engine.tools._core import ToolRegistry
+        from app.agents.tools._core import ToolRegistry
         proj = isolated_sandbox / "project"
         proj.mkdir()
         (proj / "x.py").write_text("x", encoding="utf-8")
@@ -159,7 +159,7 @@ def test_chat_window_includes_cwd_in_extra_safe_roots():
     from pathlib import Path
     from app.core.config import CharacterConfig, LLMConfig
     from app.ui.chat_window import ChatWindow
-    from app.engine.tools import _filesearch
+    from app.agents.tools import _filesearch
 
     # 先把沙箱清掉,确保我们测的是 cwd 注入而非历史残留
     _filesearch.set_extra_safe_roots([])

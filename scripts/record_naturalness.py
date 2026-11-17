@@ -24,7 +24,7 @@
   解析出来的那个）；--character characters/xxx.yaml 可以给任意角色录一份，
   黄金集按角色分文件（小汐 = naturalness_cases.json，大肥鱼 = naturalness_cases_dfy.json）。
   场景（id / input）取自种子集 naturalness_cases.json，场景里提到的角色名换成目标角色的。
-- **system prompt 走生产路径**（app/brain/prompt_layer.build_system_prompt）：
+- **system prompt 走生产路径**（app/agents/prompt_layer.build_system_prompt）：
   拼完之后跟两个后端**真正发出去**的那条 system 消息逐字节对账，
   对不上直接失败退出（不再拿一个「看起来差不多」的 prompt 去录）。
 - 长期记忆库 / 会话库 / 提醒库全在**临时目录**，绝不碰 data/ 下的真库
@@ -70,7 +70,7 @@ DEFAULT_CONFIG = ROOT / "config.yaml"
 _FIXTURE_BY_STEM = {"xiaoxi": "naturalness_cases.json"}
 
 #: BrainController 只认 root 下的这几个 SKILL.md 路径
-#: （app/brain/brain_controller.py::_SKILL_PATH_CANDIDATES）
+#: （app/agents/brain_controller.py::_SKILL_PATH_CANDIDATES）
 _SKILL_RELPATH = ".agents/skills/desktop-pet-tool-usage/SKILL.md"
 
 
@@ -109,7 +109,7 @@ def _parse_args(argv=None):
 
 
 # --------------------------------------------------------------------------
-# 生产 system prompt（唯一拼装点：app/brain/prompt_layer.py）
+# 生产 system prompt（唯一拼装点：app/agents/prompt_layer.py）
 # --------------------------------------------------------------------------
 
 def _sha256(text: str) -> str:
@@ -149,7 +149,7 @@ def _load_live_state(root: Path):
     生产路径里桌宠状态进的是「易变通道」（独立的 user 消息），
     录出来的回复要跟真机一样，就得用真状态。
     """
-    from app.engine.state import PetState
+    from app.modules.pet.state import PetState
 
     path = root / "data" / "pet_state.json"
     try:
@@ -167,7 +167,7 @@ def _current_level(state) -> int:
         lvl = 0
     if lvl <= 0:
         try:
-            from app.engine.tools._core import _get_current_tool_level
+            from app.agents.tools._core import _get_current_tool_level
             lvl = int(_get_current_tool_level())
         except Exception:  # noqa: BLE001
             lvl = 10
@@ -196,14 +196,14 @@ def build_production_prompt(cfg, *, root: Path, tmp_root: Path) -> dict:
     from app.core.qt_compat import QApplication
     QApplication.instance() or QApplication(sys.argv[:1])
 
-    from app.brain.brain_controller import BrainController
-    from app.brain.prompt_layer import (
+    from app.agents.brain_controller import BrainController
+    from app.agents.prompt_layer import (
         build_dynamic_block,
         build_system_prompt,
         build_tool_handbook,
         load_style_guide,
     )
-    from app.engine.reminder import ReminderStore
+    from app.modules.reminders.service import ReminderStore
 
     # 临时 root：SKILL.md 照抄；记忆库 / 会话库 / 提醒库全在临时目录
     _prepare_temp_root(root, tmp_root)
@@ -252,8 +252,8 @@ def _react_backend_prompt(cfg, brain, persona_blob: str, level: int) -> str:
     """
     import asyncio
 
-    from app.brain.agent import AgentLoop
-    from app.brain.llm_client import LLMClient
+    from app.agents.agent import AgentLoop
+    from app.agents.llm_client import LLMClient
     from app.core.config import LLMConfig
 
     llm = LLMConfig(api_key=cfg.llm.api_key, model=cfg.llm.model, stream=False)
@@ -269,7 +269,7 @@ def _react_backend_prompt(cfg, brain, persona_blob: str, level: int) -> str:
 
 def _standard_backend_prompt(cfg, brain, persona_blob: str, level: int) -> str:
     """standard（LangChain）后端真正发出去的那条 system 消息。"""
-    from app.brain.langchain_agent import LangChainAgent
+    from app.agents.langchain_agent import LangChainAgent
     from app.core.config import LLMConfig
 
     llm = LLMConfig(api_key=cfg.llm.api_key, model=cfg.llm.model, stream=False)
@@ -290,7 +290,7 @@ def _build_fragments(system_prompt: str, persona: str) -> list:
        （片段必须是 prompt 的逐字子串，所以 suffix 变了片段就跟着变）
     LENGTH_STRATEGY 全文 —— 长度策略（替代硬上限）
     """
-    from app.brain.prompt_layer import CHINESE_SYSTEM_SUFFIX, LENGTH_STRATEGY
+    from app.agents.prompt_layer import CHINESE_SYSTEM_SUFFIX, LENGTH_STRATEGY
 
     head = (persona or "").strip().splitlines()
     persona_head = head[0].strip() if head else ""
@@ -572,7 +572,7 @@ def main(argv=None) -> int:
         fragments = _build_fragments(system_prompt, cfg.character.persona)
 
         # 本轮易变上下文（当前时间 / 桌宠实时状态）—— 生产走独立的 user 消息
-        from app.brain.llm_client import build_dynamic_context
+        from app.agents.llm_client import build_dynamic_context
         dynamic_context = build_dynamic_context(state=built["state"])
     finally:
         _cleanup_temp_root(tmp_root)

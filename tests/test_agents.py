@@ -9,8 +9,8 @@ from app.agents.base import (
     Orchestrator, OrchestratorConfig, ResearchAgent,
     make_dispatch_tool,
 )
-from app.brain.llm_client import LLMClient
-from app.engine.tools import Tool, ToolRegistry
+from app.agents.llm_client import LLMClient
+from app.agents.tools import Tool, ToolRegistry
 
 
 class _FakeClient:
@@ -45,12 +45,12 @@ class TestAgentBase:
         assert "get_pet_status" in LifeAgent.allowed_tools
 
     def test_research_agent_default_tools(self):
-        from app.engine.tools import ToolRegistry
+        from app.agents.tools import ToolRegistry
         agent = ResearchAgent(_FakeClient(), ToolRegistry())
         assert "calculate" in agent.allowed_tools
 
     def test_code_agent_default_tools(self):
-        from app.engine.tools import ToolRegistry
+        from app.agents.tools import ToolRegistry
         agent = CodeAgent(_FakeClient(), ToolRegistry())
         assert "read_text_file" in agent.allowed_tools
 

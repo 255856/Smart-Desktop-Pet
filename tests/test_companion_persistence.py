@@ -6,7 +6,7 @@ from pathlib import Path
 
 import pytest
 
-from app.engine.state import PetState
+from app.modules.pet.state import PetState
 from app.core.companion_config import companion_config
 from app.core.save import SaveStore, _resolve_save_path
 

@@ -14,8 +14,8 @@ from app.core.qt_compat import (
     QGridLayout, QWidget, QDialog, Signal, QScrollArea, QTimer, QComboBox,
 )
 from app.ui import ui_style
-from app.games.werewolf import ROLE_LABEL
-from app.games.werewolf_director import WerewolfDirector
+from app.modules.games.werewolf import ROLE_LABEL
+from app.modules.games.werewolf_director import WerewolfDirector
 
 log = logging.getLogger(__name__)
 
@@ -786,7 +786,7 @@ class WerewolfWindow(QDialog):
 
     # ------------------------------------------------------------ 角色配音
     def _npc_names(self) -> List[str]:
-        from app.games.werewolf_agents import PERSONAS
+        from app.modules.games.werewolf_agents import PERSONAS
         return [p["name"] for p in PERSONAS]
 
     def _default_voice_cfg(self) -> dict:

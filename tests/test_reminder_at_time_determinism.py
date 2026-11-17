@@ -30,9 +30,9 @@ ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 
 from app.core import win_alarm  # noqa: E402
-from app.engine.reminder import ReminderStore  # noqa: E402
-from app.engine.tools import _reminder, _time  # noqa: E402
-from app.engine.tools._core import ToolRegistry  # noqa: E402
+from app.modules.reminders.service import ReminderStore  # noqa: E402
+from app.agents.tools import _reminder, _time  # noqa: E402
+from app.agents.tools._core import ToolRegistry  # noqa: E402
 from tests import test_reminder_e2e as e2e  # noqa: E402
 
 

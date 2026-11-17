@@ -57,8 +57,8 @@ def test_placeholder_keys_is_frozenset():
 @pytest.mark.parametrize("file_rel,needles", [
     # 每一处的判定语句必须出现 is_placeholder_key(
     ("app/core/config.py", ["is_placeholder_key("]),
-    ("app/brain/llm_client.py", ["is_placeholder_key("]),
-    ("app/brain/proactive.py", ["is_placeholder_key("]),
+    ("app/agents/llm_client.py", ["is_placeholder_key("]),
+    ("app/agents/proactive.py", ["is_placeholder_key("]),
     ("app/ui/chat_window/__init__.py", ["is_placeholder_key("]),
 ])
 def test_critical_callers_use_helper(file_rel, needles):
@@ -74,7 +74,7 @@ def test_critical_callers_use_helper(file_rel, needles):
 
 @pytest.mark.parametrize("file_rel", [
     "app/core/config.py",
-    "app/brain/proactive.py",
+    "app/agents/proactive.py",
     "app/ui/chat_window/__init__.py",
 ])
 def test_no_inline_placeholder_literal_in_critical_files(file_rel):

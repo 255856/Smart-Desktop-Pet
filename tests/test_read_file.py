@@ -6,8 +6,8 @@ import os
 import tempfile
 from pathlib import Path
 
-from app.engine.tools import ToolRegistry
-from app.engine.tools import _file
+from app.agents.tools import ToolRegistry
+from app.agents.tools import _file
 
 
 class TestFileToolRegistration:

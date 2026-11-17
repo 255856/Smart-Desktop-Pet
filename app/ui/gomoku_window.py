@@ -13,7 +13,7 @@ from app.core.qt_compat import (
     QTimer,
 )
 from app.ui import ui_style
-from app.games.gomoku import (
+from app.modules.games.gomoku import (
     GomokuGame, GomokuAI, BLACK, WHITE, EMPTY, SIZE, DIFFICULTIES,
     analyze_move,
 )

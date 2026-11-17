@@ -35,49 +35,53 @@ python scripts/check_tool_docs.py
 Windows 上跑测试需要 `QT_QPA_PLATFORM=offscreen`（`conftest.py` 里的
 `qapp` fixture 会自己设）。
 
-## 分层规则（现在的 `app/` 结构）
+## 分层规则（当前结构）
+
+采用按功能组织的单仓结构，参考 agent-service 的 `agents / modules / infra / core`。
 
 ```
-app/ui/        视图（Qt 控件）+ 控制器。不许直接 import app/engine/tools/_* 这类私有模块
-app/brain/     LLM 对话内核：prompt 组装、agent 循环、记忆客户端
-app/engine/    工具注册表 + 工具实现 + 养成状态 + 聊天记录
-app/core/      配置、设置持久化、进程监督、平台适配
-app/mcp/       MCP 服务端（filesystem / activitywatch / voice）
-app/web/       FastAPI 控制台
-app/voice/     TTS / ASR
-app/animation/ sprite 与 Live2D 渲染
-app/games/     小游戏规则
+app/agents/          Agent、LLM、prompt、预算、记忆客户端与 tools/
+app/modules/pet/     养成状态、状态管理、食物目录
+app/modules/chat/    聊天记录、表情包
+app/modules/mail/    邮件 content / secret / service / router
+app/modules/appearance/  头像 service / router
+app/modules/notifications/  通知存储
+app/modules/reminders/      提醒服务
+app/modules/voice/    TTS / ASR
+app/modules/games/    小游戏规则
+app/modules/console/  FastAPI 控制台及 static/ 页面（前后端一起）
+app/infra/           MCP、Live2D / sprite 渲染、截图等外部适配
+app/core/            公共配置、持久化、平台和日志设施
+app/ui/              Qt 视图与控制器
+app/mcp/             已保存 python -m 命令的兼容入口，不放业务实现
 ```
 
-依赖方向：`ui → brain → engine`，`core` 在中间提供配置。
-**反向依赖要新增时必须说得出理由** —— 现有两处已知的反向依赖
-（`app/engine/tools/_memory.py` 导 `app.brain.memory_client`、
-`app/core/tray.py` 导 `app.ui`）是历史遗留，不是范例。
-
-正在进行的架构重构（分层成 `domain / services / adapters / ui / web /
-composition / runtime`）见 `docs/architecture.md`。
+依赖方向：`ui / router → agents / service → infra / repository`；`core` 提供公共设施。
+UI 不许直接 import `app.agents.tools._*` 私有实现，工具目录不许依赖 Qt。
+跨模块优先使用公开接口，新增代码按功能归位，不再往 core 堆业务。
+具体目录和迁移映射见 `docs/architecture.md`。
 
 ## 不能破坏的不变量
 
 这几条都有测试锁着，改动前先想清楚：
 
-1. **文件白名单只有一份实现** —— `app/engine/tools/_filesearch.py::safe_roots`。
+1. **文件白名单只有一份实现** —— `app/agents/tools/_filesearch.py::safe_roots`。
    别在别的模块再写一套路径包含判断（用 `is_under_any`，别用 `str.startswith`）。
 2. **出网要走加固路径** —— `app/core/public_http.py::public_stream`
    （DNS 全解析、只留公网地址、钉 IP、逐跳校验重定向）。不要用裸
    `urlopen` / `requests.get` 抓用户给的 URL。
-3. **工具风险表是单一真源** —— `app/engine/tools/_risk.py::TOOL_RISK_LEVEL`，
-   危险工具还要在 `app/brain/agent.py::DANGEROUS_TOOLS` 登记。
+3. **工具风险表是单一真源** —— `app/agents/tools/_risk.py::TOOL_RISK_LEVEL`，
+   危险工具还要在 `app/agents/agent.py::DANGEROUS_TOOLS` 登记。
    改工具清单要同步 `docs/tools-reference.md` 与
    `.agents/skills/desktop-pet-tool-usage/SKILL.md`（`check_tool_docs.py` 会拦）。
 4. **schema 的值域由工具自己收** —— 工具自己会夹取 / 认多种写法的
    （`set_volume` 越界要夹取并说明，`set_wifi` 的 `enable` 认 `"false"`），
    这类工具标了 `strict_args=False`，注册表就只校验结构。
    `parameters` 里的 min/max/enum 仍然是**给模型看的提示**，别当运行时约束。
-5. **prompt 组装只有一个入口** —— `app/brain/prompt_layer.py::build_system_prompt`，
+5. **prompt 组装只有一个入口** —— `app/agents/prompt_layer.py::build_system_prompt`，
    两套 agent 后端共用，`tests/test_backend_parity.py` 锁字节一致。
 6. **`characters/style-guide.md` 逐字不改** —— prompt 里要原样包含。
-7. **工具目录（`app/engine/tools/`）不许 import Qt** ——
+7. **工具目录（`app/agents/tools/`）不许 import Qt** ——
    `scripts/check_tool_docs.py` 会断言 import 之后 `sys.modules` 里没有 pyqt/pyside。
 8. **Windows DLL 顺序** —— `app/core/msvc_runtime.py` 要在 PyQt5 之前预加载
    系统 MSVC 运行时，否则 chromadb 原生扩展会 access violation 崩整个进程。
@@ -98,5 +102,5 @@ composition / runtime`）见 `docs/architecture.md`。
   不入库，也别在重构里动它们。
 - `config.yaml`（含真实 API Key）、`settings.json`、`mcp_servers.yaml`
   是本机配置，已在 `.gitignore` 里，改动别提交。
-- `docs/demo/core.js` 是 `app/engine/state.py`（PetState）的 JS 版实现，
+- `docs/demo/core.js` 是 `app/modules/pet/state.py`（PetState）的 JS 版实现，
   改了 Python 那份要同步它。

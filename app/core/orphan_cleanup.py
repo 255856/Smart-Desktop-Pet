@@ -41,7 +41,7 @@ log = logging.getLogger(__name__)
 _ORPHAN_PATTERNS = ("infer.cli", "rvc_sing.py", "rvc_fetch.py")
 
 #: 这些**不能**碰（常驻服务 / 基础设施）。
-_PROTECT_PATTERNS = ("api_v2.py", "memory_sidecar", "app.mcp.", "main.py", "pytest")
+_PROTECT_PATTERNS = ("api_v2.py", "memory_sidecar", "app.infra.mcp.", "main.py", "pytest")
 
 _OWNER_ENV = "DESKTOP_PET_PROCESS_OWNER"
 _ROOT = app_root()

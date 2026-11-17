@@ -16,7 +16,7 @@ from pathlib import Path
 
 import pytest
 
-from app.brain.sessions import SessionInfo, SessionStore
+from app.agents.sessions import SessionInfo, SessionStore
 
 
 @pytest.fixture
@@ -188,9 +188,9 @@ class TestLangChainAgentSessionBinding:
     应该用对应的 thread_id 跑 astream(checkpoint 才会落到那条线上)。"""
 
     def test_agent_uses_session_thread_id(self, tmp_path):
-        from app.brain.langchain_agent import LangChainAgent, LangChainAgentConfig
-        from app.brain.llm_client import LLMConfig
-        from app.engine.tools import ToolRegistry
+        from app.agents.langchain_agent import LangChainAgent, LangChainAgentConfig
+        from app.agents.llm_client import LLMConfig
+        from app.agents.tools import ToolRegistry
 
         store = SessionStore(tmp_path / "s.db")
         info = store.create(title="测试会话")
@@ -210,9 +210,9 @@ class TestLangChainAgentSessionBinding:
 
     def test_agent_without_session_keeps_thread_id(self, tmp_path):
         """没传 session 时,thread_id 参数照常工作(不破坏旧调用)。"""
-        from app.brain.langchain_agent import LangChainAgent, LangChainAgentConfig
-        from app.brain.llm_client import LLMConfig
-        from app.engine.tools import ToolRegistry
+        from app.agents.langchain_agent import LangChainAgent, LangChainAgentConfig
+        from app.agents.llm_client import LLMConfig
+        from app.agents.tools import ToolRegistry
 
         agent = LangChainAgent(
             llm_cfg=LLMConfig(),
@@ -225,9 +225,9 @@ class TestLangChainAgentSessionBinding:
 
     def test_agent_touches_session_after_run(self, tmp_path):
         """跑完一次后,SessionStore 里 last_used_at / message_count 应该被更新。"""
-        from app.brain.langchain_agent import LangChainAgent, LangChainAgentConfig
-        from app.brain.llm_client import LLMConfig
-        from app.engine.tools import ToolRegistry
+        from app.agents.langchain_agent import LangChainAgent, LangChainAgentConfig
+        from app.agents.llm_client import LLMConfig
+        from app.agents.tools import ToolRegistry
 
         store = SessionStore(tmp_path / "s.db")
         info = store.create()
@@ -248,9 +248,9 @@ class TestLangChainAgentSessionBinding:
         assert got.message_count == 1
 
     def test_unknown_session_id_raises(self, tmp_path):
-        from app.brain.langchain_agent import LangChainAgent, LangChainAgentConfig
-        from app.brain.llm_client import LLMConfig
-        from app.engine.tools import ToolRegistry
+        from app.agents.langchain_agent import LangChainAgent, LangChainAgentConfig
+        from app.agents.llm_client import LLMConfig
+        from app.agents.tools import ToolRegistry
 
         store = SessionStore(tmp_path / "s.db")
         with pytest.raises(ValueError, match="not found"):

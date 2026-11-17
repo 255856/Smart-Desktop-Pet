@@ -20,8 +20,8 @@ if str(ROOT) not in sys.path:
 from app.core.config import (CharacterConfig, list_characters,
                              load_character_entry, load_config,
                              switch_character)
-from app.brain.agent import AgentLoop, apply_persona_to_client
-from app.brain.llm_client import LLMClient, LLMConfig
+from app.agents.agent import AgentLoop, apply_persona_to_client
+from app.agents.llm_client import LLMClient, LLMConfig
 
 
 # --------------------------------------------------------------------------
@@ -148,8 +148,8 @@ class TestSwitchChangesEverything:
 
     def test_standard_backend_sees_new_persona(self):
         """A2：standard 后端（LangChainAgent）换人设后 prompt 变了。"""
-        from app.brain.langchain_agent import LangChainAgent
-        from app.engine.tools import ToolRegistry
+        from app.agents.langchain_agent import LangChainAgent
+        from app.agents.tools import ToolRegistry
 
         agent = LangChainAgent(
             llm_cfg=LLMConfig(model="test", api_key="test"),
@@ -167,8 +167,8 @@ class TestSwitchChangesEverything:
 
     def test_both_backends_produce_different_prompts_per_character(self, tmp_path):
         """A2：两个后端对同一个角色拼出来的 prompt 都跟着角色变。"""
-        from app.brain.langchain_agent import LangChainAgent
-        from app.engine.tools import ToolRegistry
+        from app.agents.langchain_agent import LangChainAgent
+        from app.agents.tools import ToolRegistry
 
         root = _make_project(tmp_path)
         alpha = load_character_entry(root, "characters/alpha.yaml")

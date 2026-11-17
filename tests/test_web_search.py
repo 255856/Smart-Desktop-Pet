@@ -4,13 +4,13 @@ from unittest.mock import patch
 
 import pytest
 
-from app.engine.tools import ToolRegistry, build_default_tools
-from app.engine.tools._search import _format_results_md, _tavily_search, _ddg_search
+from app.agents.tools import ToolRegistry, build_default_tools
+from app.agents.tools._search import _format_results_md, _tavily_search, _ddg_search
 
 
 def _make_registry(tavily_key: str | None = None) -> ToolRegistry:
     reg = ToolRegistry()
-    from app.engine.tools import _search
+    from app.agents.tools import _search
     _search.register(reg, tavily_api_key=tavily_key)
     return reg
 
@@ -43,7 +43,7 @@ def test_web_search_tavily_success():
         {"title": "标题B", "url": "https://b.example", "content": "摘录B"},
     ]
     reg = _make_registry("tvly-test-key")
-    with patch("app.engine.tools._search._tavily_search", return_value=fake_results):
+    with patch("app.agents.tools._search._tavily_search", return_value=fake_results):
         out = reg.execute("web_search", {"query": "今天天气"})
     assert "Tavily" in out
     assert "标题A" in out
@@ -55,8 +55,8 @@ def test_web_search_tavily_fails_falls_back_to_ddg():
     """Tavily 抛异常 → 降级到 DuckDuckGo。"""
     fake_results = [{"title": "DDG标题", "url": "https://d.example", "content": "DDG摘录"}]
     reg = _make_registry("tvly-test-key")
-    with patch("app.engine.tools._search._tavily_search", side_effect=RuntimeError("tavily 502")), \
-         patch("app.engine.tools._search._ddg_search", return_value=fake_results):
+    with patch("app.agents.tools._search._tavily_search", side_effect=RuntimeError("tavily 502")), \
+         patch("app.agents.tools._search._ddg_search", return_value=fake_results):
         out = reg.execute("web_search", {"query": "今天天气"})
     assert "DuckDuckGo" in out
     assert "DDG标题" in out
@@ -65,7 +65,7 @@ def test_web_search_tavily_fails_falls_back_to_ddg():
 def test_web_search_ddg_returns_empty():
     """Tavily 没配 + DDG 返回空时，给 Bing 搜索 URL。"""
     reg = _make_registry(None)
-    with patch("app.engine.tools._search._ddg_search", return_value=[]):
+    with patch("app.agents.tools._search._ddg_search", return_value=[]):
         out = reg.execute("web_search", {"query": "今天天气"})
     assert "bing.com/search" in out
     assert "%E4%BB%8A%E5%A4%A9%E5%A4%A9%E6%B0%94" in out  # query 已 URL 编码
@@ -74,7 +74,7 @@ def test_web_search_ddg_returns_empty():
 def test_web_search_ddg_no_ddgs_package():
     """DDG 端 ImportError 应降级到 Bing URL（友好提示）。"""
     reg = _make_registry(None)
-    with patch("app.engine.tools._search._ddg_search",
+    with patch("app.agents.tools._search._ddg_search",
                side_effect=RuntimeError("未安装 ddgs 包")):
         out = reg.execute("web_search", {"query": "今天天气"})
     assert "搜索失败" in out
@@ -86,7 +86,7 @@ def test_web_search_max_n_clamp():
     reg = _make_registry("tvly-test-key")
     # mock Tavily 返回一个非空结果，避免 fallback 到 DDG 路径
     fake = [{"title": "T", "url": "u", "content": "c"}]
-    with patch("app.engine.tools._search._tavily_search", return_value=fake) as m:
+    with patch("app.agents.tools._search._tavily_search", return_value=fake) as m:
         # max_n=0 应被夹到 1
         reg.execute("web_search", {"query": "x", "max_n": 0})
         assert m.call_args.args[1] == 1          # positional arg n
@@ -110,7 +110,7 @@ def test_build_default_tools_accepts_tavily_key():
 
 def test_env_var_tavily_key_used(monkeypatch):
     """brain_controller 装配工具时：os.environ['TAVILY_API_KEY'] 应被读取。"""
-    from app.brain import brain_controller as bc
+    from app.agents import brain_controller as bc
     # 不实际构造 BrainController（依赖太多），改为断言 os.environ 路径：
     monkeypatch.setenv("TAVILY_API_KEY", "tvly-env-key")
     import os

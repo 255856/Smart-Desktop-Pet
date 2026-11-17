@@ -22,7 +22,7 @@ from app.core.qt_compat import QApplication as _QA
 # 模块级单例 QApplication：所有测试复用同一个，避免每个 case 都重新创建导致 hang
 _app = _QA.instance() or _QA(sys.argv[:1])
 
-from app.games.xiangqi import RED, BLACK, Move, XiangqiGame
+from app.modules.games.xiangqi import RED, BLACK, Move, XiangqiGame
 from app.ui.xiangqi_window import (
     XiangqiWindow, REWARDS, COMMENTS, SETTLE_COMMENTS,
     XiangqiBoardWidget, DIFF_LABEL,
@@ -129,7 +129,7 @@ class TestUndo:
         # 这里手动塞一着黑方走法模拟 AI 落子，再触发悔棋。
         assert len(w.game.history) == 1
         # 模拟 AI 走一着（任何合法黑方走法）
-        from app.games.xiangqi import BLACK
+        from app.modules.games.xiangqi import BLACK
         ai_moves = w.game.legal_moves(BLACK)
         assert ai_moves, "AI 应有合法走法"
         w.game.play_move(ai_moves[0])
@@ -231,7 +231,7 @@ class TestFinishEventAndRewards:
 
     def test_stalemate_emits_stalemate_not_loss(self):
         """困毙按和棋处理 → game_finished 收到 'stalemate'，不是 'lose'。"""
-        from app.games.xiangqi import XiangqiGame, BLACK
+        from app.modules.games.xiangqi import XiangqiGame, BLACK
         w = _new_window()
         captured = []
         w.game_finished.connect(
@@ -272,7 +272,7 @@ class TestBoardDrawMethods:
         """被将军时棋盘给将帅格外红框 + 攻击子位红点，便于玩家一眼看见。"""
         w = _new_window()
         # 构造一个「必气将」的局面：黑将 (0,4)，红车 (1,4) 直接将军。
-        from app.games.xiangqi import XiangqiGame, BLACK, RED
+        from app.modules.games.xiangqi import XiangqiGame, BLACK, RED
         g = XiangqiGame()
         flat = [0] * 90
         flat[9 * 9 + 4] = 1     # 红帅
@@ -295,7 +295,7 @@ class TestBoardDrawMethods:
         红兵 (5,4) 当炮架,黑炮沿 col 4 跳过炮架打到红帅。
         """
         w = _new_window()
-        from app.games.xiangqi import XiangqiGame, BLACK, RED
+        from app.modules.games.xiangqi import XiangqiGame, BLACK, RED
         g = XiangqiGame()
         flat = [0] * 90
         flat[9 * 9 + 4] = 1     # 红帅 (9,4)
@@ -314,7 +314,7 @@ class TestBoardDrawMethods:
     def test_check_highlight_no_fly_general_false_positive(self):
         """飞将场景:两将同列无子,red box 仍在 king 格即可。攻击子可能指向对将。"""
         w = _new_window()
-        from app.games.xiangqi import XiangqiGame, BLACK, RED
+        from app.modules.games.xiangqi import XiangqiGame, BLACK, RED
         g = XiangqiGame()
         flat = [0] * 90
         flat[9 * 9 + 4] = 1     # 红帅 (9,4)
@@ -358,7 +358,7 @@ class TestPlayerCommentary:
 
     def test_comment_after_fire_moves_when_player_checks_ai(self):
         """玩家走到把 AI 气到的位置 → 应发 `player_check` 类评论。"""
-        from app.games.xiangqi import XiangqiGame, BLACK, RED
+        from app.modules.games.xiangqi import XiangqiGame, BLACK, RED
         w = _new_window()
         captured = []
         w.comment.connect(captured.append)
@@ -381,7 +381,7 @@ class TestPlayerCommentary:
 
     def test_pet_mood_emitted_when_player_checks_ai(self):
         """玩家将军 AI → pet_mood 应发 surprised。"""
-        from app.games.xiangqi import XiangqiGame, RED
+        from app.modules.games.xiangqi import XiangqiGame, RED
         w = _new_window()
         moods = []
         w.pet_mood.connect(moods.append)
@@ -425,7 +425,7 @@ class TestOpeningAndPetMoodFlow:
         w._on_player_click(9, 0)
         w._on_player_click(8, 0)
         # 此时 AI timer 已起,不走实际 ai,改成同步模拟：替换 ai 为已知合法步
-        from app.games.xiangqi import BLACK
+        from app.modules.games.xiangqi import BLACK
         mv = next(iter(w.game.legal_moves(BLACK)))
         w.game.play_move(mv)
         moods.clear()
@@ -441,7 +441,7 @@ class TestOpeningAndPetMoodFlow:
         w.pet_mood.connect(moods.append)
         w.comment.connect(says.append)
         # 构造：AI(黑)刚走完一步将到红方。
-        from app.games.xiangqi import XiangqiGame, RED
+        from app.modules.games.xiangqi import XiangqiGame, RED
         g = XiangqiGame()
         flat = [0] * 90
         flat[9 * 9 + 4] = 1     # 红帅
@@ -466,7 +466,7 @@ class TestOpeningAndPetMoodFlow:
         # 走两步模拟一局(玩家一着 + AI 一着)
         w._on_player_click(9, 0)
         w._on_player_click(8, 0)
-        from app.games.xiangqi import BLACK
+        from app.modules.games.xiangqi import BLACK
         mv = next(iter(w.game.legal_moves(BLACK)))
         w.game.play_move(mv)
         moods.clear(); says.clear()

@@ -2,8 +2,8 @@
 import tempfile
 from pathlib import Path
 
-from app.voice.gptsovits_tts import GPTSoVITSTTS
-from app.voice.voice import TTS, _cache_format_matches
+from app.modules.voice.gptsovits_tts import GPTSoVITSTTS
+from app.modules.voice.voice import TTS, _cache_format_matches
 
 
 def test_cache_ext_defaults():
@@ -61,7 +61,7 @@ def test_cache_format_matches_empty():
 def test_tts_speak_queue_serialization():
     """speak() 入队 + 唯一 worker 顺序消费（不会创建多个 thread 抢 mixer）。"""
     import threading
-    from app.voice.voice import TTS
+    from app.modules.voice.voice import TTS
 
     class FakeTTS(TTS):
         """替换 _speak_blocking 直接记录调用顺序，避免真实 pygame 播放。"""
@@ -100,9 +100,9 @@ def test_chat_window_tts_drain_no_duplicate_queue(monkeypatch):
     自己决定要不要发），所以这里先把开关打开：本用例测的是「逐句切分不重复」，
     不是「要不要朗读」这个策略。
     """
-    monkeypatch.setattr("app.voice.voice.load_voice_settings",
+    monkeypatch.setattr("app.modules.voice.voice.load_voice_settings",
                         lambda **kw: {"auto_read": True})
-    from app.engine.tools._search import _format_results_md
+    from app.agents.tools._search import _format_results_md
     # 直接用 ChatWindow 类但只测它的 _tts_drain_sentences 方法（mock char_cfg + tts）
     import sys
     pass
@@ -111,7 +111,7 @@ def test_chat_window_tts_drain_no_duplicate_queue(monkeypatch):
 
     from app.core.config import LLMConfig, CharacterConfig
     from app.ui.chat_window import ChatWindow
-    from app.voice.voice import TTS
+    from app.modules.voice.voice import TTS
 
     # 收集 speak + prepare 调用
     class CollectTTS(TTS):
@@ -249,7 +249,7 @@ def test_chat_window_drain_speak_queue_preserves_order():
 
     from app.core.config import LLMConfig, CharacterConfig
     from app.ui.chat_window import ChatWindow
-    from app.voice.voice import TTS
+    from app.modules.voice.voice import TTS
 
     class OrderTTS(TTS):
         def __init__(self):

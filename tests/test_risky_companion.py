@@ -1,9 +1,9 @@
 """RiskyToolConfirm 接入 companion_state 单元测试。"""
 import asyncio
-from app.brain.hallucination_guard import RiskyToolConfirm, _RISKY_TOOLS
-from app.brain.companion_policy import Decision
-from app.engine.state import PetState
-from app.engine.tools._risk import IRREVERSIBLE, risk_for_tool
+from app.agents.hallucination_guard import RiskyToolConfirm, _RISKY_TOOLS
+from app.agents.companion_policy import Decision
+from app.modules.pet.state import PetState
+from app.agents.tools._risk import IRREVERSIBLE, risk_for_tool
 
 
 def test_set_companion_state_none_then_state():
@@ -144,7 +144,7 @@ def test_v215_decision_uses_state_after_apply_outcome():
 
 def test_v224_fire_companion_reject_outcome_no_state_silent():
     """没注入 state 时, _fire_companion_reject_outcome 静默不抛。"""
-    from app.brain.hallucination_guard import RiskyToolConfirm
+    from app.agents.hallucination_guard import RiskyToolConfirm
     ctrl = RiskyToolConfirm()
     try:
         ctrl._fire_companion_reject_outcome("lock_screen")
@@ -161,9 +161,9 @@ def test_v224_companion_reject_drops_feeling():
 
     这里只断言"心情确实降 + favor 降", 具体数值在 test_state_outcome_yaml.py 测.
     """
-    from app.brain.hallucination_guard import RiskyToolConfirm
-    from app.engine.state import PetState
-    from app.engine.tools._risk import HIGH
+    from app.agents.hallucination_guard import RiskyToolConfirm
+    from app.modules.pet.state import PetState
+    from app.agents.tools._risk import HIGH
     ctrl = RiskyToolConfirm()
     ps = PetState()
     ps.likability = 50.0    # 给 favor 一个非 0 值, 避免被钳到 0 时测不出变化
@@ -182,7 +182,7 @@ def test_v224_companion_reject_drops_feeling():
 
 def test_v224_companion_reject_state_missing_apply_silent():
     """注入 state 但没 apply_outcome 方法时, 静默 (不抛, 不调假函数)。"""
-    from app.brain.hallucination_guard import RiskyToolConfirm
+    from app.agents.hallucination_guard import RiskyToolConfirm
     ctrl = RiskyToolConfirm()
 
     class FakeNoApply:

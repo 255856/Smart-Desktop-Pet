@@ -51,7 +51,7 @@ def child(run_dir, output):
     from app.ui.pet_window import PetWindow
     from app.ui.alarm_window import AlarmWindow
     from app.ui.theme_manager import install_theme
-    from app.engine.works import Item, ItemStore
+    from app.modules.pet.works import Item, ItemStore
     from PIL import Image, ImageDraw
 
     QSettings.setDefaultFormat(QSettings.IniFormat)

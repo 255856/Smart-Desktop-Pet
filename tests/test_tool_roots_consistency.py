@@ -19,8 +19,8 @@ from pathlib import Path
 
 import pytest
 
-from app.engine.tools import _file
-from app.engine.tools import _filesearch
+from app.agents.tools import _file
+from app.agents.tools import _filesearch
 
 
 # ---------------------------------------------------------------------------
@@ -70,7 +70,7 @@ def test_extra_safe_roots_also_reach_file_tools(tmp_path, monkeypatch):
     monkeypatch.chdir(proj)
     _filesearch.set_extra_safe_roots([str(extra)])
     try:
-        from app.engine.tools._core import ToolRegistry
+        from app.agents.tools._core import ToolRegistry
         reg = ToolRegistry()
         _file.register(reg)
         out = reg.get("read_file").fn(path=str(extra / "doc.md"))
@@ -101,14 +101,14 @@ def project(tmp_path, monkeypatch):
 
 
 def _read_file_fn():
-    from app.engine.tools._core import ToolRegistry
+    from app.agents.tools._core import ToolRegistry
     reg = ToolRegistry()
     _file.register(reg)
     return reg.get("read_file").fn
 
 
 def _read_text_fn():
-    from app.engine.tools._core import ToolRegistry
+    from app.agents.tools._core import ToolRegistry
     reg = ToolRegistry()
     _file.register(reg)
     return reg.get("read_text_file").fn
@@ -211,7 +211,7 @@ def test_locate_doc_returns_scanned_roots(project):
 # ---------------------------------------------------------------------------
 
 def test_search_files_default_root_is_cwd(project):
-    from app.engine.tools._core import ToolRegistry
+    from app.agents.tools._core import ToolRegistry
     reg = ToolRegistry()
     _filesearch.register(reg)
     out = reg.get("search_files").fn(keyword="notes")
@@ -232,7 +232,7 @@ def test_home_desktop_only_when_explicit(tmp_path, monkeypatch):
     monkeypatch.chdir(proj)
     _filesearch.set_extra_safe_roots([])
 
-    from app.engine.tools._core import ToolRegistry
+    from app.agents.tools._core import ToolRegistry
     reg = ToolRegistry()
     _filesearch.register(reg)
     fn = reg.get("search_files").fn
@@ -258,7 +258,7 @@ def test_grep_truncation_is_reported_not_concluded(tmp_path, monkeypatch):
     _filesearch.set_extra_safe_roots([])
     monkeypatch.setattr(_filesearch, "_MAX_VISIT", 5)
 
-    from app.engine.tools._core import ToolRegistry
+    from app.agents.tools._core import ToolRegistry
     reg = ToolRegistry()
     _filesearch.register(reg)
     out = reg.get("grep_files").fn(pattern="NEEDLE_IN_LAST_FILE")
@@ -283,7 +283,7 @@ def test_grep_truncation_footer_when_hits_found(tmp_path, monkeypatch):
     _filesearch.set_extra_safe_roots([])
     monkeypatch.setattr(_filesearch, "_MAX_VISIT", 5)
 
-    from app.engine.tools._core import ToolRegistry
+    from app.agents.tools._core import ToolRegistry
     reg = ToolRegistry()
     _filesearch.register(reg)
     out = reg.get("grep_files").fn(pattern="NEEDLE_EARLY")

@@ -76,7 +76,7 @@ def main() -> int:
         from app.core.qt_compat import QApplication
 
         app = QApplication([sys.argv[0]])
-        from app.animation.live2d_renderer import Live2DRenderer
+        from app.infra.rendering.live2d_renderer import Live2DRenderer
 
         renderer = Live2DRenderer(model_dir=str(md), widget_size=(500, 500), scale=0.5)
         out = {"ranges": {}, "snaps": []}

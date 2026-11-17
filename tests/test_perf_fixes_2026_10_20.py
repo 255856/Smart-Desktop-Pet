@@ -177,7 +177,7 @@ class TestCompanionLogTailRead:
         return p
 
     def test_read_recent_returns_latest(self, tmp_path, monkeypatch):
-        from app.brain import _companion_log as cl
+        from app.agents import _companion_log as cl
         monkeypatch.chdir(tmp_path)
         monkeypatch.setattr(cl, "_default_log_path", self._log_path_under_cwd)
         for i in range(300):
@@ -187,7 +187,7 @@ class TestCompanionLogTailRead:
         assert recs[0]["thread_id"] == "t299", "最新的一条要排在最前"
 
     def test_kind_filter(self, tmp_path, monkeypatch):
-        from app.brain import _companion_log as cl
+        from app.agents import _companion_log as cl
         monkeypatch.chdir(tmp_path)
         monkeypatch.setattr(cl, "_default_log_path", self._log_path_under_cwd)
         for i in range(50):
@@ -200,7 +200,7 @@ class TestCompanionLogTailRead:
         assert all("decision" in r for r in decs)
 
     def test_rotation_keeps_file_bounded(self, tmp_path, monkeypatch):
-        from app.brain import _companion_log as cl
+        from app.agents import _companion_log as cl
         monkeypatch.chdir(tmp_path)
         monkeypatch.setattr(cl, "_default_log_path", self._log_path_under_cwd)
         monkeypatch.setattr(cl, "_MAX_LOG_BYTES", 4096)
@@ -217,7 +217,7 @@ class TestCompanionLogTailRead:
 
 class TestTraceQueries:
     def _recorder(self, tmp_path):
-        from app.brain.trace import TraceRecorder
+        from app.agents.trace import TraceRecorder
         rec = TraceRecorder(tmp_path / "trace.db")
         for i in range(20):
             rid = rec.begin_run(f"goal{i}", "react")
@@ -295,7 +295,7 @@ class TestLowItems:
 
     def test_tts_queue_is_bounded(self, tmp_path):
         """朗读队列有上限（满了丢最老的，不无限积压）。"""
-        from app.voice.voice import TTS
+        from app.modules.voice.voice import TTS
         v = TTS(cache_dir=tmp_path / "cache")
         assert v._speak_queue.maxsize > 0, "队列必须有上限"
         for i in range(v._SPEAK_QUEUE_MAX + 10):

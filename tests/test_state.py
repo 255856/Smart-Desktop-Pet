@@ -1,7 +1,7 @@
 """状态系统单元测试。"""
 import pytest
 import time
-from app.engine.state import PetState, Mode, is_night
+from app.modules.pet.state import PetState, Mode, is_night
 
 
 class TestPetState:

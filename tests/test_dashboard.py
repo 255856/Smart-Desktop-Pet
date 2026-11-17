@@ -13,7 +13,7 @@ class TestDashboard:
         self.tmpdir = tempfile.mkdtemp()
         self.trace_db = os.path.join(self.tmpdir, "traces.db")
         # 准备一些 trace 数据
-        from app.brain.trace import TraceRecorder
+        from app.agents.trace import TraceRecorder
         rec = TraceRecorder(self.trace_db)
         rid = rec.begin_run("设置喝水提醒", mode="react")
         rec.record(rid, "plan", {"steps": [{"id": "1", "kind": "tool"}]})
@@ -31,8 +31,8 @@ class TestDashboard:
         if _tests not in _sys.path:
             _sys.path.insert(0, _tests)
         from fake_sidecar import FakeSidecar
-        from app.brain import memory_client as _mc
-        from app.brain.memory_client import card_id, category_to_kind
+        from app.agents import memory_client as _mc
+        from app.agents.memory_client import card_id, category_to_kind
 
         fake = FakeSidecar()
         for n, (text, importance, hits) in enumerate((
@@ -50,13 +50,13 @@ class TestDashboard:
         self._orig_http = _mc._urllib_http
         _mc._urllib_http = fake.handle
 
-        from app.web.dashboard import create_app
+        from app.modules.console.dashboard import create_app
         self.app = create_app(self.trace_db, "http://127.0.0.1:8788")
         self.client = fastapi_testclient.TestClient(self.app)
 
     def teardown_method(self):
         import shutil
-        from app.brain import memory_client as _mc
+        from app.agents import memory_client as _mc
         _mc._urllib_http = self._orig_http
         shutil.rmtree(self.tmpdir, ignore_errors=True)
 

@@ -10,8 +10,8 @@ from pathlib import Path
 from app.core.qt_compat import QObject, QTimer, Signal
 from .chat_window import ChatWindow
 from app.ui.pet_window import PetWindow
-from app.engine.state_manager import StateManager
-from app.engine.state import is_night
+from app.modules.pet.state_manager import StateManager
+from app.modules.pet.state import is_night
 from app.core.tray import TrayController
 
 log = logging.getLogger(__name__)
@@ -74,7 +74,7 @@ class UIController(QObject):
         self.tts = tts
         self.brain = brain
         self.motion = motion
-        from app.core.notifications import NotificationStore
+        from app.modules.notifications.repository import NotificationStore
         self.notifications = NotificationStore(root / "data" / "notifications.db")
         self.pet.companion_snapshot_fn = self._companion_snapshot
         self.pet.notification_summary_fn = lambda: self.notifications.list(limit=3)
@@ -371,7 +371,7 @@ class UIController(QObject):
         跟 dev mode 手动拖 level slider 区分:那条不走 on_level_up 回调。
         """
         try:
-            from app.engine.tools._unlock import UNLOCK_CELEBRATE, UNLOCK_REWARDS
+            from app.agents.tools._unlock import UNLOCK_CELEBRATE, UNLOCK_REWARDS
             msg = UNLOCK_CELEBRATE.get(int(new_level), "")
             title = UNLOCK_REWARDS.get(int(new_level), "")
             if not msg:
@@ -445,7 +445,7 @@ class UIController(QObject):
             log.warning("投喂未找到食物：%s，退回通用吃饭", name)
             self.state_mgr.on_eat_requested()
             return
-        from app.engine.works import apply_food
+        from app.modules.pet.works import apply_food
         if apply_food(self.state, item, free=False):
             # 投喂本身是陪伴：额外一点心情；好感已在 apply_food 内按每日上限处理
             self.state.on_interact(feeling_gain=2)
@@ -834,7 +834,9 @@ class UIController(QObject):
     def _setting(self, key, default=None):
         """读一个设置项的当前值。"""
         val = self.settings_store.get(key, None)
-        return default if val is None else val
+        if val is None:
+            return self.settings._default(key) if key in self.settings._defaults else default
+        return val
 
     def _apply_visual_settings(self) -> None:
         """应用视觉设置（缩放、透明度、行为节拍）。"""
@@ -970,8 +972,8 @@ class UIController(QObject):
         from app.core.qt_compat import QPixmap
         source = Path(path)
         target = (source if source.is_absolute() else Path(self.root) / source).resolve()
-        base = (Path(self.root) / "assets" / "avatars").resolve()
-        if base not in target.parents or target.suffix.lower() not in {".png", ".jpg", ".jpeg"}:
+        from app.modules.appearance.service import avatar_allowed
+        if not avatar_allowed(Path(self.root), target):
             raise ValueError("请选择头像目录中的图片")
         if not target.is_file() or QPixmap(str(target)).isNull():
             raise ValueError("头像文件不存在或无法读取")
@@ -990,12 +992,6 @@ class UIController(QObject):
     def _reset_to_default_settings(self) -> dict:
         """重置所有设置为默认值（写进 settings.json 并立即应用）。"""
         result = self.settings.reset_defaults()
-        self._apply_visual_settings_with_rescale()
-        self.pet.animator.set_lock_first_idle(False)
-        if self._is_sprite():
-            self.pet.player.set_crossfade_ms(0)
-            self._override_frame_ms_now(50)
-        self.pet._fps_enabled = False
         log.info("已重置默认值")
         return result
 
@@ -1063,8 +1059,8 @@ class UIController(QObject):
         cw = self._chat_window
         if cw is None or not cw.isVisible():
             # 创建 trace recorder（聊天每次会写一条 run 到 SQLite，Dashboard 显示）
-            from app.brain.trace import TraceRecorder
-            from app.brain.langchain_config import LangChainAgentConfig
+            from app.agents.trace import TraceRecorder
+            from app.agents.langchain_config import LangChainAgentConfig
             trace = TraceRecorder(self.root / "data" / "traces.db")
             # 上一个进程留下的 status=running 行只有这里能判死（见 trace.py
             # reclaim_orphan_runs）：不判的话控制台永远显示「进行中」
@@ -1158,8 +1154,11 @@ class UIController(QObject):
         fields = ("strength", "strength_food", "strength_drink", "feeling", "health",
                   "money", "exp", "level", "likability")
         reminders = getattr(self.state_mgr, "reminders", None)
+        from app.modules.appearance.service import resolve_avatar, avatar_revision
+        custom = getattr(self._chat_window, "_bot_avatar_path", "") or self.cfg.chat.bot_avatar_path
+        avatar = resolve_avatar(Path(self.root), custom, str(self.pet.sprite_dir) if hasattr(self.pet, "sprite_dir") else "assets/sprites")
         return {"ok": True, "name": self.cfg.character.name, "pet": {key: getattr(self.state, key, 0) for key in fields},
-                "avatar": self.cfg.chat.bot_avatar_path,
+                "avatar": str(avatar) if avatar else "", "avatar_revision": avatar_revision(avatar),
                 "checked_in": self.state.has_checked_in_today(),
                 "reminders": [{"id": r.id, "text": r.text, "fire_at": r.fire_at}
                               for r in (reminders.list() if reminders else []) if not r.done]}
@@ -2162,7 +2161,7 @@ class UIController(QObject):
             except Exception:  # noqa: BLE001
                 log.debug("关闭报警窗失败", exc_info=True)
         try:
-            from app.voice.alarm_sound import stop_all
+            from app.modules.voice.alarm_sound import stop_all
             stop_all()
         except Exception:  # noqa: BLE001
             pass

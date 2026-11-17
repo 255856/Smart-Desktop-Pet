@@ -27,7 +27,7 @@ from app.core.pet_control import (  # noqa: E402
     DEFAULT_PAT_COOLDOWN_S, PAT_PARTS, PetPokeService,
     register_poke_handler, trigger_poke, unregister_poke_handler,
 )
-from app.engine.state import PetState  # noqa: E402
+from app.modules.pet.state import PetState  # noqa: E402
 
 
 class _Clock:
@@ -308,9 +308,9 @@ def brain(tmp_path_factory):
     from app.core.qt_compat import QApplication
     QApplication.instance() or QApplication(sys.argv[:1])
 
-    from app.brain.brain_controller import BrainController
+    from app.agents.brain_controller import BrainController
     from app.core.config import load_config
-    from app.engine.state_manager import StateManager
+    from app.modules.pet.state_manager import StateManager
 
     tmp = tmp_path_factory.mktemp("pet_poke_brain")
     (tmp / "config.yaml").write_text(

@@ -80,7 +80,7 @@ class TestSkillFile:
 
 class TestSkillLoader:
     def test_read_skill_md_strips_frontmatter(self):
-        from app.brain.brain_controller import _read_skill_md
+        from app.agents.brain_controller import _read_skill_md
         text = _read_skill_md(ROOT)
         assert text is not None
         # 不应该还以 --- 开头
@@ -90,13 +90,13 @@ class TestSkillLoader:
 
     def test_get_skill_text_never_empty(self):
         """任何情况下 _get_skill_text 必须返回非空字符串。"""
-        from app.brain.brain_controller import _get_skill_text
+        from app.agents.brain_controller import _get_skill_text
         text = _get_skill_text(ROOT)
         assert text and len(text) > 50, "skill text 必须 > 50 字符"
 
     def test_get_skill_text_fallback_when_missing(self):
         """如果 SKILL.md 删了，_get_skill_text 应该返回兜底内容（不报错）。"""
-        from app.brain.brain_controller import _get_skill_text, _FALLBACK_SKILL
+        from app.agents.brain_controller import _get_skill_text, _FALLBACK_SKILL
         # 用临时空目录模拟文件缺失
         import tempfile
         with tempfile.TemporaryDirectory() as tmp:
@@ -119,8 +119,8 @@ class TestSkillInjection:
         from app.core.qt_compat import QApplication
         app = QApplication.instance() or QApplication(sys.argv)
         from app.core.config import load_config
-        from app.engine.state_manager import StateManager
-        from app.brain.brain_controller import BrainController
+        from app.modules.pet.state_manager import StateManager
+        from app.agents.brain_controller import BrainController
 
         cfg = load_config(ROOT / "config.yaml")
         # ⚠️ root 必须指向 tmp_path，不能是仓库根：
@@ -199,7 +199,7 @@ class TestSkillContent:
 
     @pytest.fixture
     def skill_text(self):
-        from app.brain.brain_controller import _get_skill_text
+        from app.agents.brain_controller import _get_skill_text
         return _get_skill_text(ROOT)
 
     def test_open_app_patterns(self, skill_text):

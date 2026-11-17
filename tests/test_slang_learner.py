@@ -20,8 +20,8 @@ from pathlib import Path
 
 import pytest
 
-from app.engine.tools import _slang
-from app.engine.tools._core import ToolRegistry
+from app.agents.tools import _slang
+from app.agents.tools._core import ToolRegistry
 
 
 # --------------------------------------------------------------------------
@@ -191,7 +191,7 @@ def test_only_confirmed_entries_are_injected(library):
 
 def test_prompt_layer_injects_the_confirmed_block(library):
     """system prompt 里带【已收录黑话】段，且只有 confirmed 词条。"""
-    from app.brain.prompt_layer import build_system_prompt
+    from app.agents.prompt_layer import build_system_prompt
 
     _slang.save_slang([
         _entry("yyds", "永远的神", status="confirmed"),
@@ -207,7 +207,7 @@ def test_prompt_layer_injects_the_confirmed_block(library):
 
 def test_prompt_block_is_constant_between_calls(library):
     """提示词块是**常量**：两次拼装逐字节相同（不打掉前缀缓存）。"""
-    from app.brain.prompt_layer import build_system_prompt
+    from app.agents.prompt_layer import build_system_prompt
 
     _slang.save_slang([_entry("yyds", "永远的神", status="confirmed")])
     sp1 = build_system_prompt(persona="人设", style_guide="", tool_handbook="",
@@ -220,7 +220,7 @@ def test_prompt_block_is_constant_between_calls(library):
 
 def test_empty_library_injects_nothing(library):
     """没有已收录词 → 提示词里不出现这一段。"""
-    from app.brain.prompt_layer import build_system_prompt
+    from app.agents.prompt_layer import build_system_prompt
 
     sp = build_system_prompt(persona="人设", style_guide="", tool_handbook="",
                              dynamic="")
@@ -301,7 +301,7 @@ def test_missing_library_is_an_empty_table(library):
 
 def test_corrupt_library_does_not_break_the_prompt(library):
     """词库坏了，提示词照样能拼（降级成空块）。"""
-    from app.brain.prompt_layer import build_system_prompt
+    from app.agents.prompt_layer import build_system_prompt
 
     library.write_text("}}} 坏掉的", encoding="utf-8")
     sp = build_system_prompt(persona="人设", style_guide="", tool_handbook="",

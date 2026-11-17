@@ -19,10 +19,10 @@
 """
 from __future__ import annotations
 
-from app.brain import hallucination_guard
-from app.brain.agent import DANGEROUS_TOOLS
-from app.engine.tools import _risk
-from app.engine.tools._risk import HIGH, IRREVERSIBLE, LOW, MEDIUM, SAFE
+from app.agents import hallucination_guard
+from app.agents.agent import DANGEROUS_TOOLS
+from app.agents.tools import _risk
+from app.agents.tools._risk import HIGH, IRREVERSIBLE, LOW, MEDIUM, SAFE
 
 
 # 表里有、live 注册表里没有的名字 —— 每一个都必须**有意登记**并写明理由,
@@ -47,7 +47,7 @@ class _StubState:
 
 def _live_builtin_names() -> list[str]:
     """live 内置工具名 —— 从**真实注册表**取, 不猜。"""
-    from app.engine.tools import build_default_tools
+    from app.agents.tools import build_default_tools
 
     reg = build_default_tools(state=_StubState(), reminders=None,
                               memory=None, items=None)

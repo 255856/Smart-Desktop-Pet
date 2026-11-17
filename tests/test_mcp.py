@@ -12,8 +12,8 @@ import pytest
 
 @pytest.mark.parametrize('failed', [True, False])
 def test_mcp_error_flag_reaches_tool_status(monkeypatch, failed):
-    from app.mcp.protocol import MCPServerConfig, MCPStdioClient
-    from app.engine.tools._core import classify_tool_result
+    from app.infra.mcp.protocol import MCPServerConfig, MCPStdioClient
+    from app.agents.tools._core import classify_tool_result
 
     client = MCPStdioClient(MCPServerConfig(name='test', command=sys.executable))
     client._initialized = True
@@ -29,7 +29,7 @@ def test_mcp_error_flag_reaches_tool_status(monkeypatch, failed):
 
 
 def test_mcp_error_prefix_is_not_duplicated(monkeypatch):
-    from app.mcp.protocol import MCPServerConfig, MCPStdioClient
+    from app.infra.mcp.protocol import MCPServerConfig, MCPStdioClient
 
     client = MCPStdioClient(MCPServerConfig(name='test', command=sys.executable))
     client._initialized = True
@@ -44,13 +44,13 @@ def test_mcp_error_prefix_is_not_duplicated(monkeypatch):
 @pytest.mark.parametrize('command', ['python', 'python.exe', 'python3', 'python3.exe'])
 def test_bare_python_uses_running_environment(monkeypatch, tmp_path, command):
     """PATH pointing at another Python must not break installed MCP modules."""
-    from app.mcp import protocol as proto
+    from app.infra.mcp import protocol as proto
 
     monkeypatch.setattr(proto.shutil, 'which', lambda _: str(tmp_path / 'missing-python.exe'))
     (tmp_path / 'hello.txt').write_text('同一运行环境', encoding='utf-8')
     client = proto.MCPStdioClient(proto.MCPServerConfig(
         name='fs', command=command,
-        args=['-m', 'app.mcp.filesystem_server', '--root', str(tmp_path)],
+        args=['-m', 'app.infra.mcp.filesystem_server', '--root', str(tmp_path)],
     ))
 
     async def drive():
@@ -65,7 +65,7 @@ def test_bare_python_uses_running_environment(monkeypatch, tmp_path, command):
 
 
 def test_explicit_python_environment_is_preserved(monkeypatch, tmp_path):
-    from app.mcp import protocol as proto
+    from app.infra.mcp import protocol as proto
 
     executable = str(tmp_path / 'custom-python.exe')
     monkeypatch.setattr(proto.shutil, 'which', lambda _: executable)
@@ -76,7 +76,7 @@ def test_explicit_python_environment_is_preserved(monkeypatch, tmp_path):
 
 
 def test_frozen_app_does_not_launch_itself_as_python(monkeypatch):
-    from app.mcp import protocol as proto
+    from app.infra.mcp import protocol as proto
 
     monkeypatch.setattr(proto.sys, 'frozen', True, raising=False)
     monkeypatch.setattr(proto.shutil, 'which', lambda _: None)
@@ -99,17 +99,17 @@ class TestFilesystemServerSandbox:
         shutil.rmtree(self.tmpdir, ignore_errors=True)
 
     def test_is_in_allowed_true(self):
-        from app.mcp.filesystem_server import is_in_allowed
+        from app.infra.mcp.filesystem_server import is_in_allowed
         roots = [Path(self.tmpdir, "data").resolve()]
         assert is_in_allowed(str(Path(self.tmpdir, "data", "test.txt")), roots)
 
     def test_is_in_allowed_false(self):
-        from app.mcp.filesystem_server import is_in_allowed
+        from app.infra.mcp.filesystem_server import is_in_allowed
         roots = [Path(self.tmpdir, "data").resolve()]
         assert not is_in_allowed(str(Path(self.tmpdir, "outside.txt")), roots)
 
     def test_handle_fs_read_file(self):
-        from app.mcp.filesystem_server import handle_call
+        from app.infra.mcp.filesystem_server import handle_call
         roots = [Path(self.tmpdir, "data").resolve()]
         result = handle_call("fs_read_file",
                              {"path": str(Path(self.tmpdir, "data", "test.txt"))},
@@ -117,7 +117,7 @@ class TestFilesystemServerSandbox:
         assert "hello world" in result["content"][0]["text"]
 
     def test_handle_fs_read_blocked(self):
-        from app.mcp.filesystem_server import handle_call
+        from app.infra.mcp.filesystem_server import handle_call
         roots = [Path(self.tmpdir, "data").resolve()]
         result = handle_call("fs_read_file",
                              {"path": str(Path(self.tmpdir, "outside.txt"))},
@@ -126,7 +126,7 @@ class TestFilesystemServerSandbox:
         assert result["isError"] is True
 
     def test_handle_fs_list_dir(self):
-        from app.mcp.filesystem_server import handle_call
+        from app.infra.mcp.filesystem_server import handle_call
         roots = [Path(self.tmpdir, "data").resolve()]
         result = handle_call("fs_list_dir",
                              {"path": str(Path(self.tmpdir, "data"))}, roots)
@@ -134,7 +134,7 @@ class TestFilesystemServerSandbox:
         assert "test.txt" in text
 
     def test_handle_fs_search(self):
-        from app.mcp.filesystem_server import handle_call
+        from app.infra.mcp.filesystem_server import handle_call
         roots = [Path(self.tmpdir, "data").resolve()]
         result = handle_call("fs_search_files",
                              {"pattern": "*.py",
@@ -156,14 +156,14 @@ class TestMCPClientBridge:
 
     def test_full_mcp_roundtrip(self):
         """启动 filesystem_server 子进程，走完整 JSON-RPC，调用工具。"""
-        from app.mcp.protocol import MCPClientRegistry, MCPServerConfig
+        from app.infra.mcp.protocol import MCPClientRegistry, MCPServerConfig
 
         async def drive():
             reg = MCPClientRegistry()
             reg.register(MCPServerConfig(
                 name="fs",
                 command=sys.executable,
-                args=["-m", "app.mcp.filesystem_server",
+                args=["-m", "app.infra.mcp.filesystem_server",
                       "--root", str(Path(self.tmpdir, "data"))],
                 description="test fs server",
             ))
@@ -184,15 +184,15 @@ class TestMCPClientBridge:
 
     def test_bridge_to_tool_registry(self):
         """MCP 工具桥接到本地 ToolRegistry。"""
-        from app.mcp.protocol import MCPClientRegistry, MCPServerConfig
-        from app.engine.tools import ToolRegistry
+        from app.infra.mcp.protocol import MCPClientRegistry, MCPServerConfig
+        from app.agents.tools import ToolRegistry
 
         async def drive():
             reg = MCPClientRegistry()
             reg.register(MCPServerConfig(
                 name="fs",
                 command=sys.executable,
-                args=["-m", "app.mcp.filesystem_server",
+                args=["-m", "app.infra.mcp.filesystem_server",
                       "--root", str(Path(self.tmpdir, "data"))],
             ))
             local_reg = ToolRegistry()
@@ -216,8 +216,8 @@ class TestMCPClientBridge:
 
     def test_bridge_handles_unstarted_servers(self):
         """没启 server 时 bridge 返回 0。"""
-        from app.mcp.protocol import MCPClientRegistry
-        from app.engine.tools import ToolRegistry
+        from app.infra.mcp.protocol import MCPClientRegistry
+        from app.agents.tools import ToolRegistry
         reg = MCPClientRegistry()
         local = ToolRegistry()
         bridged = reg.bridge_to(local)
@@ -241,7 +241,7 @@ class TestStdioEncoding:
     """
 
     def test_client_popen_forces_utf8(self, monkeypatch):
-        from app.mcp import protocol as proto
+        from app.infra.mcp import protocol as proto
 
         seen = {}
 
@@ -275,7 +275,7 @@ class TestStdioEncoding:
     def test_filesystem_server_reconfigures_stdio(self):
         """子进程侧也必须把 stdio reconfig 成 UTF-8。"""
         import inspect
-        from app.mcp import filesystem_server as fsrv
+        from app.infra.mcp import filesystem_server as fsrv
 
         assert hasattr(fsrv, "_force_utf8_stdio"), "缺少 _force_utf8_stdio"
         src = inspect.getsource(fsrv)
@@ -284,7 +284,7 @@ class TestStdioEncoding:
 
     def test_roundtrip_with_chinese_filename(self):
         """含中文文件名的真实往返：跨进程读写必须不乱码、不丢工具。"""
-        from app.mcp.protocol import MCPClientRegistry, MCPServerConfig
+        from app.infra.mcp.protocol import MCPClientRegistry, MCPServerConfig
 
         tmpdir = Path(tempfile.mkdtemp())
         try:
@@ -295,7 +295,7 @@ class TestStdioEncoding:
                 reg.register(MCPServerConfig(
                     name="fs",
                     command=sys.executable,
-                    args=["-m", "app.mcp.filesystem_server",
+                    args=["-m", "app.infra.mcp.filesystem_server",
                           "--root", str(tmpdir)],
                 ))
                 results = await reg.start_all()

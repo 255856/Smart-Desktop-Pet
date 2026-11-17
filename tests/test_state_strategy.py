@@ -20,12 +20,12 @@ from __future__ import annotations
 
 import inspect
 
-from app.brain._companion_registry import (
+from app.agents._companion_registry import (
     clear_all,
     clear_state_for_thread,
     set_state_for_thread,
 )
-from app.brain.hallucination_guard import (
+from app.agents.hallucination_guard import (
     _ANTI_HALLUCINATION_SUFFIX,
     _RISKY_TOOLS,
     _strategy_guidance,
@@ -34,7 +34,7 @@ from app.brain.hallucination_guard import (
     grounding_dynamic_prompt,
     resolve_state,
 )
-from app.engine.state import PetState
+from app.modules.pet.state import PetState
 
 
 # --------------------------------------------------------------------------
@@ -76,7 +76,7 @@ class _Req:
 
 def test_a1_state_text_has_exactly_one_source():
     """A1：三份副本合并成一份，且只剩 build_state_strategy() 一处产出。"""
-    import app.brain.hallucination_guard as hg
+    import app.agents.hallucination_guard as hg
 
     src = inspect.getsource(hg)
 
@@ -211,7 +211,7 @@ def test_a5_state_strategy_is_not_in_the_stable_system_prompt():
 
 def test_a5_state_strategy_can_be_injected_into_the_dynamic_context():
     """A5：状态策略**能**进易变通道（每轮动态上下文 = user 消息）。"""
-    from app.brain.llm_client import (
+    from app.agents.llm_client import (
         DYNAMIC_CONTEXT_HEADER,
         build_dynamic_context,
         inject_dynamic_context,

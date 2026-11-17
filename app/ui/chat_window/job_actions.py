@@ -3,7 +3,7 @@ import threading
 
 from .message import Message
 from .utils import read_voice_job, voice_job_id, voice_job_path
-from app.voice.job_control import cancel_path, request_cancel
+from app.modules.voice.job_control import cancel_path, request_cancel
 
 
 class VoiceJobActions:

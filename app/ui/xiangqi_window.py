@@ -13,7 +13,7 @@ from app.core.qt_compat import (
     QTimer,
 )
 from app.ui import ui_style
-from app.games.xiangqi import (
+from app.modules.games.xiangqi import (
     XiangqiGame, XiangqiAI, RED, BLACK, EMPTY,
     COLS, ROWS, Move, name_of,
 )
@@ -875,7 +875,7 @@ class XiangqiWindow(QDialog):
         """找攻击将帅的那个敌子位置，用于红框 + 红点高亮。找不到返回 None。"""
         if king_sq is None or king_sq < 0:
             return None
-        from app.games.xiangqi import _ORTHO as _ORTHO_, _DIAG as _DIAG_, \
+        from app.modules.games.xiangqi import _ORTHO as _ORTHO_, _DIAG as _DIAG_, \
             side_of as sf, R, N, C, A, B, P, K, on_board as ob, COLS as CL
         r, c = divmod(king_sq, CL)
         for dr, dc in _ORTHO_:

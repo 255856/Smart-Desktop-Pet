@@ -74,24 +74,23 @@ python main.py
 
 ## 目录结构
 
-```
-main.py              启动入口
+```text
 app/
-  brain/             大脑：agent / 提示词 / 记忆 / 主动搭话
-  engine/            引擎：工具 / 状态 / 贴纸
-  ui/                界面：桌宠 / 聊天窗 / 面板
-  core/              核心：配置 / 宠物控制 / 第三方集成
-  animation/         动画：Live2D / sprite
-  voice/             语音
-  mcp/               MCP 服务（活动感知 / 文件 / 语音）
-  web/               控制台（FastAPI + 前端）
-  games/  agents/  eval/   小游戏 / 子智能体 / 评测
-characters/          人设与行为层
-memory_sidecar/      长期记忆服务（独立进程）
-scripts/             工具脚本（live2d/ 与 manual/ 已分组）
-docs/                文档
-tests/               测试
+  agents/            Agent、模型接口、提示词与工具
+  modules/           按功能划分：pet / chat / mail / voice / games / console …
+    console/static/  控制台前端，与 FastAPI 后端一起维护
+  infra/             Live2D / sprite 渲染、MCP 等外部适配
+  core/              公共配置、日志、平台设施
+  ui/                Qt 窗口和控件
+  main.py            桌面应用装配与启动
+memory_sidecar/      独立记忆服务
+characters/         人设与风格约束
+assets/ models/ voice/  本机素材与模型
+requirements/       运行和开发依赖
+scripts/ tests/ docs/  脚本、测试与文档
 ```
+
+详细职责、依赖方向和旧目录映射见 [架构说明](docs/architecture.md)。
 
 ## 常用命令
 

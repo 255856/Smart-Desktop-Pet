@@ -16,9 +16,9 @@ import pytest
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 
-from app.brain import brain_controller as bc  # noqa: E402
-from app.brain.brain_controller import MemorySidecarSupervisor  # noqa: E402
-from app.brain.memory_client import MemoryClient  # noqa: E402
+from app.agents import brain_controller as bc  # noqa: E402
+from app.agents.brain_controller import MemorySidecarSupervisor  # noqa: E402
+from app.agents.memory_client import MemoryClient  # noqa: E402
 
 
 class Clock:
@@ -147,7 +147,7 @@ def test_reuse_notice_is_logged_once_not_on_every_heartbeat(tmp_path, caplog):
     spawn = Spawner()
     sup = _supervisor(tmp_path, port, spawn)
 
-    with caplog.at_level(logging.DEBUG, logger="app.brain.brain_controller"):
+    with caplog.at_level(logging.DEBUG, logger="app.agents.brain_controller"):
         for _ in range(5):
             assert sup.tick() is True
 

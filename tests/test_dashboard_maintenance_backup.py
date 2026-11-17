@@ -1,7 +1,7 @@
 # -*- coding: utf-8 -*-
 """危险操作的备份范围：**只备份这次操作真正会动的文件**。
 
-原来的 §app/web/dashboard.py§ 里三个维护端点（backup / reset-ledger /
+原来的 §app/modules/console/dashboard.py§ 里三个维护端点（backup / reset-ledger /
 reconciliation）都调 §_backup_data_dir()§ 把**整个** data/ 打成 zip ——
 里面混着 ~289MB 的 §langchain_checkpoints.db§（应用自己都按 512KB 上限 prune 它）。
 于是「重置一下 token 账本」也要先付 289MB 的代价。
@@ -111,7 +111,7 @@ def _build_panel(root: Path):
         conn.commit()
     (root / "companion_log.txt").write_text("fake companion log\n", encoding="utf-8")
 
-    from app.web.dashboard import create_app
+    from app.modules.console.dashboard import create_app
     app = create_app(root / "traces.db", root / "memory.json")
     return app, root
 

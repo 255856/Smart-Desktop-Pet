@@ -17,8 +17,8 @@ from cryptography.hazmat.primitives import hashes, serialization
 from cryptography.hazmat.primitives.asymmetric import rsa
 from cryptography.x509.oid import NameOID
 
-from app.core.mail_service import MailService
-from app.core.notifications import NotificationStore
+from app.modules.mail.service import MailService
+from app.modules.notifications.repository import NotificationStore
 from tests.test_mail import mail_bytes, wait_sent
 
 pytestmark = pytest.mark.skipif(sys.platform != "win32", reason="邮箱账户使用 Windows DPAPI")

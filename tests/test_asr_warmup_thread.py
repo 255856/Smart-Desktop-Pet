@@ -36,7 +36,7 @@ from app.ui.chat_window import ChatWindow  # noqa: E402
 @pytest.fixture(autouse=True)
 def _isolated_chat_store(tmp_path, monkeypatch):
     """聊天历史写临时目录，不碰仓库里的 data/。"""
-    from app.engine.chat_store import ChatStore as _RealChatStore
+    from app.modules.chat.chat_store import ChatStore as _RealChatStore
 
     def _factory(*args, **kwargs):
         kwargs.pop("data_file", None)
@@ -181,7 +181,7 @@ def test_warmup_only_runs_once_per_window(qapp, monkeypatch):
 
 def test_warmup_survives_window_destroyed_during_load(qapp, monkeypatch):
     """A2：窗口在加载途中被销毁，worker 回来后不能碰已删除的 Qt 对象。"""
-    from app.voice import asr as asr_mod
+    from app.modules.voice import asr as asr_mod
 
     started = threading.Event()
     release = threading.Event()

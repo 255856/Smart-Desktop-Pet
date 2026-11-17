@@ -6,10 +6,10 @@ from pathlib import Path
 
 import pytest
 
-from app.engine.tools import _file as file_tools
-from app.engine.tools import _runner as runner_tools
-from app.engine.tools import _system as system_tools
-from app.engine.tools._core import is_under_any
+from app.agents.tools import _file as file_tools
+from app.agents.tools import _runner as runner_tools
+from app.agents.tools import _system as system_tools
+from app.agents.tools._core import is_under_any
 
 
 def _args(**kw) -> str:
@@ -95,7 +95,7 @@ def test_file_safe_path_blocks_sibling_prefix(monkeypatch, tmp_path):
 
 def test_file_read_tool_rejects_outside_home(monkeypatch, tmp_path):
     """read_text_file 走真实注册工具，确认越界读被拦。"""
-    from app.engine.tools import build_default_tools
+    from app.agents.tools import build_default_tools
 
     class _State:
         def get(self, *a, **k):
@@ -134,7 +134,7 @@ def test_runner_sandbox_blocks_sibling_prefix(monkeypatch, tmp_path):
 
 def test_run_script_rejects_sandbox_escape(monkeypatch, tmp_path):
     """真实工具入口：沙箱外脚本必须被拒绝，且不得执行。"""
-    from app.engine.tools import build_default_tools
+    from app.agents.tools import build_default_tools
 
     class _State:
         def get(self, *a, **k):
@@ -189,7 +189,7 @@ def test_shell_metachars_not_flagged_for_legit_names(safe_name):
 
 def test_open_app_rejects_injection_payload(monkeypatch):
     """open_app 遇到注入 payload 必须直接拒绝，不得调用 Popen。"""
-    from app.engine.tools import build_default_tools
+    from app.agents.tools import build_default_tools
 
     called = {"n": 0}
     real_popen = system_tools.subprocess.Popen
@@ -212,7 +212,7 @@ def test_open_app_rejects_injection_payload(monkeypatch):
 
 def test_open_app_popen_never_uses_shell(monkeypatch):
     """兜底 PATH 搜索分支不得使用 shell=True。"""
-    from app.engine.tools import build_default_tools
+    from app.agents.tools import build_default_tools
 
     seen = {}
     real_popen = system_tools.subprocess.Popen
@@ -248,7 +248,7 @@ def test_open_app_popen_never_uses_shell(monkeypatch):
 
 def test_filesearch_sandbox_blocks_sibling_prefix(monkeypatch, tmp_path):
     """_filesearch 之前也是 startswith 前缀比较（第三处同款漏洞）。"""
-    from app.engine.tools import _filesearch as fs_tools
+    from app.agents.tools import _filesearch as fs_tools
 
     root = tmp_path / "alice"
     sibling = tmp_path / "alice-backup"
@@ -261,8 +261,8 @@ def test_filesearch_sandbox_blocks_sibling_prefix(monkeypatch, tmp_path):
 
 
 def test_search_files_rejects_outside_home(monkeypatch, tmp_path):
-    from app.engine.tools import _filesearch as fs_tools
-    from app.engine.tools import build_default_tools
+    from app.agents.tools import _filesearch as fs_tools
+    from app.agents.tools import build_default_tools
 
     class _State:
         def get(self, *a, **k):
@@ -278,7 +278,7 @@ def test_search_files_rejects_outside_home(monkeypatch, tmp_path):
 
 def test_search_files_has_scan_budget(monkeypatch, tmp_path):
     """必须有时间/数量预算，否则大目录树上会阻塞整轮对话。"""
-    from app.engine.tools import _filesearch as fs_tools
+    from app.agents.tools import _filesearch as fs_tools
     import time as _time
 
     assert fs_tools._MAX_VISIT > 0
@@ -295,7 +295,7 @@ def test_search_files_has_scan_budget(monkeypatch, tmp_path):
     monkeypatch.setattr(fs_tools, "_MAX_VISIT", 50)
     monkeypatch.setattr(fs_tools, "_TIME_BUDGET_S", 8.0)
 
-    from app.engine.tools import build_default_tools
+    from app.agents.tools import build_default_tools
 
     class _State:
         def get(self, *a, **k):

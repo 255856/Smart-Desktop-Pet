@@ -109,6 +109,9 @@ def _cmd_stats(args):
 
 
 def _cmd_serve(args):
+    from app.core.logging import configure_logging
+    from app.core.paths import app_root
+    configure_logging(app_root(), "memory")
     store = _build_store(args)
     store.load()
     srv = MemorySidecarServer(

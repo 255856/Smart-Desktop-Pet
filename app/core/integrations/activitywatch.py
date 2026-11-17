@@ -1,6 +1,6 @@
 """ActivityWatch 客户端封装（桌宠主进程内 HTTP 客户端）。
 
-跟 app/mcp/activitywatch_server.py 是姐妹模块：
+跟 app/infra/mcp/activitywatch_server.py 是姐妹模块：
   - aw server 通过 stdio JSON-RPC 给 LLM 用（有 tool schema）
   - 这个文件被 ProactiveBrain 直接 import，用于在主线程拉活动 context
     （一次 HTTP GET 比 spawn 子进程 + JSON-RPC 简单）

@@ -1,8 +1,8 @@
 """无效数值不能创建计时线程或破坏静音状态。"""
 import pytest
 
-from app.engine.tools import _timer, _tts_mute
-from app.engine.tools._core import ToolRegistry
+from app.agents.tools import _timer, _tts_mute
+from app.agents.tools._core import ToolRegistry
 
 
 @pytest.mark.parametrize("value", [float("nan"), float("inf"), float("-inf"), "NaN"])

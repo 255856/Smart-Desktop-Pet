@@ -11,7 +11,7 @@ from app.core.qt_compat import (
     QPushButton, QScrollArea, QSpinBox, Qt, QToolButton, QVBoxLayout,
     QWidget, QDialog, Signal,
 )
-from app.animation.live2d_scene import (
+from app.infra.rendering.live2d_scene import (
     DEFAULT_TRANSIENT_HOLD_MS, TOOL_ACTION_HOOKS, SceneBundle, SceneStore,
 )
 from app.ui import ui_style

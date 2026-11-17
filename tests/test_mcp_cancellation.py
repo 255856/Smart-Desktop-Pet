@@ -5,7 +5,7 @@ import threading
 import pytest
 
 from app.core.file_scan import cancel_check
-from app.mcp.protocol import MCPServerConfig, MCPStdioClient
+from app.infra.mcp.protocol import MCPServerConfig, MCPStdioClient
 
 
 def test_cancel_and_timeout_do_not_consume_next_response(tmp_path):

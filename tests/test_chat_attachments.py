@@ -99,8 +99,8 @@ def test_hallucination_cleanup_also_embeds_uploaded_images(window):
 
 
 def test_image_turn_trace_goal_stays_text(window, monkeypatch, tmp_path):
-    from app.brain.llm_client import LLMConfig
-    from app.brain.trace import TraceRecorder
+    from app.agents.llm_client import LLMConfig
+    from app.agents.trace import TraceRecorder
     from app.ui.chat_window import _StreamWorker
 
     path = window._uploads_dir() / 'image.png'

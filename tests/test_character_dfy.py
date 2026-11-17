@@ -113,7 +113,7 @@ def test_load_config_reads_dfy(tmp_path: Path):
 
 def test_dfy_is_a_selectable_character():
     """characters/ 下能列出 dfy —— 它是第三个可选角色。"""
-    from app.voice.characters import list_characters
+    from app.modules.voice.characters import list_characters
 
     names = list_characters(ROOT)
     assert "dfy" in names, f"dfy 不在可选角色列表里：{names}"
@@ -291,7 +291,7 @@ MAPPED_TOOLS = (
 
 def test_persona_only_mentions_real_tools():
     """人设里提到的工具名必须是本项目真有的（不许编 qq/snowluma/local 那套）。"""
-    from app.engine.tools._risk import TOOL_RISK_LEVEL
+    from app.agents.tools._risk import TOOL_RISK_LEVEL
 
     persona = _read_persona()
     candidates = set(re.findall(r"[A-Za-z][A-Za-z0-9]*(?:_[A-Za-z0-9]+)+", persona))

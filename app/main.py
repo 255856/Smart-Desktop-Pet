@@ -54,12 +54,12 @@ except Exception:  # noqa: BLE001
 
 from .core.qt_compat import QApplication, QIcon, QTimer
 from .core.config import load_config
-from .voice.characters import apply_character, list_characters
+from app.modules.voice.characters import apply_character, list_characters
 from .ui.pet_window import PetWindow
-from .animation.motion import MotionController
-from .voice.voice import TTS
-from .engine.state_manager import StateManager
-from .brain.brain_controller import BrainController
+from app.infra.rendering.motion import MotionController
+from app.modules.voice.voice import TTS
+from app.modules.pet.state_manager import StateManager
+from app.agents.brain_controller import BrainController
 from .ui.ui_controller import UIController
 
 log = logging.getLogger(__name__)
@@ -239,7 +239,7 @@ def _build_tts(cfg, root: Path) -> TTS:
     engine = getattr(cfg.character, "tts_engine", "edge")
     if engine == "gptsovits":
         # 方案 B：本地 GPT-SoVITS（完全免费，需先启动本地 api_v2 服务）
-        from app.voice.gptsovits_tts import GPTSoVITSTTS
+        from app.modules.voice.gptsovits_tts import GPTSoVITSTTS
         # 面板里手填的参考音频/参考文本优先 —— 之前一律被 voices profile 覆盖，
         # 面板那两个框等于白填。profile 只在面板没填全时兜底补齐。
         _ref = getattr(cfg.character, "gptsovits_ref_audio", "") or ""
@@ -259,7 +259,7 @@ def _build_tts(cfg, root: Path) -> TTS:
     elif engine == "minimax":
         # 方案 A：MiniMax 声音克隆（样本目录配置后启动时自动克隆，
         # 样本指纹未变则跳过；失败自动回退 edge-tts，不影响启动）
-        from app.voice import minimax_tts as _mm
+        from app.modules.voice import minimax_tts as _mm
         from app.core.settings_store import SettingsStore as _Store
         api_key = (getattr(cfg.character, "minimax_api_key", "")
                    or getattr(cfg.llm, "api_key", ""))
@@ -281,7 +281,7 @@ def _build_tts(cfg, root: Path) -> TTS:
                 log.warning("TTS: 自动声音克隆失败（%s），本次回退 edge-tts", e)
                 engine = "edge"
         if engine == "minimax":
-            from app.voice.minimax_tts import MiniMaxTTS
+            from app.modules.voice.minimax_tts import MiniMaxTTS
             tts = MiniMaxTTS(
                 api_key=api_key,
                 voice_id=voice_id,
@@ -297,7 +297,7 @@ def _build_tts(cfg, root: Path) -> TTS:
     else:
         tts = TTS(voice=cfg.character.tts_voice or "zh-CN-XiaoxiaoNeural",
                   cache_dir=tts_cache)
-    from app.voice.service import voice_service_enabled
+    from app.modules.voice.service import voice_service_enabled
     tts.service_enabled_fn = lambda: voice_service_enabled(root, default=cfg.character.voice_service_enabled)
     tts.set_enabled(cfg.character.tts_enabled)
     return tts
@@ -323,7 +323,7 @@ def start_demo_subprocess(root: Path, port: int = DEMO_PORT) -> int | None:
         return None
     if _port_listening(port):
         return -1
-    log_file = root / "data" / "demo.log"
+    log_file = root / "logs" / "demo-console.log"
     log_file.parent.mkdir(parents=True, exist_ok=True)
     try:
         proc = subprocess.Popen(
@@ -344,7 +344,7 @@ def start_demo_subprocess(root: Path, port: int = DEMO_PORT) -> int | None:
 
 def memory_sidecar_url() -> str:
     """记忆 sidecar 的地址（面板跟主进程读同一份口径）。"""
-    from app.brain.memory_client import default_base_url
+    from app.agents.memory_client import default_base_url
     return default_base_url()
 
 
@@ -352,9 +352,9 @@ def start_dashboard_subprocess(root: Path, port: int = TRACE_PORT,
                               pet_control_url: str = "") -> int | None:
     """后台启动 FastAPI Agent Trace 进程，返回 PID 或 None。"""
     import subprocess
-    log_file = root / "data" / "dashboard.log"
+    log_file = root / "logs" / "dashboard-console.log"
     log_file.parent.mkdir(parents=True, exist_ok=True)
-    cmd = [sys.executable, "-m", "app.web.dashboard",
+    cmd = [sys.executable, "-m", "app.modules.console.dashboard",
            "--port", str(port),
            "--trace-db", str(root / "data" / "traces.db"),
            "--sidecar-url", memory_sidecar_url()]
@@ -409,7 +409,7 @@ def start_tts_api_subprocess(root: Path, port: int = 9880) -> int | None:
     现在用进程级锁 + 时间戳保证同一时间只有一个线程去拉起，
     其余线程直接返回 -1（表示「已经在拉起，别重复来」）。
     """
-    from app.voice.service import voice_service_enabled
+    from app.modules.voice.service import voice_service_enabled
     if not voice_service_enabled(root):
         return None
     global _TTS_API_START_AT
@@ -433,7 +433,7 @@ def start_tts_api_subprocess(root: Path, port: int = 9880) -> int | None:
                      now - _TTS_API_START_AT)
             return -1
         _TTS_API_START_AT = now
-    log_file = root / "data" / "tts_api.log"
+    log_file = root / "logs" / "tts_api-console.log"
     log_file.parent.mkdir(parents=True, exist_ok=True)
     try:
         proc = subprocess.Popen(
@@ -768,7 +768,7 @@ class App:
         port = DEMO_PORT
         pid = start_demo_subprocess(self.root, port=port)
         if pid is None:
-            self.banner.fail("Live2D Demo 启动失败", "查看 data/demo.log")
+            self.banner.fail("Live2D Demo 启动失败", "查看 logs/demo-console.log")
             return False
         self._demo_pid = pid
         if wait_dashboard_ready(port=port, timeout=6.0):
@@ -776,7 +776,7 @@ class App:
             self.banner.ok("Live2D Demo", url)
             QTimer.singleShot(300, lambda: open_in_browser(url))
             return True
-        self.banner.warn("Live2D Demo 启动超时", "查看 data/demo.log")
+        self.banner.warn("Live2D Demo 启动超时", "查看 logs/demo-console.log")
         return False
 
     def open_demo(self) -> bool:
@@ -799,7 +799,7 @@ class App:
         pid = start_dashboard_subprocess(self.root, port=port,
                                          pet_control_url=control_url)
         if pid is None:
-            self.banner.fail("控制台启动失败", "查看 data/dashboard.log")
+            self.banner.fail("控制台启动失败", "查看 logs/dashboard-console.log")
             return False
         self._dashboard_pid = pid
         if wait_dashboard_ready(port=port, timeout=8.0):
@@ -811,7 +811,7 @@ class App:
                 QTimer.singleShot(500, lambda: open_in_browser(url))
             return True
         else:
-            self.banner.warn("控制台启动超时", "查看 data/dashboard.log")
+            self.banner.warn("控制台启动超时", "查看 logs/dashboard-console.log")
             return False
 
     def open_dashboard(self, page: str = "") -> bool:
@@ -978,7 +978,7 @@ def _sanitize_crash_text(text: str) -> str:
 
     crash.log 是会被拿去（人工 / 外部模型）看的文件，不该出现 sk-xxx 这种密钥，
     也不该把 C:/Users/<用户名>/... 这种把用户名和目录结构一起带出去的绝对路径留下。
-    思路与 app/web/dashboard.py 的 _redact_secrets 一致：在落盘前先抹掉。
+    思路与 app/modules/console/dashboard.py 的 _redact_secrets 一致：在落盘前先抹掉。
     """
     if not text:
         return text
@@ -1201,7 +1201,7 @@ def _install_kill_on_close_job() -> bool:
 
     背景（审核 Q14）：MCP server 是 Popen 出来的独立 python 进程，父进程被系统
     杀掉（原生崩溃 / 任务管理器结束任务）时它们不会跟着死，会变成孤儿继续啃
-    CPU/GPU/内存。app/mcp/ 不许改，所以绑定只能在入口侧补：整个进程树挂进一个
+    CPU/GPU/内存。app/infra/mcp/ 不许改，所以绑定只能在入口侧补：整个进程树挂进一个
     Job，进程一死内核按 KILL_ON_JOB_CLOSE 连根收掉。
 
     子进程必须在本函数之后创建才会进 Job（没有 CREATE_BREAKAWAY_FROM_JOB 的
@@ -1351,7 +1351,7 @@ def _enable_crash_diagnostics() -> None:
 def _reclaim_orphan_runs_early() -> None:
     """启动时回收上一个进程遗留的 running run（失败不影响启动）。"""
     try:
-        from .brain.trace import TraceRecorder
+        from app.agents.trace import TraceRecorder
         t = TraceRecorder(app_root() / "data" / "traces.db")
         n = t.reclaim_orphan_runs()
         if n:
@@ -1385,7 +1385,7 @@ def _run_main(instance) -> int:
     # 必须在 QApplication 之前（Chromium flag 只在 QApplication 创建前生效）。
     _prepare_live2d_crash_fallback()
     # 渲染器把「正在创建 live2d」落进 crash.log；live2d 真跑通了清掉崩溃守卫
-    from .animation.renderer_factory import set_crash_hooks
+    from app.infra.rendering.renderer_factory import set_crash_hooks
     set_crash_hooks(mark=_crash_mark, live2d_ok=_clear_live2d_guard)
     # 启动就把上一个进程留下的 running 行判死 —— 不能等「打开聊天窗」才做：
     # 用户可能只看控制台不开窗，那样控制台会一直挂着一堆假的「进行中」。
@@ -1400,28 +1400,8 @@ def _run_main(instance) -> int:
 def _main_inner(instance=None) -> int:
     args = _parse_args()
 
-    # 配置日志级别
-    import logging as _logging
-    from logging.handlers import RotatingFileHandler
-    fmt = _logging.Formatter("%(asctime)s [%(levelname)s] %(name)s: %(message)s")
-    _logging.basicConfig(
-        level=_logging.INFO,
-        format="%(asctime)s [%(levelname)s] %(name)s: %(message)s",
-    )
-    # 文件日志（轮转 2MB×3）：比控制台重定向可靠，也方便回看
-    try:
-        log_dir = _resolve_root() / "logs"
-        log_dir.mkdir(exist_ok=True)
-        fh = RotatingFileHandler(log_dir / "pet.log", maxBytes=2_000_000,
-                                 backupCount=3, encoding="utf-8")
-        fh.setFormatter(fmt)
-        fh.setLevel(_logging.INFO)
-        _logging.getLogger().addHandler(fh)
-    except (OSError, ValueError, KeyError, TypeError) as e:
-        log.debug("ignored: %s", e)
-    # 降噪：第三方库的常规噪音不进控制台/文件（保留 WARNING+）
-    for noisy in ("urllib3", "httpx", "httpcore", "asyncio", "websockets"):
-        _logging.getLogger(noisy).setLevel(_logging.WARNING)
+    from app.core.logging import configure_logging
+    configure_logging(_resolve_root())
     cfg_path = (_resolve_root() / args.config) if not Path(args.config).is_absolute() else Path(args.config)
     log_level = "INFO"
     if cfg_path.is_file():
@@ -1430,7 +1410,7 @@ def _main_inner(instance=None) -> int:
             with cfg_path.open("r", encoding="utf-8") as f:
                 d = yaml.safe_load(f) or {}
             log_level = (d.get("app", {}) or {}).get("log_level", "INFO")
-            _logging.getLogger().setLevel(getattr(_logging, log_level.upper(), _logging.INFO))
+            configure_logging(_resolve_root(), level=log_level)
         except Exception as e:  # noqa: BLE001
             # 只是想提前读个日志级别，属于尽力而为：yaml 语法错误
             # （ParserError 不在 ValueError 分支里）不能让程序在这里崩掉。
@@ -1478,8 +1458,8 @@ def _main_inner(instance=None) -> int:
 
     if core.cfg.app.open_chat_on_start:
         from .ui.chat_window import ChatWindow
-        from .brain.trace import TraceRecorder
-        from .brain.langchain_config import LangChainAgentConfig
+        from app.agents.trace import TraceRecorder
+        from app.agents.langchain_config import LangChainAgentConfig
         trace = TraceRecorder(core.root / "data" / "traces.db")
         # 上一个进程（被杀 / 崩溃 / 直接关电）可能留下 status=running 的行：
         # 启动时判死，否则控制台上会永远挂着「进行中」。正在跑的那条不受影响

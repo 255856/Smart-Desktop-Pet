@@ -22,14 +22,14 @@ sys.path.insert(0, str(ROOT / 'tests'))
 def verify(output: Path):
     import uvicorn
     from playwright.sync_api import sync_playwright
-    from app.brain.trace import TraceRecorder
-    from app.brain.token_ledger import TokenLedger
+    from app.agents.trace import TraceRecorder
+    from app.agents.token_ledger import TokenLedger
     from app.core.companion_config import companion_config
-    from app.core.mail_content import parse_message
-    from app.core.notifications import NotificationStore
+    from app.modules.mail.content import parse_message
+    from app.modules.notifications.repository import NotificationStore
     from app.core.pet_settings import SettingsService
     from app.core.settings_store import SettingsStore
-    from app.web import dashboard
+    from app.modules.console import dashboard
     from fake_sidecar import FakeSidecar
     from test_mail import mail_bytes
 
@@ -38,8 +38,8 @@ def verify(output: Path):
     with tempfile.TemporaryDirectory(prefix='pet-browser-ui-') as temp:
         root = Path(temp)
         (root / 'assets/avatars').mkdir(parents=True)
-        shutil.copyfile(ROOT / 'app/web/static/companion-art.jpg', root / 'assets/avatars/test.jpg')
-        shutil.copyfile(ROOT / 'app/web/static/companion-art.jpg', root / 'assets/avatars/fish.jpg')
+        shutil.copyfile(ROOT / 'app/modules/console/static/companion-art.jpg', root / 'assets/avatars/test.jpg')
+        shutil.copyfile(ROOT / 'app/modules/console/static/companion-art.jpg', root / 'assets/avatars/fish.jpg')
         (root / 'config.yaml').write_text('llm:\n  model: local-test\n  base_url: http://127.0.0.1:1/v1\ncharacter:\n  name: 小汐\nspeech:\n  enabled: false\n', 'utf-8')
         settings = SettingsService(SettingsStore(root / 'settings.json'), project_root=root)
         values = settings.values()
@@ -126,11 +126,11 @@ def verify(output: Path):
         with patch.object(dashboard, '_project_root', lambda: root), \
              patch.object(dashboard, '_pet_control', lambda *a, **k: Control()), \
              patch.object(dashboard, '_voice_payload', lambda **k: {'tts': {'up': True}, 'rvc': {'weight_ok': True, 'python_ok': True}}), \
-             patch('app.core.mail_service.MailService.sync', lambda self: None), \
+             patch('app.modules.mail.service.MailService.sync', lambda self: None), \
              patch('app.core.companion_config.companion_config', replace(
                  companion_config, persistence=replace(companion_config.persistence, file=str(root / 'pet_state.json')),
                  trace=replace(companion_config.trace, log_file=str(root / 'companion_log.txt')))), \
-             patch('app.brain.memory_client._urllib_http', sidecar.handle), \
+             patch('app.agents.memory_client._urllib_http', sidecar.handle), \
              patch.dict(os.environ, {'DESKTOP_PET_TOKEN_LEDGER': str(root / 'usage.jsonl')}):
             app = dashboard.create_app(root / 'traces.db')
             listener = socket.socket()

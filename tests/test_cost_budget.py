@@ -18,9 +18,9 @@ from pathlib import Path
 
 import pytest
 
-from app.brain import model_prices as mp
-from app.brain import token_ledger as tl
-from app.brain.token_ledger import TokenLedger
+from app.agents import model_prices as mp
+from app.agents import token_ledger as tl
+from app.agents.token_ledger import TokenLedger
 from app.core import owner_notice
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -264,7 +264,7 @@ def test_budget_notice_is_throttled_per_session():
 def test_dashboard_reader_still_understands_the_ledger(tmp_path, monkeypatch):
     """面板的 reader 不该因为告警字段而数错请求数。"""
     try:
-        from app.web import dashboard
+        from app.modules.console import dashboard
     except Exception as exc:      # noqa: BLE001 - 面板正在被改，跳过而不是误伤
         pytest.skip(f"面板模块导入失败：{exc}")
     _use_budget(monkeypatch, limit=500)

@@ -8,7 +8,7 @@ const root = path.resolve(__dirname, '..');
 const errors = [];
 const virtualConsole = new VirtualConsole();
 virtualConsole.on('jsdomError', e => errors.push(e.message));
-const dom = new JSDOM(fs.readFileSync(path.join(root, 'app/web/static/dashboard.html'), 'utf8'), {
+const dom = new JSDOM(fs.readFileSync(path.join(root, 'app/modules/console/static/dashboard.html'), 'utf8'), {
   url: 'http://127.0.0.1:8766', runScripts: 'outside-only', virtualConsole,
 });
 const w = dom.window, d = w.document, requests = [], sent = new Map();
@@ -51,7 +51,7 @@ const submit = async form => {form.dispatchEvent(new w.Event('submit', {bubbles:
 const numberOfSends = () => requests.filter(([url]) => url === '/api/mail/send').length;
 
 (async () => {
-  vm.runInContext(fs.readFileSync(path.join(root, 'app/web/static/mail.js'), 'utf8'), dom.getInternalVMContext());
+  vm.runInContext(fs.readFileSync(path.join(root, 'app/modules/console/static/mail.js'), 'utf8'), dom.getInternalVMContext());
   w.initMail();
   await w.loadMail();
   assert(d.getElementById('mailCompose').disabled);
@@ -69,6 +69,12 @@ const numberOfSends = () => requests.filter(([url]) => url === '/api/mail/send')
   await w.openMail(original.id);
   assert.equal(d.querySelectorAll('#mailDetail script, #mailDetail img').length, 0);
   assert(d.querySelector('#mailDetail a[download]').href.includes('/attachments/2'));
+  original.body_html = '<table><tr><td>保留排版的正文</td></tr></table>';
+  await w.openMail(original.id);
+  const preview = d.querySelector('#mailDetail iframe');
+  assert.equal(preview.getAttribute('sandbox'), '');
+  assert(preview.srcdoc.includes('<table>') && preview.srcdoc.includes("default-src 'none'"));
+  delete original.body_html;
   readFail = true;
   await w.openMail(original.id);
   assert(d.querySelector('#mailDetail .mail-body').textContent.includes('正文'));

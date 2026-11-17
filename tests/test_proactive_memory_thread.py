@@ -1,9 +1,9 @@
 import threading
 from types import SimpleNamespace
 
-from app.brain.proactive import ProactiveBrain
+from app.agents.proactive import ProactiveBrain
 from app.core.config import LLMConfig
-from app.engine.state import PetState
+from app.modules.pet.state import PetState
 
 
 def test_rescheduling_does_not_leave_timers_running_after_stop(qapp):

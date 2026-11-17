@@ -236,7 +236,7 @@ tool_unlock:
 #   - 存量(本表列出的 65 个内置工具)默认放行;
 #   - 增量(此后新增的任何工具)默认拒绝, 必须显式登记进本表才可用。
 # 两级形式: exact(精确名) + prefixes(前缀桶, 本项目自带的 MCP 命名空间)。
-# 闸在 app/engine/tools/_core.py::execute() 里, 模型硬点名也拦得住。
+# 闸在 app/agents/tools/_core.py::execute() 里, 模型硬点名也拦得住。
 #
 # ⚠️ 新增内置工具时, 必须在这里补一行, 否则它会被执行期拒绝。
 tool_allowlist:
@@ -360,7 +360,7 @@ context_compaction:
 #     里覆盖也行，改完自动生效，不用重启桌宠）。
 #   - 桌宠**主动**发语音走 MCP 工具 mcp_voice_speak / mcp_voice_sing / mcp_voice_status。
 #     措辞规则（语音条不加方括号标签、不自称原创歌曲、失败不装成功）写在
-#     app/mcp/voice_server.py 的工具描述里，模型看得见。
+#     app/infra/mcp/voice_server.py 的工具描述里，模型看得见。
 #   - 频率：语音是打断，不是每轮都要用 —— 工具描述里也写死了这一点。
 #
 # ⚠️ 本段只放**本机已经装好**的东西。语音工具**绝不会**下载任何模型权重：
@@ -368,9 +368,9 @@ context_compaction:
 # ⚠️ 这里不放 API key —— 那在 config.yaml。
 #
 # ⚠️ **要关掉整个语音能力，改这里的 mcp_enabled: false**，别去改 mcp_servers.yaml。
-#    voice server 有**两处登记**：运行期是 app/brain/brain_controller.py::_setup_mcp 注册的，
+#    voice server 有**两处登记**：运行期是 app/agents/brain_controller.py::_setup_mcp 注册的，
 #    对账期是 scripts/check_tool_docs.py 的 DEFAULT_MCP_SERVERS（脚本只认这个）。
-#    两处指向同一个模块（app.mcp.voice_server），工具名一致（mcp_voice_speak / _sing / _status）。
+#    两处指向同一个模块（app.infra.mcp.voice_server），工具名一致（mcp_voice_speak / _sing / _status）。
 #    如果只把 mcp_servers.yaml 里的 voice 设成 enabled: false，运行期照旧有（brain_controller
 #    照注册），但对账脚本看不见它 → 工具清单对账那条「死前缀」断言会红。
 voice:

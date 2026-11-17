@@ -8,19 +8,19 @@ from pathlib import Path
 from typing import Tuple
 
 # 工具结果的成败判定**不在本模块自维护词表**：
-#   · 成败 / 取消 → 脑层的 _tool_result_state（app/brain/agent.py）——
+#   · 成败 / 取消 → 脑层的 _tool_result_state（app/agents/agent.py）——
 #     它读的是工具层那张唯一的判定表（classify_legacy_result + 用户取消标记），
 #     跟工具信封的 status 同一个出处，不会出现「脑层说失败、界面显示成功」。
 #   · 本模块只多认一种：桌宠拒绝（companion 策略的产物，工具层不认）。
 # 权威顺序：**信封 status 优先**——
 #   工具事件现在把信封的 status 一起送到界面
-#   （app/brain/agent.py 的 yield "tool", name, args, _result_text(env), status），
+#   （app/agents/agent.py 的 yield "tool", name, args, _result_text(env), status），
 #   界面直接用它渲染成败标记，不再从结果文本猜成败：
 #   失败文本没有「错误：」前缀会被显示成「完成」（谎报成功），
 #   成功文本里碰巧出现「错误：」会被显示成「失败」（谎报失败）。
 #   只有拿不到 status 的调用方（老路径 / 只有文本的折叠预览）才回退到文本判定。
-from app.brain.agent import _tool_result_state
-from app.engine.tools._core import _ERROR_PREFIXES
+from app.agents.agent import _tool_result_state
+from app.agents.tools._core import _ERROR_PREFIXES
 
 
 # 危险工具的中文标签（弹窗里给主人看）
@@ -97,7 +97,7 @@ _VOICE_KIND = {
 #: 语音产物目录的相对路径按它解析 —— 跟 MCP 语音 server 的 PROJECT_ROOT 一致。
 _PROJECT_ROOT = app_root()
 
-#: 语音产物旁路文件的后缀（生产端见 app/mcp/voice_server.py::VOICE_META_SUFFIX）。
+#: 语音产物旁路文件的后缀（生产端见 app/infra/mcp/voice_server.py::VOICE_META_SUFFIX）。
 #: 这里是消费端：拿不到生产端的约定就退化成纯文本轨迹（界面不编路径）。
 _VOICE_META_SUFFIX = ".voice.json"
 
@@ -345,7 +345,7 @@ def _voice_result_note(name: str, result: str) -> str:
 # 路径 / 时长 / 文件名这些结构化信息。
 #
 # 这些信息**不进工具结果文本**（那是要给模型看的人话，模型看见机器标记
-# 就会被带偏），而是走旁路：生产端（app/mcp/voice_server.py）在语音产物
+# 就会被带偏），而是走旁路：生产端（app/infra/mcp/voice_server.py）在语音产物
 # 落盘时顺手写一份 <产物名>.voice.json，界面这边读它。
 #
 # 解析入口**只有这一个**（resolve_voice_artifact）：解析不出来就返回空
@@ -355,17 +355,17 @@ def _voice_result_note(name: str, result: str) -> str:
 def _voice_meta_settings() -> Tuple[Path, str]:
     """(语音产物目录, 旁路文件后缀) —— 跟生产端同一份约定。
 
-    生产端见 app/mcp/voice_server.py（voice_out_dir / VOICE_META_SUFFIX）。
+    生产端见 app/infra/mcp/voice_server.py（voice_out_dir / VOICE_META_SUFFIX）。
     这里是消费端的**唯一**入口：拿不到就退化成纯文本轨迹。
     """
     try:
-        from app.mcp.voice_server import VOICE_META_SUFFIX, voice_out_dir
+        from app.infra.mcp.voice_server import VOICE_META_SUFFIX, voice_out_dir
         return voice_out_dir(), VOICE_META_SUFFIX
     except Exception:  # noqa: BLE001
         pass
     # 兜底：同一份配置（voice.output_dir）+ 同一个项目根
     try:
-        from app.voice.voice import load_voice_settings
+        from app.modules.voice.voice import load_voice_settings
         cfg = load_voice_settings() or {}
     except Exception:  # noqa: BLE001
         cfg = {}
@@ -571,7 +571,7 @@ def _img_open_key(url: str) -> str:
     return hashlib.sha1(url.encode("utf-8")).hexdigest()[:10]
 
 
-#: 合成任务状态文件的后缀（生产端见 app/mcp/voice_server.py::VOICE_JOB_SUFFIX）。
+#: 合成任务状态文件的后缀（生产端见 app/infra/mcp/voice_server.py::VOICE_JOB_SUFFIX）。
 _VOICE_JOB_SUFFIX = ".voicejob.json"
 
 #: 工具结果文本里的任务号（「任务号：sing_20260101-120000_1a2b」）。
@@ -648,7 +648,7 @@ def _read_yaml_section(section: str) -> dict:
     """读 companion_config.yaml 的某一段（只读，不改）。
 
     走 yaml 原文：companion_config 的 dataclass 会丢掉没登记的字段
-    （跟 app/brain/compaction.py 读 context_compaction 段一个路子）。
+    （跟 app/agents/compaction.py 读 context_compaction 段一个路子）。
     加载顺序：用户覆盖表 > 仓库默认表。
     """
     try:

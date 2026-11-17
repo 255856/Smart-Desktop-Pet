@@ -183,7 +183,7 @@ def test_fixture_fragments_are_verbatim_substrings(production, cases):
 def test_fixture_fragments_keep_the_chinese_suffix_and_length_strategy(
         production, cases):
     """片段必须含中文输出约束全文 + 长度策略（否则 HARD_CAP 检查是空转）。"""
-    from app.brain.prompt_layer import CHINESE_SYSTEM_SUFFIX, LENGTH_STRATEGY
+    from app.agents.prompt_layer import CHINESE_SYSTEM_SUFFIX, LENGTH_STRATEGY
 
     for case in cases:
         fragments = case.get("system_prompt_fragments") or []

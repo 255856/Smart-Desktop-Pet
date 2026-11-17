@@ -80,7 +80,7 @@ def test_services_block_web_attack_before_mutation(local_service):
 
 def test_dashboard_rejects_web_attack_before_proxying(tmp_path, monkeypatch):
     from fastapi.testclient import TestClient
-    from app.web import dashboard
+    from app.modules.console import dashboard
     calls = []
     monkeypatch.setattr(dashboard, "_project_root", lambda: tmp_path)
     app = dashboard.create_app(str(tmp_path / "traces.db"), "")

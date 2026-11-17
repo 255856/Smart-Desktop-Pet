@@ -18,9 +18,9 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))   # tests/fake_sidecar.
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
-from app.brain.memory_client import MEMORY_BLOCK_HEADER, MemoryClient  # noqa: E402
-from app.engine.tools import ToolRegistry  # noqa: E402
-from app.engine.tools._memory import register as register_memory_tools  # noqa: E402
+from app.agents.memory_client import MEMORY_BLOCK_HEADER, MemoryClient  # noqa: E402
+from app.agents.tools import ToolRegistry  # noqa: E402
+from app.agents.tools._memory import register as register_memory_tools  # noqa: E402
 from fake_sidecar import FakeSidecar, install  # noqa: E402
 
 
@@ -145,9 +145,9 @@ def brain(tmp_path_factory):
     from app.core.qt_compat import QApplication
     QApplication.instance() or QApplication(sys.argv[:1])
 
-    from app.brain.brain_controller import BrainController
+    from app.agents.brain_controller import BrainController
     from app.core.config import load_config
-    from app.engine.state_manager import StateManager
+    from app.modules.pet.state_manager import StateManager
 
     tmp = tmp_path_factory.mktemp("brain_sidecar")
     skill_dst = tmp / ".agents" / "skills" / "desktop-pet-tool-usage"

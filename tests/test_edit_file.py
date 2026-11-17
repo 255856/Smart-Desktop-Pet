@@ -9,13 +9,13 @@ from pathlib import Path
 
 import pytest
 
-from app.engine.tools._file import edit_file, multi_edit
+from app.agents.tools._file import edit_file, multi_edit
 
 
 @pytest.fixture
 def sandbox(tmp_path, monkeypatch):
     """临时家目录 + 把 _file._HOME 也指过来(否则沙箱会拒)。"""
-    monkeypatch.setattr("app.engine.tools._file._HOME", tmp_path)
+    monkeypatch.setattr("app.agents.tools._file._HOME", tmp_path)
     (tmp_path / "test.txt").write_text("hello world\nfoo bar\nhello world\n", encoding="utf-8")
     return tmp_path
 
@@ -37,7 +37,7 @@ class TestEditFile:
         def fail_replace(*args):
             raise OSError("replace failed")
 
-        monkeypatch.setattr("app.engine.tools._file.os.replace", fail_replace)
+        monkeypatch.setattr("app.agents.tools._file.os.replace", fail_replace)
         result = edit_file(str(path), "foo bar", "updated")
         assert "写盘失败" in result
         assert path.read_bytes() == original
@@ -84,7 +84,7 @@ class TestEditFile:
         assert "不存在" in result
 
     def test_rejects_path_outside_sandbox(self, tmp_path, monkeypatch):
-        monkeypatch.setattr("app.engine.tools._file._HOME", tmp_path)
+        monkeypatch.setattr("app.agents.tools._file._HOME", tmp_path)
         outside = Path("C:/Windows/System32/drivers/etc/hosts").resolve()
         result = edit_file(str(outside), old_string="x", new_string="y")
         assert "安全策略拒绝" in result

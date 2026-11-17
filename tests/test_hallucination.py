@@ -12,9 +12,9 @@ from app.core.qt_compat import QApplication
 app = QApplication.instance() or QApplication(sys.argv)
 
 from app.core.config import CharacterConfig
-from app.brain.llm_client import LLMConfig
+from app.agents.llm_client import LLMConfig
 from app.ui.chat_window import ChatWindow, Message
-from app.brain.brain_controller import BrainController
+from app.agents.brain_controller import BrainController
 
 
 # ============================================================
@@ -148,9 +148,9 @@ class TestToolUsagePrompt:
         关键规则现在在 SKILL.md 里（chat_context 第一个位置），
         不在 _tool_usage_instruction 里。
         """
-        from app.engine.state import PetState
-        from app.engine.reminder import ReminderStore
-        from app.engine.tools import ToolRegistry
+        from app.modules.pet.state import PetState
+        from app.modules.reminders.service import ReminderStore
+        from app.agents.tools import ToolRegistry
         from app.core.qt_compat import QApplication
         import tempfile
         import shutil
@@ -182,7 +182,7 @@ window:
   scale: 0.4
 """, encoding="utf-8")
             from app.core.config import load_config
-            from app.engine.state_manager import StateManager
+            from app.modules.pet.state_manager import StateManager
 
             cfg = load_config(tmp_path / "config.yaml")
             state_mgr = StateManager(tmp_path, cfg, type('Args', (), {'reset_state': False})())

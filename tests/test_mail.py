@@ -9,10 +9,10 @@ from email.message import EmailMessage
 import pytest
 from fastapi.testclient import TestClient
 
-from app.core.mail_content import MAX_MESSAGE_BYTES, address, parse_message
-from app.core.mail_service import MailService, configuration
-from app.core.notifications import NotificationStore
-from app.web import dashboard
+from app.modules.mail.content import MAX_MESSAGE_BYTES, address, parse_message
+from app.modules.mail.service import MailService, configuration
+from app.modules.notifications.repository import NotificationStore
+from app.modules.console import dashboard
 
 pytestmark = pytest.mark.skipif(sys.platform != "win32", reason="邮箱账户使用 Windows DPAPI")
 

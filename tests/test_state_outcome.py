@@ -1,5 +1,5 @@
 """PetState 状态量化 + 反馈闭环单元测试。"""
-from app.engine.state import PetState
+from app.modules.pet.state import PetState
 import pytest
 
 

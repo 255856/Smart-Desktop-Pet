@@ -8,7 +8,7 @@ from app.core.qt_compat import (
     QScrollArea, QWidget, Qt, Signal,
 )
 from app.ui.ui_style import ACCENT, ACCENT_BG, ACCENT_DK, BORDER, CARD, FONT, TEXT, TEXT_SUB
-from app.voice.alarm_sound import AlarmSound
+from app.modules.voice.alarm_sound import AlarmSound
 
 log = logging.getLogger(__name__)
 

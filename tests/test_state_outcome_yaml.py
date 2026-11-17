@@ -6,12 +6,12 @@ from pathlib import Path
 
 import pytest
 
-from app.engine.state import PetState
-from app.brain.companion_policy import (
+from app.modules.pet.state import PetState
+from app.agents.companion_policy import (
     lookup_decision, Decision, RULES_TABLE, quantize_state
 )
 from app.core.companion_config import companion_config
-from app.brain._companion_log import read_recent
+from app.agents._companion_log import read_recent
 
 
 # ---- apply_outcome 走 yaml ----
@@ -112,7 +112,7 @@ def test_level_max_capped():
 def test_apply_outcome_writes_trace(tmp_path, monkeypatch):
     """apply_outcome 调 trace_outcome 写盘。"""
     # 把 trace log 路径换到 tmp
-    import app.brain._companion_log as log_mod
+    import app.agents._companion_log as log_mod
     monkeypatch.setattr(log_mod, "_default_log_path", lambda: tmp_path / "trace.log")
 
     s = PetState(feeling=70, strength_food=80, likability=50, level=1)

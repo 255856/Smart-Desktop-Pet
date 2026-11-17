@@ -19,11 +19,11 @@ import sys
 sys.path.insert(0, os.path.dirname(os.path.dirname(
     os.path.dirname(os.path.abspath(__file__)))))
 
-from app.brain.langchain_agent import LangChainAgent, LangChainAgentConfig
-from app.brain.llm_client import LLMClient, ChatMessage
-from app.brain.llm_client import LLMConfig
+from app.agents.langchain_agent import LangChainAgent, LangChainAgentConfig
+from app.agents.llm_client import LLMClient, ChatMessage
+from app.agents.llm_client import LLMConfig
 from app.core.config import LLMConfig as CoreLLMConfig
-from app.engine.tools import ToolRegistry
+from app.agents.tools import ToolRegistry
 
 
 def main():

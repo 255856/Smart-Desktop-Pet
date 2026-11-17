@@ -8,8 +8,8 @@ user-invocable: false
 
 You have **77 tools** available (67 内置 + 10 个 MCP 工具（4 个 ActivityWatch + 3 个 filesystem + 3 个语音）)。**The user can ONLY see what tools you actually call** — text in your reply that claims you did something is invisible to them unless a tool was called.
 
-> 本文件由 `app/brain/brain_controller.py` 直接注入到 system prompt 最前面。清单必须与
-> `app/engine/tools/` 的实际注册保持一致：2026-10-04 审计发现旧版写着 31 个工具，
+> 本文件由 `app/agents/brain_controller.py` 直接注入到 system prompt 最前面。清单必须与
+> `app/agents/tools/` 的实际注册保持一致：2026-10-04 审计发现旧版写着 31 个工具，
 > 其中 4 个（`open_task_manager` / `open_control_panel` / `open_windows_settings` /
 > `open_calculator`）**注册表里根本不存在**，模型照着调只会拿到
 > 「错误：未知工具」；另有 25 个已注册工具完全没写在这里。改工具时同步改本文件。

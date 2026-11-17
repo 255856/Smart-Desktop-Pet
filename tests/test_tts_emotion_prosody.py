@@ -33,18 +33,18 @@ if PROJECT_ROOT not in sys.path:
 
 
 def test_emotion_to_prosody_none_returns_empty():
-    from app.voice.voice import emotion_to_prosody
+    from app.modules.voice.voice import emotion_to_prosody
     assert emotion_to_prosody(None) == {}
 
 
 def test_emotion_to_prosody_unknown_returns_empty():
-    from app.voice.voice import emotion_to_prosody
+    from app.modules.voice.voice import emotion_to_prosody
     assert emotion_to_prosody("不存在") == {}
     assert emotion_to_prosody("zzz") == {}
 
 
 def test_emotion_to_prosody_string_known_emotions():
-    from app.voice.voice import emotion_to_prosody
+    from app.modules.voice.voice import emotion_to_prosody
     for emo in ("happy", "sad", "angry", "surprised", "shy", "proud", "thinking"):
         prosody = emotion_to_prosody(emo)
         assert prosody, f"{emo} 应有 prosody"
@@ -56,8 +56,8 @@ def test_emotion_to_prosody_string_known_emotions():
 
 def test_emotion_to_prosody_enum_value():
     """Emotion.HAPPY (StringEnum) 应能被识别。"""
-    from app.voice.voice import emotion_to_prosody
-    from app.voice.character import Emotion
+    from app.modules.voice.voice import emotion_to_prosody
+    from app.modules.voice.character import Emotion
     prosody = emotion_to_prosody(Emotion.HAPPY)
     assert "rate" in prosody
     assert "pitch" in prosody
@@ -66,7 +66,7 @@ def test_emotion_to_prosody_enum_value():
 def test_emotion_to_prosody_values_are_edge_tts_safe():
     """rate/volume 形如 '+10%' / '-15%', pitch 形如 '+3Hz' / '-5Hz'。"""
     import re
-    from app.voice.voice import emotion_to_prosody
+    from app.modules.voice.voice import emotion_to_prosody
     for emo in ("happy", "sad", "angry", "surprised"):
         p = emotion_to_prosody(emo)
         assert re.match(r"^[+\-]\d+%$", p["rate"]), f"{emo}.rate bad: {p['rate']}"
@@ -78,7 +78,7 @@ def test_emotion_to_prosody_values_are_edge_tts_safe():
 
 def test_emotion_to_prosody_distinct_emotions_are_distinct():
     """不同情绪应至少有一个字段不同 (避免「全是同一套配置」)。"""
-    from app.voice.voice import emotion_to_prosody
+    from app.modules.voice.voice import emotion_to_prosody
     happy = emotion_to_prosody("happy")
     sad = emotion_to_prosody("sad")
     angry = emotion_to_prosody("angry")
@@ -94,7 +94,7 @@ def test_emotion_to_prosody_distinct_emotions_are_distinct():
 
 def _make_tts_with_mock_queue():
     """构造一个只测试队列入队 + 调度的 TTS 子类替身。"""
-    from app.voice.voice import TTS
+    from app.modules.voice.voice import TTS
 
     captured = {"calls": []}
 
@@ -142,7 +142,7 @@ def test_speak_with_emotion_default_voice_routes_to_speak_when_none():
 
 def test_speak_with_emotion_passes_prosody_through():
     tts, cap = _make_tts_with_mock_queue()
-    from app.voice.character import Emotion
+    from app.modules.voice.character import Emotion
     tts.speak_with_emotion("主人早", Emotion.HAPPY)
     assert len(cap["calls"]) == 1
     text, profile, prosody = cap["calls"][0]
@@ -160,7 +160,7 @@ def test_speak_with_emotion_with_profile():
 
 
 def test_speak_disabled_skips_enqueue():
-    from app.voice.voice import TTS
+    from app.modules.voice.voice import TTS
 
     class _Stub(TTS):
         def __init__(self):
@@ -182,7 +182,7 @@ def test_speak_disabled_skips_enqueue():
 
 def test_speak_blocking_cache_key_changes_with_prosody():
     """同一句话, 不同 prosody 应该用不同 cache key (不互相覆盖)。"""
-    from app.voice.voice import _cache_key
+    from app.modules.voice.voice import _cache_key
     text = "你好"
     neutral_tag = "voice-a"
     happy_prosody = {"rate": "+10%", "pitch": "+3Hz", "volume": "+0%"}
@@ -207,7 +207,7 @@ def test_speak_blocking_cache_key_changes_with_prosody():
 
 def test_synthesize_passes_prosody_to_edge_tts():
     """edge-tts.Communicate 应该收到 rate/pitch/volume kwarg。"""
-    from app.voice import voice as voice_mod
+    from app.modules.voice import voice as voice_mod
 
     class _FakeComm:
         def __init__(self, *args, **kwargs):
@@ -258,7 +258,7 @@ def test_synthesize_passes_prosody_to_edge_tts():
 
 def test_synthesize_no_prosody_uses_voice_only():
     """prosody=None/{} → 只传 voice, 不传 rate/pitch/volume。"""
-    from app.voice import voice as voice_mod
+    from app.modules.voice import voice as voice_mod
 
     class _FakeComm:
         def __init__(self, *args, **kwargs):
@@ -301,7 +301,7 @@ def test_synthesize_no_prosody_uses_voice_only():
 
 def test_speak_worker_loop_handles_2tuple():
     """队列里老格式 (text, profile) 2 元组不应崩。"""
-    from app.voice.voice import TTS
+    from app.modules.voice.voice import TTS
 
     class _Stub(TTS):
         def __init__(self):

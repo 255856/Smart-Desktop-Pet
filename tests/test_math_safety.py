@@ -1,7 +1,7 @@
 """计算工具的数值正确性和执行边界。"""
 import pytest
 
-from app.engine.tools._math import _calc, _convert
+from app.agents.tools._math import _calc, _convert
 
 
 @pytest.mark.parametrize("expression, expected", [

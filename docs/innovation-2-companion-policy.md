@@ -14,10 +14,10 @@
 
 | 路径 | 角色 |
 |---|---|
-| `app/engine/tools/_risk.py` | 60 个工具的 5 档风险表（`TOOL_RISK_LEVEL`）+ `risk_for_tool()` / `is_risky()` |
-| `app/brain/companion_policy.py` | 40 条规则（`RULES_TABLE`）+ 13 条 favor 规则 + `lookup_decision()` |
-| `app/brain/_companion_registry.py` | `thread_id → PetState` 注册表，让 dynamic_prompt 拿到 state |
-| `app/brain/_companion_log.py` | `trace_decision()` / `trace_outcome()` 落 JSON-line 到 `data/companion_log.txt` |
+| `app/agents/tools/_risk.py` | 60 个工具的 5 档风险表（`TOOL_RISK_LEVEL`）+ `risk_for_tool()` / `is_risky()` |
+| `app/agents/companion_policy.py` | 40 条规则（`RULES_TABLE`）+ 13 条 favor 规则 + `lookup_decision()` |
+| `app/agents/_companion_registry.py` | `thread_id → PetState` 注册表，让 dynamic_prompt 拿到 state |
+| `app/agents/_companion_log.py` | `trace_decision()` / `trace_outcome()` 落 JSON-line 到 `data/companion_log.txt` |
 | `app/eval/state_decision_consistency.py` | 实验 1 跑数脚本（100 scenario × 27 state） |
 | `tests/test_*` | 19+ 个测试覆盖（risk / policy / outcome hook / 决策一致性 / post-LLM 拦截器 / 双路径注入） |
 
@@ -25,10 +25,10 @@
 
 | 路径 | 改了哪里 |
 |---|---|
-| `app/engine/state.py` | `PetState.quantize()`（LOW/MID/HIGH 三档 + hysteresis）+ `apply_outcome()` 反馈闭环 + 时间衰减 QTimer |
+| `app/modules/pet/state.py` | `PetState.quantize()`（LOW/MID/HIGH 三档 + hysteresis）+ `apply_outcome()` 反馈闭环 + 时间衰减 QTimer |
 | `app/core/companion_config.yaml` | 数值公式 + 范围 + 钩子权重（yaml 驱动，免硬编码） |
-| `app/brain/hallucination_guard.py` | `_RISKY_TOOLS` 改从 `_risk` 派生 + `RiskyToolConfirm.set_companion_state()` + `grounding_dynamic_prompt` 加策略层 + `PostLLMStateGuard` post-LLM 拦截器 |
-| `app/brain/langchain_agent.py` | `set_companion_state()` 同步 `_companion_state` + `_confirm_ctrl` + `_post_llm_guard` + `_finish_run_with_outcome()` |
+| `app/agents/hallucination_guard.py` | `_RISKY_TOOLS` 改从 `_risk` 派生 + `RiskyToolConfirm.set_companion_state()` + `grounding_dynamic_prompt` 加策略层 + `PostLLMStateGuard` post-LLM 拦截器 |
+| `app/agents/langchain_agent.py` | `set_companion_state()` 同步 `_companion_state` + `_confirm_ctrl` + `_post_llm_guard` + `_finish_run_with_outcome()` |
 | `app/core/pet_settings.py` | 设置项清单 + 读写 + 立即生效（控制台的「设置」Tab 靠它） |
 | `app/core/pet_control.py` | 桌宠进程的控制端口（控制台改设置 / 驱动桌宠动作都走它） |
 | `app/ui/ui_controller.py` | 接 `dev_state_pushed` signal → 同步 4 个持有者 + `write_sync` 立即落盘（绕 5s 防抖） |

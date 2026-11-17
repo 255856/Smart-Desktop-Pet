@@ -14,7 +14,7 @@ servers:
   - name: fs
     description: "内置文件系统沙箱（read/list/search 均限定在 --root 目录内）"
     command: python
-    args: ["-m", "app.mcp.filesystem_server", "--root", "E:/study/desktop-pet"]
+    args: ["-m", "app.infra.mcp.filesystem_server", "--root", "E:/study/desktop-pet"]
     enabled: true
 
   # 示例：官方 filesystem server（需要 Node.js；把路径换成你想暴露的目录）
@@ -37,7 +37,7 @@ servers:
   - name: voice
     description: "本机语音（念一段话 / 按旋律唱 / 查本机音色）"
     command: python
-    args: ["-m", "app.mcp.voice_server"]
+    args: ["-m", "app.infra.mcp.voice_server"]
     enabled: true
 
   # ActivityWatch (aw-server) 集成 — 让桌宠能查主人当下在干嘛。
@@ -51,7 +51,7 @@ servers:
   - name: aw
     description: "ActivityWatch 活动查询（当前窗口 / 最近活动 / 浏览器 tab）"
     command: python
-    args: ["-m", "app.mcp.activitywatch_server"]
+    args: ["-m", "app.infra.mcp.activitywatch_server"]
     enabled: false
 
   # 浏览器自动化（Playwright 官方 MCP）—— 用**系统里已装的 Chrome**，不额外下 Chromium。

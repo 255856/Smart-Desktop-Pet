@@ -23,10 +23,10 @@ from pathlib import Path
 sys.path.insert(0, os.path.dirname(os.path.dirname(
     os.path.dirname(os.path.abspath(__file__)))))
 
-from app.brain.langchain_agent import LangChainAgent, LangChainAgentConfig
-from app.brain.llm_client import LLMConfig
-from app.brain.sessions import SessionStore
-from app.engine.tools import ToolRegistry
+from app.agents.langchain_agent import LangChainAgent, LangChainAgentConfig
+from app.agents.llm_client import LLMConfig
+from app.agents.sessions import SessionStore
+from app.agents.tools import ToolRegistry
 
 
 def main():

@@ -76,7 +76,7 @@ CI 在 Windows runner 跑（Qt / pywin32 / WMI 亮度 / 电量等都依赖 Windo
 ## 接下来去哪
 
 - 想让桌宠读你的活动窗口：装 [ActivityWatch](https://activitywatch.net/)，详见 [activitywatch-integration.md](activitywatch-integration.md)
-- 想看 LLM / 工具调用的 trace：跑 Dashboard（`python -m app.web.dashboard`），浏览器开 `http://localhost:8766`
+- 想看 LLM / 工具调用的 trace：跑 Dashboard（`python -m app.modules.console.dashboard`），浏览器开 `http://localhost:8766`
 - 想理解桌宠状态怎么影响 LLM 决策：读 [innovation-2-companion-policy.md](innovation-2-companion-policy.md)
 - 想自定义 GPT-SoVITS 音色：参考 [tts-integration.md](tts-integration.md)
 - 想写自己的 Live2D 模型 profile：参考 [live2d-integration.md](live2d-integration.md)

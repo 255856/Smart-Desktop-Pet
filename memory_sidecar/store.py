@@ -52,6 +52,7 @@ os.environ.setdefault("USE_TF", "0")
 os.environ.setdefault("USE_FLAX", "0")
 
 import hashlib
+import logging
 import json
 import math
 import re
@@ -79,7 +80,7 @@ EMBED_MODEL = os.environ.get("DESKTOP_PET_MEMORY_EMBED") or "BAAI/bge-small-zh-v
 # 模型是 1.1GB 级的资产：悄悄去 HuggingFace 下 2GB 会抢磁盘 / 带宽，离线机器上
 # 还会长时间挂着；主人完全不知道发生了什么。所以默认**只读本地缓存**，
 # 缺模型就立刻失败并说清「跑哪条命令去备好」。
-# 确实想让 sidecar 自己备模型（和当年 app/brain/vector_index.py 同一个口径）：
+# 确实想让 sidecar 自己备模型（和当年 app/agents/vector_index.py 同一个口径）：
 #     DESKTOP_PET_VECTOR_ALLOW_DOWNLOAD=1
 ALLOW_DOWNLOAD_ENV = "DESKTOP_PET_VECTOR_ALLOW_DOWNLOAD"
 #: 出错时指给主人的那条命令（prefetch 脚本不在 sidecar 的边界里，这里只做提示）
@@ -838,17 +839,9 @@ class MemoryStore:
         self.use_vector = bool(use_vector)
         self.use_bm25 = bool(use_bm25)
         self.use_rerank = bool(use_rerank)
-        # 走 stderr：命令行子命令的 stdout 必须是**一行 JSON**（脚本要能直接 parse）
-        print(
-            "[memory_sidecar] 精排模型 = %s（%s）%s"
-            % (
-                self.rerank_model,
-                self.rerank_reason,
-                "" if self.use_rerank else "  ·  精排已关闭（--no-rerank）",
-            ),
-            file=sys.stderr,
-            flush=True,
-        )
+        # logging 使用 stderr，命令行查询的 stdout 仍是可解析 JSON。
+        logging.getLogger(__name__).info("精排模型 %s | %s%s", self.rerank_model,
+            self.rerank_reason, "" if self.use_rerank else " | 精排已关闭")
 
         self._embedder = embedder
         if self._embedder is None and self.use_vector:

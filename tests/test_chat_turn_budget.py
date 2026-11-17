@@ -6,7 +6,7 @@
 实测故障（A3 / E1 / C1重跑 / D1 四次）：发出消息后 150~202 秒**一个字都没有**，
 进程空闲，界面上只有一个不会动的三点。成因：
   · standard 后端走 LangChainAgent 自带的 ChatOpenAI，它的 timeout 只约束
-    **单次读**（app/brain/langchain_agent.py），不是整轮预算；
+    **单次读**（app/agents/langchain_agent.py），不是整轮预算；
   · chat.request_timeout_s（默认 20）只给了轻量后端的 LLMClient。
 → standard 路径**没有任何「一轮最多等多久」**。
 
@@ -43,7 +43,7 @@ from app.ui.chat_window import (
 @pytest.fixture(autouse=True)
 def _no_asr_native_load(monkeypatch):
     """挡住 ASR 预热真加载 CTranslate2（Windows 上会崩进程）。"""
-    from app.voice import asr as asr_mod
+    from app.modules.voice import asr as asr_mod
     monkeypatch.setattr(asr_mod.SpeechRecognizer, "_get_model",
                         lambda self, *a, **k: None, raising=False)
 

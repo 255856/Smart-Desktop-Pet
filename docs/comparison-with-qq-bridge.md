@@ -14,7 +14,7 @@
 
 **A 的"对话生硬"不是人设写得不好，也不是模型不行 —— 是 A 在模型输出之后，用代码把"像人说话的部分"删掉了。**
 
-A 有一条回复清洗管线（`app/brain/llm_client.py:280-316`），它会：
+A 有一条回复清洗管线（`app/agents/llm_client.py:280-316`），它会：
 按句删掉"我来帮你查一下。"这类连接句、删掉任何括号里的中文、删掉所有 emoji，
 再把整句回复的中文占比不足 15% 的**整条回复丢弃**（返回空串）。
 同时 system prompt 里硬写着 **"不要用 emoji 和装饰符号。回复 1~3 句。"**（`llm_client.py:86`），
@@ -46,7 +46,7 @@ B 有 958 行的 token 账本 + 价目表 + JSONL 落盘 + 用量控制台。
 | 维度 | A：desktop-pet | B：qq-bridge |
 |---|---|---|
 | 技术栈 | Python 3 + PyQt + LangChain + 自研 ReAct 循环 | Node ESM + `js-yaml`，**不含智能体运行时** |
-| 智能体从哪来 | 自研：`app/brain/agent.py`(860) + `llm_client.py`(1411) + `langchain_agent.py`(1164) | **DSH 运行时**（`E:\dsh-runtime`），B 只是驱动它 |
+| 智能体从哪来 | 自研：`app/agents/agent.py`(860) + `llm_client.py`(1411) + `langchain_agent.py`(1164) | **DSH 运行时**（`E:\dsh-runtime`），B 只是驱动它 |
 | 主文件规模 | 单文件最大 1411 行 | `src/bridge.js` **13545 行**（单文件巨兽） |
 | 人设 | `characters/xiaoxi.yaml` persona **1185 字** | 角色卡 `roles/小鲸鱼.md` **5946 字** + 行为提示词 **13713 字** |
 | 工具执行 | A 自己的 `ToolRegistry.execute`（`_core.py:205`） | DSH agent loop + B 的 MCP host（`src/mcp-host-server.js`） |
@@ -64,7 +64,7 @@ B 有 958 行的 token 账本 + 价目表 + JSONL 落盘 + 用量控制台。
 
 这是本次对比**最重要的发现**，也是最容易被忽略的一层 —— 它不在提示词里，在代码里。
 
-`app/brain/llm_client.py:280-316` 的清洗顺序：
+`app/agents/llm_client.py:280-316` 的清洗顺序：
 
 | 步骤 | 代码 | 效果 |
 |---|---|---|
@@ -112,7 +112,7 @@ _META_NARRATION_RE = re.compile(
 
 ### 2.2 【根因 B】system prompt 里的硬约束
 
-`app/brain/llm_client.py:75-87` `CHINESE_SYSTEM_SUFFIX`（327 字）末尾：
+`app/agents/llm_client.py:75-87` `CHINESE_SYSTEM_SUFFIX`（327 字）末尾：
 
 ```
 "不要用 emoji 和装饰符号。回复 1~3 句。"
@@ -135,7 +135,7 @@ _META_NARRATION_RE = re.compile(
 
 ### 2.3 【根因 C】状态门控的"拒绝指令"被注入两次
 
-`app/brain/hallucination_guard.py:174-188`：
+`app/agents/hallucination_guard.py:174-188`：
 
 ```python
 if (mood_v == "LOW" or sat_v == "LOW" or favor_v == "LOW"):
@@ -160,7 +160,7 @@ if (mood_v == "LOW" or sat_v == "LOW" or favor_v == "LOW"):
 
 ### 2.4 【真 Bug】动态上下文被拼成一行
 
-`app/brain/brain_controller.py:267`：
+`app/agents/brain_controller.py:267`：
 
 ```python
 return "\\n\\n".join(parts)
@@ -176,7 +176,7 @@ return "\\n\\n".join(parts)
 
 ### 2.5 情绪被剥离出正文
 
-A 让模型输出一个尾随情绪标签（`app/voice/character.py:52-62` `parse_reply`），
+A 让模型输出一个尾随情绪标签（`app/modules/voice/character.py:52-62` `parse_reply`），
 `llm_client.py:286` 再把它从正文里剥掉。效果是**情绪与措辞正交**：
 话是干的，情绪标签另算一条，人设里"被夸就转移话题""被怼优先顶回去"演不出来。
 
@@ -185,7 +185,7 @@ B 是**把情绪织进句子本身**（`roles/小鲸鱼.md:41`「被怼优先顶
 
 ### 2.6 提示词组织方式对比
 
-**A：静态约 3.1k 字 + 动态一大坨。** 装配顺序见 `app/brain/skills.py:26-27`：
+**A：静态约 3.1k 字 + 动态一大坨。** 装配顺序见 `app/agents/skills.py:26-27`：
 
 ```
 system_prompt = persona + project_docs (AGENTS.md) + skills + 反幻觉规则
@@ -250,13 +250,13 @@ A 完全没有对应物的段落：
 
 ### 2.7 A 有一项 B 没有、必须保留的资产
 
-A 的**反幻觉三层 + 矛盾检测**（`app/brain/agent.py:265-299`、`hallucination_guard.py` 737 行）
+A 的**反幻觉三层 + 矛盾检测**（`app/agents/agent.py:265-299`、`hallucination_guard.py` 737 行）
 是**代码级校验**（工具失败却报喜 → 注入纠正提示重试），强于 B 的纯提示词约束。
 **改造时不要弄丢。** A 的问题不是"防说错做太多"，是**"防说教完全没做"**。
 
 ### 2.8 A 有一个隐藏的通用助手兜底
 
-`app/brain/langchain_agent.py:597`：`base_sp = self.persona or "你是一个有用的桌面助手。"`
+`app/agents/langchain_agent.py:597`：`base_sp = self.persona or "你是一个有用的桌面助手。"`
 人设缺失时静默降级成最"AI 味"的框架。B 读不到角色卡会直接报错，不会静默降级。
 
 ### 2.9 不是问题的项（已排除，别去追）
@@ -272,7 +272,7 @@ A **有**流式输出（`config.py:20`），也**有**真正的 ReAct 循环 + f
 
 ### 3.1 存储与检索：全量倾倒 vs 语义召回（最关键的差异）
 
-**A：查询无关的固定 top-20 倾倒。** `app/brain/memory.py:882-890`：
+**A：查询无关的固定 top-20 倾倒。** `app/agents/memory.py:882-890`：
 
 ```python
 def _select_for_injection(self) -> list[MemoryItem]:
@@ -314,16 +314,16 @@ export function formatRecalledMemories(cards, limit = 6) {
 
 **→ A 的记忆有"检索能力"但没有"检索时机"。**
 `recall_memory` 不在 `_INTENT_TOOL_NAMES` 的任何常用意图白名单里
-（`app/brain/agent.py:361-398` 里只有 `"remember_fact"` 意图带上了 `recall_memory`），
+（`app/agents/agent.py:361-398` 里只有 `"remember_fact"` 意图带上了 `recall_memory`），
 而"今天好累啊"这种闲聊根本识别不出意图 → 全量下发 68 个工具 → 模型没有任何理由去调 `recall_memory`。
 
 ### 3.2 写入触发：A 只能靠显式工具调用
 
 全仓 grep `memory.add(` 只有两处：
-- `app/engine/tools/_memory.py:32`（`remember_fact` 工具）
+- `app/agents/tools/_memory.py:32`（`remember_fact` 工具）
 - `app/ui/memory_panel.py:390`（UI 手动加）
 
-**没有任何自动抽取。** 记忆规则写在 `app/brain/brain_controller.py:65`：
+**没有任何自动抽取。** 记忆规则写在 `app/agents/brain_controller.py:65`：
 `「记住 XX」/分享个人信息 → remember_fact(...)` —— 这是**关键词正则触发**，不是模型判断。
 
 B 则是**每轮注入一条记忆规则**（`src/bridge.js:11763`）：
@@ -410,7 +410,7 @@ data/memory_小汐.db   -> 2 行（这是运行中真正打开的库）
 **三个可复现的事实：**
 
 1. **库几乎是空的**（2~4 行）。因为写入只有一条正则触发
-   （`app/brain/llm_client.py:1238-1243`，匹配"记住/记一下/别忘了/记着/记下"），
+   （`app/agents/llm_client.py:1238-1243`，匹配"记住/记一下/别忘了/记着/记下"），
    **"我最喜欢吃韭菜猪肉馅的饺子"这种自然陈述永远不会被记下来。**
 2. **legacy 库与 live 库互相矛盾**：`data/memory.db` 说"主人的生日是2005年2月4号"，
    `data/memory_小汐.db` 说"主人生日在2月4号"。两个库同时活着，没有任何对账路径。
@@ -424,14 +424,14 @@ data/memory_小汐.db   -> 2 行（这是运行中真正打开的库）
 ### 3.7 A 记忆侧另外四个已证实的实现缺陷
 
 **（1）LangChain 路径下，本轮新记的事实永远进不了 system prompt。**
-`app/brain/langchain_agent.py:550-551` 是 `if self._agent is not None: return` ——
+`app/agents/langchain_agent.py:550-551` 是 `if self._agent is not None: return` ——
 agent 只构建一次；而记忆块在 `:603-607` 被烘进 `base_sp`，再于 `:619` 作为 `system_prompt=base_sp` 传入。
 **会话中 `remember_fact` 写入的事实，要等 agent 对象重建才可能进入上下文。**
 （`config.yaml:60` 当前是 `backend: standard`，按行内注释 `#lightweight:ReAct standard:Langchain`
 对应 Langchain 路径 —— 这一条大概率命中当前配置，但未在运行时确认。）
 
 **（2）去重命中时会对一条"根本没写入"的记忆报成功。**
-`app/brain/memory.py:577-580`：
+`app/agents/memory.py:577-580`：
 
 ```python
 if any(i.content == content for i in self._items):
@@ -440,7 +440,7 @@ if any(i.content == content for i in self._items):
     return item                 # <- 这个 item 有新 id，但从未被 append
 ```
 
-`app/engine/tools/_memory.py:40` 无条件返回 `"已记住（[...]）"`。
+`app/agents/tools/_memory.py:40` 无条件返回 `"已记住（[...]）"`。
 **→ 桌宠对主人说"已记住"，而这条记忆在库里根本不存在（id 对不上）。**
 
 **（3）整理引擎从未启动。**
@@ -460,7 +460,7 @@ if any(i.content == content for i in self._items):
 **这个文件既没保存历史，又占了 289 MB 磁盘。**
 
 **（5）聊天历史也是无上限加载的。**
-`app/engine/chat_store.py:161-165` 的查询是
+`app/modules/chat/chat_store.py:161-165` 的查询是
 `"SELECT role, content, emotion, ts, tools_json, character_name FROM messages ORDER BY id ASC"`
 —— **没有 LIMIT**，1085 条消息一次性读进内存。
 `chat_store.py:216-218` 还明确写着 `"不写盘裁剪"`。
@@ -497,11 +497,11 @@ B 的长期记忆 100% 是自己的 sidecar，DSH 只提供会话/预设/安全�
 
 | 来源 | 数字 | 怎么算出来的 |
 |---|---|---|
-| **实际暴露给模型** | **68** = 61 内置 + 7 MCP | 61 = `app/engine/tools/` 各模块**最后一个**模块级 `register()` 里 `reg.register(...)` 的调用数（`app/engine/tools/__init__.py:43-65` 接入的 20 个模块，AST 静态计数）；7 = `mcp_servers.yaml` 里**两个 enabled 的 server**：`fs`（`app/mcp/filesystem_server.py:33,44,55` → fs_read_file / fs_list_dir / fs_search_files）+ `aw`（`app/mcp/activitywatch_server.py:198,210,222,245` → aw_status / aw_get_current_window / aw_get_recent_activities / aw_get_browser_tabs）；`config.yaml:75-78` `mcp.enabled: true` |
+| **实际暴露给模型** | **68** = 61 内置 + 7 MCP | 61 = `app/agents/tools/` 各模块**最后一个**模块级 `register()` 里 `reg.register(...)` 的调用数（`app/agents/tools/__init__.py:43-65` 接入的 20 个模块，AST 静态计数）；7 = `mcp_servers.yaml` 里**两个 enabled 的 server**：`fs`（`app/infra/mcp/filesystem_server.py:33,44,55` → fs_read_file / fs_list_dir / fs_search_files）+ `aw`（`app/infra/mcp/activitywatch_server.py:198,210,222,245` → aw_status / aw_get_current_window / aw_get_recent_activities / aw_get_browser_tabs）；`config.yaml:75-78` `mcp.enabled: true` |
 | **文档声称** | 68 | `docs/tools-reference.md:1`「桌宠 68 个工具全集」、`:539`「**68 个工具**（不含语音唤醒）+ 1 个语音模块」 |
 | 注入 system prompt 的工具手册 | **56** | `.agents/skills/desktop-pet-tool-usage/SKILL.md`「📋 Quick reference (56 tools: 52 内置 + 4 aw)」 |
-| 找不到手册时的内嵌兜底 | **31** | `app/brain/brain_controller.py:53`「# Tool Usage — 31 tools」 |
-| agent 循环里的旧注释 | 52 | `app/brain/agent.py:359`「全量下发 52 个工具时模型容易选错」 |
+| 找不到手册时的内嵌兜底 | **31** | `app/agents/brain_controller.py:53`「# Tool Usage — 31 tools」 |
+| agent 循环里的旧注释 | 52 | `app/agents/agent.py:359`「全量下发 52 个工具时模型容易选错」 |
 
 **总数 68 是对的（文档与代码一致）**，但"模型实际读到的说法"有三处对不上：
 SKILL.md 说 **56**（少 12）、兜底 skill 说 **31**（少 37）、agent.py 注释说 **52**（少 16）。
@@ -516,17 +516,17 @@ SKILL.md 说 **56**（少 12）、兜底 skill 说 **31**（少 37）、agent.py
 
 | 文档写的 | 实际是什么 |
 |---|---|
-| `send_email` | **不存在**。全仓只出现在 `app/engine/tools/_risk.py:111` 的风险表、`app/brain/hallucination_guard.py:128,178,204` 的拒绝话术、`app/ui/settings_window.py:774`、以及 `app/engine/tools/_subagent.py:4` 的一句注释 —— **没有任何模块注册它** |
-| `shutdown_computer` | **不存在**。在 `app/brain/agent.py:19-20` 的 `DANGEROUS_TOOLS` 里、在 `hallucination_guard.py` 的拒绝话术里、在 `app/ui/chat_window/utils.py` 里 —— **同样没有注册** |
-| `take_screenshot` | 真实函数名是 **`take_screenshot_tool`**（`app/engine/tools/_system.py`） |
-| `mcp_aw_buckets` / `mcp_aw_query` | 不存在。真实的是 `mcp_aw_aw_status` / `mcp_aw_aw_get_current_window` / `mcp_aw_aw_get_recent_activities` / `mcp_aw_aw_get_browser_tabs`（命名规则 `mcp_{server}_{tool}`，`app/mcp/protocol.py:350`） |
+| `send_email` | **不存在**。全仓只出现在 `app/agents/tools/_risk.py:111` 的风险表、`app/agents/hallucination_guard.py:128,178,204` 的拒绝话术、`app/ui/settings_window.py:774`、以及 `app/agents/tools/_subagent.py:4` 的一句注释 —— **没有任何模块注册它** |
+| `shutdown_computer` | **不存在**。在 `app/agents/agent.py:19-20` 的 `DANGEROUS_TOOLS` 里、在 `hallucination_guard.py` 的拒绝话术里、在 `app/ui/chat_window/utils.py` 里 —— **同样没有注册** |
+| `take_screenshot` | 真实函数名是 **`take_screenshot_tool`**（`app/agents/tools/_system.py`） |
+| `mcp_aw_buckets` / `mcp_aw_query` | 不存在。真实的是 `mcp_aw_aw_status` / `mcp_aw_aw_get_current_window` / `mcp_aw_aw_get_recent_activities` / `mcp_aw_aw_get_browser_tabs`（命名规则 `mcp_{server}_{tool}`，`app/infra/mcp/protocol.py:350`） |
 
 **桌宠会对主人念叨一个它自己都没有的工具名** —— `send_email` 恰恰出现在状态差时的拒绝话术里。
 
-**而 `ToolRegistry.register()` 是按名字覆盖**（`app/engine/tools/_core.py:112` `self._tools[tool.name] = tool`）——
+**而 `ToolRegistry.register()` 是按名字覆盖**（`app/agents/tools/_core.py:112` `self._tools[tool.name] = tool`）——
 **任何名字对不上都不会报错，只会静默生效**，所以这类漂移永远不会被运行时暴露。
 
-另外 `app/engine/tools/_system.py` 里有两个**模块级** `register()`：
+另外 `app/agents/tools/_system.py` 里有两个**模块级** `register()`：
 第一个在 `:104-377`（把 7 个工具**定义在函数内部**），第二个在 `:733-741`。
 Python 里后定义覆盖先定义 → **第一个 register 永远不会被调用**。
 实测：两处注册的是**同一批 7 个同名工具**
@@ -534,11 +534,11 @@ Python 里后定义覆盖先定义 → **第一个 register 永远不会被调�
 `take_screenshot_tool` / `clipboard_copy` / `send_notification`），
 实际生效的是第二个、它注册的是 `:569` 起的**模块级副本**。
 **所以工具一个不少（61 不变），但同一组工具有两份定义，必须手工保持同步** —— 
-2026-10-28 的「中文应用优先」改动就不得不同时改两处（`app/engine/tools/_system.py:291` 与 `:614`）。
+2026-10-28 的「中文应用优先」改动就不得不同时改两处（`app/agents/tools/_system.py:291` 与 `:614`）。
 
 ### 4.1.2 最严重的一处：同一个工具在两个后端有两套 schema，其中一套是坏的
 
-`app/brain/langchain_agent.py:81-91`：
+`app/agents/langchain_agent.py:81-91`：
 
 ```python
 def _internal_tool_to_langchain(tool: Tool) -> StructuredTool:
@@ -589,8 +589,8 @@ invoke({'script_path':'x.py','v__args':'--flag'})
 
 ### 4.2 工具清单在 system prompt 里出现两遍
 
-- 一次是 **JSON schema**（`app/engine/tools/_core.py:163-175` `to_openai_for_level`）
-- 一次是**平铺的名字列表**（`app/brain/brain_controller.py:270-276`）：
+- 一次是 **JSON schema**（`app/agents/tools/_core.py:163-175` `to_openai_for_level`）
+- 一次是**平铺的名字列表**（`app/agents/brain_controller.py:270-276`）：
 
 ```
 【可用工具列表】
@@ -650,7 +650,7 @@ restrict 失败还会落盘诊断（`state/tool-restrict.log`，有界保留 20 
 
 ### 4.4 工具结果契约：A 是字符串 + 中文关键词猜测
 
-A 的 `ToolRegistry.execute` **永远返回字符串**（`app/engine/tools/_core.py:205-239`），
+A 的 `ToolRegistry.execute` **永远返回字符串**（`app/agents/tools/_core.py:205-239`），
 错误也是字符串：`f"错误：{e}"`。于是 `agent.py` 只能**用中文关键词猜**工具成败：
 
 - `_TOOL_FAIL_MARKERS`（`agent.py:190-197`）—— **26 个条目（去重后 25 个）**：
@@ -659,7 +659,7 @@ A 的 `ToolRegistry.execute` **永远返回字符串**（`app/engine/tools/_core
   `(?:打开|启动|设置好|记好|…)[^，。！？、\n]{0,20}?(?:啦|了|好了|成功|哦|喔|咯)`
 
 **这是一个用字符串匹配模拟结构化协议的脆弱设计**，而且已经踩过坑 ——
-`app/engine/tools/_memory.py:82-85` 的注释写着：
+`app/agents/tools/_memory.py:82-85` 的注释写着：
 「删了 0 条原来返回"已删除 0 条…"，不含任何失败词 → 被判 ok → 模型会接着对主人说"已经帮你删掉了"，其实什么都没删。」
 
 B 侧：DSH 返回**结构化 tool result**，
@@ -682,11 +682,11 @@ B 的 QQ 会话同样向模型暴露 **约 56 个 MCP 工具**，用户体验却
 
 | | A | B |
 |---|---|---|
-| 运行时分组 | **只有文档分组**（`docs/tools-reference.md:10-21` 的 9 类，给**人**看的）。`Tool` 数据类（`app/engine/tools/_core.py:86-91`）只有 name/description/parameters/fn —— **没有 category、没有 namespace、没有分组注册表** | **三层真分组**：MCP 命名空间前缀（`mcp__snowluma__` / `mcp__local-media__` / `mcp__web-search-safe__`）+ 提示词里 20 段「按场景点名相关工具」的协议（`agent.cordis.yml:30-90`）+ guard 按前缀分桶（`qq-tool-restrict.mjs:219-227`） |
+| 运行时分组 | **只有文档分组**（`docs/tools-reference.md:10-21` 的 9 类，给**人**看的）。`Tool` 数据类（`app/agents/tools/_core.py:86-91`）只有 name/description/parameters/fn —— **没有 category、没有 namespace、没有分组注册表** | **三层真分组**：MCP 命名空间前缀（`mcp__snowluma__` / `mcp__local-media__` / `mcp__web-search-safe__`）+ 提示词里 20 段「按场景点名相关工具」的协议（`agent.cordis.yml:30-90`）+ guard 按前缀分桶（`qq-tool-restrict.mjs:219-227`） |
 | 可见性依据 | **等级**（Lv1=35 → Lv10=61，`companion_config.yaml:124-197`）—— 工具面随**养成进度**变，不随**当前请求**变 | 注册期按名单**从 schema 里删掉**（`ctx.tools.restrict({deny})`）+ 执行期按白名单**拒绝**（`ctx.tools.guard()`），两者都是 DSH 运行时原语（已在 `E:\dsh-runtime\` 核实） |
 | 危险工具的邻居 | `lock_screen` / `kill_process` / `run_script` 与 `get_current_time` **同处一个无差别列表** | 整类危险工具在模型看到 schema 之前就被移除了 |
 
-**A 的风险模型是"逐工具"（`app/engine/tools/_risk.py:50-119`，63 条目 / 5 档 / 21 个高风险，
+**A 的风险模型是"逐工具"（`app/agents/tools/_risk.py:50-119`，63 条目 / 5 档 / 21 个高风险，
 未列出者默认 MEDIUM —— 这是正确的 fail-safe 默认），B 的风险模型是"按面"（deny-by-default 的白名单）。
 两者不是同一层东西，不能互相替代。**
 
@@ -703,7 +703,7 @@ B 仿真提示词里工具策略的粒度值得注意（`agent.cordis.yml:47-52`
 #### 4.6.1 A：有用量数字，但没有治理
 
 **A 确实抓到了 provider 返回的真实用量**：
-- `app/brain/llm_client.py:781-786`、`:1079-1084` 抓 `prompt_tokens`/`completion_tokens`/`total_tokens`
+- `app/agents/llm_client.py:781-786`、`:1079-1084` 抓 `prompt_tokens`/`completion_tokens`/`total_tokens`
 - `app/ui/chat_window/__init__.py:2927-2938` 累加到 `_accum_tokens` 并在状态栏显示
   （`:3044` 渲染成 `tokens: N (p↓+c↑)`；计数器在 `:834` 初始化时归零，但**不按轮次重置**）
 
@@ -711,7 +711,7 @@ B 仿真提示词里工具策略的粒度值得注意（`agent.cordis.yml:47-52`
 
 | 缺什么 | 证据 |
 |---|---|
-| **持久化账本** | `app/brain/llm_client.py:748` 建了 `usage_acc`，`app/ui/chat_window/__init__.py:2938` 明确写着 `return  # 不再走 trace.record, usage 不入 trace`。`data/traces.db` 的 `events` 表**没有 usage 类型**（实测：text 557 / finish 231 / tool 85 / meta 74 / error 17 / reflection 6 / plan 5） |
+| **持久化账本** | `app/agents/llm_client.py:748` 建了 `usage_acc`，`app/ui/chat_window/__init__.py:2938` 明确写着 `return  # 不再走 trace.record, usage 不入 trace`。`data/traces.db` 的 `events` 表**没有 usage 类型**（实测：text 557 / finish 231 / tool 85 / meta 74 / error 17 / reflection 6 / plan 5） |
 | **定价 / 金额换算** | 全仓 `app/` 无任何价目表、无货币计算、无货币符号（唯一 `cost` 是 `chat_window/__init__.py:1650` 的一个表示**字符长度**的局部变量） |
 | **缓存桶拆分** | `llm_client.py:778-787` 只读 `prompt/completion/total`。**provider 是返回缓存命中的**（见 4.6.3），但 A **把它扔了** |
 | **输入侧预算 / 花费告警** | `config.yaml:7` 的 `max_tokens: 1024` **只管输出**。输入侧只有 `_MAX_HISTORY=50` / `_CTX_CHAR_BUDGET=12000` 的**丢最旧**（`chat_window/__init__.py:254-256`、`:1632-1660`），**没有摘要、没有压缩、没有花费上限** |
@@ -721,7 +721,7 @@ B 仿真提示词里工具策略的粒度值得注意（`agent.cordis.yml:47-52`
 1. **`chat_stream` 算了 usage 却从不 yield。** `llm_client.py:748` 的 `usage_acc` 在
    `chat_stream`（`:709-855`）里只被写入、不被产出；唯一 yield usage 的地方在 `:1165-1168`
    （另一条路径）。**结果：没有工具的普通聊天路径（`app/ui/chat_window/worker.py:180`）
-   与全部后台主动搭话（`app/brain/proactive.py:92`）上报的 token 都是 0。**
+   与全部后台主动搭话（`app/agents/proactive.py:92`）上报的 token 都是 0。**
 2. **A 已经被限流了，而且不知道自己被限流。** `data/traces.db` 的 17 条 error 事件里，
    **7 条是 HTTP 429**（token plan 用量上限 / tpm·rpm 超限）——
    **而 A 对自己的 token 消耗零可见性。**
@@ -808,7 +808,7 @@ B 之所以敢这么烧，是因为 **93.02% 是缓存命中**（`cacheHit` 单�
 | | B | A |
 |---|---|---|
 | 历史超限怎么办 | `dsh-compaction-basic` **摘要并遗忘**（`thresholdRatio 0.8 / retainRatio 0.16`）+ `dsh-command-compact` 手动 `/compact` | **丢最旧**（`_MAX_HISTORY=50` / `_CTX_CHAR_BUDGET=12000`，`chat_window/__init__.py:1632-1660`），**从不摘要** |
-| 工具结果超限 | `dsh-compaction-tool-result-pruner`：50000 阈值 / 45000 头 / 2000 尾（`agent.cordis.yml:232-237`） | 一刀切 `result[:4000]`（`app/brain/agent.py:584`） |
+| 工具结果超限 | `dsh-compaction-tool-result-pruner`：50000 阈值 / 45000 头 / 2000 尾（`agent.cordis.yml:232-237`） | 一刀切 `result[:4000]`（`app/agents/agent.py:584`） |
 | 单轮内增长 | 受控 | 每次工具调用 +4000 字符，最多 6 轮（`MAX_TURNS=6`），**每轮全量重发** |
 
 **A 每轮把整段历史 + 全部工具结果原样重发，这是 A 单轮成本随对话变长的主因。**
@@ -835,7 +835,7 @@ B 之所以敢这么烧，是因为 **93.02% 是缓存命中**（`cacheHit` 单�
 | **上下文压缩 / 工具结果头尾裁剪** | 🔵 **DSH 运行时** | **高（需重写）** | B 靠 `dsh-compaction-*` 插件，A 必须自己实现 |
 | **结构化 tool result 协议** | 🔵 **DSH 运行时** | **高（需重写）** | A 现在是字符串 + 中文关键词猜测 |
 | **agent loop / force_tool_use / 工具并行** | 🔵 **DSH 运行时** | 高 | A 已有自研 ReAct 循环，**不换** |
-| **MCP host / 命名空间工具面** | 🔵 **DSH 运行时** | 高 | A 已有自己的 `app/mcp/` |
+| **MCP host / 命名空间工具面** | 🔵 **DSH 运行时** | 高 | A 已有自己的 `app/infra/mcp/` |
 | persona prefix/suffix 段落注册与 fail-loud | 🔵 **DSH 运行时**（`dsh-persona` 插件） | 低 | A 直接拼字符串，本来就是手搓的 |
 | 唤醒/潜水/等待状态机 | 🔵 DSH 会话模型驱动 | 高 | A 是 1:1 桌宠，**大部分不适用** |
 
@@ -856,13 +856,13 @@ B 之所以敢这么烧，是因为 **93.02% 是缓存命中**（`cacheHit` 单�
 **P0-2 统一工具数字，并加对账脚本（0.5 人日）**
 - 新增：`scripts/check_tool_docs.py`（从 `ToolRegistry` 导出真实工具名）
 - 改：`.agents/skills/desktop-pet-tool-usage/SKILL.md` 的 Quick reference 标题；
-  改 `app/brain/brain_controller.py:53` 的 `_FALLBACK_SKILL` 标题
+  改 `app/agents/brain_controller.py:53` 的 `_FALLBACK_SKILL` 标题
 - 搬：B 的 `scripts/scan-dsh-tool-names.mjs`（双向对账，防拼写假名/漂移）
 - 验收：脚本输出差异数 = 0；**68 / 56 / 31 / 52 四个数字合并为 1 个**
 - 工作量：0.5 人日
 
 **P0-3 拆回复清洗管线，让"人话"活下来（1~1.5 人日）**
-- 改：`app/brain/llm_client.py:158-165` `_META_SELF_PLAN_RE` —— 收窄，
+- 改：`app/agents/llm_client.py:158-165` `_META_SELF_PLAN_RE` —— 收窄，
   只删**真的在描述工具调用**的句子，不删"我来帮你查一下"这种过渡语
 - 改：`llm_client.py:107-115` `_META_NARRATION_RE` —— 只删**确实是规划/思考**的括号，
   保留"（小声）""（笑）"这类语气括号
@@ -875,13 +875,13 @@ B 之所以敢这么烧，是因为 **93.02% 是缓存命中**（`cacheHit` 单�
 - 工作量：1~1.5 人日
 
 **P0-4 删掉"回复 1~3 句"硬上限，换成长度策略（0.5 人日）**
-- 改：`app/brain/llm_client.py:86` —— 替换为
+- 改：`app/agents/llm_client.py:86` —— 替换为
   「默认短句（1~10 字）；需要解释时最多 2~3 句；不要每次都一样长」
 - 验收：20 条固定输入的回复长度**方差 > 0**（当前恒定 1~3 句）
 - 工作量：0.5 人日
 
 **P0-5 状态门控收窄到高风险工具，去掉双重注入（0.5 人日）**
-- 改：`app/brain/hallucination_guard.py:174-207` ——
+- 改：`app/agents/hallucination_guard.py:174-207` ——
   ① 删除 `final_override` 那份重复（保留一份即可）
   ② 把"拒绝一切请求"改为"**只拒绝 `_RISKY_TOOLS`**；普通请求照常回应，可以撒娇/说累"
   ③ 删掉"主人追问『我没事, 帮帮我』**继续拒绝**"这条
@@ -895,9 +895,9 @@ B 之所以敢这么烧，是因为 **93.02% 是缓存命中**（`cacheHit` 单�
 - 工作量：0.5~1 人日
 
 **P0-7 修两个会直接说谎的缺陷（0.5 人日）**
-- 改：`app/brain/memory.py:577-580` —— 去重命中时**返回库中真实存在的那条**，
-  而不是返回一个从未入库的新 id；`app/engine/tools/_memory.py:40` 相应改为"已经记过了"
-- 改：`app/brain/langchain_agent.py:550-551` —— agent 复用时**每轮重算记忆块**，
+- 改：`app/agents/memory.py:577-580` —— 去重命中时**返回库中真实存在的那条**，
+  而不是返回一个从未入库的新 id；`app/agents/tools/_memory.py:40` 相应改为"已经记过了"
+- 改：`app/agents/langchain_agent.py:550-551` —— agent 复用时**每轮重算记忆块**，
   或在记忆版本变化时重建 agent
 - 验收：写入一条已存在的记忆，工具返回的 id 能在库里查到；
   会话中途写入一条新事实，下一轮 system prompt 里能看见它
@@ -912,7 +912,7 @@ B 之所以敢这么烧，是因为 **93.02% 是缓存命中**（`cacheHit` 单�
 - 工作量：0.25 人日
 
 **P0-9 修 standard 后端的 schema 丢失（0.5 人日，优先级最高）**
-- 现象：`app/brain/langchain_agent.py:81-91` 的 `StructuredTool.from_function` **没有传 `tool.parameters`**，
+- 现象：`app/agents/langchain_agent.py:81-91` 的 `StructuredTool.from_function` **没有传 `tool.parameters`**，
   LangChain 从签名重推 schema → 手写的属性描述 / enum / min-max 约束全部丢失（按 61 个工具的**全量**口径：84 个属性里 75 条带描述、2 处 enum、11 处 min/max）；
   `run_script` 的 `args` 撞上 pydantic `BaseTool.args` 被改名 `v__args`，**两种调用方式都失败**
 - 而 `config.yaml:60` 当前是 `backend: standard` → **这条是活的**
@@ -928,7 +928,7 @@ B 之所以敢这么烧，是因为 **93.02% 是缓存命中**（`cacheHit` 单�
 - 现状：B 的长期事实引擎 `E:\SnowLuma\memory_sidecar\memory_store.py` **已经是 Python**，
   提供 `serve --port 8788`（Chroma + BM25 + Qwen3-Reranker）、`upsert` / `search` /
   `supersede` / `delete` / `delete-by-key`，且**与 Node / DSH 零耦合**
-- 改：`app/brain/memory.py` 的 `MemoryStore` 增加一个 `SidecarBackend`（对标 `VectorBackend` 接口），
+- 改：`app/agents/memory.py` 的 `MemoryStore` 增加一个 `SidecarBackend`（对标 `VectorBackend` 接口），
   A 直接起一个 :8788 的 sidecar 子进程（参考 B 的 `memory-sidecar.js:74-141` 的
   spawn/health/ensureStarted + 冷启动放宽超时重试）
 - 验收：A 写入 20 条事实后，问一个只与其中 2 条相关的问题，
@@ -937,10 +937,10 @@ B 之所以敢这么烧，是因为 **93.02% 是缓存命中**（`cacheHit` 单�
   按 query 检索，也能拿到 `3.1` 描述的 80% 收益
 - 工作量：0.5~1 人日（外部服务版）/ 0.25 人日（本地 RRF 版）
 **P1-1 固定 top-20 倾倒 → 按本轮输入召回 top-6（1.5 人日）**
-- 改：`app/brain/memory.py:871-890` —— `system_block()` 增加 `query` 参数；
+- 改：`app/agents/memory.py:871-890` —— `system_block()` 增加 `query` 参数；
   `_select_for_injection(query)` 走 `memory.search(keyword=query)` 的语义打分
   （`memory.py:629`）而非 `_score(i, 0.0)`；`max_inject` 20 → 6
-- 改：`app/brain/brain_controller.py:249-267` 与 `app/brain/langchain_agent.py:605`
+- 改：`app/agents/brain_controller.py:249-267` 与 `app/agents/langchain_agent.py:605`
   —— 把**本轮用户输入**传进去（当前 `chat_context()` 拿不到当轮输入，需改签名）
   ⚠️ **P0-11 已改过这里**：时间与实时状态已从 system message 移出，改走 user 消息（见 `4.6.3` 的缓存实测）；`chat_context()` 现在只返回 4 段稳定内容（SKILL / 记忆 / 工具列表），易变部分由 `chat_context_dynamic()` 提供。
 - 搬：B 的 `formatRecalledMemories`（`memory-sidecar.js:282-289`）渲染文案，
@@ -949,19 +949,19 @@ B 之所以敢这么烧，是因为 **93.02% 是缓存命中**（`cacheHit` 单�
 - 工作量：1.5 人日
 
 **P1-2 记忆分类补"生命周期"维度 + 写入规则每轮注入（1.5 人日）**
-- 改：`app/engine/tools/_memory.py:11-28` —— 在现有 category 之外引入
+- 改：`app/agents/tools/_memory.py:11-28` —— 在现有 category 之外引入
   `activeTopic` / `pendingThought` / `memberImpression` 三类
-- 改：`app/brain/brain_controller.py:249-267` —— 每轮注入【记忆规则】段
-- 改：`app/engine/tools/_memory.py:12-16` 的描述 —— 删掉"关于**主人**的"限定，
+- 改：`app/agents/brain_controller.py:249-267` —— 每轮注入【记忆规则】段
+- 改：`app/agents/tools/_memory.py:12-16` 的描述 —— 删掉"关于**主人**的"限定，
   补上"也记你自己的承诺/立场"（B 的 `memory-fact-scope.md` 教训）
 - 搬：B 的 `src/bridge.js:11763` `memoryRuleLine` + `agent.cordis.yml:38-41, 155-164`
 - 验收：新会话 20 轮后，`data/memory_小汐.db` 里同时存在"主人相关"与"小汐自己相关"两类记录
 - 工作量：1.5 人日
 
 **P1-3 事实改写（supersede）语义（1 人日）**
-- 改：`app/brain/memory.py` —— 新增 `supersede(old_id, new_content)`，
+- 改：`app/agents/memory.py` —— 新增 `supersede(old_id, new_content)`，
   复用已有 `detect_conflicts`（`:762`）
-- 改：`app/engine/tools/_memory.py` —— `forget_memory` 增加按 id 改写的路径
+- 改：`app/agents/tools/_memory.py` —— `forget_memory` 增加按 id 改写的路径
 - 验收：写入矛盾事实后，旧条目标记为过时而不是并存
 - 工作量：1 人日
 
@@ -970,7 +970,7 @@ B 之所以敢这么烧，是因为 **93.02% 是缓存命中**（`cacheHit` 单�
   而 A 的解析器（`llm_client.py:778-787`）**只读 prompt/completion/total，把缓存桶扔了**
 - 改：`llm_client.py:778-787` —— 把 provider 返回的缓存命中/未命中/写入 token 单独取出来；
   修 `:748` 的 `chat_stream` 让它 yield usage（现在普通聊天与后台主动搭话都上报 0）
-- 新增：`app/brain/token_ledger.py` —— JSONL append-only，键 `(session_id, turn, step, retry)`，
+- 新增：`app/agents/token_ledger.py` —— JSONL append-only，键 `(session_id, turn, step, retry)`，
   **只存 token 桶、不存金额**（价目表变了不用重写历史）
 - 改：`app/ui/chat_window/__init__.py:2938` —— usage 不再被 `return` 掉，进 trace
 - 验收：连续 10 轮后能算出 A 自己的**缓存命中率**；普通聊天与主动搭话路径的 token 不再是 0；
@@ -980,17 +980,17 @@ B 之所以敢这么烧，是因为 **93.02% 是缓存命中**（`cacheHit` 单�
 ### P2 · 工具面治理与成本可见性（约 4~6 人日）
 
 **P2-1 工具结果结构化 + 头尾裁剪（2 人日）**
-- 改：`app/engine/tools/_core.py:205-239` `execute()` → 返回
+- 改：`app/agents/tools/_core.py:205-239` `execute()` → 返回
   `{"ok": bool, "data": str, "error": str}`
-- 改：`app/brain/agent.py:190-239` —— `_TOOL_FAIL_MARKERS`（26 个条目 / 25 个去重）与
+- 改：`app/agents/agent.py:190-239` —— `_TOOL_FAIL_MARKERS`（26 个条目 / 25 个去重）与
   `_SUCCESS_CLAIM_RE` 改为读结构化字段；**保留**矛盾检测（A 的独有资产）
-- 改：`app/brain/agent.py:584` `result[:4000]` → 头尾保留
+- 改：`app/agents/agent.py:584` `result[:4000]` → 头尾保留
   （参考 DSH pruner 的 45000/2000 比例）
 - 验收：`_TOOL_FAIL_MARKERS` 关键词表可整体删除且现有测试仍通过
 - 工作量：2 人日
 
 **P2-2 执行期白名单（守门）（1.5 人日）**
-- 改：`app/engine/tools/_core.py` —— 加 `guard` 钩子（白名单/黑名单），
+- 改：`app/agents/tools/_core.py` —— 加 `guard` 钩子（白名单/黑名单），
   在 `execute()` 入口拒绝越权工具
 - 保留：等级解锁闸（`companion_config.yaml:150-197`）、危险工具确认（`agent.py:19-20`）
 - 搬：B 的 `qq-tool-restrict.mjs:328-335`（`SAFE_PREFIXES` / `SAFE_EXACT` 两级白名单 + 拒绝文案）
@@ -998,15 +998,15 @@ B 之所以敢这么烧，是因为 **93.02% 是缓存命中**（`cacheHit` 单�
 - 工作量：1.5 人日
 
 **P2-3 token 账本 + 定价 + 最小可视化（1.5~2 人日）**
-- 新增：`app/brain/token_ledger.py`（JSONL 落盘，沿用 `data/` 目录惯例）
-- 改：`app/brain/llm_client.py:781-784` / `:1079-1082` —— 把已有 usage 接到账本
+- 新增：`app/agents/token_ledger.py`（JSONL 落盘，沿用 `data/` 目录惯例）
+- 改：`app/agents/llm_client.py:781-784` / `:1079-1082` —— 把已有 usage 接到账本
 - 搬：B 的 `src/token-ledger.js`（幂等采样键 `sessionId|turn|step|retry`）+ `model-prices.js`
 - 验收：`data/token-usage.jsonl` 能按会话/回合聚合出 token 与金额；
   聊天窗口能看到本会话累计
 - 工作量：1.5~2 人日
 
 **P2-4 上下文预算（2 人日）**
-- 改：`app/brain/agent.py:16` `MAX_TURNS=6` + `app/ui/chat_window/__init__.py:1632-1654`
+- 改：`app/agents/agent.py:16` `MAX_TURNS=6` + `app/ui/chat_window/__init__.py:1632-1654`
   `_trim_history()` —— 引入"按记忆分类摘要"，而不是按条数/字符预算丢弃
 - 搬：🔵 DSH 的 `dsh-compaction-basic` 思路（**需重写，不能照抄**）
 - 验收：连续 30 轮对话后，早期关键事实仍能被召回
@@ -1050,70 +1050,70 @@ A 已经有 `tests/` **86 个 `test_*.py` 测试文件**（实测）—— **A �
 
 | 结论 | 证据 |
 |---|---|
-| 清洗管线删 emoji | `app/brain/llm_client.py:90-103, 289-291` |
+| 清洗管线删 emoji | `app/agents/llm_client.py:90-103, 289-291` |
 | 清洗管线删括号内中文 | `llm_client.py:107-115, 293-294` |
 | 清洗管线删"我来/我应该"整句 | `llm_client.py:158-165, 298-304` |
 | 清洗管线删含"简短回答/不要用 emoji"的整句 | `llm_client.py:174`（`_META_PROMPT_ECHO_RE`） |
 | 中文占比 < 15% → 整条回复为空 | `llm_client.py:310-316` |
-| 固定兜底文案 | `app/brain/agent.py:72-73` |
+| 固定兜底文案 | `app/agents/agent.py:72-73` |
 | "回复 1~3 句"硬上限 | `llm_client.py:86` |
 | 状态差 → 拒绝一切请求（注入两次） | `hallucination_guard.py:174-188, 200-207` |
-| 状态量化 | `app/brain/companion_policy.py:202-207` |
-| 动态上下文拼成一行（真 Bug） | `app/brain/brain_controller.py:267` |
-| system prompt 装配顺序 | `app/brain/skills.py:26-27` |
-| 动态上下文 3 段 | `app/brain/brain_controller.py:249-267` |
-| 助手口吻铁律 | `app/brain/agent.py:39-63` |
-| "完整、有条理的中文总结"与反例冲突 | `app/brain/agent.py:352-354` vs `characters/xiaoxi.yaml:41` |
-| 通用助手兜底 | `app/brain/langchain_agent.py:597` |
-| 工具结果永远是字符串 | `app/engine/tools/_core.py:205-239` |
-| 30 个中文失败关键词 | `app/brain/agent.py:190-197` |
-| 成功断言靠正则 | `app/brain/agent.py:235-239` |
-| 工具结果硬截断 4000 | `app/brain/agent.py:584` |
-| MAX_TURNS=6 | `app/brain/agent.py:16` |
-| 意图裁剪 4~15 个工具 | `app/brain/agent.py:451-467, 361-398` |
-| 等级解锁闸 | `app/core/companion_config.yaml:150-197`、`app/engine/tools/_core.py:210-218` |
-| 危险工具确认 | `app/brain/agent.py:19-20, 489-505` |
-| 逐请求 usage 抓取 | `app/brain/llm_client.py:781-784, 1079-1082` |
+| 状态量化 | `app/agents/companion_policy.py:202-207` |
+| 动态上下文拼成一行（真 Bug） | `app/agents/brain_controller.py:267` |
+| system prompt 装配顺序 | `app/agents/skills.py:26-27` |
+| 动态上下文 3 段 | `app/agents/brain_controller.py:249-267` |
+| 助手口吻铁律 | `app/agents/agent.py:39-63` |
+| "完整、有条理的中文总结"与反例冲突 | `app/agents/agent.py:352-354` vs `characters/xiaoxi.yaml:41` |
+| 通用助手兜底 | `app/agents/langchain_agent.py:597` |
+| 工具结果永远是字符串 | `app/agents/tools/_core.py:205-239` |
+| 30 个中文失败关键词 | `app/agents/agent.py:190-197` |
+| 成功断言靠正则 | `app/agents/agent.py:235-239` |
+| 工具结果硬截断 4000 | `app/agents/agent.py:584` |
+| MAX_TURNS=6 | `app/agents/agent.py:16` |
+| 意图裁剪 4~15 个工具 | `app/agents/agent.py:451-467, 361-398` |
+| 等级解锁闸 | `app/core/companion_config.yaml:150-197`、`app/agents/tools/_core.py:210-218` |
+| 危险工具确认 | `app/agents/agent.py:19-20, 489-505` |
+| 逐请求 usage 抓取 | `app/agents/llm_client.py:781-784, 1079-1082` |
 | 用量仅在聊天窗口显示 | `app/ui/chat_window/__init__.py:2925-2930` |
-| 记忆固定 top-20，semantic 恒为 0 | `app/brain/memory.py:882-890`（`:301` max_inject=20） |
-| 记忆块鼓励引用 | `app/brain/memory.py:877-880` |
-| 记忆只能靠 remember_fact 显式写入 | `app/engine/tools/_memory.py:32`；全仓 `memory.add(` 仅 2 处 |
-| 记忆描述只提"主人" | `app/engine/tools/_memory.py:12-16` |
-| 意图白名单里 recall_memory 只在 remember_fact 意图 | `app/brain/agent.py:361-398` |
+| 记忆固定 top-20，semantic 恒为 0 | `app/agents/memory.py:882-890`（`:301` max_inject=20） |
+| 记忆块鼓励引用 | `app/agents/memory.py:877-880` |
+| 记忆只能靠 remember_fact 显式写入 | `app/agents/tools/_memory.py:32`；全仓 `memory.add(` 仅 2 处 |
+| 记忆描述只提"主人" | `app/agents/tools/_memory.py:12-16` |
+| 意图白名单里 recall_memory 只在 remember_fact 意图 | `app/agents/agent.py:361-398` |
 | 真实工具数 68 | `docs/tools-reference.md:1, :539` |
 | SKILL.md 写 56 个工具 | `.agents/skills/desktop-pet-tool-usage/SKILL.md` |
-| 兜底 skill 写 31 个工具 | `app/brain/brain_controller.py:53` |
+| 兜底 skill 写 31 个工具 | `app/agents/brain_controller.py:53` |
 | 人设素材有正/反例、状态变体 | `characters/xiaoxi.yaml:31-56` |
-| 主动说话限死 40 字 | `app/brain/proactive.py:490-505` |
+| 主动说话限死 40 字 | `app/agents/proactive.py:490-505` |
 | 86 个 test_*.py 测试文件 | `tests/` 实测（目录共 92 个条目，含 2 个子目录） |
-| 实际暴露工具数 68 = 61 内置 + 7 MCP | `app/engine/tools/__init__.py:43-65`（61，AST 计数）+ `mcp_servers.yaml`（fs 3 / aw 4）+ `config.yaml:75-78` |
-| 文档工具名与注册表不符（≥6 个） | `app/engine/tools/_risk.py:111`、`app/brain/agent.py:19-20`、`app/mcp/protocol.py:350`、`app/engine/tools/_system.py` |
-| `_system.py` 有两个模块级 `register()`，工具定义有两份 | `app/engine/tools/_system.py:104-377`（被覆盖、不执行）与 `:733-741`（活）；模块级副本在 `:569` 起。实测两处注册同名 7 工具 → 工具不缺，但要手工同步 |
-| standard 后端丢弃手写 schema | `app/brain/langchain_agent.py:81-91`（实测全量 61 工具：84 属性中 75 条描述、2 处 enum、11 处 min/max 全丢，4 个工具属性集不同） |
+| 实际暴露工具数 68 = 61 内置 + 7 MCP | `app/agents/tools/__init__.py:43-65`（61，AST 计数）+ `mcp_servers.yaml`（fs 3 / aw 4）+ `config.yaml:75-78` |
+| 文档工具名与注册表不符（≥6 个） | `app/agents/tools/_risk.py:111`、`app/agents/agent.py:19-20`、`app/infra/mcp/protocol.py:350`、`app/agents/tools/_system.py` |
+| `_system.py` 有两个模块级 `register()`，工具定义有两份 | `app/agents/tools/_system.py:104-377`（被覆盖、不执行）与 `:733-741`（活）；模块级副本在 `:569` 起。实测两处注册同名 7 工具 → 工具不缺，但要手工同步 |
+| standard 后端丢弃手写 schema | `app/agents/langchain_agent.py:81-91`（实测全量 61 工具：84 属性中 75 条描述、2 处 enum、11 处 min/max 全丢，4 个工具属性集不同） |
 | `run_script` 在 standard 后端不可调用 | 同上；实测 TypeError + ValidationError（`args` → `v__args`） |
 | 当前启用的是 standard 后端 | `config.yaml:60`（`backend: standard`）、`app/core/config.py:174`（默认值 lightweight） |
-| A 的工具运行时无分组 | `app/engine/tools/_core.py:86-91`（`Tool` 只有 4 个字段） |
-| `chat_stream` 算了 usage 从不 yield | `app/brain/llm_client.py:748`（写入）vs `:1165-1168`（唯一的 yield 点） |
+| A 的工具运行时无分组 | `app/agents/tools/_core.py:86-91`（`Tool` 只有 4 个字段） |
+| `chat_stream` 算了 usage 从不 yield | `app/agents/llm_client.py:748`（写入）vs `:1165-1168`（唯一的 yield 点） |
 | usage 被显式排除出 trace | `app/ui/chat_window/__init__.py:2938` |
 | traces.db 无 usage 事件类型 | 实测 kinds：text 557 / finish 231 / tool 85 / meta 74 / error 17 / reflection 6 / plan 5 |
 | A 已被 token plan 限流 | `data/traces.db` 17 条 error 里 **7 条 HTTP 429**（另 1 条含 "429" 的是 HTTP 401） |
-| A 的解析器丢弃缓存桶 | `app/brain/llm_client.py:778-787`（只读 prompt/completion/total） |
+| A 的解析器丢弃缓存桶 | `app/agents/llm_client.py:778-787`（只读 prompt/completion/total） |
 | B 的账本实测：缓存命中率 93.02%、每轮均 394 万 token | `state/token-usage.jsonl`（851 行 = 795 turn + 56 base），独立计算 |
 | B 的峰谷分时计价与角色卡注入上限 | `src/model-prices.js:85-100, 171-179`、`src/bridge.js:312-317` |
 | B 的上下文预算是摘要并遗忘 | `dsh/agent-presets/qq-chat-v2/agent.cordis.yml:219-237` |
 | A 与 B 同属 MiniMax 系 | `config.yaml:4-5` vs B 账本 `MiniMax-M3.1-Flash` 725/795 样本 |
-| 每行 access_count 恒为 0（注入路径从不 touch） | `app/brain/memory.py:666, 708`（touch 只在 search() 内）、`app/engine/tools/_memory.py:62, 65` |
-| legacy/live 双库并存且事实矛盾 | `data/memory.db`(4 行) vs `data/memory_小汐.db`(2 行)、`app/brain/memory.py:301-310`、`config.yaml:62` |
-| 去重命中返回幻影 item 却报「已记住」 | `app/brain/memory.py:577-580`、`app/engine/tools/_memory.py:40` |
-| MemoryCurator 从未实例化（整理链死代码） | 全仓 grep 无 `MemoryCurator(` 调用点；内部调用在 `app/brain/memory.py:946, 948` |
+| 每行 access_count 恒为 0（注入路径从不 touch） | `app/agents/memory.py:666, 708`（touch 只在 search() 内）、`app/agents/tools/_memory.py:62, 65` |
+| legacy/live 双库并存且事实矛盾 | `data/memory.db`(4 行) vs `data/memory_小汐.db`(2 行)、`app/agents/memory.py:301-310`、`config.yaml:62` |
+| 去重命中返回幻影 item 却报「已记住」 | `app/agents/memory.py:577-580`、`app/agents/tools/_memory.py:40` |
+| MemoryCurator 从未实例化（整理链死代码） | 全仓 grep 无 `MemoryCurator(` 调用点；内部调用在 `app/agents/memory.py:946, 948` |
 | 「存在证明」只是 grep 源码文本 | `scripts/verify_features.py:105` |
-| LangChain 路径记忆只烘一次 | `app/brain/langchain_agent.py:550-551, 603-607, 619` |
-| 聊天历史无 LIMIT 加载 + 裁剪不落盘 | `app/engine/chat_store.py:161-165, 216-218` |
+| LangChain 路径记忆只烘一次 | `app/agents/langchain_agent.py:550-551, 603-607, 619` |
+| 聊天历史无 LIMIT 加载 + 裁剪不落盘 | `app/modules/chat/chat_store.py:161-165, 216-218` |
 | 实际上下文上限 | `app/ui/chat_window/__init__.py:254, 256`（50 条 / 12000 字） |
 | system prompt 每轮重建 | `app/ui/chat_window/__init__.py:2378` |
-| 写入触发只有一条正则 | `app/brain/llm_client.py:1238-1243` |
-| 主动说话限死 40 字 | `app/brain/proactive.py:494` |
-| 提示词装配顺序 | `app/brain/skills.py:26-28`（docstring 原文） |
+| 写入触发只有一条正则 | `app/agents/llm_client.py:1238-1243` |
+| 主动说话限死 40 字 | `app/agents/proactive.py:494` |
+| 提示词装配顺序 | `app/agents/skills.py:26-28`（docstring 原文） |
 
 **B（qq-bridge）**
 
@@ -1187,7 +1187,7 @@ A 已经有 `tests/` **86 个 `test_*.py` 测试文件**（实测）—— **A �
 | 机制 | 现在的状态 |
 |---|---|
 | 对照式对话示例 + AI 味黑名单 | ✅ §characters/style-guide.md§（36 条黑名单 + 12 组对照示例）+ 逐条 golden 门禁 |
-| 仿真提示词 / 人格两层拆分 | ✅ §app/brain/prompt_layer.py§（persona / style_guide / tool_handbook / dynamic 四段） |
+| 仿真提示词 / 人格两层拆分 | ✅ §app/agents/prompt_layer.py§（persona / style_guide / tool_handbook / dynamic 四段） |
 | 角色卡热更新 | ✅ §characters/*.yaml§ + 运行时切换（§config.switch_character§，**不动 config.yaml**） |
 | 分条 / 节奏 / 主体性 | ✅ 逐句投递（§reply_pacing§，间隔实测 146~389ms，**不超模型出句速度**） |
 | 软质量反馈（提示而非删除） | ✅ 删掉了 20+ 条改写模型散文的正则（「让提示词负责，代码不猜」） |
@@ -1197,19 +1197,19 @@ A 已经有 `tests/` **86 个 `test_*.py` 测试文件**（实测）—— **A �
 | 工具名**双向对账脚本** | ✅ §scripts/check_tool_docs.py§（8 处来源，阻断级差异） |
 | 消息节奏 / 分条发送 | ✅（同上） |
 | 主动搭话的触发来源 | ✅ **多源轮换**（2026-11-05）：记忆 / 最近对话 / AW / **自主想法** / 自己的状态 / 规律 / 时间感 —— 每轮挑 1~2 个有素材的理由，最近两轮用过的降权（原来只有 AW，桌宠只会顺着 AW 说话） |
-| 黑话 / 口头禅学习回路 | ✅ **同款移植**（§app/engine/tools/_slang.py§：candidate/confirmed/rejected 三态 + 容量上限 + 排序 + 坏文件隔离 + **只有 confirmed 注入提示词**（常量块）） |
+| 黑话 / 口头禅学习回路 | ✅ **同款移植**（§app/agents/tools/_slang.py§：candidate/confirmed/rejected 三态 + 容量上限 + 排序 + 坏文件隔离 + **只有 confirmed 注入提示词**（常量块）） |
 | 时间感 / 消息时效 | ✅ §context_provider§（时段提示 / 规律 hint） |
 | token 账本 + 定价 + 控制台 | ✅ §model_prices.py§（读时算钱）+ 台账 + 控制台成本页（人民币口径、逐行传 model） |
 | 长期记忆引擎 | ✅（**纯 Python** sidecar，与 qq-bridge 同源思路但独立实现）；**分区**（身份 / 价值 / 程序性三块常量 + 情感权重 + 检索路由）+ **控制台可见**（§/api/memory/partitions§，记忆 Tab 的「网络」视图里单独一块面板） |
 | 上下文压缩 / 工具结果裁剪 | ✅ §compaction.py§（0.8 / 0.16 / 最近 8 条原文）+ §fit_tool_payload§（50000/45000/2000） |
 | 结构化 tool result 协议 | ✅ 两后端都对齐（standard 走 §wrap_tool_fn§ + §ToolPhaseBudget§ middleware：单工具 60s / 整轮 120s） |
 | agent loop / 工具并行 | ✅ 自研 ReAct + LangChain 双后端（不换 DSH） |
-| MCP host / 命名空间工具面 | ✅ §app/mcp/§（aw / fs / voice 三台，10 个工具） |
+| MCP host / 命名空间工具面 | ✅ §app/infra/mcp/§（aw / fs / voice 三台，10 个工具） |
 | 唤醒 / 潜水 / 等待状态机 | ⚪ 1:1 桌宠**不适用**（qq-bridge 的群聊模型） |
 
 **qq-bridge 有、我们没有、且值得考虑的**（2026-11-01 更新）：
 1. ~~**拍一拍**（poke）~~ → ✅ **已做**：双击模型 = 一次拍一拍（表情 + 台词 + 计数 + 长期记忆卡）；单击热区只是触摸反应。
-2. ~~**GIF 表情包库**~~ → ✅ **已做**：不下载素材，直接用现成的 §assets/sprites/Emotion_*§ 素材做目录（8 种情绪 × 4 = **32 张**，每张带动画帧），桌宠能把它当**一条消息**发进聊天（§app/engine/stickers.py§ + §send_sticker§）。
+2. ~~**GIF 表情包库**~~ → ✅ **已做**：不下载素材，直接用现成的 §assets/sprites/Emotion_*§ 素材做目录（8 种情绪 × 4 = **32 张**，每张带动画帧），桌宠能把它当**一条消息**发进聊天（§app/modules/chat/stickers.py§ + §send_sticker§）。
 3. **ComfyUI 生视频** —— 我们的 §generate_video§ 还是 stub（**明确不做**：要另起一个 GPU 服务，跟「桌宠不该那么重」冲突）。
 4. ~~**黑话 / 口头禅学习**~~ → ✅ **已做**（见上表）。
 

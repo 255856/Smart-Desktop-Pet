@@ -1,6 +1,6 @@
 """工具名一致性回归锁：agent 里的三张名字表必须指向**真实注册**的工具名。
 
-背景：app/brain/agent.py 里有三张按工具名索引的表
+背景：app/agents/agent.py 里有三张按工具名索引的表
 （_TOOL_PRETTY / _INTENT_TOOL_NAMES / _INTENT_BLOCKED_TOOLS）。
 它们以前混着一批早就不存在的名字（take_screenshot / calculator /
 get_system_info / memory_search / web_deep_search / set_timer / set_alarm /
@@ -19,10 +19,10 @@ import pytest
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 
-from app.brain.agent import (  # noqa: E402
+from app.agents.agent import (  # noqa: E402
     _INTENT_BLOCKED_TOOLS, _INTENT_TOOL_NAMES, _TOOL_PRETTY,
 )
-from app.engine.tools import build_default_tools  # noqa: E402
+from app.agents.tools import build_default_tools  # noqa: E402
 
 
 class _State:

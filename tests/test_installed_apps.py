@@ -196,8 +196,8 @@ class TestOpenAppSuggestions:
 
         用中文名（非 ASCII），确保不走 shell 兜底。
         """
-        from app.engine.tools._core import ToolRegistry
-        from app.engine.tools._system import register
+        from app.agents.tools._core import ToolRegistry
+        from app.agents.tools._system import register
         import unittest.mock as mock
 
         reg = ToolRegistry()
@@ -217,8 +217,8 @@ class TestOpenAppSuggestions:
 
     def test_open_app_with_typo_finds_installed_match(self):
         """open_app('不存在的应用名xyz') 找到已装应用扫描的候选。"""
-        from app.engine.tools._core import ToolRegistry
-        from app.engine.tools._system import register
+        from app.agents.tools._core import ToolRegistry
+        from app.agents.tools._system import register
         from app.core.installed_apps import InstalledApp, find_similar_apps
         import unittest.mock as mock
 
@@ -241,7 +241,7 @@ class TestOpenAppSuggestions:
         with mock.patch(
             "app.core.installed_apps.find_similar_apps", return_value=mock_apps,
         ), mock.patch(
-            "app.engine.tools._system.os.startfile",
+            "app.agents.tools._system.os.startfile",
         ) as mock_startfile:
             result = reg.get("open_app").fn("zzzzunique_random_app_zzz")
 
@@ -261,8 +261,8 @@ class TestOpenAppSuggestions:
 
 class TestListInstalledAppsTool:
     def test_tool_registered(self):
-        from app.engine.tools._core import ToolRegistry
-        from app.engine.tools._system import register
+        from app.agents.tools._core import ToolRegistry
+        from app.agents.tools._system import register
         reg = ToolRegistry()
         register(reg)
         tool = reg.get("list_installed_apps")
@@ -270,8 +270,8 @@ class TestListInstalledAppsTool:
 
     def test_tool_description_mentions_key_use_cases(self):
         """工具描述应该说明用法（避免 LLM 不知道怎么用）。"""
-        from app.engine.tools._core import ToolRegistry
-        from app.engine.tools._system import register
+        from app.agents.tools._core import ToolRegistry
+        from app.agents.tools._system import register
         reg = ToolRegistry()
         register(reg)
         tool = reg.get("list_installed_apps")
@@ -282,8 +282,8 @@ class TestListInstalledAppsTool:
 
     def test_tool_with_query_returns_similar_apps(self):
         """query 模式下按相似度返回。"""
-        from app.engine.tools._core import ToolRegistry
-        from app.engine.tools._system import register
+        from app.agents.tools._core import ToolRegistry
+        from app.agents.tools._system import register
         from app.core.installed_apps import InstalledApp
         import unittest.mock as mock
 
@@ -311,8 +311,8 @@ class TestListInstalledAppsTool:
 
     def test_tool_with_empty_query_lists_all(self):
         """无 query 时列出所有（至少格式正确）。"""
-        from app.engine.tools._core import ToolRegistry
-        from app.engine.tools._system import register
+        from app.agents.tools._core import ToolRegistry
+        from app.agents.tools._system import register
         from app.core.installed_apps import InstalledApp
         import unittest.mock as mock
 
@@ -341,8 +341,8 @@ class TestListInstalledAppsTool:
         之前纯按名字排序，前 20 条全是 7-Zip / Accessibility / 「卸载 xxx」，
         主人说「打开星穹铁道」，LLM 在列表里翻不到「崩坏：星穹铁道」就答「没装」。
         """
-        from app.engine.tools._core import ToolRegistry
-        from app.engine.tools._system import register
+        from app.agents.tools._core import ToolRegistry
+        from app.agents.tools._system import register
         from app.core.installed_apps import InstalledApp
         import unittest.mock as mock
 
@@ -582,8 +582,8 @@ class TestOpenAppSingleScan:
     """open_app 不应把系统扫两遍（原来 resolve + _collect_suggestions 各一遍）。"""
 
     def test_open_app_scans_installed_apps_once(self):
-        from app.engine.tools._core import ToolRegistry
-        from app.engine.tools._system import register
+        from app.agents.tools._core import ToolRegistry
+        from app.agents.tools._system import register
         import unittest.mock as mock
 
         reg = ToolRegistry()
@@ -605,8 +605,8 @@ class TestOpenAppSingleScan:
 
     def test_builtin_hit_skips_system_scan(self, tmp_path):
         """命中内置映射时完全不必扫系统。"""
-        from app.engine.tools._core import ToolRegistry
-        from app.engine.tools._system import register
+        from app.agents.tools._core import ToolRegistry
+        from app.agents.tools._system import register
         from app.core.app_registry import AppRegistry
         import unittest.mock as mock
 
@@ -630,7 +630,7 @@ class TestOpenAppSingleScan:
         ), mock.patch(
             "app.core.installed_apps.find_similar_apps", side_effect=fake_find,
         ), mock.patch(
-            "app.engine.tools._system.os.startfile",
+            "app.agents.tools._system.os.startfile",
         ) as mock_startfile:
             result = reg.get("open_app").fn("mytool")
 

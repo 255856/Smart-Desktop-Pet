@@ -14,7 +14,7 @@ import httpx
 import pytest
 import yaml
 
-from app.engine.tools import _multimodal as mm
+from app.agents.tools import _multimodal as mm
 
 
 @pytest.fixture(autouse=True)
@@ -328,7 +328,7 @@ def test_api_authentication_is_not_forwarded_on_redirect():
 
 def test_media_menu_refreshes_and_opens_config_page(tmp_path, monkeypatch, qapp):
     from app.core.config import CharacterConfig, LLMConfig
-    from app.engine.tools._core import ToolRegistry
+    from app.agents.tools._core import ToolRegistry
     from app.ui.chat_window import ChatWindow
 
     config = {
@@ -371,7 +371,7 @@ def test_media_menu_refreshes_and_opens_config_page(tmp_path, monkeypatch, qapp)
 
 def test_dashboard_round_trip_masks_key_and_preserves_chat(tmp_path, monkeypatch):
     from fastapi.testclient import TestClient
-    from app.web import dashboard
+    from app.modules.console import dashboard
 
     monkeypatch.setattr(dashboard, "_project_root", lambda: tmp_path)
     config = {
@@ -419,7 +419,7 @@ def test_dashboard_round_trip_masks_key_and_preserves_chat(tmp_path, monkeypatch
     ],
 )
 def test_dashboard_rejects_invalid_api_configuration(field, value):
-    from app.web.dashboard import _apply_config_update
+    from app.modules.console.dashboard import _apply_config_update
 
     sections, applied, rejected, _ = _apply_config_update({"multimodal": {field: value}})
     assert sections == {} and applied == [] and rejected == ["multimodal." + field]

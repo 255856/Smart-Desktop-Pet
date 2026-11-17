@@ -50,7 +50,9 @@ python -m pytest tests/test_live2d_renderer.py -v
 python scripts/verify_features.py
 ```
 
-输出 82+ 项 `[OK]` / `[FAIL]`，明细写入 `data/feature_check.txt`。`scripts/verify_features.py` 同时跑 4 个 Eval 用例，写入 `data/eval_report.md`。
+默认只执行离线结构与能力检查（等同 `--no-gui`），不初始化 StateManager / BrainController、不启动 sidecar，也不调用模型。报告默认写到系统临时目录 `desktop-pet-feature-check.txt`，可用 `--output PATH` 指定位置。
+
+`--gui` 在临时目录中构造窗口并做冒烟验证；`--live` 显式探测现有 sidecar 和 Ollama 模型。这两个开关互相独立。内置 Eval 此处只检查加载与接口，不执行真实模型评测。
 
 ## CI 接入
 
@@ -78,13 +80,13 @@ python scripts/verify_features.py
 
 ### Crash 日志
 
-未捕获异常会写到 `crash.log`（gitignore）。最近一次崩溃栈顶是 `app/animation/motion.py:308 _step_move` 时通常是运动模块，复制给开发者。
+未捕获异常会写到 `crash.log`（gitignore）。最近一次崩溃栈顶是 `app/infra/rendering/motion.py:308 _step_move` 时通常是运动模块，复制给开发者。
 
 ### Trace 查看
 
 ```powershell
 # 启动 dashboard
-python -m app.web.dashboard --port 8765
+python -m app.modules.console.dashboard --port 8765
 # 浏览器打开 http://127.0.0.1:8765
 # 或聊天窗标题栏 Trace 按钮 / /调试 命令
 ```
@@ -109,7 +111,7 @@ python -m app.web.dashboard --port 8765
 ```powershell
 # 1. 量化 (主人 pet_state.json 必须 feeling/food/likability 接近 0)
 $env:PYTHONPATH = "E:\study\desktop-pet"
-python -c "import json; from app.engine.state import PetState; s = PetState(); s.feeling=0; s.strength_food=0; s.likability=0; print(s.quantize())"
+python -c "import json; from app.modules.pet.state import PetState; s = PetState(); s.feeling=0; s.strength_food=0; s.likability=0; print(s.quantize())"
 
 # 2. 跑决策查表 (state=全 LOW + lock_screen 应当 REFUSE)
 python -m pytest tests/test_companion_policy.py -v
@@ -117,3 +119,9 @@ python -m pytest tests/test_companion_policy.py -v
 # 3. 跑 post-LLM 拦截器 (6 个测试覆盖 preemptive 改写 + 边界)
 python -m pytest tests/test_chat_rendering.py -k "v34 or v35" -v
 ```
+
+## 界面回归
+
+`tests/test_ui_followup_fixes.py` 使用 Qt 鼠标事件验证执行详情滚动、最新消息按钮和面板外部点击，并使用临时目录验证头像上传、邮件 MIME 和日志。
+
+`node tests/live2d_tracking_smoke.cjs` 离线验证跟踪平滑，无需模型。安装开发用 jsdom 后，可运行 `node tests/mail_ui_smoke.cjs` 和 `node tests/companion_ui_smoke.cjs`。

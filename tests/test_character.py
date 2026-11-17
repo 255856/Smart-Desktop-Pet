@@ -1,6 +1,6 @@
 """角色情绪解析单元测试。"""
 import pytest
-from app.voice.character import Emotion, parse_reply, guess_emotion, ParsedReply
+from app.modules.voice.character import Emotion, parse_reply, guess_emotion, ParsedReply
 
 
 class TestCharacter:

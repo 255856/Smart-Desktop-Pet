@@ -76,21 +76,21 @@
 │  UI 层    app/ui/       桌宠窗 · 聊天窗 · 记忆面板 · 游戏窗 · 闹钟窗   │
 │                     （UIController 统一总控）                       │
 ├────────────────────────────────────────────────────────────────────┤
-│  渲染层   app/animation/  Live2DRenderer · SpriteRenderer · Factory │
+│  渲染层   app/infra/rendering/  Live2DRenderer · SpriteRenderer · Factory │
 ├────────────────────────────────────────────────────────────────────┤
-│  大脑层   app/brain/    Agent · LLMClient · 记忆 · 主动 · 陪伴策略     │
+│  大脑层   app/agents/    Agent · LLMClient · 记忆 · 主动 · 陪伴策略     │
 │                     · LangChain · 提示词层 · 防幻觉 · 会话 · 技能     │
 ├────────────────────────────────────────────────────────────────────┤
-│  语音层   app/voice/    ASR(faster-whisper) · TTS(edge/minimax/gptso)│
+│  语音层   app/modules/voice/    ASR(faster-whisper) · TTS(edge/minimax/gptso)│
 │                     · 音色管理 · 任务取消                             │
 ├────────────────────────────────────────────────────────────────────┤
-│  引擎层   app/engine/   PetState · ToolRegistry(77) · 提醒 · 贴纸      │
+│  引擎层   app/modules/pet/   PetState · ToolRegistry(77) · 提醒 · 贴纸      │
 │                     · 聊天记录 · 小游戏                                │
 ├────────────────────────────────────────────────────────────────────┤
 │  核心层   app/core/     配置 · 设置持久化 · 托盘 · 单实例 · 邮件       │
 │                     · 闹钟 · 通知 · 路径 · 异常恢复                    │
 ├────────────────────────────────────────────────────────────────────┤
-│  MCP 层   app/mcp/      activitywatch_server · filesystem_server      │
+│  MCP 层   app/infra/mcp/      activitywatch_server · filesystem_server      │
 │                     · voice_server（stdio JSON-RPC 子进程）          │
 ├────────────────────────────────────────────────────────────────────┤
 │  外部服务   记忆 sidecar(:8788) · 控制台(:8766) · GPT-SoVITS(:9880)  │
@@ -209,7 +209,7 @@ flowchart TD
 #### 架构
 
 ```
-app/brain/memory_client.py          ← 大脑侧客户端
+app/agents/memory_client.py          ← 大脑侧客户端
         │ HTTP
         ▼
 memory_sidecar/server.py  (:8788)   ← 独立进程，标准库 http.server
@@ -321,7 +321,7 @@ flowchart LR
 | `filesystem_server` | `fs_read_file` `fs_list_dir` `fs_search_files`（受沙箱白名单限制） |
 | `voice_server` | `speak` `sing`（+ `collect_samples` `clone_voice`） |
 
-启动方式：`python -m app.mcp.<server>` 作为 stdio JSON-RPC 子进程，`bridge_to(registry)` 把每个 MCP 工具包装成同步工具。子进程随桌宠进程树用 Job Object 一起回收。
+启动方式：`python -m app.infra.mcp.<server>` 作为 stdio JSON-RPC 子进程，`bridge_to(registry)` 把每个 MCP 工具包装成同步工具。子进程随桌宠进程树用 Job Object 一起回收。
 
 ### 4.7 语音
 
@@ -375,7 +375,7 @@ graph LR
 | 桌宠窗 | `pet_window.py` `pet_panel.py` | 无边框、可拖拽、置顶、可调透明度；点按有反馈动画 |
 | 聊天窗 | `chat_window/`（13 个模块） | 流式气泡、工具调用卡片、附件、命令补全、历史、头像切换 |
 | 记忆面板 | `memory_panel.py` | 查看/编辑/删除长期记忆，删除前存恢复副本 |
-| 控制台 | `app/web/dashboard.py` | 本地 Web 控制台 |
+| 控制台 | `app/modules/console/dashboard.py` | 本地 Web 控制台 |
 | 闹钟窗 | `alarm_window.py` | 到点提醒弹窗 |
 | 游戏窗 | `gomoku_window.py` `xiangqi_window.py` `werewolf_window.py` | 三个小游戏 |
 | 托盘 | `core/tray.py` | 显示/隐藏、聊天、收件箱、控制台、Live2D Demo、诊断、记忆管理、退出 |

@@ -25,7 +25,7 @@ ROOT = Path(__file__).resolve().parent.parent
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
-from app.mcp import voice_server as vs  # noqa: E402
+from app.infra.mcp import voice_server as vs  # noqa: E402
 
 
 # ---------------------------------------------------------------------------
@@ -296,7 +296,7 @@ class TestNoAutoPlay:
     def _no_play(monkeypatch) -> list:
         """把播放器换成会记账的假货 —— 真被调用了就说明自动播放了。"""
         played = []
-        import app.voice.voice as vmod
+        import app.modules.voice.voice as vmod
         monkeypatch.setattr(vmod, "play_audio_file",
                             lambda p, **kw: played.append(str(p)) or True)
         return played
@@ -548,14 +548,14 @@ class TestVoiceMcpServerProcess:
 
     def test_tools_list_over_stdio(self):
         import asyncio
-        from app.mcp.protocol import MCPClientRegistry, MCPServerConfig
+        from app.infra.mcp.protocol import MCPClientRegistry, MCPServerConfig
 
         async def drive():
             reg = MCPClientRegistry()
             reg.register(MCPServerConfig(
                 name="voice",
                 command=sys.executable,
-                args=["-m", "app.mcp.voice_server"],
+                args=["-m", "app.infra.mcp.voice_server"],
                 cwd=str(ROOT),
                 description="voice server（测试）",
                 call_timeout=240.0,
@@ -574,7 +574,7 @@ class TestVoiceMcpServerProcess:
 
     def test_registry_exposes_per_server_timeout(self):
         """跑推理的 server 要能单独调长超时（唱歌 ~30s，默认 30s 会先超时）。"""
-        from app.mcp.protocol import MCPClientRegistry, MCPServerConfig
+        from app.infra.mcp.protocol import MCPClientRegistry, MCPServerConfig
         reg = MCPClientRegistry()
         reg.register(MCPServerConfig(name="voice", command="python",
                                      call_timeout=240.0))
@@ -587,7 +587,7 @@ class TestBrainRegistration:
     """桌宠侧：voice server 要被注册、白名单要放行、手册要提一嘴。"""
 
     def test_voice_mcp_enabled_by_default(self):
-        from app.brain.brain_controller import BrainController
+        from app.agents.brain_controller import BrainController
         assert BrainController._voice_mcp_enabled() is True
 
     def test_allowlist_has_voice_prefix(self):
@@ -598,10 +598,10 @@ class TestBrainRegistration:
         assert "mcp_voice_" in prefixes
 
     def test_handbook_mentions_voice_when_registered(self):
-        from app.brain.prompt_layer import build_tool_handbook
-        from app.engine.tools import ToolRegistry
+        from app.agents.prompt_layer import build_tool_handbook
+        from app.agents.tools import ToolRegistry
         reg = ToolRegistry()
-        reg.register(vs and __import__("app.engine.tools", fromlist=["Tool"]).Tool(
+        reg.register(vs and __import__("app.agents.tools", fromlist=["Tool"]).Tool(
             name="mcp_voice_sing",
             description="唱",
             parameters={"type": "object", "properties": {}},
@@ -618,8 +618,8 @@ class TestBrainRegistration:
         assert "不要" in handbook and "唱完了" in handbook
 
     def test_handbook_has_no_voice_section_without_tools(self):
-        from app.brain.prompt_layer import build_tool_handbook
-        from app.engine.tools import ToolRegistry
+        from app.agents.prompt_layer import build_tool_handbook
+        from app.agents.tools import ToolRegistry
         handbook = build_tool_handbook(registry=ToolRegistry(), level=10)
         assert "【语音】" not in handbook
 
@@ -639,11 +639,11 @@ class TestAutoReadSwitch:
     def test_helper_reads_switch(self, monkeypatch):
         from app.ui.chat_window import ChatWindow
         monkeypatch.setattr(
-            "app.voice.voice.load_voice_settings",
+            "app.modules.voice.voice.load_voice_settings",
             lambda **kw: {"auto_read": True})
         assert ChatWindow._voice_auto_read_enabled(None) is True
         monkeypatch.setattr(
-            "app.voice.voice.load_voice_settings",
+            "app.modules.voice.voice.load_voice_settings",
             lambda **kw: {"auto_read": False})
         assert ChatWindow._voice_auto_read_enabled(None) is False
 
@@ -652,7 +652,7 @@ class TestAutoReadSwitch:
 
         def _boom(**kw):
             raise RuntimeError("读不到配置")
-        monkeypatch.setattr("app.voice.voice.load_voice_settings", _boom)
+        monkeypatch.setattr("app.modules.voice.voice.load_voice_settings", _boom)
         assert ChatWindow._voice_auto_read_enabled(None) is False
 
     @staticmethod
@@ -720,7 +720,7 @@ class TestRealRvcSing:
         cfg["output_dir"] = str(tmp_path)
         monkeypatch.setattr(vs, "_cfg", lambda: cfg)
         played = []
-        import app.voice.voice as vmod
+        import app.modules.voice.voice as vmod
         monkeypatch.setattr(vmod, "play_audio_file",
                             lambda p, **kw: played.append(str(p)) or True)
 
@@ -790,7 +790,7 @@ class TestRealGptSovitsSpeak:
         cfg["output_dir"] = str(tmp_path)
         monkeypatch.setattr(vs, "_cfg", lambda: cfg)
         played = []
-        import app.voice.voice as vmod
+        import app.modules.voice.voice as vmod
         monkeypatch.setattr(vmod, "play_audio_file",
                             lambda p, **kw: played.append(str(p)) or True)
 
@@ -817,13 +817,13 @@ class TestPlaybackHook:
     """播放入口：文件不存在就老实说不行。"""
 
     def test_play_missing_file_returns_false(self, tmp_path):
-        from app.voice.voice import play_audio_file
+        from app.modules.voice.voice import play_audio_file
         assert play_audio_file(tmp_path / "没有这个.wav") is False
 
     def test_play_real_wav_starts_audio(self, tmp_path, monkeypatch):
         """起一个后台播放器进程就算成功（不校验耳朵）。"""
         import wave
-        from app.voice import voice as vmod
+        from app.modules.voice import voice as vmod
         wav = tmp_path / "t.wav"
         with wave.open(str(wav), "wb") as w:
             w.setnchannels(1)
@@ -852,13 +852,13 @@ class TestVoiceSettingsLoader:
     """voice 段读取：默认表 + 用户覆盖表 + mtime 缓存。"""
 
     def test_load_voice_settings_has_section(self):
-        from app.voice.voice import load_voice_settings
+        from app.modules.voice.voice import load_voice_settings
         cfg = load_voice_settings()
         assert "auto_read" in cfg
         assert "rvc" in cfg
 
     def test_load_voice_settings_caches_by_mtime(self, monkeypatch):
-        from app.voice import voice as vmod
+        from app.modules.voice import voice as vmod
         calls = []
         real = vmod._voice_settings_merged
 

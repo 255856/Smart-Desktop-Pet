@@ -7,8 +7,8 @@
   - risk_for_tool 默认 MEDIUM (新工具强制 confirm 路径)
   - is_risky(threshold=HIGH) 包含原 _RISKY_TOOLS 的 9 个 + 新增 generate_video
 """
-from app.engine.tools import _risk
-from app.engine.tools._risk import (
+from app.agents.tools import _risk
+from app.agents.tools._risk import (
     SAFE, LOW, MEDIUM, HIGH, IRREVERSIBLE,
     TOOL_RISK_LEVEL, RISK_LABELS, RISK_RATIONALE,
     risk_for_tool, is_risky,
@@ -154,8 +154,8 @@ def test_v212_risky_tools_derived_from_risk_table():
       - 集合里每个工具的 risk 都 ≥ MEDIUM (跟默认 is_risky 阈值匹配)
       - 加新工具后 (这里手动模拟) 集合自动扩展
     """
-    from app.brain.hallucination_guard import _RISKY_TOOLS
-    from app.engine.tools._risk import risk_for_tool, MEDIUM, is_risky
+    from app.agents.hallucination_guard import _RISKY_TOOLS
+    from app.agents.tools._risk import risk_for_tool, MEDIUM, is_risky
 
     assert isinstance(_RISKY_TOOLS, frozenset), (
         f"_RISKY_TOOLS 应 frozenset, 实际: {type(_RISKY_TOOLS)}"
@@ -197,7 +197,7 @@ def test_v212_risky_prompt_fragment_lists_high_and_irreversible():
       - HIGH 档工具都列 (set_wifi 等)
       - MEDIUM / LOW / SAFE 档**不**列 (避免 prompt 过长)
     """
-    from app.brain.hallucination_guard import _RISKY_PROMPT_FRAGMENT
+    from app.agents.hallucination_guard import _RISKY_PROMPT_FRAGMENT
 
     # HIGH + IRREVERSIBLE 档都应出现 (全部 IRREVERSIBLE + HIGH 工具)
     must_have_irreversible = ["kill_process", "lock_screen"]
@@ -229,7 +229,7 @@ def test_v212_anti_hallucination_suffix_uses_fragment():
     注: 这里**不**直接比 suffix 全文, 只比关键内容 (因为 suffix 头部"防幻觉基线"
     是手写的字符串, 不会因这次改动变, 不必 assert)。
     """
-    from app.brain.hallucination_guard import (
+    from app.agents.hallucination_guard import (
         _ANTI_HALLUCINATION_SUFFIX, _RISKY_PROMPT_FRAGMENT,
     )
     assert _RISKY_PROMPT_FRAGMENT in _ANTI_HALLUCINATION_SUFFIX or (

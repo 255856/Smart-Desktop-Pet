@@ -3,7 +3,7 @@ import wave
 
 import numpy as np
 
-from app.voice.voice import _normalize_wav_loudness
+from app.modules.voice.voice import _normalize_wav_loudness
 
 
 def test_loudness_gain_respects_peak_and_is_idempotent(tmp_path):

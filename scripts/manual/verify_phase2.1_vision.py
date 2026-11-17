@@ -26,9 +26,9 @@ from pathlib import Path
 sys.path.insert(0, os.path.dirname(os.path.dirname(
     os.path.dirname(os.path.abspath(__file__)))))
 
-from app.brain.llm_client import LLMClient, ChatMessage
-from app.brain.llm_client import LLMConfig as LLMConfig
-from app.brain.vision import (
+from app.agents.llm_client import LLMClient, ChatMessage
+from app.agents.llm_client import LLMConfig as LLMConfig
+from app.agents.vision import (
     build_multimodal_content,
     encode_local_images,
     image_path_to_data_url,

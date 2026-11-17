@@ -25,13 +25,13 @@ from collections import Counter
 from pathlib import Path
 from typing import Any
 
-from app.brain.companion_policy import (
+from app.agents.companion_policy import (
     Decision,
     MEMORY_TOOLS_ALWAYS_ALLOW,
     RULES_TABLE,
 )
-from app.engine.state import PetState
-from app.engine.tools._risk import risk_for_tool
+from app.modules.pet.state import PetState
+from app.agents.tools._risk import risk_for_tool
 
 
 # ---- scenario 构造 ----
@@ -130,7 +130,7 @@ def run_experiment(n: int = 100, seed: int = 42) -> dict[str, Any]:
         per_state = []
         for sat_v, mood_v, lvl in _STATE_GRID:
             ps = _make_pet_state(sat_v, mood_v, lvl)
-            from app.brain.companion_policy import lookup_decision
+            from app.agents.companion_policy import lookup_decision
             d = lookup_decision(ps, sc["tool_name"])
             decisions.append(d)
             expected = _expected_for_rules(sat_v, mood_v, lvl, sc["tool_name"])

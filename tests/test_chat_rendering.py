@@ -16,7 +16,7 @@ app = QApplication.instance() or QApplication(sys.argv)
 
 from app.core.config import CharacterConfig
 from app.ui.chat_window import ChatWindow, Message, _html_escape, _format_time_short
-from app.voice.character import Emotion
+from app.modules.voice.character import Emotion
 
 
 @pytest.fixture(autouse=True)
@@ -25,7 +25,7 @@ def _no_asr_native_load(monkeypatch):
     faster_whisper 真正加载 CTranslate2（与 test_reminder_timer_thread 同款）。
     跑 chat_rendering 测试时 ASR 预热不需要真模型, patch 掉就跳过即可。
     """
-    from app.voice import asr as asr_mod
+    from app.modules.voice import asr as asr_mod
     monkeypatch.setattr(asr_mod.SpeechRecognizer, "_get_model",
                         lambda self, *a, **k: None, raising=False)
 
@@ -682,7 +682,7 @@ def test_bug2_end_to_end_sqlite_round_trip():
     ChatStore.add(tools=...) → JSON 落盘 → chat_store.all() → 反序列化
     → _convert_loaded_tools → Message.tools 必须被填回。
     """
-    from app.engine.chat_store import ChatStore
+    from app.modules.chat.chat_store import ChatStore
     from app.ui.chat_window.message import Message
     from app.ui.chat_window import _convert_loaded_tools
 
@@ -802,7 +802,7 @@ def test_v6_per_message_toggle_state():
     from app.ui.chat_window import ChatWindow
     from app.ui.chat_window.message import Message
     from app.core.config import LLMConfig, CharacterConfig
-    from app.voice.character import Emotion
+    from app.modules.voice.character import Emotion
 
     cw = ChatWindow(LLMConfig(), CharacterConfig(name='测试'),
                     'assets/sprites', asr_enabled=False)
@@ -1163,7 +1163,7 @@ def test_v5_rebuild_chat_view_from_history_preserves_content():
     from app.ui.chat_window import ChatWindow
     from app.ui.chat_window.message import Message
     from app.core.config import LLMConfig, CharacterConfig
-    from app.voice.character import Emotion
+    from app.modules.voice.character import Emotion
 
     cw = ChatWindow(LLMConfig(), CharacterConfig(name='测试'),
                     'assets/sprites', asr_enabled=False)
@@ -1379,7 +1379,7 @@ def test_v8_upload_and_media_buttons():
     menu = cw.media_btn.menu()
     assert menu is not None, "media_btn 必须挂 QMenu"
     actions = [a.text() for a in menu.actions()]
-    from app.engine.tools._multimodal import available_actions
+    from app.agents.tools._multimodal import available_actions
     registered = set(cw.registry.names()) if cw.registry else set()
     expected = [label for kind, label in (("image", "生成图片"), ("video", "生成视频"), ("audio", "生成音频"))
                 if kind in available_actions() and "generate_" + kind in registered]
@@ -1796,7 +1796,7 @@ def test_v10_multimodal_tool_registered():
     v12 升级: tool fn 走 config.yaml multimodal 段直接发 HTTP, 不再走
     multimodal_router (v11 router 抽象代码保留, 但本测试验证 tool 注册链路)。
     """
-    from app.engine.tools import build_default_tools
+    from app.agents.tools import build_default_tools
 
     class _StubState:
         last_status = {}
@@ -1875,7 +1875,7 @@ def test_v12_image_command_runs_tool():
     """
     from app.ui.chat_window import ChatWindow
     from app.core.config import LLMConfig, CharacterConfig
-    from app.engine.tools._core import ToolRegistry
+    from app.agents.tools._core import ToolRegistry
 
     cw = ChatWindow(LLMConfig(), CharacterConfig(name='test'),
                     'assets/sprites', asr_enabled=False)
@@ -1883,7 +1883,7 @@ def test_v12_image_command_runs_tool():
     # stub registry 含 generate_image / video / audio, 都返回固定 URL
     reg = ToolRegistry()
     _fake_url = "https://example.com/v12_cat.png"
-    from app.engine.tools._core import Tool
+    from app.agents.tools._core import Tool
     reg.register(Tool(
         name="generate_image", description="stub",
         parameters={"type": "object", "properties": {"prompt": {"type": "string"}}, "required": ["prompt"]},
@@ -1963,7 +1963,7 @@ def test_v12_run_multimodal_no_tool_raises():
     """registry 有但缺 tool → _run_multimodal_action 给清晰接入指引。"""
     from app.ui.chat_window import ChatWindow
     from app.core.config import LLMConfig, CharacterConfig
-    from app.engine.tools._core import ToolRegistry
+    from app.agents.tools._core import ToolRegistry
 
     cw = ChatWindow(LLMConfig(), CharacterConfig(name='test'),
                     'assets/sprites', asr_enabled=False)
@@ -2093,7 +2093,7 @@ def test_v12_kickoff_uses_msg_skill_not_session_skill():
     captured = {}
     real_client_init = None
     try:
-        from app.brain.llm_client import LLMClient
+        from app.agents.llm_client import LLMClient
         real_client_init = LLMClient.__init__
         def _spy(self, cfg, system_prompt, *a, **kw):
             captured["system_prompt"] = system_prompt
@@ -2177,12 +2177,12 @@ def test_v12_handle_command_supports_image_video_audio():
     """_handle_command 加 /image /video /audio 三个命令, 走 _run_multimodal_action。"""
     from app.ui.chat_window import ChatWindow
     from app.core.config import LLMConfig, CharacterConfig
-    from app.engine.tools._core import ToolRegistry
+    from app.agents.tools._core import ToolRegistry
 
     cw = ChatWindow(LLMConfig(), CharacterConfig(name='test'),
                     'assets/sprites', asr_enabled=False)
     reg = ToolRegistry()
-    from app.engine.tools._core import Tool
+    from app.agents.tools._core import Tool
     reg.register(Tool(
         name="generate_image", description="stub",
         parameters={"type": "object", "properties": {"prompt": {"type": "string"}}, "required": ["prompt"]},
@@ -2223,7 +2223,7 @@ def test_v12_multimodal_setup_config_injected_from_cfg_path():
     from pathlib import Path
     from app.ui.chat_window import ChatWindow
     from app.core.config import LLMConfig, CharacterConfig
-    from app.engine.tools import _multimodal
+    from app.agents.tools import _multimodal
 
     with tempfile.TemporaryDirectory() as td:
         cfg_path = Path(td) / "cfg.yaml"
@@ -2264,12 +2264,12 @@ def test_v12_image_command_missing_config_raises():
     """没 multimodal 段 / 没 api_key 时, _run_multimodal_action 报清晰错。"""
     from app.ui.chat_window import ChatWindow
     from app.core.config import LLMConfig, CharacterConfig
-    from app.engine.tools._core import ToolRegistry
+    from app.agents.tools._core import ToolRegistry
 
     cw = ChatWindow(LLMConfig(), CharacterConfig(name='test'),
                     'assets/sprites', asr_enabled=False)
     reg = ToolRegistry()
-    from app.engine.tools._core import Tool
+    from app.agents.tools._core import Tool
     reg.register(Tool(
         name="generate_image", description="stub",
         parameters={"type": "object", "properties": {"prompt": {"type": "string"}}, "required": ["prompt"]},
@@ -2278,7 +2278,7 @@ def test_v12_image_command_missing_config_raises():
     cw.registry = reg
 
     # 直接调 generate_image (不通过 _run_multimodal_action), tool 应抛清晰错
-    from app.engine.tools import _multimodal
+    from app.agents.tools import _multimodal
     _multimodal.setup_config({})  # 清掉 cfg, 让 _check_or_raise 抛
     try:
         _multimodal.generate_image("cat")
@@ -2303,7 +2303,7 @@ def test_v13_endpoint_paths_default_to_minimax():
     endpoint 走 MiniMax 官方 (image_generation / video_generation / t2a_v2),
     不是 OpenAI 兼容的 /images/generations (MiniMax 上 404)。
     """
-    from app.engine.tools import _multimodal
+    from app.agents.tools import _multimodal
     _multimodal.setup_config({
         "llm": {"base_url": "https://api.minimaxi.com/v1"},
     })
@@ -2337,7 +2337,7 @@ def test_v13_endpoint_paths_default_to_minimax():
 def test_v13_endpoint_path_overridden_by_cfg():
     """v15 改: endpoint_path 字段已被主人反馈「复杂化」删掉, 改为按 base_url
     域名自动判断。 测试 base_url 域名切换 (含 minimax 各种后缀 + openai)。"""
-    from app.engine.tools import _multimodal
+    from app.agents.tools import _multimodal
     for base_url, exp in [
         ("https://api.minimaxi.com/v1", "minimax"),
         ("https://api.minimaxi.cn/v1", "minimax"),
@@ -2358,7 +2358,7 @@ def test_v13_endpoint_path_overridden_by_cfg():
 def test_v13_extract_first_url_minimax_official_schema():
     """MiniMax 官方 image-01 响应 {data: {image_urls: [url, ...]}}
     / {data: {image_base64: [b64, ...]}} 都正确解析。"""
-    from app.engine.tools import _multimodal
+    from app.agents.tools import _multimodal
 
     # 官方 schema 1: URL list
     url = _multimodal._extract_first_url(
@@ -2411,7 +2411,7 @@ def test_v13_generate_image_uses_minimax_schema(monkeypatch):
     from contextlib import contextmanager
     import httpx
     from app.core import public_http
-    from app.engine.tools import _multimodal
+    from app.agents.tools import _multimodal
     captured = {}
     @contextmanager
     def _fake_public_stream(url, **kwargs):
@@ -2504,7 +2504,7 @@ def test_v13_no_emoji_in_chat_window_ui_strings():
 
 def test_v14_download_to_uploads_local_file_passthrough():
     """file:// 输入 (已经在本地) 直接返回, 不重复复制。"""
-    from app.engine.tools import _multimodal
+    from app.agents.tools import _multimodal
     _multimodal.setup_config({})
     src = "file:///C:/tmp/v14_src.png"
     out = _multimodal._download_to_uploads(src, "image")
@@ -2518,7 +2518,7 @@ def test_v14_download_to_uploads_local_file_passthrough():
 def test_v14_download_to_uploads_data_url_writes_to_uploads():
     """data:image/png;base64,XXX 输入解码落盘到 assets/uploads/。"""
     import base64 as _b64
-    from app.engine.tools import _multimodal
+    from app.agents.tools import _multimodal
     _multimodal.setup_config({})
     # 1x1 png 字节
     raw_png = (
@@ -2553,7 +2553,7 @@ def test_v14_download_to_uploads_http_downloads_via_public_stream(monkeypatch):
     from contextlib import contextmanager
     import httpx
     from app.core import public_http
-    from app.engine.tools import _multimodal
+    from app.agents.tools import _multimodal
     _multimodal.setup_config({})
     captured = {}
     @contextmanager
@@ -2677,7 +2677,7 @@ def test_v15_cfg_multimodal_section_simplified():
 def test_v15_cfg_multimodal_shares_llm_base_url_via_cfg():
     """_multimodal.setup_config(整个 cfg) 后, _cfg('base_url') 优先从
     llm 段读 (主人 plan 是统一 key), 跟 multimodal 段无关。"""
-    from app.engine.tools import _multimodal
+    from app.agents.tools import _multimodal
     _multimodal.setup_config({
         "llm": {
             "base_url": "https://api.minimaxi.cn/v1",
@@ -2698,7 +2698,7 @@ def test_v15_cfg_multimodal_shares_llm_base_url_via_cfg():
 
 def test_v15_endpoint_path_auto_judges_by_domain():
     """endpoint 路径按 base_url 域名自动判断, 不再让用户配 endpoint_path。"""
-    from app.engine.tools import _multimodal
+    from app.agents.tools import _multimodal
     cases = [
         # (base_url, image, video, audio)
         ("https://api.minimaxi.com/v1",
@@ -2730,7 +2730,7 @@ def test_v15_endpoint_path_auto_judges_by_domain():
 def test_v15_multimodal_segment_optional():
     """multimodal 段可以不写 (空), _multimodal 仍能从 llm 段共享
     base_url / api_key, 不抛错。"""
-    from app.engine.tools import _multimodal
+    from app.agents.tools import _multimodal
     _multimodal.setup_config({
         "llm": {
             "base_url": "https://api.minimaxi.com/v1",
@@ -2756,7 +2756,7 @@ def test_v16_post_json_1004_login_fail_clear_hint():
     提示告诉主人 key 跟 base_url 不匹配, 让主人去 MiniMax 后台「套餐详情」
     找 plan 专属 base_url。"""
     import io
-    from app.engine.tools import _multimodal
+    from app.agents.tools import _multimodal
     from urllib.error import HTTPError, URLError
 
     # 模拟 MiniMax 1004 响应
@@ -2808,7 +2808,7 @@ def test_v16_post_json_1004_login_fail_clear_hint():
 def test_v16_post_json_other_http_error_unchanged():
     """非 1004 错 (比如 500) 走原路径, 不被误判为 key/base_url 不匹配。"""
     import io
-    from app.engine.tools import _multimodal
+    from app.agents.tools import _multimodal
     from urllib.error import HTTPError
 
     def _fake_urlopen(req, timeout=60):
@@ -2847,8 +2847,8 @@ def test_v16_post_json_other_http_error_unchanged():
 def test_v17_understand_image_tool_registered():
     """ocr 工具包 register 时同时注册 understand_image, 调 MiniMax M3
     多模态 chat completion 理解图片内容。"""
-    from app.engine.tools._ocr import register
-    from app.engine.tools._core import ToolRegistry
+    from app.agents.tools._ocr import register
+    from app.agents.tools._core import ToolRegistry
 
     reg = ToolRegistry()
     register(reg)
@@ -2870,8 +2870,8 @@ def test_v17_understand_image_tool_registered():
 
 def test_v17_understand_image_missing_file_returns_clear_error():
     """understand_image(image_path) 文件不存在时给清晰错, 不抛。"""
-    from app.engine.tools._ocr import register
-    from app.engine.tools._core import ToolRegistry
+    from app.agents.tools._ocr import register
+    from app.agents.tools._core import ToolRegistry
     reg = ToolRegistry()
     register(reg)
     und = reg.get("understand_image")
@@ -2884,9 +2884,9 @@ def test_v17_understand_image_missing_file_returns_clear_error():
 
 def test_v17_understand_image_missing_config_returns_clear_error():
     """understand_image 缺 base_url / api_key 时给清晰错, 不抛。"""
-    from app.engine.tools._ocr import register
-    from app.engine.tools._core import ToolRegistry
-    from app.engine.tools import _multimodal
+    from app.agents.tools._ocr import register
+    from app.agents.tools._core import ToolRegistry
+    from app.agents.tools import _multimodal
     import tempfile
     from pathlib import Path
     from PIL import Image
@@ -2968,7 +2968,7 @@ def test_v19_chat_store_remove_empty_assistant():
     """chat_store.remove_empty_assistant 删掉空 content 历史
     assistant 消息 (内存 + SQLite 双删), 让"打开桌宠看到空白文件图标"
     的历史 bug 不再复现。"""
-    from app.engine.chat_store import ChatStore
+    from app.modules.chat.chat_store import ChatStore
     import tempfile
     from pathlib import Path
     with tempfile.TemporaryDirectory() as td:
@@ -3245,7 +3245,7 @@ def test_v25_ast_guard_trace_decision_signature_has_favor():
     """_companion_log.trace_decision 函数签名必须有 favor 形参 (锁死)。"""
     import ast as _ast
     src_path = (Path(__file__).resolve().parent.parent
-                / "app" / "brain" / "_companion_log.py")
+                / "app" / "agents" / "_companion_log.py")
     src = src_path.read_text(encoding="utf-8")
     tree = _ast.parse(src)
     for node in _ast.walk(tree):
@@ -3349,7 +3349,7 @@ def test_v26_ast_guard_settings_trace_has_thread_combo():
     设置面板已删，控制台「决策」Tab 负责看 trace —— 那里要能按 thread_id 显示。
     """
     src_path = (Path(__file__).resolve().parent.parent
-                / "app" / "web" / "static" / "dashboard.html")
+                / "app" / "modules" / "console" / "static" / "dashboard.html")
     src = src_path.read_text(encoding="utf-8")
     assert "function renderDecision(" in src, "控制台的决策视图找不到"
     assert "thread_id" in src, (
@@ -3422,8 +3422,8 @@ def test_v27_companion_state_None_in_middleware_means_no_state():
     REJECT/REFUSE). 锁死这个差异, 主程序没注入 state 时 middleware 走
     fallback, 注入后走查表.
     """
-    from app.brain.hallucination_guard import RiskyToolConfirm
-    from app.engine.state import PetState
+    from app.agents.hallucination_guard import RiskyToolConfirm
+    from app.modules.pet.state import PetState
     # 无 state: 返 None
     ctrl = RiskyToolConfirm()
     assert ctrl._companion_state is None
@@ -3449,19 +3449,19 @@ def test_v28_langchain_agent_set_companion_state_propagates_to_confirm_ctrl():
     import sys
     # 用 mock 跑 (LangChainAgent 构造很重, 实际跑需要 LangChain 全套)
     from unittest.mock import MagicMock
-    from app.brain.langchain_agent import LangChainAgent
+    from app.agents.langchain_agent import LangChainAgent
 
     # 直接调 set_companion_state 方法 (不需要完整 agent 构造)
     # 我们 mock 一个 minimal LangChainAgent 实例
     agent = LangChainAgent.__new__(LangChainAgent)
     agent._companion_state = None
     # _confirm_ctrl 是真正的 RiskyToolConfirm 实例
-    from app.brain.hallucination_guard import RiskyToolConfirm
+    from app.agents.hallucination_guard import RiskyToolConfirm
     agent._confirm_ctrl = RiskyToolConfirm()
     # _companion_registry 需要 thread_id
     agent.thread_id = "test-thread-v28"
 
-    from app.engine.state import PetState
+    from app.modules.pet.state import PetState
     state = PetState()
     state.feeling = 0; state.strength = 0; state.strength_food = 0
     state.strength_drink = 0; state.likability = 0; state.health = 0; state.exp = 0
@@ -3498,7 +3498,7 @@ def test_v28_ast_guard_langchain_set_companion_state_propagates():
     """
     import ast as _ast
     src_path = (Path(__file__).resolve().parent.parent
-                / "app" / "brain" / "langchain_agent.py")
+                / "app" / "agents" / "langchain_agent.py")
     src = src_path.read_text(encoding="utf-8")
     tree = _ast.parse(src)
     for node in _ast.walk(tree):
@@ -3552,8 +3552,8 @@ def test_v30_strategy_guidance_directs_refuse_dangerous_tools_when_state_bad():
     状态文本合并成一份（build_state_strategy），并且收窄 ——
     只对高风险工具直接拒绝，**普通请求照常回答**。
     """
-    from app.brain.hallucination_guard import build_state_strategy, _RISKY_TOOLS
-    from app.engine.state import PetState
+    from app.agents.hallucination_guard import build_state_strategy, _RISKY_TOOLS
+    from app.modules.pet.state import PetState
 
     # state=全 LOW: 必须有「直接拒绝」指令
     state = PetState()
@@ -3613,11 +3613,11 @@ def test_v31_state_strategy_moved_out_of_system_prompt():
     块里每轮变一次 (心情/饱食/好感) 整块作废 —— 实测缓存命中率
     98.9% → 1.5%。状态策略走**每轮动态上下文** (user 消息)。
     """
-    from app.engine.state import PetState
-    from app.brain.hallucination_guard import (
+    from app.modules.pet.state import PetState
+    from app.agents.hallucination_guard import (
         grounding_dynamic_prompt, build_state_strategy,
     )
-    from app.brain._companion_registry import set_state_for_thread, clear_all
+    from app.agents._companion_registry import set_state_for_thread, clear_all
 
     clear_all()
     state = PetState()
@@ -3673,8 +3673,8 @@ def test_v31_state_strategy_moved_out_of_system_prompt():
 
 def test_v31_grounding_dynamic_prompt_does_not_override_when_state_none():
     """v31 边界: 没注入 state 时, prompt 不应追加 override (走默认)."""
-    from app.brain.hallucination_guard import grounding_dynamic_prompt
-    from app.brain._companion_registry import clear_all
+    from app.agents.hallucination_guard import grounding_dynamic_prompt
+    from app.agents._companion_registry import clear_all
 
     clear_all()
 
@@ -3693,7 +3693,7 @@ def test_v31_grounding_dynamic_prompt_does_not_override_when_state_none():
 
 def test_v32_risky_prompt_fragment_no_longer_teaches_preemptive_ask():
     """_RISKY_PROMPT_FRAGMENT 不能教 LLM preemptive 问 '要执行 X 吗' / '要确认一下'。"""
-    from app.brain.hallucination_guard import _RISKY_PROMPT_FRAGMENT
+    from app.agents.hallucination_guard import _RISKY_PROMPT_FRAGMENT
     # 老的 '向主人复述参数并询问' 必须消失
     assert "向主人复述参数并询问" not in _RISKY_PROMPT_FRAGMENT, (
         "v32 regression: _RISKY_PROMPT_FRAGMENT 不能教 LLM "
@@ -3721,9 +3721,9 @@ def test_v32_state_bad_prompt_has_no_preemptive_ask_instruction():
     """v32 集成: state 差时, 完整 system_prompt 不应有 'preemptive 问'
     教学 (会教 LLM 在调工具前先问主人).
     """
-    from app.engine.state import PetState
-    from app.brain.hallucination_guard import grounding_dynamic_prompt
-    from app.brain._companion_registry import set_state_for_thread, clear_all
+    from app.modules.pet.state import PetState
+    from app.agents.hallucination_guard import grounding_dynamic_prompt
+    from app.agents._companion_registry import set_state_for_thread, clear_all
 
     clear_all()
     state = PetState()
@@ -3748,7 +3748,7 @@ def test_v32_state_bad_prompt_has_no_preemptive_ask_instruction():
     )
     assert "桌宠状态策略" not in sp
     # 状态策略文本本身也不许教 preemptive 问
-    from app.brain.hallucination_guard import build_state_strategy
+    from app.agents.hallucination_guard import build_state_strategy
     strategy = build_state_strategy(state)
     assert "向主人复述参数并询问" not in strategy
     assert "preemptive" not in strategy, (
@@ -3763,11 +3763,11 @@ def test_v33_state_bad_top_directive_in_prompt():
     收窄后的语义: 状态差 → **只挡高风险工具**, 普通请求照常回答。
     文本由 build_state_strategy() 产出, 走**易变通道**（动态上下文）。
     """
-    from app.engine.state import PetState
-    from app.brain.hallucination_guard import (
+    from app.modules.pet.state import PetState
+    from app.agents.hallucination_guard import (
         grounding_dynamic_prompt, build_state_strategy,
     )
-    from app.brain._companion_registry import set_state_for_thread, clear_all
+    from app.agents._companion_registry import set_state_for_thread, clear_all
 
     clear_all()
     state = PetState()
@@ -3823,8 +3823,8 @@ def test_v33_langchain_agent_keeps_all_tools():
     """v33 撤销工具过滤: 工具全保留,
     让 LLM 看到 + prompt directive 强拒.
     """
-    from app.brain.langchain_agent import LangChainAgent
-    from app.brain.hallucination_guard import _RISKY_TOOLS
+    from app.agents.langchain_agent import LangChainAgent
+    from app.agents.hallucination_guard import _RISKY_TOOLS
 
     agent = LangChainAgent.__new__(LangChainAgent)
     agent._companion_state = None
@@ -3832,7 +3832,7 @@ def test_v33_langchain_agent_keeps_all_tools():
     # 这里只验证代码层面 _ensure_agent 不再含 _RISKY_TOOLS 过滤逻辑
     import ast as _ast
     src_path = (Path(__file__).resolve().parent.parent
-                / "app" / "brain" / "langchain_agent.py")
+                / "app" / "agents" / "langchain_agent.py")
     src = src_path.read_text(encoding="utf-8")
     tree = _ast.parse(src)
     for node in _ast.walk(tree):
@@ -3865,8 +3865,8 @@ def test_v34_post_llm_guard_refuses_preemptive_when_state_bad():
     v34 错改 response.content (ModelResponse 没这字段) 被 try/except
     吞掉, LLM 还是输出 preemptive 文案.
     """
-    from app.brain.hallucination_guard import PostLLMStateGuard
-    from app.engine.state import PetState
+    from app.agents.hallucination_guard import PostLLMStateGuard
+    from app.modules.pet.state import PetState
     from langchain.agents.middleware.types import ModelResponse
     from langchain_core.messages import AIMessage
 
@@ -3909,8 +3909,8 @@ def test_v34_post_llm_guard_refuses_preemptive_when_state_bad():
 
 def test_v34_post_llm_guard_keeps_normal_when_state_good():
     """v34 边界: state 全 HIGH 时不拦截, 正常 confirm 流程不受影响."""
-    from app.brain.hallucination_guard import PostLLMStateGuard
-    from app.engine.state import PetState
+    from app.agents.hallucination_guard import PostLLMStateGuard
+    from app.modules.pet.state import PetState
 
     guard = PostLLMStateGuard()
     state = PetState()
@@ -3932,8 +3932,8 @@ def test_v34_post_llm_guard_keeps_real_refusal_when_state_bad():
     """v34 边界: state 差 + LLM 真拒绝文案 ('我状态不好') → 不二次改写.
     避免 '我状态不好...让我先休息' 变成 '我状态不好...让我先休息 (替代)'
     这种重复文案."""
-    from app.brain.hallucination_guard import PostLLMStateGuard
-    from app.engine.state import PetState
+    from app.agents.hallucination_guard import PostLLMStateGuard
+    from app.modules.pet.state import PetState
 
     guard = PostLLMStateGuard()
     state = PetState()
@@ -3952,7 +3952,7 @@ def test_v34_post_llm_guard_keeps_real_refusal_when_state_bad():
 
 def test_v34_post_llm_guard_no_state_passes_through():
     """v34 边界: state=None 时不拦截 (刚启动 / 没注入 state)."""
-    from app.brain.hallucination_guard import PostLLMStateGuard
+    from app.agents.hallucination_guard import PostLLMStateGuard
 
     guard = PostLLMStateGuard()
     assert guard._companion_state is None
@@ -3965,8 +3965,8 @@ def test_v34_post_llm_guard_no_state_passes_through():
 def test_v34_post_llm_guard_as_middleware_signature():
     """v34 集成: PostLLMStateGuard.as_middleware() 返回的中间件能直接
     加到 middlewares 列表 (wrap_model_call 兼容)."""
-    from app.brain.hallucination_guard import PostLLMStateGuard
-    from app.engine.state import PetState
+    from app.agents.hallucination_guard import PostLLMStateGuard
+    from app.modules.pet.state import PetState
 
     guard = PostLLMStateGuard()
     state = PetState()
@@ -3994,7 +3994,7 @@ def test_v34_langchain_agent_wires_post_llm_guard():
     """
     import ast as _ast
     src_path = (Path(__file__).resolve().parent.parent
-                / "app" / "brain" / "langchain_agent.py")
+                / "app" / "agents" / "langchain_agent.py")
     src = src_path.read_text(encoding="utf-8")
     tree = _ast.parse(src)
     cls = None

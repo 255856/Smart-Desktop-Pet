@@ -9,8 +9,8 @@ import httpx
 
 from app.core.qt_compat import QThread, Signal
 from app.core.errors import USER_FRIENDLY_NETWORK_ERROR
-from app.brain.llm_client import ChatMessage, LLMClient, LLMError
-from app.brain.agent import AgentLoop
+from app.agents.llm_client import ChatMessage, LLMClient, LLMError
+from app.agents.agent import AgentLoop
 
 log = logging.getLogger(__name__)
 

@@ -128,7 +128,7 @@ class RealChain:
         self.cfg = load_config()
 
         # ---- 记忆：连**已经在跑**的 sidecar(:8788)，不自己拉子进程 ----
-        from app.brain.memory_client import MemoryClient, default_port
+        from app.agents.memory_client import MemoryClient, default_port
         self.memory = MemoryClient("http://127.0.0.1:%d" % default_port())
         health = {}
         try:
@@ -138,21 +138,21 @@ class RealChain:
         self.memory_health = health
 
         # ---- prompt 记忆通道（BrainController.__init__ 里那两行）----
-        from app.brain.prompt_layer import (register_memory_block_provider,
+        from app.agents.prompt_layer import (register_memory_block_provider,
                                             register_self_block_provider)
         register_memory_block_provider(
             lambda query="": self.memory.system_block(query))
-        from app.brain import self_memory
+        from app.agents import self_memory
         register_self_block_provider(
             lambda: self_memory.stable_blocks(self.memory))
 
         # ---- 工具注册表（BrainController.__init__ 里那段）----
         import types
-        from app.engine.tools import build_default_tools
-        from app.engine.reminder import ReminderStore
-        from app.engine.state import PetState
-        from app.engine.works import ItemStore
-        from app.brain.brain_controller import BrainController, _get_skill_text
+        from app.agents.tools import build_default_tools
+        from app.modules.reminders.service import ReminderStore
+        from app.modules.pet.state import PetState
+        from app.modules.pet.works import ItemStore
+        from app.agents.brain_controller import BrainController, _get_skill_text
 
         # 真实桌宠状态：从主人**存档的副本**读（level=30 / 好感=100 那种），
         # 不能用 PetState() 默认值 —— 默认好感 0 → quantize favor=LOW →
@@ -213,8 +213,8 @@ class RealChain:
             self.brain_shim)
 
         # ---- 聊天窗本体（参数照 ui_controller._show_chat_window）----
-        from app.brain.trace import TraceRecorder
-        from app.brain.sessions import SessionStore
+        from app.agents.trace import TraceRecorder
+        from app.agents.sessions import SessionStore
         self.trace = TraceRecorder(ART / "traces.db")
         self.sessions = SessionStore(ART / "pet_sessions.db")
         self.reply_box = []
@@ -222,7 +222,7 @@ class RealChain:
         self._make_window()
 
     def _make_window(self, tag: str = "main") -> None:
-        from app.brain.langchain_agent import LangChainAgentConfig
+        from app.agents.langchain_agent import LangChainAgentConfig
         from app.ui.chat_window import ChatWindow
 
         lc = getattr(self.cfg.brain, "langchain", None)
@@ -348,7 +348,7 @@ class RealChain:
 
     def close(self) -> None:
         try:
-            from app.brain.brain_controller import BrainController
+            from app.agents.brain_controller import BrainController
             if self.mcp_registry is not None:
                 BrainController.shutdown_mcp(self.brain_shim)
         except Exception as e:  # noqa: BLE001

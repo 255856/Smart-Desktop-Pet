@@ -3,7 +3,7 @@
 ## 11 个 Emotion 枚举
 
 ```python
-# app/voice/character.py
+# app/modules/voice/character.py
 class Emotion(str, Enum):
     IDLE       = "idle"
     HAPPY      = "happy"
@@ -22,7 +22,7 @@ class Emotion(str, Enum):
 
 ## 标签解析
 
-模型回复末尾应保留 `[happy]` / `[shy]` / `[thinking]` / `[sad]` / `[surprised]` / `[angry]` / `[love]` 之一（见 `app/brain/llm_client.py: CHINESE_SYSTEM_SUFFIX`）。
+模型回复末尾应保留 `[happy]` / `[shy]` / `[thinking]` / `[sad]` / `[surprised]` / `[angry]` / `[love]` 之一（见 `app/agents/llm_client.py: CHINESE_SYSTEM_SUFFIX`）。
 
 `parse_reply(text)` 走 3 层兜底：
 

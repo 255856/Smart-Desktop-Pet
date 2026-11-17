@@ -4,7 +4,7 @@
 日志要主人自己去翻，而这里的症状是「桌宠好像变笨了」——主人只会觉得莫名其妙，
 不会去查日志。所以走桌宠冒泡 / Windows 系统通知这条已有的通道。
 
-现在只有记忆 sidecar 这一个调用方（app/brain/brain_controller.py）。
+现在只有记忆 sidecar 这一个调用方（app/agents/brain_controller.py）。
 """
 from __future__ import annotations
 
@@ -28,8 +28,8 @@ _BUDGET_NOTICES: dict = {}
 def _owner_notice_sink(title: str, message: str) -> None:
     """默认的提醒出口：**桌宠冒泡说给主人听** + Windows 系统通知。
 
-    - 桌宠的「说一声」通道（app/engine/tools/_timer.py 的 say hook）：
-      主程序会注入一个把文字冒泡给主人的函数（app/engine/tools/__init__.py
+    - 桌宠的「说一声」通道（app/agents/tools/_timer.py 的 say hook）：
+      主程序会注入一个把文字冒泡给主人的函数（app/agents/tools/__init__.py
       里注入的 _bubble）。跨线程调用是安全的（Qt 信号 emit，Qt 会排队到
       接收者线程）—— 跟倒计时那条路一样。
     - 没有这个通道时（测试 / 没起 UI）→ 退到 Windows 系统通知
@@ -39,7 +39,7 @@ def _owner_notice_sink(title: str, message: str) -> None:
     """
     said = False
     try:
-        from app.engine.tools import _timer
+        from app.agents.tools import _timer
         hook = getattr(_timer, "_global_say_hook", None)
         if callable(hook):
             hook(message)

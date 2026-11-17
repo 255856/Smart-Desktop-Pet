@@ -10,7 +10,7 @@ os.environ.setdefault('QT_QPA_PLATFORM', 'offscreen')
 
 
 def _tool(skills_dir='skills'):
-    from app.engine.tools import build_default_tools
+    from app.agents.tools import build_default_tools
 
     class _Stub:
         def get(self, *a, **k):
@@ -47,7 +47,7 @@ def test_use_skill_rejects_unknown_name(qapp, tmp_path):
 
 def test_prompt_catalogue_has_names_but_not_skill_bodies(qapp, tmp_path):
     """提示里只列**名字** —— poem 的正文一旦漏进去就会改掉人设。"""
-    from app.brain.prompt_layer import build_dynamic_block
+    from app.agents.prompt_layer import build_dynamic_block
     block = build_dynamic_block(skills_dir='skills')
     assert 'use_skill' in block, block[-300:]
     assert 'poem' in block, block[-300:]

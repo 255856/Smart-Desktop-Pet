@@ -16,7 +16,7 @@ from app.core.qt_compat import (
     QRegion, QSize, Qt, QTimer, QWidget, QVBoxLayout, Signal, QLineEdit,
     QGraphicsDropShadowEffect, QTransform, event_global_pos, event_local_pos,
 )
-from app.animation.animations import Animation, Frame
+from app.infra.rendering.animations import Animation, Frame
 from app.core.pet_control import (
     PetPokeService, register_poke_handler, unregister_poke_handler,
 )
@@ -144,7 +144,7 @@ class PetWindow(QWidget):
         self._pending_scale = None
 
         # 创建渲染器（live2d 失败 fallback sprite）
-        from app.animation.renderer_factory import create_renderer
+        from app.infra.rendering.renderer_factory import create_renderer
         self.renderer = create_renderer(
             renderer_type=renderer_type,
             sprite_dir=Path(sprite_dir),
@@ -180,7 +180,7 @@ class PetWindow(QWidget):
         self.pet_name_fn = None
         if foods_path:
             try:
-                from app.engine.works import ItemStore
+                from app.modules.pet.works import ItemStore
                 _fp = Path(foods_path)
                 if _fp.is_file():
                     self.food_store = ItemStore.load(_fp)
@@ -1127,7 +1127,7 @@ class PetWindow(QWidget):
         if atlas is None or player is None:
             self.animator.play_swim()
             return
-        from app.animation.animations import Animation as AnimCls
+        from app.infra.rendering.animations import Animation as AnimCls
         atlas.ensure_loaded('playing_water')
         grp = atlas.playing_water
         if not grp:
@@ -1404,8 +1404,8 @@ class PetWindow(QWidget):
             return
         self._look_timer = QTimer(self)
         self._look_timer.timeout.connect(self._look_at_cursor)
-        # 视线跟随 5Hz 即可（鼠标静止时方法内部也会短路，降频进一步省电）
-        self._look_timer.start(200)
+        # 移动时约 30Hz，静止时跳过 IPC；5Hz 的阶梯目标会让头部明显顿挫。
+        self._look_timer.start(33)
 
     def _look_at_cursor(self) -> None:
         """把鼠标位置换算成归一化偏移，让模型头部/眼睛看过去。"""
@@ -1421,9 +1421,11 @@ class PetWindow(QWidget):
             # 灵敏度：1.2 倍窗口距离内从正中偏到边缘
             nx = (cur.x() - center.x()) / max(1.0, self.width() * 1.2)
             ny = (cur.y() - center.y()) / max(1.0, self.height() * 1.2)
+            nx = max(-1.0, min(1.0, nx))
+            ny = max(-1.0, min(1.0, ny))
             # 鼠标静止时直接短路，省 IPC
             last = getattr(self, "_last_look", None)
-            if last is not None and abs(nx - last[0]) < 0.01 and abs(ny - last[1]) < 0.01:
+            if last is not None and abs(nx - last[0]) < 0.003 and abs(ny - last[1]) < 0.003:
                 return
             self._last_look = (nx, ny)
             look(nx, ny)

@@ -3,9 +3,9 @@ import socket
 import httpx
 import pytest
 
-from app.engine.tools import _webfetch
+from app.agents.tools import _webfetch
 from app.core import public_http
-from app.engine.tools._core import ToolRegistry
+from app.agents.tools._core import ToolRegistry
 
 
 @pytest.fixture

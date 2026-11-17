@@ -3,7 +3,7 @@ from __future__ import annotations
 
 from typing import Optional
 
-from app.engine.tools._decorator import _function_to_json_schema
+from app.agents.tools._decorator import _function_to_json_schema
 
 
 def test_deferred_annotations_and_optional_containers():

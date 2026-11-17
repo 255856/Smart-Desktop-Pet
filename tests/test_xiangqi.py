@@ -13,7 +13,7 @@ sys.path.insert(0, str(ROOT))
 import cchess
 import pytest
 
-from app.games.xiangqi import (
+from app.modules.games.xiangqi import (
     XiangqiGame, XiangqiAI, Move,
     K, B, N, R, C, P, A,
     RED, BLACK, EMPTY,
@@ -549,7 +549,7 @@ class TestMoveText:
     """
 
     def test_uci_red_origin_lowers_to_zero(self):
-        from app.games.xiangqi import XiangqiGame
+        from app.modules.games.xiangqi import XiangqiGame
         g = XiangqiGame()
         # 走红炮 (7,1)→(7,4) 平到中线;cchess 标准应是「b2e2」(红方行号 2)
         assert g.play(7, 1, 7, 4)
@@ -559,7 +559,7 @@ class TestMoveText:
 
     def test_uci_black_origin_uses_nine(self):
         # 黑车起点 (0,0) 下到 (2,0);cchess 标准行号 9(顶部黑方)
-        from app.games.xiangqi import XiangqiGame
+        from app.modules.games.xiangqi import XiangqiGame
         g = XiangqiGame()
         assert g.play(6, 0, 5, 0)              # 红兵随便走一着换边
         assert g.play(0, 0, 2, 0)

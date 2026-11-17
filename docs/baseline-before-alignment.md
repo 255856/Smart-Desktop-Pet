@@ -26,7 +26,7 @@
 | 两份文档的工具覆盖率 | **68/68** | 同上 |
 | 幽灵工具引用 | 2 个 | `send_email`、`shutdown_computer` —— 从未注册 |
 | 意图白名单里的陈旧名 | 1 个 | `agent.py` 的 `"query"` 意图写 `take_screenshot`，真名 `take_screenshot_tool` → **截图工具永远选不中** |
-| 重复的模块级 register() | 1 处 | `app/engine/tools/_system.py` 的 `:104` 与 `:733`；工具不缺，但两份定义要手工同步 |
+| 重复的模块级 register() | 1 处 | `app/agents/tools/_system.py` 的 `:104` 与 `:733`；工具不缺，但两份定义要手工同步 |
 
 ### 1.1 schema 契约（Stage 0.1 修前 → 修后）
 
@@ -127,8 +127,8 @@ system（11678 字符）逐字节相同、tools 61 条相同、主人原话相�
 ### 2.5.1 测量台
 
 新增 `scripts/measure_cache_hit.py`（可复用）：
-走**生产请求路径**（`app/brain/llm_client.py` 的 `LLMClient.chat_stream_events`），
-system prompt 用**生产拼装点**（`app/brain/prompt_layer.build_system_prompt`，
+走**生产请求路径**（`app/agents/llm_client.py` 的 `LLMClient.chat_stream_events`），
+system prompt 用**生产拼装点**（`app/agents/prompt_layer.build_system_prompt`，
 与人设 + SKILL + 【记忆规则】+【可用工具列表】+ style guide +【工具解锁】手册
 + 常量段逐字节一致）= **16201 字符 / 7808 token**；
 每条请求记 `usage.prompt_tokens`、`usage.prompt_tokens_details.cached_tokens`、

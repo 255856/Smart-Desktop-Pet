@@ -166,9 +166,9 @@ def test_disarm_key_derives_name(real_task):
 # =============================================================================
 
 def test_add_reminder_reports_backup_honestly(qapp, tmp_path, real_schtasks):
-    from app.engine.reminder import ReminderStore
-    from app.engine.tools import _reminder as R
-    from app.engine.tools._core import ToolRegistry
+    from app.modules.reminders.service import ReminderStore
+    from app.agents.tools import _reminder as R
+    from app.agents.tools._core import ToolRegistry
 
     store = ReminderStore(tmp_path / "reminders.json")
     reg = ToolRegistry()
@@ -188,9 +188,9 @@ def test_add_reminder_reports_backup_honestly(qapp, tmp_path, real_schtasks):
 
 def test_add_reminder_short_says_no_backup(qapp, tmp_path):
     """1 分钟提醒装不上兜底，文案要说清，不能让人以为「关了桌宠也会响」。"""
-    from app.engine.reminder import ReminderStore
-    from app.engine.tools import _reminder as R
-    from app.engine.tools._core import ToolRegistry
+    from app.modules.reminders.service import ReminderStore
+    from app.agents.tools import _reminder as R
+    from app.agents.tools._core import ToolRegistry
 
     store = ReminderStore(tmp_path / "reminders.json")
     reg = ToolRegistry()
@@ -202,9 +202,9 @@ def test_add_reminder_short_says_no_backup(qapp, tmp_path):
 
 def test_delete_reminder_withdraws_backup(qapp, tmp_path, real_schtasks):
     from app.core import win_alarm as wa
-    from app.engine.reminder import ReminderStore
-    from app.engine.tools import _reminder as R
-    from app.engine.tools._core import ToolRegistry
+    from app.modules.reminders.service import ReminderStore
+    from app.agents.tools import _reminder as R
+    from app.agents.tools._core import ToolRegistry
 
     if not wa.is_available():
         pytest.skip("非 Windows")
@@ -226,7 +226,7 @@ def test_delete_reminder_withdraws_backup(qapp, tmp_path, real_schtasks):
 
 def test_countdown_cancel_withdraws_backup(qapp, real_schtasks):
     from app.core import win_alarm as wa
-    from app.engine.tools import _timer as T
+    from app.agents.tools import _timer as T
 
     if not wa.is_available():
         pytest.skip("非 Windows")

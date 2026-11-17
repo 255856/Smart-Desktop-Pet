@@ -27,7 +27,7 @@ Werewolf 多 agent 已用 `asyncio.gather` + 信号量限流、配置读取有�
 
 ### C1. LangGraph checkpoint 每轮重复写入整段历史，DB 已膨胀到 275 MB
 
-**位置**：`app/brain/langchain_agent.py:672-682` + `app/ui/chat_window/__init__.py:2483-2499`
+**位置**：`app/agents/langchain_agent.py:672-682` + `app/ui/chat_window/__init__.py:2483-2499`
 
 ```python
 history = self._to_lc_history(messages[:-1] if messages else [])   # langchain_agent.py:672
@@ -79,14 +79,14 @@ input_payload = {"messages": [HumanMessage(content=last_user)]}
 
 ### C2. 象棋 AI 的 alpha-beta 搜索跑在 Qt 主线程，每步棋冻结 1–14 秒
 
-**位置**：`app/ui/xiangqi_window.py:930`（`QTimer.timeout` 槽 → GUI 线程）+ `app/games/xiangqi.py:598`
+**位置**：`app/ui/xiangqi_window.py:930`（`QTimer.timeout` 槽 → GUI 线程）+ `app/modules/games/xiangqi.py:598`
 
 ```python
 self._ai_timer.timeout.connect(self._ai_move)   # xiangqi_window.py:714
 mv = self.ai.choose_move(self.game, self.rng)   # xiangqi_window.py:930
 ```
 
-深度表 `app/games/xiangqi.py:45`：`DIFF_DEPTH = {"easy": 1, "normal": 3, "hard": 4}`
+深度表 `app/modules/games/xiangqi.py:45`：`DIFF_DEPTH = {"easy": 1, "normal": 3, "hard": 4}`
 
 **实测**（中局局面）：
 
@@ -132,7 +132,7 @@ def _wait_all_sentence_workers(self, timeout_s: float = 120.0) -> None:
 
 ### C4. 主动发言的 ActivityWatch 抓取在 GUI 线程做同步 HTTP，最长 24 秒
 
-**位置**：`app/brain/proactive.py:217` → `:175-178` → `app/core/integrations/activitywatch.py:37-83`
+**位置**：`app/agents/proactive.py:217` → `:175-178` → `app/core/integrations/activitywatch.py:37-83`
 
 ```python
 # proactive.py:217  (QTimer.timeout 槽 → 主线程)
@@ -158,7 +158,7 @@ LLM 调用本身已正确放进 `_ChatOnceWorker` QThread，唯独 AW 抓取漏�
 
 ### C5. GPT-SoVITS 自愈竞态：并发起 N 个 api_v2 进程
 
-**位置**：`app/voice/gptsovits_tts.py:84-95` + `app/main.py:404`
+**位置**：`app/modules/voice/gptsovits_tts.py:84-95` + `app/main.py:404`
 
 ```python
 except (httpx.ConnectError, httpx.ReadError, OSError) as e:
@@ -187,7 +187,7 @@ except (httpx.ConnectError, httpx.ReadError, OSError) as e:
 
 ### H1. 每个 token 都新建 SQLite 连接并 commit，且在 GUI 线程
 
-**位置**：`app/ui/chat_window/__init__.py:3003-3007` → `app/brain/trace.py:136-152`
+**位置**：`app/ui/chat_window/__init__.py:3003-3007` → `app/agents/trace.py:136-152`
 
 ```python
 # chat_window/__init__.py:3003
@@ -247,7 +247,7 @@ sanitized = sanitize_text(self._streaming_raw).strip()
 
 ### H3. Dashboard `/api/companion` 是 async def 却做同步全量解析，阻塞事件循环
 
-**位置**：`app/web/dashboard.py:823-887`（服务端）+ `:612`/`:726`（客户端 5 秒轮询）
+**位置**：`app/modules/console/dashboard.py:823-887`（服务端）+ `:612`/`:726`（客户端 5 秒轮询）
 
 ```python
 @app.get("/api/companion")
@@ -280,7 +280,7 @@ single /api/companion : 69.5 ms  (status 200, 81586 bytes)
 
 ### H4. TTS 缓存清理只匹配 `*.mp3`，GPT-SoVITS 的 `.wav` 永不清理
 
-**位置**：`app/voice/voice.py:206`、`:213` vs `app/voice/gptsovits_tts.py:16`
+**位置**：`app/modules/voice/voice.py:206`、`:213` vs `app/modules/voice/gptsovits_tts.py:16`
 
 ```python
 # voice.py:206
@@ -301,11 +301,11 @@ cache_ext: str = ".wav"
 
 ### H5. 启动时急切导入 LangChain，冷启动多花 ~1.1 秒
 
-**位置**：`app/ui/chat_window/__init__.py:69` + `app/brain/langchain_agent.py:20-35`
+**位置**：`app/ui/chat_window/__init__.py:69` + `app/agents/langchain_agent.py:20-35`
 
 ```python
 # chat_window/__init__.py:69  ← 模块级
-from app.brain.langchain_agent import LangChainAgent, LangChainAgentConfig
+from app.agents.langchain_agent import LangChainAgent, LangChainAgentConfig
 # langchain_agent.py:21/28/33  ← 模块级
 from langchain.agents import create_agent
 from langchain_openai import ChatOpenAI
@@ -333,7 +333,7 @@ langgraph.checkpoint.sqlite.aio                : 0.01 s
 
 ### H6. Werewolf 的 `_tool_call` 绕过全局并发信号量，且无超时无退避
 
-**位置**：`app/games/werewolf_agents.py:303-326`（对比 `_llm_chat` `:133-168`）
+**位置**：`app/modules/games/werewolf_agents.py:303-326`（对比 `_llm_chat` `:133-168`）
 
 ```python
 # werewolf_agents.py:313  ← 不取信号量
@@ -356,7 +356,7 @@ async for ev, data in self.client.chat_stream_events(
 
 ### H7. 四个网络工具每次调用新建 `httpx.Client`，连接池完全浪费
 
-**位置**：`app/engine/tools/_webfetch.py:75`、`_search.py:118`、`_weather.py:40` 与 `:113`、`app/voice/minimax_tts.py:109`
+**位置**：`app/agents/tools/_webfetch.py:75`、`_search.py:118`、`_weather.py:40` 与 `:113`、`app/modules/voice/minimax_tts.py:109`
 
 ```python
 with httpx.Client(timeout=8.0) as c:     # _weather.py:40
@@ -364,7 +364,7 @@ with httpx.Client(timeout=8.0) as c:     # _weather.py:40
 ```
 
 每次调用付一次全新 TCP + TLS 握手，池被直接丢弃。`get_weather` 一次调用建**两个** client
-（地理编码 + 预报）。项目里已有正确范式：`app/brain/llm_client.py:585` 的长生命周期 `httpx.AsyncClient`。
+（地理编码 + 预报）。项目里已有正确范式：`app/agents/llm_client.py:585` 的长生命周期 `httpx.AsyncClient`。
 
 **修复**：各工具模块内建模块级复用 client（配 `httpx.Limits(max_keepalive_connections=...)`），
 `_weather.py` 至少让地理编码和预报共用一个。
@@ -373,7 +373,7 @@ with httpx.Client(timeout=8.0) as c:     # _weather.py:40
 
 ### H8. 已安装应用缓存的 TTL 是死代码，永远不刷新；`open_app` 重复扫描两遍
 
-**位置**：`app/core/installed_apps.py:56-60`（`_is_fresh`）、`:98-120`（`get_all`）、`app/engine/tools/_system.py:428`/`:437`
+**位置**：`app/core/installed_apps.py:56-60`（`_is_fresh`）、`:98-120`（`get_all`）、`app/agents/tools/_system.py:428`/`:437`
 
 ```python
 # installed_apps.py:56  ← 全仓库无人调用
@@ -398,7 +398,7 @@ grep 确认：`_is_fresh` 只有定义、`force_refresh` 只有定义，**均无
 
 ### H9. 非流式 fallback 重复发同一次请求，且丢掉 system prompt
 
-**位置**：`app/brain/llm_client.py:800-805`（`chat_stream`）+ `:1078-1085`（`_fetch_non_streaming`）
+**位置**：`app/agents/llm_client.py:800-805`（`chat_stream`）+ `:1078-1085`（`_fetch_non_streaming`）
 
 ```python
 if not saw_content:
@@ -422,28 +422,28 @@ full_text = await self._fetch_non_streaming(
 ## MEDIUM
 
 ### M1. 异步 LangChain 路径里塞同步 urllib HTTP
-`app/brain/langchain_agent.py:601-610`（`_call_aw`，async def）直接调 `get_recent_activities_summary`，
+`app/agents/langchain_agent.py:601-610`（`_call_aw`，async def）直接调 `get_recent_activities_summary`，
 内部是 3 次阻塞 `urlopen`（2+4+6 s）。它跑在共享持久 loop（`langchain_agent.py:82-154`）上，
 aw-server 一慢，**该 loop 上所有 agent 操作、工具调用、流式输出一起等**（最长 ~12 s）。
 工具层有 `asyncio.to_thread`（`agent.py:554`），这里漏了。
 **修复**：`await asyncio.to_thread(...)`，或把 `activitywatch.py` 换成 `httpx.AsyncClient`。
 
 ### M2. AgentLoop 单轮最多重复发同一请求 18 次
-`app/brain/agent.py:709-728` 的 `force_retry` 无上限重试，`MAX_TURNS = 6`（`agent.py:16`）
+`app/agents/agent.py:709-728` 的 `force_retry` 无上限重试，`MAX_TURNS = 6`（`agent.py:16`）
 × `_TRANSIENT_MAX_ATTEMPTS = 3`（`llm_client.py:21`）= 最多 18 次 HTTP 请求，每次重发完整历史。
 第 2..6 次不带新信息（唯一变化是 tool_choice 降级，而该降级按模型名缓存在 `_TOOL_CHOICE_IGNORED`）。
 项目自己的注释已记录症状：`chat_window/__init__.py:2373-2375`「实测带历史时可达 5 轮 / 12 秒」。
 **修复**：无工具重试上限设为 1，且重试时在 `messages` 里追加明确指令让两次请求真正不同。
 
 ### M3. 每轮新建 `httpx.AsyncClient` 且从不关闭
-`app/brain/llm_client.py:585` 每次 `LLMClient.__init__` 建一个池，而 `LLMClient` 每轮新建
+`app/agents/llm_client.py:585` 每次 `LLMClient.__init__` 建一个池，而 `LLMClient` 每轮新建
 （`chat_window/__init__.py:2364`）→ 每轮丢一次 TLS 复用。全仓库无任何 `LLMClient.close()` 调用点，
 `worker.py:169-172` 只关了 event loop，没关 `client._client`。
 standard backend 下这个 client（`chat_window:2364`）**根本用不到**，纯属每轮白分配。
 **修复**：池提到模块级按 `(base_url, timeout)` 复用；或每个 ChatWindow 持一个 LLMClient、只换 system_prompt。
 
 ### M4. MemoryStore 每次 add 都重写整表 + 全量重建向量索引
-`app/brain/memory.py:483-484`：`add()` 调 `_save()`（`DELETE FROM memories` + 全量 re-INSERT）
+`app/agents/memory.py:483-484`：`add()` 调 `_save()`（`DELETE FROM memories` + 全量 re-INSERT）
 再 `_refit_backend()`（重新分词 + 重建 N×V 稠密向量）。
 **实测**（tfidf 后端）：累积 0.39 s@50 → 2.01 s@200 → **5.37 s@400**，边际成本 7.8→16.8 ms/add（超线性）。
 `TfidfBackend.similarity` 是纯 Python O(N·V) 点积：**N=400 时 4.5 ms**。
@@ -477,7 +477,7 @@ b64 = _b64.b64encode(data).decode("ascii")
 **修复**：按「绝对路径 + mtime」做 data-URL 记忆化缓存。
 
 ### M8. 每句台词起一个 QThread + 一个 event loop + 一个 HTTP client，无上限
-`app/ui/chat_window/__init__.py:3054-3075` → `app/voice/voice.py:298` → `app/voice/gptsovits_tts.py:75`
+`app/ui/chat_window/__init__.py:3054-3075` → `app/modules/voice/voice.py:298` → `app/modules/voice/gptsovits_tts.py:75`
 每个句子：1 个新 QThread + 1 个新 `asyncio.run()` event loop + 1 个新 `httpx.AsyncClient`（=1 条新 TCP 连接）。
 20 句回复 = 20 线程 / 20 loop / 20 条并发连接打**单进程**本地 api_v2。这正是 C5 竞态的放大器。
 **修复**：改成单一常驻 worker 消费句子队列，并发度用信号量限到 2–4。
@@ -489,7 +489,7 @@ b64 = _b64.b64encode(data).decode("ascii")
 **修复**：都挪进 worker 线程，用 signal 回主线程。
 
 ### M10. `read_recent` 文档承诺「只读尾部」，代码却整文件读入内存
-`app/brain/_companion_log.py:91-98`
+`app/agents/_companion_log.py:91-98`
 ```python
 """...按文件逆序读 (大文件场景下只读尾部)..."""     # :91
 with p.open("r", encoding="utf-8") as f:
@@ -500,9 +500,9 @@ with p.open("r", encoding="utf-8") as f:
 **修复**：用 seek 从文件尾读；或内存里维护 bounded deque；加文件轮转；目录只建一次。
 
 ### M11. Dashboard `/api/stats` 全表扫描 + `/api/runs` N+1 查询
-`app/brain/trace.py:205-216`（`stats` 把**所有历史 tool 事件**读出来逐条 `json.loads`）、
+`app/agents/trace.py:205-216`（`stats` 把**所有历史 tool 事件**读出来逐条 `json.loads`）、
 `:165-168`（`list_runs` 在循环里逐 run 查 events → 1+100 = 101 次查询）。
-另外 `app/web/dashboard.py:751-752` **每个请求都新建 `TraceRecorder`**，其 `__init__` 会跑
+另外 `app/modules/console/dashboard.py:751-752` **每个请求都新建 `TraceRecorder`**，其 `__init__` 会跑
 `_init_schema()` 的 `CREATE TABLE IF NOT EXISTS` DDL（实测 1.44 ms/请求），
 每 5 秒在主应用正在用的同一个 DB 上发起写事务。
 **修复**：`create_app()` 里建一个模块级 `TraceRecorder` 复用；`events(kind)` 加索引；
@@ -516,10 +516,10 @@ with p.open("r", encoding="utf-8") as f:
 |---|---|---|---|
 | L1 | `_key_to_display` O(n²)，每次比较跑一遍 `_normalize_key` 正则 | `app/core/app_registry.py:447-452` | ~70 条 builtin 键 → 最多 4,900 次正则替换/次 |
 | L2 | 每个 `.lnk` 新建一次 COM `WScript.Shell` | `app/core/installed_apps.py:218-220` | 实测 248 个快捷方式 × 3.40 ms ≈ **843 ms**，占 1,238 ms 扫描的 68% |
-| L3 | 贴纸目录每次展示都 `iterdir()` + `sorted()` | `app/animation/live2d_renderer.py:601-625` | 纯重复磁盘 I/O，值几乎不变 |
+| L3 | 贴纸目录每次展示都 `iterdir()` + `sorted()` | `app/infra/rendering/live2d_renderer.py:601-625` | 纯重复磁盘 I/O，值几乎不变 |
 | L4 | 开发者模式滑块每次拖动都 fsync 落盘 | `app/ui/ui_controller.py:348` → `app/core/save.py:127-165` | `copy2` + `mkstemp` + `fsync` + `replace`，绕过正常路径的 5 s 去抖 |
-| L5 | TTS 播放队列无 `maxsize` | `app/voice/voice.py:189` | 狼人杀 + 聊天同时说话时积压，宠物会补播过期台词 |
-| L6 | PowerShell TTS 的 stderr 文件句柄只 flush 不 close | `app/voice/voice.py:448-460` | 每句泄漏一个 fd |
+| L5 | TTS 播放队列无 `maxsize` | `app/modules/voice/voice.py:189` | 狼人杀 + 聊天同时说话时积压，宠物会补播过期台词 |
+| L6 | PowerShell TTS 的 stderr 文件句柄只 flush 不 close | `app/modules/voice/voice.py:448-460` | 每句泄漏一个 fd |
 | L7 | 图片弹窗关闭时 `toHtml()` → `setHtml()` 全文档往返 | `app/ui/chat_window/__init__.py:2665-2672` | 含全部 base64 图片的整份文档序列化 + 重解析，在 GUI 线程 |
 
 ---
@@ -580,7 +580,7 @@ with p.open("r", encoding="utf-8") as f:
   连同一个 `data/langchain_checkpoints.db`，可能存在 SQLite 写锁争用。静态无法确认，需运行时 trace。
 - `QWebEngineView.grab()` 的真实耗时（M6）依赖真实 Live2D 模型，本轮未量化，仅依据 Qt 语义与调用路径判定。
 - `installed_apps` 扫描在具体机器上的耗时随快捷方式数量浮动。
-- `app/engine/tools/_system.py:373` 有一个**模块级** `open_app`，与 `register()`（`:92`）注册的内层闭包重复；
+- `app/agents/tools/_system.py:373` 有一个**模块级** `open_app`，与 `register()`（`:92`）注册的内层闭包重复；
   这更像维护性问题（改 H8 时两处都要改），不计入性能项。
 - `chat_window/__init__.py` 在 `:292` 与 `:1002` 重复定义了 `_on_developer_mode_changed`（后者覆盖前者），
   `ui_controller.py` 也在 `:142` 与 `:195` 连了两次该信号。槽函数体很小，不是性能问题，但建议顺手清理。

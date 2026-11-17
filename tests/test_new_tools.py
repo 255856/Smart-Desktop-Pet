@@ -1,12 +1,12 @@
 """新增 23 个工具的注册 + URL 安全 + 倒计时单元测试。"""
 import time
 
-from app.engine.tools import ToolRegistry, is_safe_url
-from app.engine.tools._tts_mute import (
+from app.agents.tools import ToolRegistry, is_safe_url
+from app.agents.tools._tts_mute import (
     set_tts_mute_until, unmute_tts, is_muted, get_tts_mute_status,
     set_mute_hook,
 )
-from app.engine.tools._timer import (
+from app.agents.tools._timer import (
     countdown, list_countdowns, cancel_countdown, set_say_hook, set_alarm_hook,
 )
 
@@ -15,40 +15,40 @@ class TestNewToolsRegistration:
     """验证 9 个新模块都能干净 register。"""
 
     def test_audio_registers(self):
-        from app.engine.tools import _audio
+        from app.agents.tools import _audio
         reg = ToolRegistry(); _audio.register(reg)
         assert {"set_volume", "get_volume",
                 "set_brightness", "get_brightness"} <= set(reg.names())
 
     def test_weather_registers(self):
-        from app.engine.tools import _weather
+        from app.agents.tools import _weather
         reg = ToolRegistry(); _weather.register(reg)
         assert reg.names() == ["get_weather"]
 
     def test_timer_registers(self):
-        from app.engine.tools import _timer
+        from app.agents.tools import _timer
         reg = ToolRegistry(); _timer.register(reg)
         assert {"countdown", "list_countdowns", "cancel_countdown"} <= set(reg.names())
 
     def test_power_registers(self):
-        from app.engine.tools import _power
+        from app.agents.tools import _power
         reg = ToolRegistry(); _power.register(reg)
         assert {"get_battery", "lock_screen", "list_processes", "kill_process",
                 "set_wifi", "set_bluetooth", "get_clipboard",
                 "clear_bubble"} <= set(reg.names())
 
     def test_filesearch_registers(self):
-        from app.engine.tools import _filesearch
+        from app.agents.tools import _filesearch
         reg = ToolRegistry(); _filesearch.register(reg)
         assert {"search_files", "grep_files", "glob_files"} <= set(reg.names())
 
     def test_webfetch_registers(self):
-        from app.engine.tools import _webfetch
+        from app.agents.tools import _webfetch
         reg = ToolRegistry(); _webfetch.register(reg)
         assert reg.names() == ["fetch_url_text"]
 
     def test_ocr_registers(self):
-        from app.engine.tools import _ocr
+        from app.agents.tools import _ocr
         reg = ToolRegistry(); _ocr.register(reg)
         # understand_image 也注册了 (视觉理解, 调 MiniMax M3 多模态)
         names = reg.names()
@@ -56,12 +56,12 @@ class TestNewToolsRegistration:
         assert "understand_image" in names
 
     def test_runner_registers(self):
-        from app.engine.tools import _runner
+        from app.agents.tools import _runner
         reg = ToolRegistry(); _runner.register(reg)
         assert reg.names() == ["run_script"]
 
     def test_tts_mute_registers(self):
-        from app.engine.tools import _tts_mute
+        from app.agents.tools import _tts_mute
         reg = ToolRegistry(); _tts_mute.register(reg)
         assert {"set_tts_mute_until", "unmute_tts",
                 "get_tts_mute_status"} <= set(reg.names())
@@ -155,7 +155,7 @@ class TestCountdown:
         m2 = re.search(r"#(\d+)", "")
         # 不易解析 —— 直接取消所有（最多几条）
         # 用 globals() 看 _counters 列表
-        from app.engine.tools._timer import _counters
+        from app.agents.tools._timer import _counters
         if _counters:
             cid = _counters[0][0]
             r = cancel_countdown(counter_id=cid)

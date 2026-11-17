@@ -1,7 +1,7 @@
 """工具系统单元测试。"""
 import pytest
 import json
-from app.engine.tools import ToolRegistry, Tool
+from app.agents.tools import ToolRegistry, Tool
 
 
 class TestToolRegistry:
@@ -42,7 +42,7 @@ class TestFrameOriginal:
 
     def test_frame_has_original(self):
         """Frame 有 original 字段，默认为 None，可赋值。"""
-        from app.animation.animations import Frame
+        from app.infra.rendering.animations import Frame
         sentinel = object()  # 用普通对象代替 QPixmap（无需 QApplication）
         f = Frame(pixmap=sentinel, duration_ms=100, original=sentinel)
         assert f.original is not None
@@ -50,7 +50,7 @@ class TestFrameOriginal:
 
     def test_frame_original_default_none(self):
         """不传 original 时默认为 None（向后兼容）。"""
-        from app.animation.animations import Frame
+        from app.infra.rendering.animations import Frame
         sentinel = object()
         f = Frame(pixmap=sentinel, duration_ms=100)
         assert f.original is None

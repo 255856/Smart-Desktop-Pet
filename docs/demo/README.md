@@ -1,10 +1,10 @@
 # Live2D Demo Page / Live2D 演示页
 
 > 一个**完全脱离 PyQt**的独立 Live2D 渲染演示页：把桌宠项目里
-> `app/animation/live2d_bridge.html` 的渲染逻辑抽出来，任何人浏览器打开就能体验。
+> `app/infra/rendering/live2d_bridge.html` 的渲染逻辑抽出来，任何人浏览器打开就能体验。
 >
 > A **PyQt-free** standalone Live2D rendering demo. The renderer from
-> `app/animation/live2d_bridge.html` is extracted into a browser-only page.
+> `app/infra/rendering/live2d_bridge.html` is extracted into a browser-only page.
 
 ---
 
@@ -17,7 +17,7 @@
 部署步骤见下方「部署到 GitHub Pages」章节。
 
 > **技术栈**：PIXI v7.4.0 + 原生 Cubism Core + `pixi-live2d-display` 0.3.0 真实
-> Live2D 渲染管线（与桌面版 `app/animation/live2d_bridge.html` 桥接版一致）。
+> Live2D 渲染管线（与桌面版 `app/infra/rendering/live2d_bridge.html` 桥接版一致）。
 > 用户输入模型 URL 或拖入 `.model3.json` 即可看到**真实 Live2D 角色**渲染、
 > 表情切换、口型同步、鼠标视线跟随。
 
@@ -128,7 +128,7 @@ Start-Process python -ArgumentList "docs/demo/serve.py","--model-dir","E:\live2d
 
 ## Agent 工具对齐 / Tool Alignment
 
-网页 Demo 注册了 **24 个工具**（浏览器沙箱内可用的子集），其中 **23 个**与桌面版 `app/engine/tools/` 同名，
+网页 Demo 注册了 **24 个工具**（浏览器沙箱内可用的子集），其中 **23 个**与桌面版 `app/agents/tools/` 同名，
 配置 LLM Key 后由模型通过 **Function Calling 自主多轮调用**（ReAct：调用 → 观察 → 总结），
 全流程可在调试面板 **Agent Trace** 中观察：
 

@@ -1,4 +1,4 @@
-from app.web.diagnostics import startup_diagnostics
+from app.modules.console.diagnostics import startup_diagnostics
 
 
 def test_first_run_reasons_and_destinations():

@@ -8,7 +8,7 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
-from app.brain.token_ledger import (
+from app.agents.token_ledger import (
     BUCKET_FIELDS,
     TokenLedger,
     current_session,
@@ -201,7 +201,7 @@ def test_turns_and_series(tmp_path):
 
 def test_default_ledger_path_honours_env_override(tmp_path, monkeypatch):
     """C3: 台账路径可以用环境变量覆盖（测试期间指向临时文件）。"""
-    from app.brain.token_ledger import LEDGER_PATH_ENV
+    from app.agents.token_ledger import LEDGER_PATH_ENV
 
     # 没有覆盖时 -> 仓库的 data/ 目录
     monkeypatch.delenv(LEDGER_PATH_ENV, raising=False)
@@ -239,7 +239,7 @@ def test_session_helpers():
 
 def test_record_usage_writes_to_default_ledger(tmp_path, monkeypatch):
     """默认台账真的会被创建并写进一行（幂等：同一个 key 反复跑只占一行）。"""
-    from app.brain import token_ledger
+    from app.agents import token_ledger
 
     path = tmp_path / "token-usage.jsonl"
     monkeypatch.setattr(token_ledger, "_SINGLETON",
@@ -266,7 +266,7 @@ def test_record_usage_writes_to_default_ledger(tmp_path, monkeypatch):
 
 def test_cost_summary_computes_money_at_read_time(tmp_path):
     """金额是**读取时**算的：台账里只有 token 桶。"""
-    from app.brain import model_prices as mp
+    from app.agents import model_prices as mp
 
     path = tmp_path / "token-usage.jsonl"
     led = TokenLedger(path)
@@ -287,8 +287,8 @@ def test_cost_summary_computes_money_at_read_time(tmp_path):
 
 def test_budget_warning_does_not_change_the_row_shape(tmp_path, monkeypatch):
     """超预算只是**附加**告警字段：原有字段一个不少，也不新增行。"""
-    from app.brain import model_prices as mp
-    from app.brain import token_ledger as tl
+    from app.agents import model_prices as mp
+    from app.agents import token_ledger as tl
 
     budget = mp.CostBudget(input_tokens_per_turn=500, turn_idle_seconds=300,
                             warn=True, notice_min_interval_seconds=0)

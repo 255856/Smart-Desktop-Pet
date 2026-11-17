@@ -75,7 +75,7 @@ def measure_voice_server() -> dict:
     env = dict(os.environ)
     env["PYTHONIOENCODING"] = "utf-8"
     proc = subprocess.Popen(
-        [sys.executable, "-m", "app.mcp.voice_server"],
+        [sys.executable, "-m", "app.infra.mcp.voice_server"],
         cwd=str(ROOT), stdin=subprocess.PIPE, stdout=subprocess.PIPE,
         stderr=subprocess.DEVNULL, text=True, encoding="utf-8", env=env,
     )

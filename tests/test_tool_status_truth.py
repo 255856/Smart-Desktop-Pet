@@ -22,8 +22,8 @@ import sys
 
 import pytest
 
-from app.brain.agent import _tool_event_status
-from app.engine.tools._core import ToolResult
+from app.agents.agent import _tool_event_status
+from app.agents.tools._core import ToolResult
 
 # QApplication 必须先于任何 QWidget 存在（跟 tests/test_chat_rendering.py 同款）
 from app.core.qt_compat import QApplication
@@ -39,7 +39,7 @@ def _no_asr_native_load(monkeypatch):
     跟 tests/test_chat_rendering.py 的同名 fixture 同款：本文件会造一个
     真 ChatWindow，ASR 预热不需要真模型。
     """
-    from app.voice import asr as asr_mod
+    from app.modules.voice import asr as asr_mod
     monkeypatch.setattr(asr_mod.SpeechRecognizer, "_get_model",
                         lambda self, *a, **k: None, raising=False)
 
@@ -133,7 +133,7 @@ class _SpyClient:
         self.stream_calls: list[dict] = []
         self._responses = list(responses)
         self.system_prompt = ""
-        from app.brain.llm_client import LLMConfig
+        from app.agents.llm_client import LLMConfig
         self.cfg = LLMConfig(api_key="test",
                              base_url="http://localhost:1/v1",
                              model="test", stream=True)
@@ -159,8 +159,8 @@ def _boom(app_name):
 
 def test_agent_tool_event_carries_envelope_status():
     """真实 AgentLoop：tool 事件必须把信封状态带出来（第 5 元）。"""
-    from app.brain.agent import AgentLoop
-    from app.engine.tools import ToolRegistry, Tool
+    from app.agents.agent import AgentLoop
+    from app.agents.tools import ToolRegistry, Tool
 
     reg = ToolRegistry()
     reg.register(Tool(

@@ -21,7 +21,7 @@ from types import SimpleNamespace
 import pytest
 
 from app.core import win_alarm
-from app.engine.tools import _reminder
+from app.agents.tools import _reminder
 
 
 class _FakeStore:
@@ -50,7 +50,7 @@ class _FakeStore:
 def add_reminder():
     """返回 (调用器, 伪造的 store)，每个用例一套干净的。"""
     store = _FakeStore()
-    from app.engine.tools._core import ToolRegistry
+    from app.agents.tools._core import ToolRegistry
     reg = ToolRegistry()
     _reminder.register(reg, reminders=store)
     fn = reg.get("add_reminder").fn

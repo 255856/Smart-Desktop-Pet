@@ -18,7 +18,7 @@ from pathlib import Path
 _here = Path(__file__).resolve()
 ROOT = next((p for p in (_here.parent, _here.parent.parent,
                          _here.parent.parent.parent)
-             if (p / "app" / "animation").is_dir()), _here.parent.parent)
+             if (p / "app" / "infra" / "rendering").is_dir()), _here.parent.parent)
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
@@ -112,7 +112,7 @@ def _run(model_dir: Path, out_dir: Path) -> int:
     from app.core.qt_compat import QApplication  # noqa: PLC0415
 
     app = QApplication([sys.argv[0]])
-    from app.animation.live2d_renderer import Live2DRenderer  # noqa: PLC0415
+    from app.infra.rendering.live2d_renderer import Live2DRenderer  # noqa: PLC0415
 
     renderer = Live2DRenderer(model_dir=str(model_dir),
                               widget_size=(600, 600), scale=0.5)

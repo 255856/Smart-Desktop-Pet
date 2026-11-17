@@ -5,7 +5,7 @@
  * 重点覆盖本轮修掉的 bug，防止回归：
  *   - 提醒/倒计时 id 碰撞（Date.now() 同毫秒重复）
  *   - pulse 复利放大（scale 基准必须是常量而不是动画中途值）
- *   - 养成状态机的数值规则（对齐 app/engine/state.py）
+ *   - 养成状态机的数值规则（对齐 app/modules/pet/state.py）
  */
 const { test } = require("node:test");
 const assert = require("node:assert/strict");
@@ -40,7 +40,7 @@ test_block("clamp / id 生成", () => {
 });
 
 // ============================================================
-test_block("养成状态机（对齐 app/engine/state.py）", () => {
+test_block("养成状态机（对齐 app/modules/pet/state.py）", () => {
   test("初始值与桌面端一致", () => {
     const s = new PetState(key("init"));
     assert.equal(s.s.strength, 100);

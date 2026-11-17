@@ -14,7 +14,7 @@
 ```python
 from contextlib import contextmanager
 import httpx
-from app.engine.tools._webfetch import _resolve_public_address
+from app.agents.tools._webfetch import _resolve_public_address
 
 @contextmanager
 def open_public_stream(raw_url, headers, timeout):
@@ -34,7 +34,7 @@ def open_public_stream(raw_url, headers, timeout):
 **2. 空白名单前缀会恢复默认放行规则**
 
 - [严重程度：高]
-- 问题所在行号：`app/engine/tools/_core.py:685–690`。
+- 问题所在行号：`app/agents/tools/_core.py:685–690`。
 - 问题描述：`prefixes = policy.prefixes or prefixes` 把显式的 `prefixes: []` 当成未配置，恢复默认 `mcp_aw_`、`mcp_fs_`。封存后的生产注册表仍会允许未列入精确白名单、但属于这两个前缀的工具。隔离验证中 `mcp_fs_unlisted` 被白名单判断放行。等级检查可能继续限制执行，但不能代替管理员设置的白名单。
 - 修复建议：配置存在时尊重空集合，只在整段配置不存在时使用默认值。
 
@@ -51,7 +51,7 @@ if policy is not None and policy.from_yaml:
 **3. Host / Origin 校验不能充当身份认证**
 
 - [严重程度：中]
-- 问题所在行号：`app/core/local_http.py:18–37`；`app/core/pet_control.py:94`；`app/web/dashboard.py:1243–1249、1842`。
+- 问题所在行号：`app/core/local_http.py:18–37`；`app/core/pet_control.py:94`；`app/modules/console/dashboard.py:1243–1249、1842`。
 - 问题描述：默认仅监听 loopback，且能够阻止通常的浏览器跨站请求；这一点已有测试覆盖。但原生 HTTP 客户端可以自行设置 Host 并不发送 Origin，直接读取或修改数据。测试请求未携带凭据，控制服务返回 200 并执行了写入。若用户通过 `--host 0.0.0.0` 等方式开放监听，这会扩大为远程未认证访问。若产品明确只信任同一 Windows 用户的所有本地进程，默认 loopback 场景属于信任边界限制，不能说成任意网页都能利用。
 - 修复建议：默认禁止非 loopback 绑定；需要开放监听时必须启用令牌或其他认证。控制服务、sidecar、Dashboard 使用一致的鉴权规则，浏览器通过启动器引导取得 HttpOnly 会话 Cookie，令牌不得写入查询参数或日志。服务端校验示例：
 
@@ -74,7 +74,7 @@ def authenticated(headers, expected):
 **4. 响应脱敏遗漏环境变量中的真实密钥**
 
 - [严重程度：中]
-- 问题所在行号：`app/web/dashboard.py:144–170、1251`。
+- 问题所在行号：`app/modules/console/dashboard.py:144–170、1251`。
 - 问题描述：只从 `config.yaml` 中收集名称包含 `api_key` 的值，遗漏项目支持的 `TAVILY_API_KEY` 等环境来源，也没有统一处理 password、secret、token。若工具结果或异常携带这些值，现有兜底会原样输出。测试把合成环境密钥放入测试接口响应，HTTP 200 中可见原值。这说明脱敏兜底缺失，不代表扫描发现了仓库硬编码真实密钥。
 - 修复建议：优先在日志和接口字段构造时过滤，兜底使用统一的有效凭据集合；以下是对当前收集函数的最小补充，文件遍历应采用相同的字段判断：
 
@@ -102,7 +102,7 @@ collect_secrets(dict(os.environ), out)
 **5. 运行中的 SQLite 备份缺失 WAL 数据，且部分失败也报告成功**
 
 - [严重程度：高]
-- 问题所在行号：`app/web/dashboard.py:1065–1088、1121–1124`。
+- 问题所在行号：`app/modules/console/dashboard.py:1065–1088、1121–1124`。
 - 问题描述：直接把 `.db` 文件压进 ZIP，没有使用 SQLite 在线备份 API。开启 WAL 的库可能有已提交数据仅存在 `-wal` 中。隔离测试中源库有一条记录，接口报告 `ok=True`，恢复后连表都不存在。另外，单个文件的 `OSError` 被加入 skipped，但最终仍然返回成功，不符合“备份成功才执行维护”的语义。
 - 修复建议：对数据库先生成一致性快照，再压缩；必需文件缺失或复制失败时使备份失败，维护入口据此停止。不要把正在变化的主库和 WAL 分别复制当成一致性快照。
 
@@ -146,7 +146,7 @@ def set(self, key, value):
 **7. 原子替换不能防止并发编辑丢失更新**
 
 - [严重程度：中]
-- 问题所在行号：`app/engine/tools/_file.py:534–551、607–635`。
+- 问题所在行号：`app/agents/tools/_file.py:534–551、607–635`。
 - 问题描述：`edit_file` 和 `multi_edit` 的读取、校验、备份、写入之间没有同一把文件锁。两个工具同时读取旧内容，各自修改不同片段，后写入的一方覆盖另一方。隔离复现预期 `ALPHA BETA`，实际为 `ALPHA beta`，两个调用都认为自己完成了修改。
 - 修复建议：两个入口共用同一份按规范化路径命名的跨进程锁，并锁住完整读改写区间；仅锁 `_atomic_write_text()` 不够。若采用 `filelock`，将它显式加入项目依赖。
 
@@ -166,7 +166,7 @@ def edit_with_lock(path, transform):
 **8. 邮件已缓存但通知失败，后续不会补发通知**
 
 - [严重程度：中]
-- 问题所在行号：`app/core/mail_service.py:252–263`。
+- 问题所在行号：`app/modules/mail/service.py:252–263`。
 - 问题描述：先提交 messages，再向独立通知库 publish。publish 失败后，同步虽然报错，下一次 INSERT OR IGNORE 的 rowcount 已是 0，永久跳过通知，然后推进 cursor。隔离复现最终有两封邮件、cursor=2，但新邮件通知数为 0。
 - 修复建议：在 mail.db 增加通知待发送表，与邮件缓存同一事务提交；后台重试，使用已有固定通知 key 保持幂等。
 
@@ -208,7 +208,7 @@ self._data = data
 **10. 工具参数转换异常逃出统一错误处理**
 
 - [严重程度：中]
-- 问题所在行号：`app/engine/tools/_core.py:841–849`。
+- 问题所在行号：`app/agents/tools/_core.py:841–849`。
 - 问题描述：`dict(arguments or {})` 可能抛 TypeError/ValueError，而这里仅捕获 JSONDecodeError。模型或 MCP 给出整数、普通列表时，无法得到约定的 bad_args 结果。隔离验证 `42` 抛 TypeError、`['x']` 抛 ValueError。
 - 修复建议：先区分字符串、对象、空值；不对任意值调用 dict，并在进入工具前应用统一参数 Schema 验证。
 
@@ -226,7 +226,7 @@ if not isinstance(args, dict):
 **11. 脚本超时后，派生进程仍继续执行**
 
 - [严重程度：中]
-- 问题所在行号：`app/engine/tools/_runner.py:98–111`。
+- 问题所在行号：`app/agents/tools/_runner.py:98–111`。
 - 问题描述：`subprocess.run(timeout=...)` 只终止直接子进程，没有管理派生进程。隔离测试中父脚本超时后，子进程仍在约 1.5 秒时写出了标记文件。涉及用户已确认执行的脚本，不是未授权远程执行，但“已超时”并不代表动作已停止，可能继续占资源或操作文件。
 - 修复建议：Windows 使用 Job Object 绑定子进程树并设置关闭即杀死，POSIX 使用新进程组；至少复用项目现有的树终止机制。以下是 Windows 的最低限度修复，Job Object 能进一步覆盖父进程提前退出等情况：
 
@@ -248,7 +248,7 @@ except subprocess.TimeoutExpired:
 **12. 正文抓取先完整下载，再按字符数截断**
 
 - [严重程度：中]
-- 问题所在行号：`app/engine/tools/_webfetch.py:71–86`。
+- 问题所在行号：`app/agents/tools/_webfetch.py:71–86`。
 - 问题描述：`c.get()` 会完整缓冲响应，`max_chars` 仅限制提取后的输出。大页面、压缩膨胀或持续返回内容会占用大量内存和执行时间。隔离测试中 2 MB 正文完整进入处理流程，即使调用要求只返回 200 字。网络读取超时也不等于一次抓取的总时限。
 - 修复建议：采用 streaming，在解压后的字节流上限制大小，并检查整体 deadline；重定向也计入同一预算。
 
@@ -269,7 +269,7 @@ with c.stream("GET", pinned_url, headers=request_headers,
 **13. HTTP 客户端缓存按域名和浮点超时无限增长**
 
 - [严重程度：中]
-- 问题所在行号：`app/engine/tools/_http.py:37–45`；`app/engine/tools/_webfetch.py:66–69`。
+- 问题所在行号：`app/agents/tools/_http.py:37–45`；`app/agents/tools/_webfetch.py:66–69`。
 - 问题描述：Host 进入客户端创建参数，导致访问每个新域名产生独立 client；音源搜索把不断变化的剩余秒数作为 timeout 传入，也会制造更多 key。缓存没有数量上限，只在 close_all 时释放。隔离测试访问 100 个不同 Host 后保留 100 个 client。每个实例都有连接池，长期运行会积累连接和内存。
 - 修复建议：按少数固定的传输策略缓存；Host、UA 和精确超时放到请求参数，勿写入缓存 key。不要直接用无引用计数的 LRU 并在淘汰时 close，否则可能关闭仍在使用的共享 client。
 
@@ -289,7 +289,7 @@ with c.stream(
 **14. async 路由和中间件执行阻塞 IO**
 
 - [严重程度：中]
-- 问题所在行号：`app/web/dashboard.py:1251、1270–1280`。
+- 问题所在行号：`app/modules/console/dashboard.py:1251、1270–1280`。
 - 问题描述：`async def` 路由直接执行同步 SQLite 读取、JSON 反序列化；异步中间件每次请求同步读 YAML。运行记录多或磁盘忙时阻塞整个 Web 事件循环。注入 350ms 同步查询后，原本 30ms 的异步定时器约 381ms 才运行，确认其他请求会受影响。
 - 修复建议：同步路由改为普通 def，让 FastAPI 使用线程池；必须保留 async 的中间件通过线程池读文件，进一步按文件版本缓存配置。
 
@@ -314,7 +314,7 @@ _secrets.update(await run_in_threadpool(_secret_values, _root))
 **15. 运行列表无合法范围限制，并重复加载全部事件**
 
 - [严重程度：中]
-- 问题所在行号：`app/web/dashboard.py:1275–1276`；`app/brain/trace.py:366–393`；`app/web/static/dashboard.html:3598–3599、3929`。
+- 问题所在行号：`app/modules/console/dashboard.py:1275–1276`；`app/agents/trace.py:366–393`；`app/modules/console/static/dashboard.html:3598–3599、3929`。
 - 问题描述：`limit=-1` 在 SQLite 表示不限制，探针读取了全部测试记录。即使默认值正常，列表也会连带读取最近每条 run 的全部事件；前端每 5 秒重新请求 100 条，详细事件在详情接口又加载一次。现有代码已经消除了 SQL N+1，但查询和序列化体量仍然过大，负数还可能触发 SQL 参数数上限。
 - 修复建议：端点和 recorder 双层限界；列表默认只返回摘要，详情独立分页读取事件。变更返回契约时同步更新调用方和测试。
 
@@ -341,7 +341,7 @@ def list_runs(self, limit=50, *, include_events=False):
 **16. 邮件搜索退化为全量扫描和 JSON 解码**
 
 - [严重程度：中]
-- 问题所在行号：`app/core/mail_service.py:291–315`。
+- 问题所在行号：`app/modules/mail/service.py:291–315`。
 - 问题描述：一旦 search 非空就不加 LIMIT，先取全部邮件、反序列化 metadata，再在 Python 中过滤和分页。发件箱还 SELECT *，把不参与搜索的完整正文一起读出。隔离测试确认搜索查询没有 LIMIT。这会使每次输入搜索词的成本随邮箱历史持续增长。
 - 修复建议：提取 subject、sender 作为数据库列，同步时维护，迁移时分批回填；在 SQL 中参数绑定筛选并分页。对大邮箱进一步采用 FTS5；原有大小写匹配需求应单独定义，SQLite lower 默认不完整支持 Unicode casefold。
 
@@ -390,12 +390,12 @@ def read_body(self, length):
 **18. 核心模块过大，历史过程注释多于当前约束说明**
 
 - [严重程度：低]
-- 问题所在行号：`app/web/dashboard.py:1168–1837`；`app/ui/chat_window/__init__.py:6540–6783`；`app/core/settings_store.py:93–98`。
+- 问题所在行号：`app/modules/console/dashboard.py:1168–1837`；`app/ui/chat_window/__init__.py:6540–6783`；`app/core/settings_store.py:93–98`。
 - 问题描述：AST 统计 `create_app()` 长达 670 行，聊天 Markdown 渲染函数 244 行，聊天窗口模块还有大量 UI、业务和持久化职责。部分注释重复描述旧实现、事故经过、版本阶段，增加维护噪音；例如 set_many 注释中的逐字符 API key 场景已难以帮助理解当前不变量。长函数本身不等于功能缺陷，但会提高安全规则遗漏、异常分支漏测和重复实现的概率。
 - 修复建议：按路由域、纯渲染和服务层拆分；注释保留输入、输出、锁和一致性约束，历史原因移入变更记录。保持既有 API 与外观，拆分时做契约回归。
 
 ```python
-# app/web/run_routes.py
+# app/modules/console/run_routes.py
 from fastapi import APIRouter, Query
 
 def run_router(recorder):

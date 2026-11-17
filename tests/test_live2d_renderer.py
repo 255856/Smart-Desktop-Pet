@@ -13,14 +13,14 @@ import pytest  # noqa: E402
 # ---------- 抽象基类：每个 abstract 方法都必须被覆盖 ----------
 def test_pet_renderer_is_abstract():
     """PetRenderer 不能直接实例化（abstract class）。"""
-    from app.animation.pet_renderer import PetRenderer
+    from app.infra.rendering.pet_renderer import PetRenderer
     with pytest.raises(TypeError):
         PetRenderer()
 
 
 def test_pet_renderer_abstract_methods_count():
     """所有 abstract 方法数量 == 18。"""
-    from app.animation.pet_renderer import PetRenderer
+    from app.infra.rendering.pet_renderer import PetRenderer
     assert len(PetRenderer.__abstractmethods__) == 18, (
         f"PetRenderer abstract 方法数变了：{sorted(PetRenderer.__abstractmethods__)}"
     )
@@ -28,7 +28,7 @@ def test_pet_renderer_abstract_methods_count():
 
 def test_pet_renderer_compat_defaults():
     """基类默认实现：set_lock_first_idle / is_lock_first_idle / is_sleeping 都有 no-op 默认值。"""
-    from app.animation.pet_renderer import PetRenderer
+    from app.infra.rendering.pet_renderer import PetRenderer
     # 用 _AbstractImpl 跳过 abstract 检查
     class _Stub(PetRenderer):
         def set_idle(self): pass
@@ -64,8 +64,8 @@ def test_pet_renderer_compat_defaults():
 
 # ---------- sprite_renderer 实现完整性 ----------
 def test_sprite_renderer_implements_all_abstract():
-    from app.animation.sprite_renderer import SpriteRenderer
-    from app.animation.pet_renderer import PetRenderer
+    from app.infra.rendering.sprite_renderer import SpriteRenderer
+    from app.infra.rendering.pet_renderer import PetRenderer
     abstract = PetRenderer.__abstractmethods__
     missing = [m for m in abstract if not hasattr(SpriteRenderer, m)]
     assert missing == [], f"SpriteRenderer 缺方法：{missing}"
@@ -73,8 +73,8 @@ def test_sprite_renderer_implements_all_abstract():
 
 # ---------- Live2DRenderer 实现完整性 ----------
 def test_live2d_renderer_implements_all_abstract():
-    from app.animation.live2d_renderer import Live2DRenderer
-    from app.animation.pet_renderer import PetRenderer
+    from app.infra.rendering.live2d_renderer import Live2DRenderer
+    from app.infra.rendering.pet_renderer import PetRenderer
     abstract = PetRenderer.__abstractmethods__
     missing = [m for m in abstract if not hasattr(Live2DRenderer, m)]
     assert missing == [], f"Live2DRenderer 缺方法：{missing}"
@@ -83,7 +83,7 @@ def test_live2d_renderer_implements_all_abstract():
 # ---------- 工厂 ----------
 def test_factory_sprite_mode(qapp):
     """Sprite 工厂：返回 SpriteRenderer 实例。"""
-    from app.animation.renderer_factory import create_renderer
+    from app.infra.rendering.renderer_factory import create_renderer
     with tempfile.TemporaryDirectory() as tmp:
         sprite_dir = Path(tmp)
         fallback = sprite_dir / "fallback.png"
@@ -100,12 +100,12 @@ def test_factory_sprite_mode(qapp):
 
 def test_factory_live2d_no_pyqtwebengine_falls_back(monkeypatch, qapp):
     """PyQtWebEngine 没装时 → fallback sprite。"""
-    import app.animation.live2d_renderer as lr_mod
+    import app.infra.rendering.live2d_renderer as lr_mod
     monkeypatch.setattr(lr_mod, "_WEB_ENGINE_AVAILABLE", False)
-    import importlib, app.animation.renderer_factory as rf
+    import importlib, app.infra.rendering.renderer_factory as rf
     importlib.reload(rf)
 
-    from app.animation.renderer_factory import create_renderer
+    from app.infra.rendering.renderer_factory import create_renderer
     with tempfile.TemporaryDirectory() as tmp:
         sprite_dir = Path(tmp)
         fallback = sprite_dir / "fallback.png"
@@ -124,7 +124,7 @@ def test_factory_live2d_no_pyqtwebengine_falls_back(monkeypatch, qapp):
 
 def test_factory_live2d_no_model_json_falls_back(qapp):
     """live2d_model_dir 存在但没 model3.json → fallback sprite。"""
-    from app.animation.renderer_factory import create_renderer
+    from app.infra.rendering.renderer_factory import create_renderer
     with tempfile.TemporaryDirectory() as tmp:
         sprite_dir = Path(tmp) / "sprite"
         sprite_dir.mkdir()
@@ -168,7 +168,7 @@ requires_chaopin = pytest.mark.skipif(
 
 
 def _profile_actions(model_dir: Path):
-    from app.animation.live2d_model_profile import load_model_profile
+    from app.infra.rendering.live2d_model_profile import load_model_profile
     return load_model_profile(model_dir).actions
 
 
@@ -186,7 +186,7 @@ def test_bingtang_action_map_coverage():
 @requires_bingtang
 def test_bingtang_action_map_format():
     """动作映射每项按 kind 区分：pose 需 param/value，expr 需非空 params[{Id,Value,Blend}]。"""
-    from app.animation.live2d_model_profile import load_model_profile
+    from app.infra.rendering.live2d_model_profile import load_model_profile
     profile = load_model_profile(_BINGTANG_DIR)
     for name, spec in profile.actions.items():
         assert spec.duration_ms > 0, f"actions[{name!r}] 缺 duration_ms"
@@ -211,7 +211,7 @@ def test_bingtang_action_map_format():
 @requires_chaopin
 def test_chaopin_action_map_format():
     """超频猫猫 profile：动作映射全部是有效条目引用。"""
-    from app.animation.live2d_model_profile import load_model_profile
+    from app.infra.rendering.live2d_model_profile import load_model_profile
     profile = load_model_profile(_CHAOPIN_DIR)
     for name, spec in profile.actions.items():
         assert spec.kind == "item", f"超频猫猫 actions[{name!r}] 应引用条目"
@@ -228,7 +228,7 @@ _PROJECT_ROOT = Path(__file__).resolve().parent.parent
 
 def test_cubism_sdk_files_exist():
     """PixiJS + Cubism 4 Core + pixi-live2d-display 插件已下载到项目本地。"""
-    sdk_dir = _PROJECT_ROOT / "app" / "animation" / "cubism-sdk"
+    sdk_dir = _PROJECT_ROOT / "app" / "infra" / "rendering" / "cubism-sdk"
     pixi = sdk_dir / 'pixi.min.js'
     core = sdk_dir / 'live2dcubismcore.min.js'
     plugin = sdk_dir / 'cubism4.min.js'
@@ -243,7 +243,7 @@ def test_cubism_sdk_files_exist():
 # ---------- Live2D bridge HTML 关键加载逻辑 ----------
 def test_bridge_html_uses_cubism4_stack():
     """bridge 必须加载官方 Cubism4 Core + 纯 cubism4 插件，并处理 process polyfill。"""
-    bridge = _PROJECT_ROOT / "app" / "animation" / "live2d_bridge.html"
+    bridge = _PROJECT_ROOT / "app" / "infra" / "rendering" / "live2d_bridge.html"
     content = bridge.read_text(encoding='utf-8')
     assert 'live2dcubismcore.min.js' in content
     assert 'cubism4.min.js' in content
@@ -256,7 +256,7 @@ def test_bridge_html_uses_cubism4_stack():
 
 # ---------- Live2D bridge HTML 存在 ----------
 def test_bridge_html_exists():
-    bridge = _PROJECT_ROOT / "app" / "animation" / "live2d_bridge.html"
+    bridge = _PROJECT_ROOT / "app" / "infra" / "rendering" / "live2d_bridge.html"
     assert bridge.exists()
     content = bridge.read_text(encoding='utf-8')
     assert "loadModel" in content
@@ -276,7 +276,7 @@ def test_sprite_renderer_compat_methods(qapp):
     """SpriteRenderer 必须实现所有 PetAnimator 旧 API（设置面板 / UIController 还用）。"""
     import tempfile
     from pathlib import Path
-    from app.animation.sprite_renderer import SpriteRenderer
+    from app.infra.rendering.sprite_renderer import SpriteRenderer
 
     class FakeQSize:
         """让 QLabel.setFixedSize(w, h) 接受（width, height）"""
@@ -324,8 +324,8 @@ class _FakeSize:
 
 def test_factory_live2d_without_qapp_falls_back(monkeypatch, tmp_path):
     """QApplication 未就绪 → 不许实例化 WebEngine，直接回落 sprite。"""
-    import app.animation.renderer_factory as rf
-    import app.animation.live2d_renderer as lr_mod
+    import app.infra.rendering.renderer_factory as rf
+    import app.infra.rendering.live2d_renderer as lr_mod
 
     created = []
 
@@ -345,8 +345,8 @@ def test_factory_live2d_without_qapp_falls_back(monkeypatch, tmp_path):
 
 def test_factory_live2d_constructor_raises_falls_back(monkeypatch, tmp_path):
     """构造抛异常 → 回落 sprite 且工厂不抛；崩溃打点必须已经写过。"""
-    import app.animation.renderer_factory as rf
-    import app.animation.live2d_renderer as lr_mod
+    import app.infra.rendering.renderer_factory as rf
+    import app.infra.rendering.live2d_renderer as lr_mod
 
     marks = []
 
@@ -368,8 +368,8 @@ def test_factory_live2d_constructor_raises_falls_back(monkeypatch, tmp_path):
 
 def test_factory_live2d_broken_renderer_falls_back(monkeypatch, tmp_path):
     """构造"成功"但拿不到 widget → 同样回落，并回收半成品。"""
-    import app.animation.renderer_factory as rf
-    import app.animation.live2d_renderer as lr_mod
+    import app.infra.rendering.renderer_factory as rf
+    import app.infra.rendering.live2d_renderer as lr_mod
 
     shutdown_calls = []
 
@@ -394,7 +394,7 @@ def test_factory_live2d_broken_renderer_falls_back(monkeypatch, tmp_path):
 
 def test_live2d_init_rejects_without_qapp(monkeypatch, tmp_path):
     """QApplication 未就绪时构造函数必须直接拒绝（不许悄悄去建 WebEngine）。"""
-    import app.animation.live2d_renderer as lr_mod
+    import app.infra.rendering.live2d_renderer as lr_mod
 
     class _NoApp:
         @staticmethod
@@ -408,7 +408,7 @@ def test_live2d_init_rejects_without_qapp(monkeypatch, tmp_path):
 
 def test_live2d_defers_webengine_and_swallows_failure(qapp, monkeypatch, tmp_path):
     """WebEngine 推迟到首帧建；就算建失败也只降级，绝不向上抛。"""
-    import app.animation.live2d_renderer as lr_mod
+    import app.infra.rendering.live2d_renderer as lr_mod
 
     class _BoomView:
         def __init__(self, *args, **kwargs):
@@ -438,9 +438,9 @@ def test_live2d_defers_webengine_and_swallows_failure(qapp, monkeypatch, tmp_pat
 
 def test_pet_renderer_state_query_default():
     """PetRenderer.is_sleeping / is_lock_first_idle 默认实现（子类未重写时返回 False）。"""
-    from app.animation.pet_renderer import PetRenderer
+    from app.infra.rendering.pet_renderer import PetRenderer
     # 直接构造实例需要实现所有 abstract — 用 mixin 验证默认值
-    from app.animation.sprite_renderer import SpriteRenderer
+    from app.infra.rendering.sprite_renderer import SpriteRenderer
     import tempfile
     from pathlib import Path
 

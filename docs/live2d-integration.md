@@ -100,7 +100,7 @@ random_expression:
 
 ## cubism-sdk 三件套
 
-`app/animation/cubism-sdk/` 下需要：
+`app/infra/rendering/cubism-sdk/` 下需要：
 
 - `live2d.min.js` / `live2dcubismcore.min.js`
 - `pixi.min.js`

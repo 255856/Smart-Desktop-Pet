@@ -18,7 +18,7 @@ from pathlib import Path
 from typing import Optional
 
 from app.core.qt_compat import QObject, QTimer, Signal
-from app.engine.state import PetState
+from app.modules.pet.state import PetState
 
 log = logging.getLogger(__name__)
 

@@ -5,10 +5,10 @@ import time
 
 import pytest
 
-from app.engine.tools import _timer
-from app.engine.tools._core import Tool, ToolRegistry
+from app.agents.tools import _timer
+from app.agents.tools._core import Tool, ToolRegistry
 from app.ui.alarm_window import AlarmPresenter, AlarmWindow, SNOOZE_MS
-from app.voice import alarm_sound
+from app.modules.voice import alarm_sound
 
 
 # =============================================================================
@@ -331,7 +331,7 @@ def test_alarm_hook_exception_does_not_swallow_countdown(clean_hooks):
 
 def test_build_default_tools_wires_alarm_hook():
     """build_default_tools 必须把 alarm hook 接到 countdown 上。"""
-    from app.engine.tools import build_default_tools
+    from app.agents.tools import build_default_tools
 
     class _S:
         def __getattr__(self, i):
@@ -348,7 +348,7 @@ def test_build_default_tools_wires_alarm_hook():
 
 
 def test_countdown_tool_still_registered():
-    from app.engine.tools import _timer as t
+    from app.agents.tools import _timer as t
     reg = ToolRegistry()
     t.register(reg)
     names = set(reg.names())

@@ -326,7 +326,7 @@ def test_graph_all_mode_leaves_no_node_isolated(tmp_path):
 
 # ── 客户端 ────────────────────────────────────────────────────────────────
 def test_client_graph_mode_and_sleep_endpoints(tmp_path):
-    from app.brain.memory_client import MemoryClient
+    from app.agents.memory_client import MemoryClient
     store = _seeded_store(tmp_path)
     srv = MemorySidecarServer(store, port=0, warmup=False)
     port = srv.start()
@@ -353,7 +353,7 @@ def test_client_graph_mode_and_sleep_endpoints(tmp_path):
 
 # ── 睡觉服务（面板这层） ─────────────────────────────────────────────────
 def _service(tmp_path, summarizer=None, clock=None):
-    from app.web.memory_sleep import MemorySleepService
+    from app.modules.console.memory_sleep import MemorySleepService
     return MemorySleepService(tmp_path, sidecar_url="http://127.0.0.1:1",
                               summarizer=summarizer, clock=clock)
 
@@ -363,7 +363,7 @@ def test_sleep_service_applies_plan_with_summaries(tmp_path):
     srv = MemorySidecarServer(store, port=0, warmup=False)
     port = srv.start()
     try:
-        from app.web.memory_sleep import MemorySleepService
+        from app.modules.console.memory_sleep import MemorySleepService
         seen = {}
 
         def summarizer(clusters):
@@ -396,7 +396,7 @@ def test_sleep_service_dry_run_changes_nothing(tmp_path):
     srv = MemorySidecarServer(store, port=0, warmup=False)
     port = srv.start()
     try:
-        from app.web.memory_sleep import MemorySleepService
+        from app.modules.console.memory_sleep import MemorySleepService
         svc = MemorySleepService(tmp_path / "panel",
                                  sidecar_url="http://127.0.0.1:%d" % port,
                                  summarizer=lambda cs: {c["id"]: "摘要" for c in cs})
@@ -412,7 +412,7 @@ def test_sleep_service_dry_run_changes_nothing(tmp_path):
 
 def test_sleep_service_falls_back_to_mechanical_summary(tmp_path):
     """模型不给摘要时也要有话说 —— 宁可机械合并，也不要丢内容。"""
-    from app.web.memory_sleep import _mechanical_summary
+    from app.modules.console.memory_sleep import _mechanical_summary
     cluster = {"texts": ["今天天气好", "今天出门了"]}
     text = _mechanical_summary(cluster)
     assert "今天天气好" in text
@@ -459,7 +459,7 @@ def test_dashboard_sleep_routes(tmp_path):
     srv = MemorySidecarServer(store, port=0, warmup=False)
     port = srv.start()
     try:
-        from app.web.dashboard import create_app
+        from app.modules.console.dashboard import create_app
         app = create_app(tmp_path / "traces.db",
                          "http://127.0.0.1:%d" % port)
         with fastapi_testclient.TestClient(app) as client:
@@ -491,7 +491,7 @@ def test_dashboard_sleep_routes(tmp_path):
 
 def test_dashboard_memory_tab_has_sleep_panel_and_no_all_edges_button(tmp_path):
     fastapi_testclient = pytest.importorskip("fastapi.testclient")
-    from app.web.dashboard import create_app
+    from app.modules.console.dashboard import create_app
     app = create_app(tmp_path / "traces.db", "http://127.0.0.1:1")
     with fastapi_testclient.TestClient(app) as client:
         html = client.get("/").text

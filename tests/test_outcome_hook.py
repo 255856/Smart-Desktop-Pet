@@ -1,14 +1,14 @@
 """LangChainAgent 任务结果回写 PetState 单元测试。"""
-from app.engine.state import PetState
-from app.brain.companion_policy import Decision
-from app.brain.langchain_agent import LangChainAgent
-from app.engine.tools._risk import risk_for_tool, IRREVERSIBLE
+from app.modules.pet.state import PetState
+from app.agents.companion_policy import Decision
+from app.agents.langchain_agent import LangChainAgent
+from app.agents.tools._risk import risk_for_tool, IRREVERSIBLE
 
 
 def _make_agent_no_network():
     """造一个不触发任何网络调用的 LangChainAgent (不调 _ensure_agent)."""
-    from app.brain.langchain_agent import LangChainAgentConfig
-    from app.engine.tools import ToolRegistry
+    from app.agents.langchain_agent import LangChainAgentConfig
+    from app.agents.tools import ToolRegistry
     # LLMConfig 真实字段不强制 - 空对象可能没法构造, 跳
     from app.core.config import LLMConfig
     cfg = LangChainAgentConfig(enable_checkpointer=False)
@@ -114,7 +114,7 @@ def test_v22_feedback_loop_changes_decision_after_failure():
     ps.level = 18       # HIGH
     agent.set_companion_state(ps)
 
-    from app.brain.hallucination_guard import RiskyToolConfirm
+    from app.agents.hallucination_guard import RiskyToolConfirm
     ctrl = RiskyToolConfirm()
     ctrl.set_companion_state(ps)
     before = ctrl._get_companion_decision("run_script")

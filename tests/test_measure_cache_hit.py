@@ -59,7 +59,7 @@ def test_ledger_points_to_temp_file_not_repo_data():
 
 def test_ledger_env_is_overridable_by_conftest(tmp_path):
     """台账路径由环境变量决定（conftest 已经把它指到临时文件）。"""
-    from app.brain.token_ledger import default_ledger_path
+    from app.agents.token_ledger import default_ledger_path
     default = default_ledger_path()
     repo_ledger = (ROOT / "data" / "token-usage.jsonl").resolve()
     assert default.resolve() != repo_ledger
@@ -77,7 +77,7 @@ def test_build_messages_production_shape():
     # 主人原话逐字节不变（意图判定读的是它）
     assert msgs[-1]["content"] == "今天天气怎么样？"
     # 易变段带时间戳，且在主人原话**前面**
-    from app.brain.llm_client import DYNAMIC_CONTEXT_HEADER
+    from app.agents.llm_client import DYNAMIC_CONTEXT_HEADER
     assert msgs[0]["content"].startswith(DYNAMIC_CONTEXT_HEADER)
     assert "当前时间" in msgs[0]["content"]
 

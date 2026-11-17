@@ -1,11 +1,11 @@
 """桌宠统一异常类型。
 
-LLMError 原本在 app/brain/llm_client.py，被 chat_window / worker / dashboard / tests
+LLMError 原本在 app/agents/llm_client.py，被 chat_window / worker / dashboard / tests
 多处 import。「LLM 调用错误」是跨层概念（UI 层 catch、agent 层 throw），不属于
 某个 LLM 实现细节。收到 app.core.errors 后：
   UI 层不需要 import 整个 llm_client；
   后续 MCP / 工具错误可一并放这里，统一约定；
-  `from app.brain.llm_client import LLMError` 仍兼容（向后兼容 re-export）。
+  `from app.agents.llm_client import LLMError` 仍兼容（向后兼容 re-export）。
 """
 from __future__ import annotations
 

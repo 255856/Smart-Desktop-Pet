@@ -20,7 +20,7 @@
 
 ## 1. 优先修复多任务完成度判断：同一工具完成两项仍触发多余请求
 
-位置：app/brain/agent.py:1174。
+位置：app/agents/agent.py:1174。
 
 合成请求为“打开应用甲，并打开应用乙”，模型在第一轮返回两个 open_app 调用，两个合成工具均成功。第二轮模型已经给出最终答复，代码仍按不同工具名计数，只计为 1 项，触发 partial_retry，第三轮再问一次。
 
@@ -38,7 +38,7 @@
 
 ## 2. checkpoint：状态消息已修好，保留策略与清理类型仍有问题
 
-位置：app/brain/langchain_agent.py:567、595、766、974。
+位置：app/agents/langchain_agent.py:567、595、766、974。
 
 RemoveMessage 覆盖输入确实生效：30 轮后的最新状态仍为 4、12、52 条消息，没有把完整本地历史重复追加到当前状态。但 saver 每个图步骤会保留新快照，数据库总量继续增长。
 
@@ -60,7 +60,7 @@ RemoveMessage 覆盖输入确实生效：30 轮后的最新状态仍为 4、12�
 
 ## 3. 合并重试预算：一次循环重试不等于一次 HTTP 请求
 
-位置：app/brain/llm_client.py:1401、1470、1793；app/brain/agent.py:1140 附近。
+位置：app/agents/llm_client.py:1401、1470、1793；app/agents/agent.py:1140 附近。
 
 使用真实 LLMClient 调用/降级流程，仅替换最终请求方法：
 
@@ -74,7 +74,7 @@ RemoveMessage 覆盖输入确实生效：30 轮后的最新状态仍为 4、12�
 
 ## 4. ReAct 反馈时机：正文整轮缓存，工具结果存在批次等待
 
-位置：app/brain/agent.py:1061、902。
+位置：app/agents/agent.py:1061、902。
 
 模型正文当前先进入 content_parts，只有本轮结束并完成清洗/核实后才 yield text。8 块合成正文、每块等待 10 ms：直读 client 首字约 15 ms，经 AgentLoop 首字约 124 ms，整个 Agent 请求也约 124 ms。Windows 定时器有取整，所以实际等待不等于 8×10 ms；关键是 Agent 的首字与整轮结束几乎重合。
 
@@ -87,7 +87,7 @@ RemoveMessage 覆盖输入确实生效：30 轮后的最新状态仍为 4、12�
 
 ## 5. 统一两后端的工具执行契约，减少分叉和错误修复成本
 
-位置：app/brain/langchain_agent.py:109、app/brain/tool_schema.py:150、app/engine/tools/_core.py:808。
+位置：app/agents/langchain_agent.py:109、app/agents/tool_schema.py:150、app/agents/tools/_core.py:808。
 
 合成 schema 定义 integer minimum=0，输入 value=-1：
 

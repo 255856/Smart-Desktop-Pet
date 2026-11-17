@@ -43,7 +43,7 @@ class _FakePage:
 
 def _make_renderer(max_fps: int = 30, idle_fps: int = 12):
     """造一个不启动 Chromium 的 Live2DRenderer（只测纯逻辑）。"""
-    from app.animation.live2d_renderer import Live2DRenderer
+    from app.infra.rendering.live2d_renderer import Live2DRenderer
 
     r = object.__new__(Live2DRenderer)
     r.max_fps = max_fps
@@ -55,7 +55,7 @@ def _make_renderer(max_fps: int = 30, idle_fps: int = 12):
 
 def test_idle_fps_never_exceeds_max_fps():
     """静置帧率是「静置时的上限」，不能超过用户的 max_fps（硬上限）。"""
-    from app.animation.live2d_renderer import Live2DRenderer, DEFAULT_IDLE_FPS
+    from app.infra.rendering.live2d_renderer import Live2DRenderer, DEFAULT_IDLE_FPS
 
     assert DEFAULT_IDLE_FPS >= 5
     r = _make_renderer(max_fps=30, idle_fps=30)
@@ -93,7 +93,7 @@ def test_bridge_sets_min_fps_before_max_fps():
     只设 maxFPS 的话，从 30fps 降到 12fps 是**不生效**的
     （setter 里 Math.max(this.minFPS, t)，minFPS 还是 30）。
     """
-    bridge = _PROJECT_ROOT / "app" / "animation" / "live2d_bridge.html"
+    bridge = _PROJECT_ROOT / "app" / "infra" / "rendering" / "live2d_bridge.html"
     content = bridge.read_text(encoding="utf-8")
     assert "_setFps" in content, "缺少统一的帧率设置入口 _setFps()"
     i_min = content.find("t.minFPS = v")
@@ -113,7 +113,7 @@ def test_bridge_sets_min_fps_before_max_fps():
 
 def test_bridge_loads_model_with_idle_fps():
     """loadModel 要把静置帧率一起传下去。"""
-    bridge = _PROJECT_ROOT / "app" / "animation" / "live2d_bridge.html"
+    bridge = _PROJECT_ROOT / "app" / "infra" / "rendering" / "live2d_bridge.html"
     content = bridge.read_text(encoding="utf-8")
     assert "loadModel(httpBase, settingsName, fitFactor, hideWm, maxFps, idleFps)" in content
     assert "setIdleFps(fps)" in content
@@ -124,7 +124,7 @@ def test_bridge_loads_model_with_idle_fps():
 # --------------------------------------------------------------------------
 def test_bridge_ready_triggers_load_once(monkeypatch):
     """JS 报桥就绪 → 立刻 loadModel；重复通知只加载一次。"""
-    import app.animation.live2d_renderer as mod
+    import app.infra.rendering.live2d_renderer as mod
 
     r = _make_renderer()
     calls: list[int] = []
@@ -137,7 +137,7 @@ def test_bridge_ready_triggers_load_once(monkeypatch):
 
 def test_page_loaded_does_not_blind_wait(monkeypatch):
     """页面加载完成不再排 400ms 的盲等（只留一个兜底定时器）。"""
-    import app.animation.live2d_renderer as mod
+    import app.infra.rendering.live2d_renderer as mod
 
     delays: list[int] = []
     monkeypatch.setattr(mod.QTimer, "singleShot",

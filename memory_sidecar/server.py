@@ -19,6 +19,7 @@ POST /sleep/apply -> {ok, merged, blurred, forgotten, newCards}
 也是 {ok: false, results: [], error: "..."} —— 调用方不需要为 500 写分支。
 """
 import json
+import logging
 import signal
 import sys
 import threading
@@ -29,6 +30,8 @@ from app.core.local_http import (local_request_error, BoundedHTTPServer,
                                  LocalRequestHandler, validate_local_bind)
 
 from .store import LIST_DEFAULT_LIMIT, MemoryStore, prewarm_imports
+
+log = logging.getLogger(__name__)
 
 DEFAULT_HOST = "127.0.0.1"
 DEFAULT_PORT = 8788
@@ -400,26 +403,19 @@ class MemorySidecarServer:
         """前台阻塞运行（命令行 serve 用）。"""
         httpd = self.bind()
         self._install_signal_handlers()
-        print(
-            "[memory_sidecar] 监听 %s  数据目录=%s  卡片=%d  模型预热=%s"
-            % (
-                self.url(),
-                self.store.data_dir,
-                len(self.store._active_cards()),
-                "开（首次检索时）" if self.warmup else "关",
-            ),
-            flush=True,
-        )
+        log.info("监听 %s | 数据目录 %s | 记忆卡 %d | 模型预热 %s",
+                 self.url(), self.store.data_dir, len(self.store._active_cards()),
+                 "首次检索时" if self.warmup else "关闭")
         try:
             httpd.serve_forever(poll_interval=0.2)
         except KeyboardInterrupt:
-            print("[memory_sidecar] 收到 Ctrl+C，正在退出", flush=True)
+            log.info("收到 Ctrl+C，正在退出")
         finally:
             self.stop()
 
     def _install_signal_handlers(self):
         def handler(signum, _frame):
-            print("[memory_sidecar] 收到信号 %s，正在退出" % signum, flush=True)
+            log.info("收到信号 %s，正在退出", signum)
             # shutdown() 会等 serve_forever 返回，不能在 serve_forever 所在线程里直接调
             threading.Thread(target=self.stop, daemon=True).start()
 
@@ -512,11 +508,8 @@ class MemorySidecarServer:
             self.store.sync_index()
         except Exception:  # noqa: BLE001
             pass
-        print(
-            "[memory_sidecar] 预热完成 耗时=%dms %s"
-            % (int((time.time() - t0) * 1000), json.dumps(report, ensure_ascii=False)),
-            flush=True,
-        )
+        log.info("模型预热完成 | 耗时 %d ms | %s",
+                 int((time.time()-t0)*1000), json.dumps(report, ensure_ascii=False))
 
 
 def serve(store=None, host=DEFAULT_HOST, port=DEFAULT_PORT, data_dir=None, warmup=True, **store_kwargs):

@@ -11,7 +11,7 @@ run_script 的参数叫 args（不是 pydantic 改名后的 v__args），且真�
 
 注册表怎么搭的（brief 要求说明）
 --------------------------------
-用 app.engine.tools.build_default_tools —— 就是主程序用的那个装配函数，
+用 app.agents.tools.build_default_tools —— 就是主程序用的那个装配函数，
 不是自己 import 一堆工具模块。state 传一个最小 stub（只要 get() /
 stats_summary()），reminders / memory / items 传 None：
 这三个只在**工具被调用时**才用到（reminder 要 ReminderStore、memory 要
@@ -21,8 +21,8 @@ from __future__ import annotations
 
 import pytest
 
-from app.brain.langchain_agent import convert_tools
-from app.engine.tools import build_default_tools
+from app.agents.langchain_agent import convert_tools
+from app.agents.tools import build_default_tools
 
 
 class _StubState:
@@ -58,7 +58,7 @@ def _normalize(schema: dict) -> dict:
     pydantic 会多出两个键，这里都不比：
       - title：pydantic 按字段名自动生成的，手写 schema 里没有，无语义；
       - default：手写 schema 多数属性没写 default，pydantic 会补一个
-        （非必填属性的运行时默认值来源见 app/brain/tool_schema.py）。
+        （非必填属性的运行时默认值来源见 app/agents/tool_schema.py）。
     """
     props = schema.get("properties") or {}
     out: dict = {}
@@ -154,7 +154,7 @@ def test_run_script_invocation_with_args(tmp_path, monkeypatch):
 
     沙箱限定家目录，所以把 _runner._HOME 指到临时目录再放脚本进去。
     """
-    from app.engine.tools import _runner
+    from app.agents.tools import _runner
 
     monkeypatch.setattr(_runner, "_HOME", tmp_path)
     script = tmp_path / "echo_args.py"
@@ -189,7 +189,7 @@ def test_tool_call_schema_keeps_constraints(registry, lc_tools):
 
     LangChain 生成 tool_call_schema 时会**重建**每个字段，只搬 description /
     default / metadata —— json_schema_extra 会被丢掉，metadata 不会。
-    所以约束必须挂在 metadata 上（见 app/brain/tool_schema.py 的 _SchemaExtra）。
+    所以约束必须挂在 metadata 上（见 app/agents/tool_schema.py 的 _SchemaExtra）。
     """
     tcs = lc_tools["run_script"].tool_call_schema.model_json_schema()
     props = tcs["properties"]

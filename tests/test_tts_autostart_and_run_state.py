@@ -10,7 +10,7 @@ os.environ.setdefault('QT_QPA_PLATFORM', 'offscreen')
 
 
 def test_ensure_tts_returns_ok_when_online(qapp, tmp_path, monkeypatch):
-    from app.mcp import voice_server as vs
+    from app.infra.mcp import voice_server as vs
     monkeypatch.setattr(vs, "_probe_tts", lambda *a, **k: (True, "在线"))
     ok, why = vs._ensure_tts_running({})
     assert ok is True, why
@@ -18,7 +18,7 @@ def test_ensure_tts_returns_ok_when_online(qapp, tmp_path, monkeypatch):
 
 def test_ensure_tts_starts_service_when_offline(qapp, tmp_path, monkeypatch):
     """TTS 离线 → 按 tts_start_cmd 起一个进程，并等它起来。"""
-    from app.mcp import voice_server as vs
+    from app.infra.mcp import voice_server as vs
 
     started = []
     monkeypatch.setattr(vs, "_probe_tts", lambda *a, **k: (False, "离线"))
@@ -36,7 +36,7 @@ def test_ensure_tts_starts_service_when_offline(qapp, tmp_path, monkeypatch):
 
 
 def test_ensure_tts_without_cmd_reports_clearly(qapp, tmp_path, monkeypatch):
-    from app.mcp import voice_server as vs
+    from app.infra.mcp import voice_server as vs
     monkeypatch.setattr(vs, "_probe_tts", lambda *a, **k: (False, "离线"))
     ok, why = vs._ensure_tts_running({"tts_url": "http://127.0.0.1:9880"})
     assert ok is False

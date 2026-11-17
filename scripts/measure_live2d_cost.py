@@ -254,7 +254,7 @@ def _child_main(args) -> int:
     try:
         t0 = time.perf_counter()
         if args.renderer == "live2d":
-            from app.animation.live2d_renderer import Live2DRenderer  # noqa: PLC0415
+            from app.infra.rendering.live2d_renderer import Live2DRenderer  # noqa: PLC0415
 
             _kwargs = dict(
                 model_dir=args.model_dir,
@@ -270,7 +270,7 @@ def _child_main(args) -> int:
             else:
                 renderer = Live2DRenderer(**_kwargs)
         else:
-            from app.animation.sprite_renderer import SpriteRenderer  # noqa: PLC0415
+            from app.infra.rendering.sprite_renderer import SpriteRenderer  # noqa: PLC0415
             from app.core.qt_compat import QSize  # noqa: PLC0415
 
             renderer = SpriteRenderer(

@@ -93,14 +93,14 @@ from app.core.qt_compat import (
     QScrollArea, QSplitter, QStatusBar as QStatusBar, QThread,
 )
 
-from app.voice.character import Emotion, guess_emotion, parse_reply
+from app.modules.voice.character import Emotion, guess_emotion, parse_reply
 from app.core.config import (CharacterConfig, LLMConfig, list_characters,
                              switch_character as _switch_character)
 from app.core.api_keys import is_placeholder_key
-from app.brain.llm_client import ChatMessage, LLMClient
-from app.brain.agent import AgentLoop, DANGEROUS_TOOLS as DANGEROUS_TOOLS
+from app.agents.llm_client import ChatMessage, LLMClient
+from app.agents.agent import AgentLoop, DANGEROUS_TOOLS as DANGEROUS_TOOLS
 # 上下文压缩（摘要并遗忘）—— 阈值 / 保留比例 / 摘要请求
-from app.brain.compaction import (
+from app.agents.compaction import (
     SUMMARY_MARKER,
     SUMMARY_PERSONA,
     CompactionSettings,
@@ -113,18 +113,18 @@ from app.brain.compaction import (
 # langchain_openai（实测 1.84 s + 1.00 s），而 lightweight 后端根本用不到。
 # 需要时在 _kickoff_llm 里延迟 import（见该函数）。
 # 配置 dataclass 是零依赖的，从轻量模块拿。
-from app.brain.langchain_config import LangChainAgentConfig
-from app.engine.tools import ToolRegistry
+from app.agents.langchain_config import LangChainAgentConfig
+from app.agents.tools import ToolRegistry
 # 表情包（send_sticker）：目录 + 产物解析 + 本地图 -> data URL
-from app.engine.stickers import (STICKER_TOOL_NAME,
+from app.modules.chat.stickers import (STICKER_TOOL_NAME,
                                 resolve_sticker_artifact,
                                 sticker_data_url)
-from app.voice.asr import SpeechRecognizer, asr_available
-from app.engine.chat_store import SHARED_BUCKET, ChatStore
+from app.modules.voice.asr import SpeechRecognizer, asr_available
+from app.modules.chat.chat_store import SHARED_BUCKET, ChatStore
 
 # 危险工具的中文标签（弹窗里给主人看）+ 等待上限 — 拆到 chat_window.utils
 from .utils import _DANGEROUS_LABELS, _CONFIRM_TIMEOUT_S  # noqa: F401
-from app.brain.trace import TraceRecorder
+from app.agents.trace import TraceRecorder
 from app.ui import ui_style
 from app.ui.elided_label import ElidedLabel
 from app.ui.memory_panel import MemoryDialog
@@ -139,7 +139,7 @@ log = logging.getLogger(__name__)
 # 实测故障（A3 / E1 / C1重跑 / D1 四次）：发出消息后 150~202 秒**一个字都没有**，
 # 进程空闲（不是忙等），界面上只有一个不会动的「三点」。成因：
 #   · standard 后端走 LangChainAgent 自带的 ChatOpenAI，它的 timeout 只约束
-#     **单次读**（app/brain/langchain_agent.py 里传的 timeout），不是整轮预算；
+#     **单次读**（app/agents/langchain_agent.py 里传的 timeout），不是整轮预算；
 #   · config.yaml 的 chat.request_timeout_s（默认 20）只给了轻量后端的
 #     LLMClient（见 _kickoff_llm 里 client 的构造），standard 路径压根没读它。
 # 于是 standard 路径**没有任何「一轮最多等多久」**：模型不回字，界面就一直转。
@@ -229,7 +229,7 @@ _VOICE_RECOVERED_FINGERPRINTS: set = set()
 class _VoiceClipPlayer:
     """聊天窗自己的音频播放器：**同一时间只放一条**，stop() 停得住。
 
-    为什么不直接用 app.voice.voice.play_audio_file：那个入口只回 True/False，
+    为什么不直接用 app.modules.voice.voice.play_audio_file：那个入口只回 True/False，
     拿不到播放进程的句柄 —— 主人连点几次播放按钮就会起好几个 ffplay 一起响
     （实测叠音），聊天窗关掉也没人收尸（进程泄漏）。
     这里自己拿着句柄：play 之前先 stop，关窗再 stop 一次。
@@ -323,6 +323,24 @@ class _VoiceClipPlayer:
 
 class _NoCmdNavQTextBrowser(QTextBrowser):
     """chat_view 专用 QTextBrowser —— 覆盖 doSetSource 让内部 cmd: 链接不导航。"""
+    def mouseReleaseEvent(self, event):
+        href = self.anchorAt(event.pos())
+        if href and event.button() == Qt.MouseButton.LeftButton:
+            # Qt 默认在发出 anchorClicked 之后仍会跳转 #fragment；执行详情并没有
+            # 对应文档锚点，因此整份聊天会被跳到顶部。保留点击信号，自己接管导航。
+            self.anchorClicked.emit(QUrl(href))
+            event.accept()
+            return
+        super().mouseReleaseEvent(event)
+
+    def keyPressEvent(self, event):
+        href = self.textCursor().charFormat().anchorHref()
+        if href and event.key() in (Qt.Key.Key_Return, Qt.Key.Key_Enter):
+            self.anchorClicked.emit(QUrl(href))
+            event.accept()
+            return
+        super().keyPressEvent(event)
+
     def doSetSource(self, name):
         try:
             url = name.toUrl() if hasattr(name, "toUrl") else name
@@ -627,7 +645,7 @@ class ChatWindow(QWidget, VoiceJobActions, ToolRendering):
         self.char_cfg = char_cfg
         # 把 cwd 加进沙箱白名单,允许 chat 里说「在项目下搜 YY」能跑通
         try:
-            from app.engine.tools import _filesearch
+            from app.agents.tools import _filesearch
             extra = list(getattr(self.llm_cfg, "project_dirs", []) or [])
             if cwd:
                 # 把 cwd 自身 + cwd 父目录链也都放行,允许 cwd 上级有项目文档
@@ -743,7 +761,7 @@ class ChatWindow(QWidget, VoiceJobActions, ToolRendering):
         except Exception:  # noqa: BLE001
             _full_cfg = {}
         try:
-            from app.engine.tools import _multimodal as _mm
+            from app.agents.tools import _multimodal as _mm
             _mm.setup_config(_full_cfg, config_path=cfg_path)
         except Exception:  # noqa: BLE001
             log.debug("multimodal.setup_config 注入失败 (非致命)", exc_info=True)
@@ -756,7 +774,7 @@ class ChatWindow(QWidget, VoiceJobActions, ToolRendering):
         self.level_provider = level_provider
         if level_provider is not None and registry is not None:
             # 注入到 ToolRegistry.execute 解锁闸,避免 LangChain 后端漏拦
-            from app.engine.tools._core import set_tool_filter_level_provider
+            from app.agents.tools._core import set_tool_filter_level_provider
             set_tool_filter_level_provider(level_provider)
         # 工具注册表：非 None 时走 Agent 循环（能调工具），否则纯聊天
         self.registry = registry
@@ -1210,7 +1228,7 @@ class ChatWindow(QWidget, VoiceJobActions, ToolRendering):
             except Exception as e:  # noqa: BLE001
                 log.warning("重拼 system prompt 失败: %s", e)
         try:
-            from app.brain.agent import apply_persona_to_client
+            from app.agents.agent import apply_persona_to_client
             return apply_persona_to_client(None, persona)
         except Exception as e:  # noqa: BLE001
             log.warning("拼 system prompt 失败: %s", e)
@@ -1263,7 +1281,7 @@ class ChatWindow(QWidget, VoiceJobActions, ToolRendering):
 
         选空文件 / 复制失败 / 加载 QPixmap 失败 → 返回 False,不污染当前状态。
         """
-        import shutil
+        from app.modules.appearance.service import save_avatar
         if role != "bot":
             return False
         src = Path(src_path)
@@ -1273,11 +1291,12 @@ class ChatWindow(QWidget, VoiceJobActions, ToolRendering):
         test_pm = QPixmap(str(src))
         if test_pm.isNull():
             return False
-        # 复制到 data/avatars/bot.png(覆盖)
-        dst = AVATAR_DIR / f"{role}.png"
         try:
-            shutil.copy2(src, dst)
-        except OSError:
+            normalized = save_avatar(Path(self._cfg_path).resolve().parent, src.read_bytes())
+            dst = AVATAR_DIR / f"{role}.png"
+            dst.parent.mkdir(parents=True, exist_ok=True)
+            dst.write_bytes(normalized.read_bytes())
+        except (OSError, ValueError):
             return False
         self._bot_avatar_path = str(dst)
         # 标题栏头像(桌宠那个)
@@ -1455,6 +1474,8 @@ class ChatWindow(QWidget, VoiceJobActions, ToolRendering):
         self.chat_view.setObjectName("chat_view")
         # 内部命令用 anchorClicked 拦截,外部链接交给 openExternalLinks event filter
         self.chat_view.setOpenExternalLinks(False)
+        from .scrolling import LatestMessageButton
+        self._latest_messages = LatestMessageButton(self.chat_view)
         # doSetSource 改由 _NoCmdNavQTextBrowser 覆盖, cmd: 不替换 view, 外部链接不动
         self.chat_view.anchorClicked.connect(self._on_chat_anchor_clicked)
         chat_font = QFont()
@@ -1522,7 +1543,7 @@ class ChatWindow(QWidget, VoiceJobActions, ToolRendering):
         # / 命令补全 —— 让主人输入 "/skills/" 时 popup 列出当前 skills_dir 下所有 skill 名字
         skill_names: list[str] = []
         try:
-            from app.brain.skills import list_skills
+            from app.agents.skills import list_skills
             skill_names = list_skills(getattr(self, "_skills_dir", None) or "skills")
         except Exception:
             pass
@@ -1769,8 +1790,8 @@ class ChatWindow(QWidget, VoiceJobActions, ToolRendering):
     def _open_tool_unlock(self) -> None:
         """chat 顶部「工具解锁」按钮 —— 弹出当前等级的解锁进度对话框。"""
         try:
-            from app.engine.tools import _unlock
-            from app.engine.tools._risk import TOOL_RISK_LEVEL, risk_name
+            from app.agents.tools import _unlock
+            from app.agents.tools._risk import TOOL_RISK_LEVEL, risk_name
             from .tool_unlock_dialog import build_tool_unlock_dialog
 
             # load_unlock_config 内部会回落 companion_config；
@@ -2196,7 +2217,7 @@ class ChatWindow(QWidget, VoiceJobActions, ToolRendering):
         # /skills[/<name>]: 列出所有 / 单独激活某个 skill。
 # `/skills/<name>` 跟「聊天开头写 /skills/<name>」是同一条激活路径
         if cmd == "/skills" or cmd.startswith("/skills/"):
-            from app.brain.skills import list_skills
+            from app.agents.skills import list_skills
             skills_dir = getattr(self, "_skills_dir", None) or "skills"
             if cmd.startswith("/skills/"):
                 skill_name = cmd[len("/skills/"):].strip().strip("/")
@@ -2533,7 +2554,7 @@ class ChatWindow(QWidget, VoiceJobActions, ToolRendering):
             except Exception as e:  # noqa: BLE001 - 摘要失败不许炸聊天路径
                 log.warning("上下文压缩：摘要失败（%s）", e)
                 return ""
-        from app.brain.compaction import summarise_history
+        from app.agents.compaction import summarise_history
         client = None
         try:
             from copy import copy
@@ -2541,8 +2562,8 @@ class ChatWindow(QWidget, VoiceJobActions, ToolRendering):
             summary_cfg.max_tokens = min(1536, max(512, int(self._compaction_settings.summary_max_chars) * 2))
             summary_cfg.temperature = 0.2
             client = LLMClient(summary_cfg, SUMMARY_PERSONA,
-                               request_timeout_s=self._compaction_settings.summary_timeout_s)
-            client.system_prompt = SUMMARY_PERSONA
+                               request_timeout_s=self._compaction_settings.summary_timeout_s,
+                               system_prompt_is_complete=True)
             return await summarise_history(client, messages,
                                            self._compaction_settings)
         except Exception as e:  # noqa: BLE001 - 摘要失败不许炸聊天路径
@@ -2708,7 +2729,7 @@ class ChatWindow(QWidget, VoiceJobActions, ToolRendering):
         - 设置 self._active_skill, 旧值若不同会覆盖
         - 系统消息反映激活结果
         """
-        from app.brain.skills import load_skill
+        from app.agents.skills import load_skill
         skills_dir = getattr(self, "_skills_dir", None) or "skills"
         name = (name or "").strip().strip("/")
         if not name:
@@ -2736,7 +2757,7 @@ class ChatWindow(QWidget, VoiceJobActions, ToolRendering):
         """返回要拼到 system_prompt 末尾的当前激活 skill 文本。无激活时返回空串。"""
         if not self._active_skill:
             return ""
-        from app.brain.skills import load_skill
+        from app.agents.skills import load_skill
         skills_dir = getattr(self, "_skills_dir", None) or "skills"
         body = load_skill(skills_dir, self._active_skill)
         if not body:
@@ -2749,7 +2770,7 @@ class ChatWindow(QWidget, VoiceJobActions, ToolRendering):
         """per-message 主线: 给定 skill 名字, 返回对应的 skill prompt 段。"""
         if not name:
             return ""
-        from app.brain.skills import load_skill
+        from app.agents.skills import load_skill
         skills_dir = getattr(self, "_skills_dir", None) or "skills"
         body = load_skill(skills_dir, name)
         if not body:
@@ -2955,7 +2976,7 @@ class ChatWindow(QWidget, VoiceJobActions, ToolRendering):
         return out
 
     def _refresh_media_menu(self) -> None:
-        from app.engine.tools._multimodal import available_actions
+        from app.agents.tools._multimodal import available_actions
         self._media_menu.clear()
         available = available_actions()
         registered = set(self.registry.names()) if self.registry else set()
@@ -3047,7 +3068,7 @@ class ChatWindow(QWidget, VoiceJobActions, ToolRendering):
                 role="assistant",
                 content=(
                     f"{label}：当前 tool registry 没注册 `{tool_name}`。\n\n"
-                    f"接入方法: 确认 `app/engine/tools/_multimodal.py` 已被 load "
+                    f"接入方法: 确认 `app/agents/tools/_multimodal.py` 已被 load "
                     f"且在 `setup_config` 里注入了 config.yaml multimodal 段。"
                 ),
             ))
@@ -3058,7 +3079,7 @@ class ChatWindow(QWidget, VoiceJobActions, ToolRendering):
         # 默认 fallback:sat/mood/level/favor = "MID",决策降级 ALLOW
         risk_int = 2  # 默认 MEDIUM fallback
         try:
-            from app.engine.tools._risk import risk_for_tool
+            from app.agents.tools._risk import risk_for_tool
             risk_int = risk_for_tool(tool_name, default=2)
         except Exception:
             pass
@@ -3068,7 +3089,7 @@ class ChatWindow(QWidget, VoiceJobActions, ToolRendering):
             lc_agent = getattr(self, "_lc_agent", None)
             state = getattr(lc_agent, "_companion_state", None) if lc_agent else None
             if state is not None:
-                from app.brain.companion_policy import lookup_decision
+                from app.agents.companion_policy import lookup_decision
                 decision = lookup_decision(state, tool_name)
                 q = state.quantize()
                 sat_q = q.get("satiety", "MID")
@@ -3076,7 +3097,7 @@ class ChatWindow(QWidget, VoiceJobActions, ToolRendering):
                 level_q = q.get("level", "MID")
                 favor_q = q.get("favor", "MID")
             # 写 trace_decision (无论 state 是否拿到, 都落一行 —— multimodal 行为可观察)
-            from app.brain._companion_log import trace_decision
+            from app.agents._companion_log import trace_decision
             thread_id = getattr(lc_agent, "thread_id", "default") if lc_agent else "default"
             trace_decision(
                 thread_id=thread_id,
@@ -3474,7 +3495,7 @@ class ChatWindow(QWidget, VoiceJobActions, ToolRendering):
         来源：context_provider 绑着的 BrainController.chat_context_dynamic()
         （只有它手里有桌宠实时状态）；拿不到就退化成「只有时间」。
         """
-        from app.brain.llm_client import build_dynamic_context
+        from app.agents.llm_client import build_dynamic_context
         owner = getattr(self.context_provider, "__self__", None)
         for holder in (owner, getattr(owner, "brain", None)):
             fn = getattr(holder, "chat_context_dynamic", None)
@@ -3508,7 +3529,7 @@ class ChatWindow(QWidget, VoiceJobActions, ToolRendering):
         本轮主人说的话（最后一条 user 消息）作为 query 传下去 ——
         长期记忆块按它召回。
         """
-        from app.brain.llm_client import inject_dynamic_context
+        from app.agents.llm_client import inject_dynamic_context
         if not msgs:
             return msgs
         query = ""
@@ -3746,7 +3767,7 @@ class ChatWindow(QWidget, VoiceJobActions, ToolRendering):
             # LangChainAgent 的构造），这里把窗口知道的 id 写进台账的当前
             # 会话 —— 两条后端路径因此落进同一个 session 桶。
             try:
-                from app.brain.token_ledger import (
+                from app.agents.token_ledger import (
                     set_session as _set_ledger_session,
                 )
                 _set_ledger_session(self._ledger_session or "")
@@ -3789,8 +3810,8 @@ class ChatWindow(QWidget, VoiceJobActions, ToolRendering):
             if self.backend == "standard":
                 # 延迟 import：LangChain 那一坨依赖（langchain.agents /
                 # langchain_openai）很重，模块级 import 会拖慢启动
-                # （见 app/brain/langchain_agent.py 的延迟导入说明）。
-                from app.brain.langchain_agent import LangChainAgent
+                # （见 app/agents/langchain_agent.py 的延迟导入说明）。
+                from app.agents.langchain_agent import LangChainAgent
                 lc_agent = LangChainAgent(
                     llm_cfg=self.llm_cfg,
                     registry=self.registry,
@@ -4206,7 +4227,7 @@ class ChatWindow(QWidget, VoiceJobActions, ToolRendering):
     def _voice_job_poll_ms() -> int:
         """盯合成任务的轮询间隔（毫秒）。"""
         try:
-            from app.voice.voice import load_voice_settings
+            from app.modules.voice.voice import load_voice_settings
             cfg = load_voice_settings() or {}
             ms = int(cfg.get("job_poll_interval_ms") or 1000)
         except Exception:  # noqa: BLE001
@@ -4222,7 +4243,7 @@ class ChatWindow(QWidget, VoiceJobActions, ToolRendering):
         这个表就永远转下去。
         """
         try:
-            from app.voice.voice import load_voice_settings
+            from app.modules.voice.voice import load_voice_settings
             cfg = load_voice_settings() or {}
             sec = float(cfg.get("job_timeout_s") or 3600)
         except Exception:  # noqa: BLE001
@@ -4291,7 +4312,7 @@ class ChatWindow(QWidget, VoiceJobActions, ToolRendering):
         if not info:
             return ""
         stage = str(info.get("stage") or "").strip()
-        from app.voice.job_control import cancel_path
+        from app.modules.voice.job_control import cancel_path
         if cancel_path(voice_job_path(job_id)).exists():
             stage = "正在取消"
         # 「已经等了多久」由界面按 created 算 —— 服务端不往 stage 里写时间，
@@ -4334,7 +4355,7 @@ class ChatWindow(QWidget, VoiceJobActions, ToolRendering):
                     self._voice_job_failed({"error": "合成超时了，没有结果。"})
                 continue
             self._voice_pending_jobs.pop(job_id, None)
-            from app.voice.job_control import cancel_path
+            from app.modules.voice.job_control import cancel_path
             if (job_id in getattr(self, "_voice_cancelled_jobs", set())
                     or cancel_path(voice_job_path(job_id)).exists()):
                 job = dict(job, state="cancelled", error="任务已取消")
@@ -4432,7 +4453,7 @@ class ChatWindow(QWidget, VoiceJobActions, ToolRendering):
         配置键 voice.job_recover_minutes；写坏了 / 没写都按 30 分钟。
         """
         try:
-            from app.voice.voice import load_voice_settings
+            from app.modules.voice.voice import load_voice_settings
             cfg = load_voice_settings() or {}
             minutes = float(cfg.get("job_recover_minutes") or 30.0)
         except Exception:  # noqa: BLE001
@@ -5087,7 +5108,7 @@ class ChatWindow(QWidget, VoiceJobActions, ToolRendering):
             self._note_turn_progress()
         if self._current_bot_msg is None:
             return
-        from app.brain.llm_client import sanitize_text
+        from app.agents.llm_client import sanitize_text
         # 原始累积（worker 来的 token 已做流式安全清洗）；最终文本以 _on_done(full) 为准
         self._streaming_raw = (self._streaming_raw or "") + tok
         # 流式渲染统一走最终规范：聊天窗也不闪现 CoT / 规则复读 / 英文思考。
@@ -5135,7 +5156,7 @@ class ChatWindow(QWidget, VoiceJobActions, ToolRendering):
         # Trace：累计的原始文本。原先每个 token 写一行（一次 sqlite commit + fsync，
         # 实测 6.5 ms/token → 40 tok/s 时每秒白占 260 ms GUI 线程）。
         # 现在攒批 + 定时 flush：Dashboard 只取最后一条 accumulated
-        # （app/web/dashboard.py:409 遍历 text 事件取最后一个 accumulated），
+        # （app/modules/console/dashboard.py:409 遍历 text 事件取最后一个 accumulated），
         # 所以中途合并不影响显示效果。
         if self.trace is not None and self._trace_run_id and tok:
             self._trace_text_buf.append(tok)
@@ -5468,12 +5489,12 @@ class ChatWindow(QWidget, VoiceJobActions, ToolRendering):
         所以这里默认**不**再逐句朗读每条回复。开关在 companion_config.yaml 的
         voice.auto_read（默认 false）——改成 true 就恢复原来的逐句朗读。
 
-        读的是 app/voice/voice.py 的 load_voice_settings：按 yaml 的 mtime 缓存，
+        读的是 app/modules/voice/voice.py 的 load_voice_settings：按 yaml 的 mtime 缓存，
         主人改完 yaml 自动生效，不用重启桌宠。读不到就按「关」处理（宁可安静，
         也不要对着每句话聒噪）。
         """
         try:
-            from app.voice.voice import load_voice_settings
+            from app.modules.voice.voice import load_voice_settings
             return bool((load_voice_settings() or {}).get("auto_read", False))
         except Exception:  # noqa: BLE001
             return False
@@ -5776,7 +5797,7 @@ class ChatWindow(QWidget, VoiceJobActions, ToolRendering):
         # 解析 [emotion] 标签
         parsed = parse_reply(full)
         # 最终清洗（每个 chunk 内 sanitize 过，但跨 chunk 的长括号段要等全文）
-        from app.brain.llm_client import sanitize_text
+        from app.agents.llm_client import sanitize_text
         parsed.text = sanitize_text(parsed.text, grounded_texts=self._reply_source_texts())
         # 仅在模型真的没标情绪（tag_found=False）时才按关键词兜底
         if not parsed.tag_found:
@@ -6334,7 +6355,7 @@ class ChatWindow(QWidget, VoiceJobActions, ToolRendering):
         # 但**显示上绝不能冒充主人说话** —— 它是系统生成的上下文摘要，
         # 标成「主人」会让主人以为刚才那句是自己说的。渲染成一条独立的居中说明。
         #
-        # 判定用**前缀**（app/brain/compaction.py::summary_entry_content 生成的正文
+        # 判定用**前缀**（app/agents/compaction.py::summary_entry_content 生成的正文
         # 一定以标记开头）：原来用 in 匹配，主人自己写「【历史摘要】」四个字
         # 也会被当成摘要条 —— 主人说的话被改标成「历史摘要」，等于替主人改口。
         if raw.lstrip().startswith(SUMMARY_MARKER):
@@ -6617,13 +6638,16 @@ class ChatWindow(QWidget, VoiceJobActions, ToolRendering):
         layout 还没完成, sb.maximum() 可能是旧值, 看着像「没滚到底」。
         延迟 0ms 让 chat_view 先 layout 完再算滚动条, 之后 setValue(maximum) 准。
         """
+        sb = self.chat_view.verticalScrollBar()
+        follow = sb.value() >= sb.maximum() - 4
         html = self._msg_html(msg)
         cursor = self.chat_view.textCursor()
         cursor.movePosition(QTextCursor.MoveOperation.End)
         self._insert_msg_html(cursor, html, is_user=(msg.role == "user"))
         cursor.insertBlock()
         # 延后到下一事件循环再滚, 让 layout 把 scroll bar maximum 算准
-        QTimer.singleShot(0, self._scroll_to_bottom)
+        if follow and not getattr(self, "_rebuilding_chat", False):
+            QTimer.singleShot(0, self._latest_messages.jump)
 
     def _chat_input_min_height(self) -> int:
         """两行文字 + 上下内边距（CSS 里 padding: 6px 10px）。"""
@@ -6660,8 +6684,6 @@ class ChatWindow(QWidget, VoiceJobActions, ToolRendering):
         if sb.value() < sb.maximum() - 4:
             return
         sb.setValue(sb.maximum())
-        sb = self.chat_view.verticalScrollBar()
-        sb.setValue(sb.maximum())
 
     def _rebuild_chat_view_from_history(self) -> None:
         """完全重建 chat_view:从 self.history 重新渲染所有消息,再加上
@@ -6677,7 +6699,9 @@ class ChatWindow(QWidget, VoiceJobActions, ToolRendering):
         """
         # 记下滚动位置（重渲染后还要在底部）
         sb = self.chat_view.verticalScrollBar()
-        was_at_bottom = (sb.value() >= sb.maximum() - 4)
+        old_scroll = sb.value()
+        was_at_bottom = (old_scroll >= sb.maximum() - 4)
+        self._rebuilding_chat = True
         # 「是否还在流式」要在清 anchor **之前**记（清了就取不到了）
         streaming = (self._current_bot_msg is not None
                      and getattr(self, "_streaming_anchor_pos", None) is not None)
@@ -6708,9 +6732,12 @@ class ChatWindow(QWidget, VoiceJobActions, ToolRendering):
             self._streaming_anchor_pos = self._insert_placeholder(
                 self._current_bot_msg
             )
-        # 滚到底 (如果之前就在底部) 或保留位置
-        if was_at_bottom:
-            sb.setValue(sb.maximum())
+        self._rebuilding_chat = False
+        def restore_scroll():
+            sb.setValue(sb.maximum() if was_at_bottom else min(old_scroll, sb.maximum()))
+            self._latest_messages.update()
+        restore_scroll()
+        QTimer.singleShot(0, restore_scroll)
 
     def _refresh_streaming_message(self, finished: bool = False, emotion: str = "") -> None:
         """流式刷新「当前 bot 占位 div」——从 anchor 到末尾删除旧内容后插入新内容。

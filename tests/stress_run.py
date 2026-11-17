@@ -26,14 +26,14 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 import yaml
 
-from app.brain.agent import AgentLoop
-from app.brain.llm_client import LLMClient, detect_action_intent
+from app.agents.agent import AgentLoop
+from app.agents.llm_client import LLMClient, detect_action_intent
 from app.core.config import LLMConfig
-from app.engine.chat_store import ChatStore
-from app.engine.reminder import ReminderStore
-from app.engine.tools import build_default_tools
-from app.engine.tools._core import ToolRegistry
-from app.voice.characters import load_character
+from app.modules.chat.chat_store import ChatStore
+from app.modules.reminders.service import ReminderStore
+from app.agents.tools import build_default_tools
+from app.agents.tools._core import ToolRegistry
+from app.modules.voice.characters import load_character
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from stress_corpus import CASES  # noqa: E402

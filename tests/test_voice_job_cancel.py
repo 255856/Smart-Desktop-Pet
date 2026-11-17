@@ -2,8 +2,8 @@ import sys
 import threading
 import time
 
-from app.mcp import voice_server as vs
-from app.voice.job_control import request_cancel
+from app.infra.mcp import voice_server as vs
+from app.modules.voice.job_control import request_cancel
 
 
 def test_cancel_running_process_has_no_published_audio(tmp_path):

@@ -1,211 +1,77 @@
-# 顶层架构
+# 项目架构
 
-## 2026-11-16 起的架构重构
+2026-11-17 起按功能组织源码，参考 `Insurance/agent-service` 的 `agents / modules / infra / core`。桌面视图与控制台前端仍在同一仓库，不引入独立前端工程或构建工具。
 
-项目正在从当前的 12 个顶层包（`ui / brain / engine / core / mcp / web / voice /
-animation / games / eval / agents`）重构成企业级分层：
-
-```
-app/domain/       纯逻辑（state / budget / policy / catalog），零依赖
-app/services/     用例编排（chat / agent / memory / voice / mail / tools …）
-app/adapters/     外部依赖实现（llm / tts / storage / net / mcp / render …）
-app/ui/           仅视图 + viewmodel
-app/web/          FastAPI 控制台
-app/composition/  装配根（container / app / bootstrap）
-app/runtime/      进程入口（main / processes / diagnostics）
-```
-
-**双后端（ReAct / LangChain）的处置** —— 目标是「切换 backend 不再改变产品行为」，
-落地方式按 `PLAN.md` Stage 1.1「抽共享层让两者复用」：
-
-1. ReAct 独有的能力（意图收窄工具集、抗幻觉 5 层、工具阶段预算）抽成两边共用的单元；
-2. 两个后端都接同一批单元；**危险工具确认统一成同一张表**（此前 lightweight 只拦 6 个、
-   standard 拦 41 个，是当前最明确的安全缺口）；
-3. `langchain` / `langgraph` 补进 `requirements/runtime.lock`（原先只在 `dev.lock`，
-   新装根本装不上 standard 后端），出厂默认切 `standard`；
-4. `backend: lightweight` 保留为弃用别名，`app/brain/agent.py` 的**删除放到后续版本单独做**。
-
-> 直接删 `agent.py` 不可行：`config.example.yaml` 的出厂默认是 `lightweight`
-> （首次运行由 `app/main.py` 从 example 复制生成），也就是说大部分真实用户跑的是
-> ReAct 路径，而 6 个能力只在 ReAct 侧存在；且 `app/ui/chat_window/__init__.py`
-> 是模块级 `from app.brain.agent import AgentLoop`，删文件 = 新装启动即 `ImportError`。
-
-## 启动时序
-
-```mermaid
-sequenceDiagram
-    participant U as User
-    participant M as main.py (shell)
-    participant A as app/main.py
-    participant P as PetWindow
-    participant B as BrainController
-    participant T as TTS
-    participant L as LLM
-    participant AW as ActivityWatch
-
-    U->>M: python main.py
-    M->>M: sys.path.insert(.local-packages)
-    M->>A: from app.main import main()
-    A->>A: load config.yaml
-    A->>A: Ollama 探测 (11434)
-    A->>T: start_tts_api_subprocess (if gptsovits)
-    A->>P: create_renderer (sprite/live2d)
-    A->>B: BrainController(root, cfg, state, reminders)
-    A->>A: UIController 装配
-    A->>U: 桌宠窗口显示 + 托盘图标
-    U->>P: 双击 / 聊天
-    P->>B: 发送消息
-    B->>L: chat_stream(messages)
-    L-->>B: text_delta / tool_call / done
-    B->>T: 合成朗读 + 口型同步
-    B-->>P: 流式回流（气泡 + 表情）
-    Note over B,AW: mcp_aw_* 工具调 aw-server (5600) 拉活动窗口
+```text
+app/
+  main.py                  桌面应用装配、生命周期
+  agents/                  Agent 后端、LLM、prompt、预算、追踪、记忆客户端
+    tools/                 工具注册表、风险规则与实现（不依赖 Qt）
+  modules/
+    pet/                   PetState、状态管理、物品与养成
+    chat/                  ChatStore、表情包
+    reminders/             提醒服务
+    mail/                  content.py / secret.py / service.py / router.py
+    appearance/            头像 service.py / router.py
+    notifications/         通知 repository.py
+    voice/                 TTS、ASR、语音任务
+    games/                 游戏规则
+    console/               FastAPI 控制台及路由、统计读取
+      static/              HTML、CSS、JS，与后端一起维护
+  infra/
+    rendering/             sprite、Live2D、WebEngine 桥与 SDK
+    mcp/                   MCP 协议、内置服务
+    screenshot.py          系统截图适配
+  core/                    公共配置、设置、平台、HTTP 与日志
+  ui/                      Qt 窗口、控件、界面控制器
+    chat_window/           消息、工具详情、附件、滚动与后台 worker
+  eval/                    决策评测
+  mcp/                     旧 python -m 命令兼容入口
+memory_sidecar/            独立记忆进程，JSON 记忆卡为真值
 ```
 
-`backend=standard` 时 B 内部多走一条 LangChain 链路：`_ensure_agent` 构造带 4 个 middleware 的 graph，模型响应经 `PostLLMStateGuard` 拦截改写，工具调用经 `RiskyToolConfirm` 查表。
+## 依赖与归属
 
-## Live2D 渲染子图
+`ui / router → agents / service → infra / repository`。`core` 提供公共能力，新增邮件、头像等业务代码放进对应功能模块。跨模块调用公开接口，不从 UI 导入工具私有实现。只为实际需求增加 service、repository、schemas 文件。
 
-```mermaid
-graph LR
-    subgraph "PetWindow (QWebEngineView)"
-        HTML[live2d_bridge.html]
-        PIXI[pixi-live2d-display]
-        CUBISM[cubism-sdk/live2dcubismcore.min.js]
-    end
-    subgraph "Live2DRenderer (Python)"
-        HTTP[ThreadingHTTPServer: 随机端口]
-        MODEL[model3.json 动态注入]
-        BRIDGE[QWebChannel]
-    end
-    PIXI --> CUBISM
-    HTML --> PIXI
-    HTML -- "QWebChannel.messageReceived" --> HTTP
-    HTTP -- "set_expression / play_motion / focus(x,y)" --> MODEL
-    BRIDGE -- "bridge.on('motion_finished')" --> MODEL
+Agent 的 lightweight 与 standard 后端继续共用提示词、工具风险表、执行预算和输出过滤。控制台作为独立 FastAPI 进程运行，通过本机控制端口操作桌宠，通过记忆 sidecar 的 HTTP 接口读取记忆；UI 状态修改必须在 Qt 主线程进行。
+
+Live2D 的 Python 渲染器通过本机 HTTP 服务提供桥页面与模型资源，通过 WebChannel 发送回调。头部和眼睛跟踪输入在 motion 更新后、物理计算前写入；眼睛比头部更快跟上目标，物理链继续驱动身体。此次只改渲染逻辑，不改模型、动作文件或贴图。
+
+## 旧目录映射
+
+| 旧位置 | 当前位置 |
+|---|---|
+| `app/brain/` | `app/agents/` |
+| `app/engine/tools/` | `app/agents/tools/` |
+| `app/engine/state*.py`、`works.py` | `app/modules/pet/` |
+| `app/engine/chat_store.py`、`stickers.py` | `app/modules/chat/` |
+| `app/engine/reminder.py` | `app/modules/reminders/service.py` |
+| `app/engine/screenshot.py` | `app/infra/screenshot.py` |
+| `app/core/mail_*.py`、`app/web/mail.py` | `app/modules/mail/` |
+| `app/core/notifications.py` | `app/modules/notifications/repository.py` |
+| `app/web/` | `app/modules/console/` |
+| `app/voice/`、`app/games/` | `app/modules/voice/`、`app/modules/games/` |
+| `app/animation/` | `app/infra/rendering/` |
+| `app/mcp/` | `app/infra/mcp/`，保留三个旧命令入口 |
+
+源码、测试、开发脚本、示例配置和当前文档中的引用已同步。旧 `python -m app.mcp.filesystem_server`、`activitywatch_server`、`voice_server` 命令仍可启动，已保存的本机 MCP 配置无需修改。控制台开发入口改为 `python -m app.modules.console.dashboard`；桌面入口仍为 `python main.py`。
+
+## 日志与本机数据
+
+日志统一包含时间、级别、服务、模块和消息；异常保留堆栈。终端支持颜色时使用颜色，文件使用普通 UTF-8。桌面应用、控制台、记忆服务分别写入 `logs/pet.log`、`logs/dashboard.log`、`logs/memory.log`，按 2 MB 保留三份轮转备份。后台子进程原始输出保存在 `logs/*-console.log`，记忆进程原始输出为 `logs/memory_sidecar.log`。正常 HTTP 轮询和第三方调试输出不刷屏。
+
+`data/`、`assets/`、`models/`、`voice/`、本机配置及已有数据库继续使用原位置。配置路径、聊天记录和记忆库没有随源码目录迁移。新增头像统一转成 256×256 PNG，保存在 `assets/avatars/uploads/`；聊天和控制台使用同一份头像来源和文件版本信息。
+
+## 验证
+
+```powershell
+$env:QT_QPA_PLATFORM='offscreen'
+python -m pytest tests/ -q
+python -m ruff check app memory_sidecar scripts tests
+python scripts/verify_features.py --no-gui
+python scripts/check_tool_docs.py
+node tests/live2d_tracking_smoke.cjs
 ```
 
-内置 `ThreadingHTTPServer`（随机端口）绕过 Chromium CORS，让 PIXI 能直接 `fetch('model3.json')`。HTTP handler 回传 `model3.json` 时动态注入 `Motions`（idle / Zzz）与 `Expressions` 段，原模型文件不动，桥端自动循环待机动作。
-
-`*.model.yaml`（`assets/live2d_profiles/`）按五段声明每个模型的能力：emotions / actions / sleep / watermark / random_expression。
-
-## Agent 调用流程
-
-`backend=lightweight`（默认，手写 ReAct）：
-
-```mermaid
-flowchart TD
-    A[用户输入] --> B[检测意图 force_tool_use]
-    B -->|需要工具| C[tool_choice=required]
-    B -->|纯聊天| D[stream chat]
-    C --> E[模型产出 tool_call]
-    E --> F[ToolRegistry 执行]
-    F --> G{Reflector<br/>启发式评估}
-    G -->|ok| H[继续/出 final]
-    G -->|retry| F
-    G -->|幻觉| I[force_retry]
-    I --> E
-    H --> J[final answer]
-    D --> J
-    J --> K[sanitize_text<br/>剥离推理/英文段]
-    K --> L[流式 + TTS 同步]
-```
-
-抗幻觉 3 层：
-
-1. 意图驱动 `force_tool_use`：检测「打开XX/提醒XX/记住XX/查询」类意图，第一轮请求自动带 `tool_choice="required"`
-2. 强制重试 `force_retry`：模型仍只回文字 → 注入强提示重试一次
-3. 强制 final 阶段：连续多轮纯调工具无文字 → 去掉 tools 强制模型给出 final answer
-
-`backend=standard`（LangChain）走 `langchain_agent.py`：
-
-```mermaid
-flowchart TD
-    A[用户输入] --> B[LangChainAgent._ensure_agent]
-    B --> C[middleware 链: orphan_pruner + dynamic_prompt + RiskyToolConfirm + PostLLMStateGuard]
-    C --> D[create_agent → LLM]
-    D --> E[ModelResponse]
-    E --> F[PostLLMStateGuard.run<br/>state 差 + preemptive → 改写]
-    F --> G[AIMessage 流到 UI]
-    G --> H{用户操作}
-    H -->|工具调用| I[RiskyToolConfirm 中间件<br/>查表 lookup_decision]
-    I -->|ALLOW| J[handler 放行]
-    I -->|REJECT| K[返回 rejected ToolMessage]
-    I -->|CONFIRM| L[弹窗 + 等主人]
-    J --> M[ToolMessage 回流]
-    K --> M
-    L --> M
-    M --> N[任务结束 _finish_run_with_outcome]
-    N --> O[apply_outcome → PetState.feeling/food/favor/exp]
-```
-
-Post-LLM 拦截器（`PostLLMStateGuard`）跟 prompt-time 的 `grounding_dynamic_prompt` 互为冗余。详见 [innovation-2-companion-policy.md](innovation-2-companion-policy.md) 第 4 节。
-
-## 决策耦合（创新点 2）
-
-```mermaid
-flowchart LR
-    A[PetState] -->|quantize| B[mood/sat/favor/level<br/>LOW/MID/HIGH]
-    B --> C[lookup_decision<br/>RULES_TABLE 40 + 13]
-    C --> D{决策}
-    D -->|ALLOW| E[工具直接执行]
-    D -->|CONFIRM| F[弹窗]
-    D -->|REJECT| G[拒绝 ToolMessage]
-    D -->|REFUSE| H[任务级拒绝]
-    E --> I[apply_outcome]
-    F --> I
-    G --> I
-    H --> I
-    I -->|mood/sat/favor/exp Δ| A
-    C -.->|trace_decision JSON-line| J[data/companion_log.txt]
-```
-
-`S` 量化 → 查表 → 决策 → 工具执行 → outcome 反馈写回 `S`，闭环。决策每条 JSON-line 落 `data/companion_log.txt` 供 Dashboard `/api/companion` 读。
-
-## 活动感知（ActivityWatch）
-
-```mermaid
-sequenceDiagram
-    participant U as User
-    participant P as Pet (LLM)
-    participant M as mcp__aw__* 工具
-    participant S as aw_server (5600)
-    participant W as aw_watcher
-
-    U->>P: 过去 5 分钟在做什么？
-    P->>M: mcp_aw_get_recent_activities
-    M->>S: HTTP GET /api/0/buckets
-    S-->>M: buckets 列表
-    M->>S: HTTP GET /api/0/.../events
-    S-->>M: window 事件
-    M-->>P: 字符串结果
-    P-->>U: 主人过去 5 分钟在 VSCode
-
-    Note over W,S: aw_watcher_window + aw_watcher_afk + aw_watcher_web 后台持续写 bucket
-```
-
-`mcp_aw_*` 4 个工具：`get_recent_activities` / `current_window` / `query` / `buckets`。3 种错误信息（server 没跑 / 没装 watcher / watcher 没在记）让 LLM 能告诉主人怎么修。详见 [activitywatch-integration.md](activitywatch-integration.md)。
-
-## 文件分层
-
-```
-┌──────────────────────────────────────────────────────────┐
-│  UI: app/ui/{pet_window, chat_window, ui_controller} │
-├──────────────────────────────────────────────────────────┤
-│  Animation: app/animation/{sprite_renderer, live2d_renderer, factory} │
-├──────────────────────────────────────────────────────────┤
-│  Brain: app/brain/{agent, llm_client, memory, proactive, langchain_agent, companion_policy, _companion_registry, _companion_log, hallucination_guard} │
-├──────────────────────────────────────────────────────────┤
-│  Voice: app/voice/{voice, gptsovits_tts, minimax_tts, asr, character} │
-├──────────────────────────────────────────────────────────┤
-│  Engine: app/engine/{state, tools/*, chat_store, reminder, dashboard} │
-├──────────────────────────────────────────────────────────┤
-│  Core: app/core/{config, settings_store, save, tray, app_registry, companion_config.yaml} │
-├──────────────────────────────────────────────────────────┤
-│  MCP: app/mcp/{filesystem_server, activitywatch_server, protocol} │
-├──────────────────────────────────────────────────────────┤
-│  Infra: Web Dashboard, Eval, Agents (sub-agents) │
-└──────────────────────────────────────────────────────────┘
-```
-
-`app/brain/` 跟 v21 比新增了 4 个文件（`companion_policy` / `_companion_registry` / `_companion_log` / `hallucination_guard.PostLLMStateGuard`）。`app/core/companion_config.yaml` 独立承载创新点 2 数值公式 + 阈值 + 钩子。
+邮件 DOM 与今日页 DOM 检查需要开发环境的 `jsdom`，它不属于应用运行依赖。运行 `node tests/mail_ui_smoke.cjs`、`node tests/companion_ui_smoke.cjs`。

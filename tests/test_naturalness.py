@@ -20,8 +20,8 @@ L4 live 测试：发版前人工确认用（slow marker + 无 key 跳过），�
 为什么不能直接断言期望行为
 --------------------------
 此前，清洗管线会删掉「我来…/让我…」这类过渡语
-（app/brain/llm_client.py:343 + :355-366、:454 + :233-237），
-system prompt 里还硬写着「回复 1~3 句」（app/brain/llm_client.py:87）。
+（app/agents/llm_client.py:343 + :355-366、:454 + :233-237），
+system prompt 里还硬写着「回复 1~3 句」（app/agents/llm_client.py:87）。
 现在直接断言「过渡语要活下来 / prompt 里不能有句数硬上限」会把 master 变红，
 所以：期望行为一律用 xfail 挂住，现状用 characterization 锁死。
 
@@ -51,12 +51,12 @@ from pathlib import Path
 
 import pytest
 
-# Qt 单例：app.brain.agent 会拉起 Qt 相关模块，离线跑也不能弹窗
+# Qt 单例：app.agents.agent 会拉起 Qt 相关模块，离线跑也不能弹窗
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
-from app.brain.agent import (AgentLoop, _EMPTY_REPLY_FALLBACK,  # noqa: E402
+from app.agents.agent import (AgentLoop, _EMPTY_REPLY_FALLBACK,  # noqa: E402
                              _EMPTY_REPLY_FALLBACKS)
-from app.brain.llm_client import (  # noqa: E402
+from app.agents.llm_client import (  # noqa: E402
     CHINESE_SYSTEM_SUFFIX,
     _build_full_system_prompt,
     sanitize_text,
@@ -345,13 +345,13 @@ class TestCharacterization:
 
     def test_think_block_is_stripped(self):
         """推理模型的 <think>…</think> 不能进最终回复。"""
-        # 现状依据：app/brain/llm_client.py:282-284
+        # 现状依据：app/agents/llm_client.py:282-284
         raw = "<think>模型在思考主人的问题</think>今天天气不错呢，主人要不要出去玩~"
         assert sanitize_text(raw) == "今天天气不错呢，主人要不要出去玩~"
 
     def test_unclosed_think_block_is_stripped(self):
         """没闭合的 <think>（流式截断）也要剥干净。"""
-        # 现状依据：app/brain/llm_client.py:283
+        # 现状依据：app/agents/llm_client.py:283
         assert sanitize_text("<think>还在想\n今天天气不错呢~") == ""
 
     def test_tool_meta_narration_is_no_longer_rewritten(self):
@@ -368,7 +368,7 @@ class TestCharacterization:
 
     def test_normal_cjk_reply_survives_unchanged(self):
         """正常中文回复一个字都不能被改 —— 也不能破这条契约。"""
-        # 现状依据：app/brain/llm_client.py:279-317（没有任何规则命中）
+        # 现状依据：app/agents/llm_client.py:279-317（没有任何规则命中）
         #          + :311-316（中文占比兜底不触发）
         for raw in (
             "今天天气不错呢，主人要不要出去玩~",
@@ -389,8 +389,8 @@ class TestCharacterization:
           - 纯英文（低中文占比兜底 → 空）
           - 只有 <think> 思维链（CoT 全剥 → 空）
         """
-        # 现状依据：app/brain/llm_client.py 的 sanitize_text 第 1/9 步
-        #          + app/brain/agent.py 的 _EMPTY_REPLY_FALLBACKS（轮换池）
+        # 现状依据：app/agents/llm_client.py 的 sanitize_text 第 1/9 步
+        #          + app/agents/agent.py 的 _EMPTY_REPLY_FALLBACKS（轮换池）
         assert sanitize_text("Hello World") == ""
         assert sanitize_text("<think>只有思维链，没有可见答案</think>") == ""
         for raw in ("Hello World", "<think>只有思维链，没有可见答案</think>"):
@@ -407,7 +407,7 @@ class TestCharacterization:
 
         原名 test_emoji_is_stripped_today —— 放开 emoji 后翻转断言并改名。
         """
-        # 依据：app/brain/llm_client.py 的 sanitize_text 已不再调用 _EMOJI_PATTERN
+        # 依据：app/agents/llm_client.py 的 sanitize_text 已不再调用 _EMOJI_PATTERN
         #      （emoji 不再全局剥离；TTS 走独立管线，不受影响）
         assert sanitize_text("你好\U0001F600世界") == "你好\U0001F600世界"
         assert sanitize_text("\U0001F389恭喜主人") == "\U0001F389恭喜主人"
@@ -417,9 +417,9 @@ class TestCharacterization:
         """system prompt 里**不再**有「回复 1~3 句」硬上限。
 
         长度改成**策略**（默认短句 / 需要时 2~3 句 / 不要每次一样长），
-        落在共享层 app/brain/prompt_layer.py 的 LENGTH_STRATEGY 里。
+        落在共享层 app/agents/prompt_layer.py 的 LENGTH_STRATEGY 里。
         """
-        # 依据：app/brain/prompt_layer.py 的 CHINESE_SYSTEM_SUFFIX（末尾不再有硬上限）
+        # 依据：app/agents/prompt_layer.py 的 CHINESE_SYSTEM_SUFFIX（末尾不再有硬上限）
         #      + LENGTH_STRATEGY（长度策略）
         assert HARD_CAP not in CHINESE_SYSTEM_SUFFIX
         assembled = _build_full_system_prompt(PERSONA_SNIPPET)
@@ -430,7 +430,7 @@ class TestCharacterization:
 
     def test_reply_does_not_start_with_question_mark(self):
         """现状：清洗后不会以问号开头（句子切分把开头的问号当成上一句的句末）。"""
-        # 现状依据：app/brain/llm_client.py:266（_SENT_SPLIT_RE）
+        # 现状依据：app/agents/llm_client.py:266（_SENT_SPLIT_RE）
         #          + :509-531（_strip_meta_by_sentence 按句切分，空句直接丢弃）
         assert sanitize_text("？你今天很忙吗") == "你今天很忙吗"
 
@@ -460,7 +460,7 @@ def _tool_calls_in(raw: str) -> list:
 def _known_tool_names() -> set:
     '已注册的工具名（门禁要能判断「叫得出名字」才算合规）。'
     try:
-        from app.engine.tools import build_default_tools
+        from app.agents.tools import build_default_tools
 
         class _StubState:
             def get(self, *a, **k):
@@ -653,7 +653,7 @@ def test_recorded_replies_are_not_all_questions():
 def test_app_prompt_has_no_hard_cap():
     """期望门禁：system prompt 里不能再有「回复 1~3 句」硬上限。
 
-    此前它还在（app/brain/llm_client.py:87），所以今天是 xfail；
+    此前它还在（app/agents/llm_client.py:87），所以今天是 xfail；
     删掉之后自动转 pass。
     """
     assembled = _build_full_system_prompt(PERSONA_SNIPPET)
@@ -698,7 +698,7 @@ def test_live_reply_is_natural():
 
     需同时指定 --run-slow 和 --run-real-models。
     """
-    from app.brain.llm_client import ChatMessage, LLMClient
+    from app.agents.llm_client import ChatMessage, LLMClient
     from app.core.config import load_config
 
     cfg = load_config(str(ROOT / "config.yaml"))

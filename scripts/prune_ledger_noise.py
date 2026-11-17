@@ -7,7 +7,7 @@
 （临时内联脚本直接调 LLM 客户端）既没设 §DESKTOP_PET_TOKEN_LEDGER§ 指向临时文件，
 也没设 session id，于是：
 - 写进了**生产台账**；
-- session id 落到默认的 §desktop§（§app/brain/token_ledger.py:96§ 的 §DEFAULT_SESSION§）。
+- session id 落到默认的 §desktop§（§app/agents/token_ledger.py:96§ 的 §DEFAULT_SESSION§）。
 
 实测后果：台账 122 行里 93 行是测量噪声，算出来的「最贵的一轮」（89 次请求、138 万输入
 token、约 1.5 元）根本不是主人的使用 —— 面板会拿这个数字吓人。

@@ -41,8 +41,8 @@ QT_ROOTS = ("pyqt5", "pyqt6", "pyside2", "pyside6")
 EXPECTED_SOURCE_FILES = {
     "docs/tools-reference.md",
     ".agents/skills/desktop-pet-tool-usage/SKILL.md",
-    "app/engine/tools/_risk.py",
-    "app/brain/agent.py",
+    "app/agents/tools/_risk.py",
+    "app/agents/agent.py",
     "app/core/companion_config.yaml",
 }
 
@@ -51,8 +51,8 @@ SOURCE_FILE_CASES = [
     ("docs/tools-reference.md", "docs/tools-reference.md"),
     (".agents/skills/desktop-pet-tool-usage/SKILL.md",
      ".agents/skills/desktop-pet-tool-usage/SKILL.md"),
-    ("app/engine/tools/_risk.py TOOL_RISK_LEVEL", "app/engine/tools/_risk.py"),
-    ("app/brain/agent.py _INTENT_TOOL_NAMES", "app/brain/agent.py"),
+    ("app/agents/tools/_risk.py TOOL_RISK_LEVEL", "app/agents/tools/_risk.py"),
+    ("app/agents/agent.py _INTENT_TOOL_NAMES", "app/agents/agent.py"),
 ]
 
 BOGUS_NAME = "definitely_not_a_real_tool"
@@ -181,7 +181,7 @@ def test_stale_intent_name_is_reported(script):
     本阶段不改代码（那是后续阶段的事），但漂移必须留在 CI 报告里，
     所以这里断言它被 allowlist 收着、且理由写明「后续修」。
     """
-    allow = script.ALLOWLIST["app/brain/agent.py _INTENT_TOOL_NAMES"]
+    allow = script.ALLOWLIST["app/agents/agent.py _INTENT_TOOL_NAMES"]
     assert "mcp_aw_aw_browser_tabs" in allow
     assert allow["mcp_aw_aw_browser_tabs"]
 
@@ -199,12 +199,12 @@ def test_five_source_files_are_all_reconciled(script):
 def test_agent_side_name_sources_are_all_covered(script):
     """agent.py 里的 4 处工具名引用都要单独对账。"""
     agent_sources = [s["key"] for s in script.SOURCE_SPECS
-                     if s["file"] == "app/brain/agent.py"]
+                     if s["file"] == "app/agents/agent.py"]
     assert agent_sources == [
-        "app/brain/agent.py DANGEROUS_TOOLS",
-        "app/brain/agent.py _INTENT_TOOL_NAMES",
-        "app/brain/agent.py _TOOL_PRETTY",
-        "app/brain/agent.py _INTENT_BLOCKED_TOOLS",
+        "app/agents/agent.py DANGEROUS_TOOLS",
+        "app/agents/agent.py _INTENT_TOOL_NAMES",
+        "app/agents/agent.py _TOOL_PRETTY",
+        "app/agents/agent.py _INTENT_BLOCKED_TOOLS",
     ]
 
 
@@ -266,10 +266,10 @@ def test_json_mode_reports_the_source_of_a_difference(script, monkeypatch, capsy
 
 def test_render_names_the_source_of_each_difference(script, monkeypatch):
     """人看的报告也要写明每条差异来自哪个来源。"""
-    _inject_name(script, monkeypatch, "app/brain/agent.py _TOOL_PRETTY", BOGUS_NAME)
+    _inject_name(script, monkeypatch, "app/agents/agent.py _TOOL_PRETTY", BOGUS_NAME)
     out = script.render(script.collect())
     assert BOGUS_NAME in out
-    assert "app/brain/agent.py _TOOL_PRETTY" in out
+    assert "app/agents/agent.py _TOOL_PRETTY" in out
 
 
 def test_tool_without_risk_level_is_reported(script, monkeypatch):
@@ -305,7 +305,7 @@ def test_stale_pretty_allowlist_entries_are_gone(script):
     web_deep_search / set_alarm / set_timer / screen_capture / add_todo）
     都已经改掉了 —— 白名单留着就是「过期条目」，会让对账报告说谎。
     """
-    assert script.ALLOWLIST["app/brain/agent.py _TOOL_PRETTY"] == {}
+    assert script.ALLOWLIST["app/agents/agent.py _TOOL_PRETTY"] == {}
 
 
 def test_allowlist_covers_every_live_tool(script):
@@ -326,7 +326,7 @@ def test_allowlist_covers_every_live_tool(script):
 
 def test_uncovered_registry_tool_is_blocking(script, monkeypatch, capsys):
     """注册表里有、白名单没覆盖的工具 → 阻断（脚本退出码 1 + 明确文案）。"""
-    from app.engine.tools._core import Tool
+    from app.agents.tools._core import Tool
 
     reg = script.build_live_registry()
     reg.register(Tool(name=UNCOVERED_TOOL, description="新工具",

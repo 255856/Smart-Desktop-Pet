@@ -30,7 +30,7 @@ ROOT = Path(__file__).resolve().parent.parent
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
-from app.mcp import voice_server as vs  # noqa: E402
+from app.infra.mcp import voice_server as vs  # noqa: E402
 
 
 # ---------------------------------------------------------------------------
@@ -44,7 +44,7 @@ def _real_cfg() -> dict:
     读不到就返回 {}（用例会明确失败，不会「假装通过」）。
     """
     try:
-        from app.voice.voice import load_voice_settings
+        from app.modules.voice.voice import load_voice_settings
         cfg = load_voice_settings() or {}
         if cfg:
             return cfg
@@ -526,7 +526,7 @@ class TestRealCover:
         cfg = _cfg_real_out(tmp_path)
         monkeypatch.setattr(vs, "_cfg", lambda: cfg)
         played = []
-        import app.voice.voice as vmod
+        import app.modules.voice.voice as vmod
         monkeypatch.setattr(vmod, "play_audio_file",
                             lambda p, **kw: played.append(str(p)) or True)
         weight = vs._rvc_weight_path(_local_cfg())

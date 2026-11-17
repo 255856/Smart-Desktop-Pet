@@ -109,7 +109,7 @@ def case_live2d(args) -> dict:
     sampler = Sampler(proc)
     sampler.start()
 
-    from app.animation.live2d_renderer import Live2DRenderer
+    from app.infra.rendering.live2d_renderer import Live2DRenderer
 
     state = {"ready": False, "t_ready": None, "deadline": time.perf_counter() + 60}
     t0 = time.perf_counter()
@@ -201,7 +201,7 @@ def case_sprite(args) -> dict:
     proc = psutil.Process()
     sampler = Sampler(proc)
 
-    from app.animation.sprite_renderer import SpriteRenderer
+    from app.infra.rendering.sprite_renderer import SpriteRenderer
 
     sampler.start()
     t0 = time.perf_counter()

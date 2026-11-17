@@ -11,7 +11,7 @@ os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
 def test_probe_reachable_flags_blocked_hosts(qapp, monkeypatch):
     """连不上的站点 → False；连得上的 → True。"""
-    from app.engine.tools import _system
+    from app.agents.tools import _system
 
     class _Resp:
         status = 200
@@ -38,7 +38,7 @@ def test_probe_reachable_flags_blocked_hosts(qapp, monkeypatch):
 
 def test_open_website_refuses_unreachable_url(qapp, monkeypatch):
     """连不通的网址**别让主人点** —— 直接说清楚。"""
-    from app.engine.tools import _system
+    from app.agents.tools import _system
 
     opened = []
     monkeypatch.setattr(_system, "_probe_reachable", lambda *a, **k: False)
@@ -49,7 +49,7 @@ def test_open_website_refuses_unreachable_url(qapp, monkeypatch):
 
 
 def test_open_website_opens_reachable_url(qapp, monkeypatch):
-    from app.engine.tools import _system
+    from app.agents.tools import _system
 
     opened = []
     monkeypatch.setattr(_system, "_probe_reachable", lambda *a, **k: True)
@@ -61,10 +61,10 @@ def test_open_website_opens_reachable_url(qapp, monkeypatch):
 
 def test_search_description_mentions_blocked_sites(qapp):
     """搜索工具要说清哪些站点本机连不上（模型才知道该给哪个链接）。"""
-    from app.engine.tools import _search
+    from app.agents.tools import _search
 
     reg = _search.register  # noqa: F401
-    from app.engine.tools._core import ToolRegistry
+    from app.agents.tools._core import ToolRegistry
     r = ToolRegistry()
     _search.register(r)
     t = r._tools["web_search"]

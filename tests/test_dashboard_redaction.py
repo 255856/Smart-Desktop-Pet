@@ -6,8 +6,8 @@ pytest.importorskip("fastapi")
 from fastapi.responses import StreamingResponse
 from fastapi.testclient import TestClient
 
-from app.brain.trace import TraceRecorder
-from app.web import dashboard
+from app.agents.trace import TraceRecorder
+from app.modules.console import dashboard
 
 
 @pytest.fixture

@@ -5,8 +5,8 @@ from pathlib import Path
 import pytest
 from fastapi.testclient import TestClient
 
-from app.core.notifications import NotificationStore
-from app.web import dashboard
+from app.modules.notifications.repository import NotificationStore
+from app.modules.console import dashboard
 
 
 def test_notification_states_persist_independently_and_archive_is_reversible(tmp_path):
@@ -143,7 +143,7 @@ def test_voice_jobs_sync_notifications_and_confine_audio(inbox_client):
 
 
 def test_voice_output_uses_configured_directory_without_creating_it(tmp_path):
-    from app.web.voice_jobs import VoiceJobs
+    from app.modules.console.voice_jobs import VoiceJobs
     config = tmp_path / "app" / "core" / "companion_config.yaml"
     config.parent.mkdir(parents=True)
     config.write_text("voice:\n  output_dir: data/custom_audio\n", "utf-8")

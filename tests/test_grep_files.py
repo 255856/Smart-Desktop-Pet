@@ -10,7 +10,7 @@ from pathlib import Path
 
 import pytest
 
-from app.engine.tools import _filesearch
+from app.agents.tools import _filesearch
 
 
 @pytest.fixture
@@ -38,7 +38,7 @@ def sandbox(tmp_path, monkeypatch):
 
 def test_basic_match(sandbox):
     """最简单的命中：pattern 命中 a.py 一行。"""
-    from app.engine.tools._core import ToolRegistry
+    from app.agents.tools._core import ToolRegistry
     reg = ToolRegistry()
     _filesearch.register(reg)
     tool_obj = reg.get("grep_files")
@@ -52,7 +52,7 @@ def test_basic_match(sandbox):
 
 def test_case_sensitive_default(sandbox):
     """默认 case sensitive：lowercase "todo" 不命中 "TODO"。"""
-    from app.engine.tools._core import ToolRegistry
+    from app.agents.tools._core import ToolRegistry
     reg = ToolRegistry()
     _filesearch.register(reg)
     fn = reg.get("grep_files").fn
@@ -65,7 +65,7 @@ def test_case_sensitive_default(sandbox):
 
 def test_case_insensitive(sandbox):
     """case_insensitive=True 时，lowercase "todo" 也命中 "TODO"。"""
-    from app.engine.tools._core import ToolRegistry
+    from app.agents.tools._core import ToolRegistry
     reg = ToolRegistry()
     _filesearch.register(reg)
     fn = reg.get("grep_files").fn
@@ -77,7 +77,7 @@ def test_case_insensitive(sandbox):
 
 def test_include_filter(sandbox):
     """include 限定 *.py —— notes.txt 的 todo 不该出现。"""
-    from app.engine.tools._core import ToolRegistry
+    from app.agents.tools._core import ToolRegistry
     reg = ToolRegistry()
     _filesearch.register(reg)
     fn = reg.get("grep_files").fn
@@ -90,7 +90,7 @@ def test_include_filter(sandbox):
 
 def test_max_results_cap(sandbox):
     """max_results 限制命中行数。"""
-    from app.engine.tools._core import ToolRegistry
+    from app.agents.tools._core import ToolRegistry
     reg = ToolRegistry()
     _filesearch.register(reg)
     fn = reg.get("grep_files").fn
@@ -108,7 +108,7 @@ def test_max_results_cap(sandbox):
 
 
 def test_empty_pattern(sandbox):
-    from app.engine.tools._core import ToolRegistry
+    from app.agents.tools._core import ToolRegistry
     reg = ToolRegistry()
     _filesearch.register(reg)
     fn = reg.get("grep_files").fn
@@ -118,7 +118,7 @@ def test_empty_pattern(sandbox):
 
 def test_invalid_regex(sandbox):
     """非法正则要给出可读错误，而不是抛异常。"""
-    from app.engine.tools._core import ToolRegistry
+    from app.agents.tools._core import ToolRegistry
     reg = ToolRegistry()
     _filesearch.register(reg)
     fn = reg.get("grep_files").fn
@@ -130,7 +130,7 @@ def test_sandbox_rejects_outside_home(tmp_path, monkeypatch):
     """directory 越出家目录必须被拒绝，不能读系统目录。"""
     # _HOME 指向 tmp_path
     monkeypatch.setattr(_filesearch, "_HOME", tmp_path)
-    from app.engine.tools._core import ToolRegistry
+    from app.agents.tools._core import ToolRegistry
     reg = ToolRegistry()
     _filesearch.register(reg)
     fn = reg.get("grep_files").fn
@@ -141,7 +141,7 @@ def test_sandbox_rejects_outside_home(tmp_path, monkeypatch):
 
 def test_big_file_skipped(sandbox):
     """>2MiB 的文件不参与匹配（不然一次 grep 几分钟都跑不完）。"""
-    from app.engine.tools._core import ToolRegistry
+    from app.agents.tools._core import ToolRegistry
     reg = ToolRegistry()
     _filesearch.register(reg)
     fn = reg.get("grep_files").fn
@@ -159,7 +159,7 @@ def test_default_directory_is_project_cwd(tmp_path, monkeypatch):
     扫桌面，再把桌面/别的项目的命中当成本项目的答案。家目录现在只在
     **显式**指定 directory 时使用。
     """
-    from app.engine.tools._core import ToolRegistry
+    from app.agents.tools._core import ToolRegistry
 
     home = tmp_path / "home"
     monkeypatch.setattr(_filesearch, "_HOME", home)
@@ -181,7 +181,7 @@ def test_default_directory_is_project_cwd(tmp_path, monkeypatch):
 
 def test_no_match_returns_friendly_message(sandbox):
     """没命中时给可读提示，不要抛 stack trace。"""
-    from app.engine.tools._core import ToolRegistry
+    from app.agents.tools._core import ToolRegistry
     reg = ToolRegistry()
     _filesearch.register(reg)
     fn = reg.get("grep_files").fn
@@ -191,7 +191,7 @@ def test_no_match_returns_friendly_message(sandbox):
 
 def test_unicode_pattern(sandbox):
     """中文 pattern 也能命中（re 默认 unicode-safe）。"""
-    from app.engine.tools._core import ToolRegistry
+    from app.agents.tools._core import ToolRegistry
     reg = ToolRegistry()
     _filesearch.register(reg)
     fn = reg.get("grep_files").fn
@@ -202,7 +202,7 @@ def test_unicode_pattern(sandbox):
 
 def test_search_files_still_works(sandbox):
     """清理重复时不能把 search_files 弄坏。"""
-    from app.engine.tools._core import ToolRegistry
+    from app.agents.tools._core import ToolRegistry
     reg = ToolRegistry()
     _filesearch.register(reg)
     fn = reg.get("search_files").fn
@@ -212,7 +212,7 @@ def test_search_files_still_works(sandbox):
 
 def test_tool_schema_is_valid():
     """grep_files 的 JSON schema 必须能被 ToolRegistry 当 Tool 暴露出去。"""
-    from app.engine.tools._core import ToolRegistry
+    from app.agents.tools._core import ToolRegistry
     reg = ToolRegistry()
     _filesearch.register(reg)
     tool_obj = reg.get("grep_files")

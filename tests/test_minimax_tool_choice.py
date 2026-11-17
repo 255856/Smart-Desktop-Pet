@@ -6,8 +6,8 @@ import asyncio
 
 import pytest
 
-from app.brain.agent import AgentLoop
-from app.brain import llm_client as lc
+from app.agents.agent import AgentLoop
+from app.agents import llm_client as lc
 from app.core.config import LLMConfig
 
 

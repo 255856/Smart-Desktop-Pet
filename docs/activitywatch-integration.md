@@ -10,7 +10,7 @@
 
 桌宠本体 (Python) 没有权限直接读 Windows / macOS / Linux 的活动窗口 API。ActivityWatch 是一个开源跨平台的时间追踪工具 ([GitHub](https://github.com/ActivityWatch/activitywatch))，自带的 **aw-server** 在本地 5600 端口开 HTTP API，多个 **aw-watcher** 后台进程持续采集系统活动写入 bucket。
 
-桌宠通过 MCP stdio 起一个 Python 桥接进程 (`app/mcp/activitywatch_server.py`)，这个桥接到 aw-server 拉数据，对 LLM 暴露 4 个 mcp_aw_* 工具。桌宠**不需要**写平台特定的窗口 API 调用。
+桌宠通过 MCP stdio 起一个 Python 桥接进程 (`app/infra/mcp/activitywatch_server.py`)，这个桥接到 aw-server 拉数据，对 LLM 暴露 4 个 mcp_aw_* 工具。桌宠**不需要**写平台特定的窗口 API 调用。
 
 ## 3. 一次性安装流程
 
@@ -45,7 +45,7 @@ pip install aw-watcher-afk
 
 ### 3.3 启用 mcp_servers.yaml
 
-仓库根目录的 `mcp_servers.yaml` 里 `aw` server 默认 `enabled: true` (line 29-33)。桌宠启动时自动起 `python -m app.mcp.activitywatch_server` 子进程, 这个子进程在 5600 端口连 aw-server。
+仓库根目录的 `mcp_servers.yaml` 里 `aw` server 默认 `enabled: true` (line 29-33)。桌宠启动时自动起 `python -m app.infra.mcp.activitywatch_server` 子进程, 这个子进程在 5600 端口连 aw-server。
 
 如果你改了 aw-server 端口或装到其他机器:
 
@@ -54,7 +54,7 @@ pip install aw-watcher-afk
 - name: aw
   description: "ActivityWatch 活动查询"
   command: python
-  args: ["-m", "app.mcp.activitywatch_server", "--aw-url", "http://192.168.1.100:5600"]
+  args: ["-m", "app.infra.mcp.activitywatch_server", "--aw-url", "http://192.168.1.100:5600"]
   enabled: true
 ```
 
