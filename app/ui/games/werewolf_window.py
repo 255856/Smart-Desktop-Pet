@@ -27,11 +27,18 @@ _FEED_MIN_H = 120
 ROLE_EMOJI = {"wolf": "🐺", "seer": "🔮", "witch": "🧪", "hunter": "🏹",
               "villager": "👤"}
 
+# 界面 chrome 一律写令牌名（@token），由主题按当前配色解析，两个主题都跟得住。
+#
+# 有意保留的语义色板（不属于 chrome，不跟主题走）：
+#   · 角色标签色 #7c6cf0（座位里的角色名、「你的身份」标签）—— 区分角色用；
+#   · 消息通道的身份靠底色区分（host 玫瑰底 / wolf 红底 / private 琥珀底 /
+#     plain 中性底），文字色跟主题走，保证两边主题都够对比度。
+# 留待配色收口任务统一换的：主按钮的紫色渐变（#a78bfa / #7c6cf0 等）。
 _WW_QSS = f"""
 QWidget {{
     font-family: {ui_style.FONT};
     font-size: 10pt;
-    color: {ui_style.TEXT};
+    color: @text;
 }}
 QDialog {{ background: transparent; }}
 QPushButton {{
@@ -42,42 +49,39 @@ QPushButton {{
     font-weight: 600;
     font-size: 9pt;
 }}
-QPushButton:hover {{ border-color: {ui_style.ACCENT_LT}; color: {ui_style.ACCENT_DK}; background: {ui_style.ACCENT_BG}; }}
+QPushButton:hover {{ border-color: @accent-lt; color: @accent-d; background: @accent-bg; }}
 QPushButton:disabled {{ color: @faint; background: @surface-sunken; border-color: @line; }}
 QPushButton#primary_btn {{
     background: qlineargradient(x1:0, y1:0, x2:1, y2:1, stop:0 #a78bfa, stop:1 #7c6cf0);
     color: #fff; border: none; padding: 8px 24px;
 }}
 QPushButton#primary_btn:hover {{ background: qlineargradient(x1:0, y1:0, x2:1, y2:1, stop:0 #9a7ef8, stop:1 #6a58e0); }}
-QPushButton#danger_btn {{ color: {ui_style.DANGER}; border-color: #f3c6cf; }}
-QPushButton#danger_btn:hover {{ background: #fdeef1; border-color: {ui_style.DANGER}; }}
+QPushButton#danger_btn {{ color: @danger; border-color: @red-bg; }}
+QPushButton#danger_btn:hover {{ background: @red-bg; border-color: @danger; }}
 QLineEdit {{
     background: @input-bg; border: 1.5px solid @field-border; border-radius: 10px;
     padding: 8px 12px; font-size: 10pt;
 }}
-QLineEdit:focus {{ border-color: {ui_style.ACCENT_LT}; }}
+QLineEdit:focus {{ border-color: @accent-lt; }}
 QFrame#seat {{
     background: @dialog-surface; border: 1.5px solid @field-border; border-radius: 10px;
 }}
 QFrame#seat_me {{
-    background: {ui_style.ACCENT_BG}; border: 1.5px solid {ui_style.ACCENT_LT};
+    background: @accent-bg; border: 1.5px solid @accent-lt;
     border-radius: 10px;
 }}
 QFrame#seat_dead {{
-    background: #f2f2f5; border: 1.5px solid #e4e4ea; border-radius: 10px;
-}}
-QFrame#seat_wolf {{
-    background: #fff1f2; border: 1.5px solid #f3b6bd; border-radius: 10px;
+    background: @surface-sunken; border: 1.5px solid @line; border-radius: 10px;
 }}
 QScrollArea#feed {{ border: 1px solid @line; background: @surface-sunken; border-radius: 10px; }}
 QWidget#feed_host {{ background: @surface-sunken; }}
 QWidget#msg_host {{ background: @accent-bg; border: 1.5px solid @accent-lt; border-radius: 12px; }}
-QWidget#msg_private {{ background: #fbf7ea; border: 1.2px dashed #e2cf8d; border-radius: 10px; }}
+QWidget#msg_private {{ background: @amber-bg; border: 1.2px dashed @amber; border-radius: 10px; }}
 QWidget#msg_wolf {{ background: @red-bg; border: 1.5px solid @danger; border-radius: 10px; }}
 QWidget#msg_plain {{ background: @surface; border: 1px solid @line; border-radius: 10px; }}
-QLabel#day_lbl {{ font-weight: 700; font-size: 11pt; color: {ui_style.ACCENT_DK}; }}
+QLabel#day_lbl {{ font-weight: 700; font-size: 11pt; color: @accent-d; }}
 QLabel#role_lbl {{ font-weight: 800; font-size: 11pt; }}
-QLabel#phase_lbl {{ color: {ui_style.TEXT_SUB}; font-size: 9pt; }}
+QLabel#phase_lbl {{ color: @sub; font-size: 9pt; }}
 """
 
 
@@ -90,14 +94,14 @@ QFrame#card_dialog {
 QLabel { color: @dialog-text; background: transparent; }
 QLabel#dlg_title { font-weight: 800; font-size: 13pt; color: @dialog-text; }
 QLabel#dlg_sub { color: @dialog-sub; font-size: 9pt; }
-QLabel#dlg_day { font-weight: 800; font-size: 11pt; color: #7c6cf0; }
-QLabel#dlg_x { font-size: 13pt; color: #a8a8b8; }
-QLabel#dlg_x:hover { color: #d6455d; }
+QLabel#dlg_day { font-weight: 800; font-size: 11pt; color: @accent; }
+QLabel#dlg_x { font-size: 13pt; color: @sub; }
+QLabel#dlg_x:hover { color: @danger; }
 QComboBox { background: @input-bg; color: @dialog-text; border: 1.5px solid @field-border; border-radius: 8px; padding: 4px 8px; }
-QComboBox:hover { border-color: #c4b8f5; }
-QComboBox QAbstractItemView { background: @input-bg; color: @dialog-text; selection-background-color: #f1ecff; selection-color: #6a58e0; border: 1px solid @field-border; }
+QComboBox:hover { border-color: @accent-lt; }
+QComboBox QAbstractItemView { background: @input-bg; color: @dialog-text; selection-background-color: @accent-bg; selection-color: @accent-d; border: 1px solid @field-border; }
 QPushButton { background: @input-bg; border: 1.5px solid @field-border; border-radius: 10px; padding: 6px 14px; font-weight: 600; color: @dialog-text; }
-QPushButton:hover { border-color: #c4b8f5; color: #6a58e0; }
+QPushButton:hover { border-color: @accent-lt; color: @accent-d; }
 QPushButton#primary_btn { background: qlineargradient(x1:0,y1:0,x2:1,y2:1, stop:0 #a78bfa, stop:1 #7c6cf0); color: #fff; border: none; padding: 8px 22px; }
 QScrollArea { border: 1px solid @line; background: @dialog-surface; border-radius: 10px; }
 QWidget#dlg_scroll { background: @dialog-surface; }
@@ -267,7 +271,7 @@ class WerewolfWindow(QDialog):
         info.addStretch(1)
         self.timer_lbl = QLabel("")
         self.timer_lbl.setStyleSheet(
-            "font-weight: 700; font-size: 10pt; color: #d97706;")
+            "font-weight: 700; font-size: 10pt; color: @amber;")
         info.addWidget(self.timer_lbl)
         self.role_lbl = QLabel("你的身份：？")
         self.role_lbl.setObjectName("role_lbl")
@@ -332,10 +336,13 @@ class WerewolfWindow(QDialog):
         v.setContentsMargins(8, 8, 8, 8)
         v.setSpacing(2)
         top = QLabel(f"{seat}号")
-        top.setStyleSheet("font-size: 9pt; color: #9a97b8;")
+        # 座位底色跟主题走，座位号也必须跟主题（@faint 在几种座位底色上只有
+        # 3.6~4.5:1，达不到正文对比度），层级靠字号与字重区分
+        top.setStyleSheet("font-size: 9pt; color: @text;")
         name = QLabel("—")
         name.setStyleSheet("font-weight: 700; font-size: 11pt;")
         role = QLabel("")
+        # 角色色是有意的语义色板（区分角色用），不跟主题走
         role.setStyleSheet("font-size: 9pt; color: #7c6cf0;")
         role.setAlignment(Qt.AlignmentFlag.AlignCenter)
         name.setAlignment(Qt.AlignmentFlag.AlignCenter)
@@ -359,21 +366,22 @@ class WerewolfWindow(QDialog):
         h.setContentsMargins(10, 6, 10, 6)
         h.setSpacing(1)
         head = QLabel(who)
+        # 气泡底色已经跟主题走，标题与正文也必须跟主题 —— 否则深色下变成深字压深底
         head.setStyleSheet(
             "font-weight: 700; font-size: 9pt; color: "
-            + ("#7c6cf0" if kind == "host"
-               else "#b8860b" if kind == "private"
-               else "#c0392b" if kind == "wolf"
-               else "#55507a") + ";")
+            + ("@accent-d" if kind == "host"
+               else "@amber-d" if kind == "private"
+               else "@danger" if kind == "wolf"
+               else "@sub") + ";")
         body = QLabel(text)
         body.setWordWrap(True)
         if kind == "private":
-            body.setStyleSheet("font-size: 9pt; color: #8a7431; font-style: italic;")
+            body.setStyleSheet("font-size: 9pt; color: @amber-d; font-style: italic;")
         elif kind == "wolf":
-            body.setStyleSheet("font-size: 10pt; color: #b03a3a;")
+            body.setStyleSheet("font-size: 10pt; color: @danger;")
         else:
             body.setStyleSheet("font-size: 10pt; color: "
-                               + (color or ui_style.TEXT) + ";")
+                               + (color or "@text") + ";")
         h.addWidget(head)
         h.addWidget(body)
         # 插到 stretch 之前
@@ -416,7 +424,7 @@ class WerewolfWindow(QDialog):
                       "你是其中一名玩家，其余 8 位由 AI 扮演，桌宠当上帝主持。")
         hint.setWordWrap(True)
         hint.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        hint.setStyleSheet(f"color: {ui_style.TEXT_SUB}; font-size: 9pt;")
+        hint.setStyleSheet("color: @sub; font-size: 9pt;")
         self.action_layout.addWidget(hint)
         row = QHBoxLayout()
         row.addStretch(1)
@@ -462,7 +470,7 @@ class WerewolfWindow(QDialog):
         self.role_lbl.setText(f"你的身份：{emoji} {ROLE_LABEL.get(role, role)}")
         self.role_lbl.setStyleSheet(
             "font-weight: 800; font-size: 11pt; color: "
-            + ("#d6455d" if role == "wolf" else "#7c6cf0") + ";")
+            + ("@danger" if role == "wolf" else "#7c6cf0") + ";")
 
     def _on_host(self, text: str) -> None:
         self._append_message("host", f"🎤 {self.pet_name}（上帝）", text)
@@ -471,10 +479,10 @@ class WerewolfWindow(QDialog):
     def _on_speech(self, seat: int, name: str, text: str, kind: str) -> None:
         if kind == "last_words":
             self._append_message("plain", f"🕯️ {name}（{seat}号）遗言", text,
-                                 color="#8a8a99")
+                                 color="@sub")
         else:
             tag = "（你）" if seat == 0 else f"（{seat}号）"
-            color = "#7c6cf0" if seat == 0 else ui_style.TEXT
+            color = "@accent" if seat == 0 else "@text"
             self._append_message("plain", f"💬 {name}{tag}", text, color=color)
         # NPC 发言按配音音色朗读（seat=0 是玩家自己，不朗读）
         if seat != 0:
@@ -487,8 +495,7 @@ class WerewolfWindow(QDialog):
 
     def _on_wolf_chat(self, seat: int, name: str, text: str) -> None:
         tag = "（你）" if seat == 0 else f"（{seat}号）"
-        self._append_message("wolf", f"🐺 {name}{tag} · 狼频道", text,
-                             color="#b03a3a")
+        self._append_message("wolf", f"🐺 {name}{tag} · 狼频道", text)
 
     @staticmethod
     def _fmt_clock(seconds: int) -> str:
@@ -499,7 +506,7 @@ class WerewolfWindow(QDialog):
         # 玩家操作倒计时（橙色）
         if seconds and seconds > 0:
             self.timer_lbl.setStyleSheet(
-                "font-weight: 700; font-size: 10pt; color: #d97706;")
+                "font-weight: 700; font-size: 10pt; color: @amber;")
             self.timer_lbl.setText(f"⏱ {self._fmt_clock(seconds)}")
         else:
             self.timer_lbl.setText("")
@@ -509,7 +516,7 @@ class WerewolfWindow(QDialog):
         if label:
             self.phase_lbl.setText(label)
         self.timer_lbl.setStyleSheet(
-            "font-weight: 700; font-size: 10pt; color: #8a8f99;")
+            "font-weight: 700; font-size: 10pt; color: @sub;")
         if seconds and seconds > 0:
             self.timer_lbl.setText(f"⏳ {self._fmt_clock(seconds)}")
         else:
@@ -530,7 +537,7 @@ class WerewolfWindow(QDialog):
             if not s["alive"]:
                 obj = "seat_dead"
                 top_lbl.setText(f"{seat}号 · 💀")
-                name_lbl.setStyleSheet("font-weight: 700; font-size: 10pt; color: #a9a9b5;")
+                name_lbl.setStyleSheet("font-weight: 700; font-size: 10pt; color: @text;")
             else:
                 top_lbl.setText(f"{seat}号")
                 name_lbl.setStyleSheet("font-weight: 700; font-size: 10pt;")
@@ -625,7 +632,7 @@ class WerewolfWindow(QDialog):
         lbl = QLabel(title)
         lbl.setAlignment(Qt.AlignmentFlag.AlignCenter)
         lbl.setStyleSheet("font-size: 13pt; font-weight: 800; color: "
-                          + ("#16a34a" if won else "#d6455d") + ";")
+                          + ("@green" if won else "@danger") + ";")
         self.action_layout.addWidget(lbl)
         row = QHBoxLayout()
         btn_again = QPushButton("再来一局")
@@ -669,7 +676,7 @@ class WerewolfWindow(QDialog):
         self.action_box.setFixedHeight(48)
         lbl = QLabel("⏳ " + text)
         lbl.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        lbl.setStyleSheet(f"color: {ui_style.TEXT_SUB}; font-size: 10pt;")
+        lbl.setStyleSheet("color: @sub; font-size: 10pt;")
         self.action_layout.addWidget(lbl)
 
     def _set_input(self, hint: str, placeholder: str = "") -> None:

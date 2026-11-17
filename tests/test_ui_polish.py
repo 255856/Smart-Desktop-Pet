@@ -1,5 +1,6 @@
 """界面美化与体验收口的回归（令牌表、深色映射、各窗口收口）。"""
 
+import re
 from pathlib import Path
 
 import pytest
@@ -126,12 +127,29 @@ def test_theme_translate_maps_new_tokens_and_rgba(qapp):
 
 
 def test_window_chrome_no_longer_hardcodes_chrome_colors():
-    """这几个 chrome 色值在深色主题下不跟随，导致浅底浅字。
+    """这些 chrome 色值在深色主题下不跟随，导致浅底浅字。
 
-    注意：记忆分类色（#a5f3fc 等）与狼人杀角色色是有意的语义色板，
-    不属于 chrome，不在本次收口范围内。
+    注意：记忆分类色（#a5f3fc 等）、狼人杀角色色（#7c6cf0）与渐变按钮的紫色
+    是有意的语义色板 / 留给配色收口任务，不在本次收口范围内，所以不在表里。
     """
-    banned = ("#fefeff", "#fbfbff", "#4a4a5e", "#9a97a8", "#f5f5fa", "#e8e8f0")
+    banned = (
+        # 第一轮：输入框、对话框、按钮的浅色 chrome
+        "#fefeff", "#fbfbff", "#4a4a5e", "#9a97a8", "#f5f5fa", "#e8e8f0",
+        # 边框与底色
+        "#e3e1f0", "#e0e0ee", "#e7e3f5", "#e6e4f5", "#ececf3",
+        "#f7f6fc", "#f7f7fb", "#fcfbff", "#f1ecff", "#d8ccfa",
+        # 悬停 / 选中 / 危险按钮
+        "#c4b5fd", "#fee2e2", "#c2c2d0", "#b3b3c2", "#c4b8f5",
+        "#f3c6cf", "#fdeef1", "#a8a8b8",
+        # 气泡文字（深色下深字压深底的真凶）
+        "#55507a", "#c0392b", "#b8860b", "#8a7431", "#b03a3a", "#d6455d",
+        # 座位文字（死座浅底浅字）
+        "#f2f2f5", "#e4e4ea", "#fff1f2", "#f3b6bd", "#f1b4b4",
+        "#9a97b8", "#a9a9b5",
+        # 其它内联文字色
+        "#8a8a99", "#8a8f99", "#d97706", "#16a34a", "#d5d2e6",
+        "#a0a0b4", "#a9a9bc", "#2c2c38",
+    )
     for rel in ("app/ui/memory_panel.py", "app/ui/games/werewolf_window.py"):
         src = (ROOT / rel).read_text("utf-8").lower()
         for color in banned:
@@ -283,6 +301,16 @@ def test_game_fit_helpers_shrink_to_available_height():
     assert fit_window_height(1000, 720) == 720
 
 
+def test_game_windows_do_not_hardcode_height():
+    """源码里必须出现 fit_window_height（防止又写死窗口高度）。
+
+    这条是防退化的护栏：真正验证「装得下 / 不回退」的是下面两条几何用例。
+    """
+    for name in ("gomoku_window.py", "xiangqi_window.py", "werewolf_window.py"):
+        src = (ROOT / "app/ui/games" / name).read_text("utf-8")
+        assert "fit_window_height" in src, f"{name} 又开始写死窗口高度了"
+
+
 def test_game_windows_keep_full_size_on_large_screen(monkeypatch, qapp):
     """大屏上不能把棋盘缩到最小档。
 
@@ -375,3 +403,104 @@ def test_bubble_tail_is_centered_under_bubble(pet_window):
     tail_center = tail.left() + tail.width() / 2
     assert abs(bubble_center - tail_center) <= 2, (
         "尖角没居中在气泡底边：气泡中心 %.1f，尖角中心 %.1f" % (bubble_center, tail_center))
+
+
+# ---------------------------------------------------------------------------
+# 对比度回归：两个主题下，气泡与死座的文字对底色都要 ≥ 4.5:1（WCAG AA 正文）
+# ---------------------------------------------------------------------------
+
+
+def _srgb_luminance(color: str) -> float:
+    """WCAG 相对亮度。"""
+    text = color.lstrip("#")
+    channels = []
+    for part in (text[0:2], text[2:4], text[4:6]):
+        c = int(part, 16) / 255.0
+        channels.append(c / 12.92 if c <= 0.04045 else ((c + 0.055) / 1.055) ** 2.4)
+    return 0.2126 * channels[0] + 0.7152 * channels[1] + 0.0722 * channels[2]
+
+
+def _contrast_ratio(fg: str, bg: str) -> float:
+    """WCAG 对比度（前景 fg 压背景 bg）。"""
+    a, b = _srgb_luminance(fg), _srgb_luminance(bg)
+    hi, lo = max(a, b), min(a, b)
+    return (hi + 0.05) / (lo + 0.05)
+
+
+def _dominant_color(image) -> str:
+    """取一张图里出现最多的颜色（气泡底色；文字像素是少数）。"""
+    counts = {}
+    for y in range(image.height()):
+        for x in range(image.width()):
+            name = image.pixelColor(x, y).name().lower()
+            counts[name] = counts.get(name, 0) + 1
+    return max(counts, key=counts.get)
+
+
+def _effective_text_color(label) -> str:
+    """取标签生效样式表里的文字色（主题已把 @令牌 解析成实色）。"""
+    match = re.search(r"color:\s*(#[0-9a-fA-F]{6})", label.styleSheet())
+    assert match, f"标签样式表里没有生效的文字色：{label.styleSheet()!r}"
+    return match.group(1).lower()
+
+
+def test_werewolf_bubbles_and_dead_seat_meet_contrast(qapp):
+    """狼人杀四种气泡 + 死座：两个主题下文字对底色的对比度都要 ≥ 4.5:1。
+
+    气泡底色跟主题走之后，文字色也必须跟主题 —— 否则深色下就是深字压深底
+    （之前 msg_plain 标题只有 1.99:1）。口径与人工验收一致：
+    底色取真实渲染像素的众数，文字取生效样式表里的色值。
+    """
+    from app.core.qt.qt_compat import QFrame, QLabel
+    from app.ui.games.werewolf_window import WerewolfWindow
+    from app.ui.theme_manager import install_theme
+
+    try:
+        for mode in ("light", "dark"):
+            install_theme(mode)
+            win = WerewolfWindow()
+            win.show()
+            qapp.processEvents()
+            try:
+                for kind, who in (("host", "上帝"), ("wolf", "狼人"),
+                                  ("private", "夜晚"), ("plain", "村民")):
+                    win._append_message(kind, who, "这是一条用来测对比度的发言")
+                qapp.processEvents()
+
+                boxes = {}
+                for box in win.feed.findChildren(QFrame):
+                    if box.objectName().startswith("msg_"):
+                        boxes[box.objectName()] = box    # 同名取最后一个
+                assert set(boxes) == {"msg_host", "msg_wolf", "msg_private", "msg_plain"}
+
+                for name, box in sorted(boxes.items()):
+                    bg = _dominant_color(box.grab().toImage())
+                    labels = box.findChildren(QLabel)
+                    assert len(labels) == 2, f"{name} 里的文字标签数不对"
+                    for label in labels:
+                        fg = _effective_text_color(label)
+                        ratio = _contrast_ratio(fg, bg)
+                        assert ratio >= 4.5, (
+                            f"{mode} 主题 {name} 的文字 {fg} 压底色 {bg} 只有 {ratio:.2f}:1")
+
+                # 死座：底色与座位号、名字的对比度
+                win._on_state({
+                    "day": 1, "self_seat": 0, "sheriff": None,
+                    "seats": [{"seat": i, "name": f"玩家{i}", "alive": i != 3,
+                               "role": "villager"} for i in range(9)],
+                })
+                qapp.processEvents()
+                dead = win._seats[3]
+                bg = _dominant_color(dead.grab().toImage())
+                name_lbl, role_lbl, top_lbl = win._seat_role[3]
+                for label in (top_lbl, name_lbl):
+                    fg = _effective_text_color(label)
+                    ratio = _contrast_ratio(fg, bg)
+                    assert ratio >= 4.5, (
+                        f"{mode} 主题死座的文字 {fg} 压底色 {bg} 只有 {ratio:.2f}:1")
+            finally:
+                win.close()
+                win.deleteLater()
+    finally:
+        install_theme("light")
+

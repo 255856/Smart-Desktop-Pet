@@ -10,9 +10,16 @@ LIGHT = {
     "accent-bg": "#F2E4E7", "accent-lt": "#C792A2",
     "green": "#367565", "green-bg": "#E7F1EB",
     "red": "#B34248", "red-bg": "#F9E8E6",
-    # danger 与 red 同值，只给按钮/边框语义用（深色下单独给一档更亮的红）
+    # danger 与 red 同值，只给按钮/边框语义用（深色下单独给一档更亮的红）。
+    # 注意这层依赖：深色反查 mapping 按 LIGHT 插入序构建（后写覆盖），
+    # 同值令牌里 danger 排在 red 后面，所以写死 #B34248 的 QSS 实际映射到
+    # DARK["danger"]。哪天给 danger 单独一档红，那些写死色值的 QSS 会跟着变色 ——
+    # 新配色一律写 @danger，别写 hex。
     "danger": "#B34248",
     "amber": "#986218", "amber-bg": "#F8EEDC",
+    # amber-d：琥珀色通道（狼人杀密语）的标题/正文色。
+    # @amber 压 @amber-bg 只有 4.46:1，达不到 4.5 的正文对比度，用深一档的 amber-d。
+    "amber-d": "#7A4A12",
     "blue": "#526C85", "blue-bg": "#EAF0F5",
     # 输入与对话框（原来散在各个窗口里，深色下不跟随）
     "input-bg": "#FFFFFF", "input-focus-bg": "#FEFEFF",
@@ -36,6 +43,7 @@ DARK = {
     "red": "#F29C9E", "red-bg": "#492D2D",
     "danger": "#F29C9E",
     "amber": "#E4BA79", "amber-bg": "#453823",
+    "amber-d": "#F0C98F",
     "blue": "#A0BCD6", "blue-bg": "#2C3744",
     "input-bg": "#24211F", "input-focus-bg": "#35302D",
     "field-border": "#4A423C",

@@ -26,6 +26,8 @@ CATEGORY_LABELS = {
     "other": "其他",
 }
 # 类别小标签配色（文字 / 底色 / 边框）
+# 有意的语义色板：用来区分「偏好 / 事实 / 事件 / 技能…」这些对象，
+# 不属于界面 chrome，不跟主题走（深色下仍是浅底标签，属于刻意保留）。
 CATEGORY_COLORS = {
     "preference": ("#be185d", "#fce7f3", "#fbcfe8"),
     "fact":       ("#1d4ed8", "#dbeafe", "#bfdbfe"),
@@ -43,11 +45,16 @@ IMPORTANCE_LEVELS = (
     ("高 ★★★", 0.8),
 )
 
+# 界面 chrome 一律写令牌名（@token），由主题按当前配色解析，两个主题都跟得住。
+#
+# 有意保留的语义色板（不属于 chrome，不跟主题走）：
+#   · 类别小标签色（见 CATEGORY_COLORS）与星级金色 #f5b642 —— 区分对象用；
+#   · 渐变按钮与 add_card 的渐变色（旧配色残留）—— 留给配色收口任务统一换。
 _MEMORY_QSS = f"""
 QWidget {{
     font-family: {ui_style.FONT};
     font-size: 10pt;
-    color: {ui_style.TEXT};
+    color: @text;
 }}
 QWidget#memory_root {{ background: transparent; }}
 QLineEdit {{
@@ -58,20 +65,20 @@ QLineEdit {{
     font-size: 10pt;
     selection-background-color: @accent-bg;
 }}
-QLineEdit:focus {{ border-color: {ui_style.ACCENT_LT}; background: @input-focus-bg; }}
+QLineEdit:focus {{ border-color: @accent-lt; background: @input-focus-bg; }}
 QComboBox {{
     background: @input-bg;
     border: 1.5px solid @field-border;
     border-radius: 10px;
     padding: 6px 10px;
     font-size: 9pt;
-    color: {ui_style.TEXT};
+    color: @text;
 }}
-QComboBox:hover {{ border-color: {ui_style.ACCENT_LT}; }}
+QComboBox:hover {{ border-color: @accent-lt; }}
 QComboBox QAbstractItemView {{
     background: @input-bg; border: 1px solid @field-border;
-    selection-background-color: {ui_style.ACCENT_BG};
-    selection-color: {ui_style.ACCENT_DK};
+    selection-background-color: @accent-bg;
+    selection-color: @accent-d;
     outline: none;
 }}
 QPushButton {{
@@ -82,7 +89,7 @@ QPushButton {{
     font-weight: 600;
     font-size: 9pt;
 }}
-QPushButton:hover {{ border-color: {ui_style.ACCENT_LT}; color: {ui_style.ACCENT_DK}; background: {ui_style.ACCENT_BG}; }}
+QPushButton:hover {{ border-color: @accent-lt; color: @accent-d; background: @accent-bg; }}
 QPushButton#add_btn {{
     background: qlineargradient(x1:0, y1:0, x2:1, y2:1, stop:0 #a78bfa, stop:1 {ui_style.ACCENT});
     color: #fff; border: none; padding: 7px 22px; border-radius: 10px;
@@ -92,7 +99,7 @@ QPushButton#del_btn {{
     background: transparent; border: none; color: @faint;
     font-size: 13pt; font-weight: 700; padding: 2px 8px;
 }}
-QPushButton#del_btn:hover {{ color: {ui_style.DANGER}; background: @red-bg; border-radius: 8px; }}
+QPushButton#del_btn:hover {{ color: @danger; background: @red-bg; border-radius: 8px; }}
 QScrollArea#mem_scroll {{ background: transparent; border: none; }}
 QWidget#mem_list_host {{ background: transparent; }}
 QFrame#mem_row {{
@@ -101,16 +108,16 @@ QFrame#mem_row {{
     border-radius: 14px;
     padding: 1.5px;
 }}
-QFrame#mem_row:hover {{ border-color: {ui_style.ACCENT_LT}; background: @surface-hover; }}
+QFrame#mem_row:hover {{ border-color: @accent-lt; background: @surface-hover; }}
 QFrame#add_card {{
     background: qlineargradient(x1:0, y1:0, x2:1, y2:1,
         stop:0 {ui_style.ACCENT_BG}, stop:1 #fdf4fb);
-    border: 1.5px dashed {ui_style.ACCENT_LT};
+    border: 1.5px dashed @accent-lt;
     border-radius: 14px;
 }}
 QScrollBar:vertical {{ background: transparent; width: 6px; margin: 2px; }}
-QScrollBar::handle:vertical {{ background: #d5d2e6; border-radius: 3px; min-height: 30px; }}
-QScrollBar::handle:vertical:hover {{ background: {ui_style.ACCENT_LT}; }}
+QScrollBar::handle:vertical {{ background: @border; border-radius: 3px; min-height: 30px; }}
+QScrollBar::handle:vertical:hover {{ background: @accent-lt; }}
 QScrollBar::add-line:vertical, QScrollBar::sub-line:vertical {{ height: 0; }}
 """
 
@@ -265,7 +272,7 @@ class MemoryDialog(QDialog):
 
         self.empty_label = QLabel("还没有记住任何事，在下面添加一条吧～")
         self.empty_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        self.empty_label.setStyleSheet("color: #a0a0b4; font-size: 10pt; padding: 20px;")
+        self.empty_label.setStyleSheet("color: @sub; font-size: 10pt; padding: 20px;")
         self.empty_label.hide()
         body.addWidget(self.empty_label)
 
@@ -360,18 +367,19 @@ class MemoryDialog(QDialog):
 
         content = QLabel(item.content)
         content.setWordWrap(True)
-        content.setStyleSheet("color:#2c2c38; font-size:10pt; border:none; background:transparent;")
+        content.setStyleSheet("color:@text; font-size:10pt; border:none; background:transparent;")
         content.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Preferred)
         h.addWidget(content, 1)
 
         stars = QLabel("★" * max(1, round(item.importance * 5)))
+        # 星级金色是有意的语义色板（区分重要程度用），不跟主题走
         stars.setStyleSheet("color:#f5b642; font-size:9pt; border:none; background:transparent;")
         stars.setFixedWidth(54)
         stars.setAlignment(Qt.AlignmentFlag.AlignCenter)
         h.addWidget(stars)
 
         time_lbl = QLabel(_relative_time(item.created_at))
-        time_lbl.setStyleSheet("color:#a9a9bc; font-size:8pt; border:none; background:transparent;")
+        time_lbl.setStyleSheet("color:@sub; font-size:8pt; border:none; background:transparent;")
         time_lbl.setFixedWidth(44)
         time_lbl.setAlignment(Qt.AlignmentFlag.AlignCenter)
         h.addWidget(time_lbl)
