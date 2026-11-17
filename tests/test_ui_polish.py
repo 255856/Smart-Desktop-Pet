@@ -504,3 +504,37 @@ def test_werewolf_bubbles_and_dead_seat_meet_contrast(qapp):
     finally:
         install_theme("light")
 
+
+# ---------------------------------------------------------------------------
+# 控制台概览卡（8 张）：原本落在所有 .view 之外且带 hidden，一张都看不到
+# ---------------------------------------------------------------------------
+
+
+def test_overview_cards_live_inside_the_runs_view():
+    """概览卡要落在会话记录页里，而且不能还带着 hidden。"""
+    html = (ROOT / "app/modules/console/static/dashboard.html").read_text("utf-8")
+    assert '<div id="stats" hidden>' not in html, "概览卡还带着 hidden，永远不显示"
+    runs_start = html.index('<div class="view" id="view-runs">')
+    runs_end = html.index('<div class="view" id="view-cost">')
+    assert 'id="stats"' in html[runs_start:runs_end], "概览卡要放进会话记录页"
+
+
+def test_overview_cards_sit_above_the_runs_master_detail():
+    """概览卡排在会话两栏面板上面，不能挤进列表/详情两栏内部。"""
+    html = (ROOT / "app/modules/console/static/dashboard.html").read_text("utf-8")
+    runs_start = html.index('<div class="view" id="view-runs">')
+    runs_end = html.index('<div class="view" id="view-cost">')
+    runs = html[runs_start:runs_end]
+    assert runs.index('id="stats"') < runs.index(
+        '<div class="sessions panel surface-master-detail">'), \
+        "概览卡要排在会话两栏面板上面"
+
+
+def test_overview_cards_are_not_hidden_by_css():
+    """概览一共 8 张：卡片 5~8 不能被 CSS 藏掉，页面切换规则也要留着。"""
+    css = (ROOT / "app/modules/console/static/companion.css").read_text("utf-8")
+    assert ".stats .stat:nth-child(n+5)" not in css, "第 5 张起的概览卡被 CSS 藏了"
+    html = (ROOT / "app/modules/console/static/dashboard.html").read_text("utf-8")
+    assert 'body[data-view]:not([data-view="runs"]) .stats{display:none;}' in html, \
+        "概览只在会话记录页出现的规则不能丢"
+
