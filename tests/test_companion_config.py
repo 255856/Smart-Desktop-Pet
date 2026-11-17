@@ -21,7 +21,7 @@ pytestmark = pytest.mark.skipif(not _HAS_YAML, reason="PyYAML 不可用")
 @pytest.fixture(autouse=True)
 def _clear_cache(monkeypatch):
     """每个测试前清掉 cached config, 防止上一次测试的 _user_yaml 影响。"""
-    import app.core.companion_config as m
+    import app.core.configuration.companion_config as m
     m._cached = None
     # monkey patch _user_yaml_path 用临时目录
     yield
@@ -36,7 +36,7 @@ def _write_user_yaml(tmp_path: Path, content: str) -> Path:
 
 def _patch_user_path(monkeypatch, user_yaml_path: Path):
     """把 _user_yaml_path() 指向 tmp 路径。"""
-    import app.core.companion_config as m
+    import app.core.configuration.companion_config as m
     monkeypatch.setattr(m, "_user_yaml_path", lambda: user_yaml_path)
 
 
@@ -44,7 +44,7 @@ def _patch_user_path(monkeypatch, user_yaml_path: Path):
 
 def test_default_yaml_loads():
     """仓库默认 yaml 加载后 dataclass 字段正确。"""
-    from app.core.companion_config import companion_config
+    from app.core.configuration.companion_config import companion_config
 
     # 范围 + 初始值 (主人日志.txt)
     assert companion_config.satiety.initial == 80
@@ -66,7 +66,7 @@ def test_default_yaml_loads():
 
 def test_event_hooks_default_values_match_log():
     """默认钩子权重跟 E:\\study\\日志.txt 一致。"""
-    from app.core.companion_config import companion_config
+    from app.core.configuration.companion_config import companion_config
 
     h = companion_config.event_hooks
     # 任务成功: 心情 +8, 经验 +20, 好感 +1
@@ -92,7 +92,7 @@ def test_event_hooks_default_values_match_log():
 
 def test_event_hooks_types_are_dataclass():
     """event_hooks 子字段必须是 _HookDeltas 实例 (不是 dict)。"""
-    from app.core.companion_config import companion_config, _HookDeltas
+    from app.core.configuration.companion_config import companion_config, _HookDeltas
 
     for hook_name in ["task_success", "task_failure", "user_rejected",
                       "user_accepted", "user_feed", "user_interact"]:
@@ -103,7 +103,7 @@ def test_event_hooks_types_are_dataclass():
 
 def test_frozen_dataclass_immutable():
     """CompanionConfig frozen, 不能外部改字段 (避免运行时漂移)。"""
-    from app.core.companion_config import companion_config
+    from app.core.configuration.companion_config import companion_config
 
     with pytest.raises(Exception):  # FrozenInstanceError
         companion_config.favor.high_threshold = 100  # type: ignore[misc]
@@ -123,7 +123,7 @@ event_hooks:
     mood: 100
 """)
     _patch_user_path(monkeypatch, user_yaml)
-    from app.core.companion_config import load_companion_config
+    from app.core.configuration.companion_config import load_companion_config
     cfg = load_companion_config()
 
     assert cfg.satiety.initial == 50                # 覆盖
@@ -141,7 +141,7 @@ satiety:
   initial: 100
 """)
     _patch_user_path(monkeypatch, user_yaml)
-    from app.core.companion_config import load_companion_config
+    from app.core.configuration.companion_config import load_companion_config
     cfg = load_companion_config()
 
     assert cfg.satiety.initial == 100
@@ -159,7 +159,7 @@ event_hooks:
     bogus: 999
 """)
     _patch_user_path(monkeypatch, user_yaml)
-    from app.core.companion_config import load_companion_config
+    from app.core.configuration.companion_config import load_companion_config
     cfg = load_companion_config()
 
     # 都走默认
@@ -173,10 +173,10 @@ def test_no_yaml_files_uses_defaults(monkeypatch, tmp_path):
     """仓库 yaml + 用户 yaml 都没了 → 走内置 _DEFAULTS (不抛)。"""
     _patch_user_path(monkeypatch, tmp_path / "nonexistent.yaml")
     # 把默认 yaml 路径也指向不存在的路径 (临时覆盖)
-    import app.core.companion_config as m
+    import app.core.configuration.companion_config as m
     monkeypatch.setattr(m, "_default_yaml_path", lambda: tmp_path / "default_missing.yaml")
     m._cached = None
-    from app.core.companion_config import load_companion_config
+    from app.core.configuration.companion_config import load_companion_config
     cfg = load_companion_config()
 
     # 全是兜底值
@@ -188,7 +188,7 @@ def test_no_yaml_files_uses_defaults(monkeypatch, tmp_path):
 
 def test_range_clamp_clamps_to_bounds():
     """_Range.clamp() 把数值钳到 [min, max]。"""
-    from app.core.companion_config import _Range
+    from app.core.configuration.companion_config import _Range
 
     r = _Range(minimum=0, maximum=100, initial=50)
     assert r.clamp(-10) == 0

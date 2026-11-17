@@ -95,6 +95,34 @@ class NotificationStore:
             row = conn.execute("SELECT * FROM notifications WHERE id=?", (nid,)).fetchone()
             return self._item(row) if row else None
 
+    def handle_all(self, *, category: str = "all", status: str = "all",
+                   archived: bool = False) -> list[dict]:
+        """把当前范围内的待处理消息一次标为已处理（顺带标成已读）。
+
+        返回被处理的消息摘要（id / category）—— 调用方要拿它去撤提醒闹钟。
+        """
+        if category not in CATEGORIES | {"all"} or status not in {"all", "pending", "unread"}:
+            raise ValueError("通知筛选无效")
+        where = ["archived_at IS NOT NULL" if archived else "archived_at IS NULL",
+                 "handled_at IS NULL"]
+        if status == "unread":
+            where.append("read_at IS NULL")
+        args: list = []
+        if category != "all":
+            where.append("category=?")
+            args.append(category)
+        clause = " AND ".join(where)
+        now = time.time()
+        with self._connection() as conn:
+            # 先取得写锁，保证返回的提醒 ID 与实际更新的行属于同一快照。
+            conn.execute("BEGIN IMMEDIATE")
+            rows = conn.execute("SELECT id, category FROM notifications WHERE " +
+                                clause, args).fetchall()
+            conn.execute("UPDATE notifications SET handled_at=?, "
+                         "read_at=COALESCE(read_at,?) WHERE " + clause,
+                         [now, now, *args])
+        return [{"id": row["id"], "category": row["category"]} for row in rows]
+
     @staticmethod
     def _counts(conn) -> dict:
         row = conn.execute("""SELECT

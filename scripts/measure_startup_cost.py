@@ -93,7 +93,7 @@ def case_live2d(args) -> dict:
     import psutil
 
     os.environ.setdefault("OMP_NUM_THREADS", "1")
-    from app.core.webengine_env import configure_webengine_env
+    from app.core.qt.webengine_env import configure_webengine_env
 
     configure_webengine_env(trim=(args.chromium_trim == "on"))
     os.environ["QTWEBENGINE_CHROMIUM_FLAGS"] += (
@@ -102,7 +102,7 @@ def case_live2d(args) -> dict:
     from PyQt5.QtCore import Qt, QCoreApplication, QTimer
 
     QCoreApplication.setAttribute(Qt.AA_ShareOpenGLContexts, True)
-    from app.core.qt_compat import QApplication
+    from app.core.qt.qt_compat import QApplication
 
     app = QApplication([sys.argv[0]])
     proc = psutil.Process()
@@ -195,7 +195,7 @@ def case_sprite(args) -> dict:
     from PyQt5.QtCore import Qt, QCoreApplication, QTimer
 
     QCoreApplication.setAttribute(Qt.AA_ShareOpenGLContexts, True)
-    from app.core.qt_compat import QApplication, QSize
+    from app.core.qt.qt_compat import QApplication, QSize
 
     app = QApplication([sys.argv[0]])
     proc = psutil.Process()

@@ -42,8 +42,8 @@ EXPECTED_SOURCE_FILES = {
     "docs/tools-reference.md",
     ".agents/skills/desktop-pet-tool-usage/SKILL.md",
     "app/agents/tools/_risk.py",
-    "app/agents/agent.py",
-    "app/core/companion_config.yaml",
+    "app/agents/runtime/agent.py",
+    "app/core/configuration/companion_config.yaml",
 }
 
 # 每个文件挑一处名字来源做「注入假名字」的试验
@@ -52,7 +52,7 @@ SOURCE_FILE_CASES = [
     (".agents/skills/desktop-pet-tool-usage/SKILL.md",
      ".agents/skills/desktop-pet-tool-usage/SKILL.md"),
     ("app/agents/tools/_risk.py TOOL_RISK_LEVEL", "app/agents/tools/_risk.py"),
-    ("app/agents/agent.py _INTENT_TOOL_NAMES", "app/agents/agent.py"),
+    ("app/agents/runtime/agent.py _INTENT_TOOL_NAMES", "app/agents/runtime/agent.py"),
 ]
 
 BOGUS_NAME = "definitely_not_a_real_tool"
@@ -181,7 +181,7 @@ def test_stale_intent_name_is_reported(script):
     本阶段不改代码（那是后续阶段的事），但漂移必须留在 CI 报告里，
     所以这里断言它被 allowlist 收着、且理由写明「后续修」。
     """
-    allow = script.ALLOWLIST["app/agents/agent.py _INTENT_TOOL_NAMES"]
+    allow = script.ALLOWLIST["app/agents/runtime/agent.py _INTENT_TOOL_NAMES"]
     assert "mcp_aw_aw_browser_tabs" in allow
     assert allow["mcp_aw_aw_browser_tabs"]
 
@@ -199,12 +199,12 @@ def test_five_source_files_are_all_reconciled(script):
 def test_agent_side_name_sources_are_all_covered(script):
     """agent.py 里的 4 处工具名引用都要单独对账。"""
     agent_sources = [s["key"] for s in script.SOURCE_SPECS
-                     if s["file"] == "app/agents/agent.py"]
+                     if s["file"] == "app/agents/runtime/agent.py"]
     assert agent_sources == [
-        "app/agents/agent.py DANGEROUS_TOOLS",
-        "app/agents/agent.py _INTENT_TOOL_NAMES",
-        "app/agents/agent.py _TOOL_PRETTY",
-        "app/agents/agent.py _INTENT_BLOCKED_TOOLS",
+        "app/agents/runtime/agent.py DANGEROUS_TOOLS",
+        "app/agents/runtime/agent.py _INTENT_TOOL_NAMES",
+        "app/agents/runtime/agent.py _TOOL_PRETTY",
+        "app/agents/runtime/agent.py _INTENT_BLOCKED_TOOLS",
     ]
 
 
@@ -266,10 +266,10 @@ def test_json_mode_reports_the_source_of_a_difference(script, monkeypatch, capsy
 
 def test_render_names_the_source_of_each_difference(script, monkeypatch):
     """人看的报告也要写明每条差异来自哪个来源。"""
-    _inject_name(script, monkeypatch, "app/agents/agent.py _TOOL_PRETTY", BOGUS_NAME)
+    _inject_name(script, monkeypatch, "app/agents/runtime/agent.py _TOOL_PRETTY", BOGUS_NAME)
     out = script.render(script.collect())
     assert BOGUS_NAME in out
-    assert "app/agents/agent.py _TOOL_PRETTY" in out
+    assert "app/agents/runtime/agent.py _TOOL_PRETTY" in out
 
 
 def test_tool_without_risk_level_is_reported(script, monkeypatch):
@@ -305,7 +305,7 @@ def test_stale_pretty_allowlist_entries_are_gone(script):
     web_deep_search / set_alarm / set_timer / screen_capture / add_todo）
     都已经改掉了 —— 白名单留着就是「过期条目」，会让对账报告说谎。
     """
-    assert script.ALLOWLIST["app/agents/agent.py _TOOL_PRETTY"] == {}
+    assert script.ALLOWLIST["app/agents/runtime/agent.py _TOOL_PRETTY"] == {}
 
 
 def test_allowlist_covers_every_live_tool(script):
@@ -392,7 +392,7 @@ def test_allowlist_source_is_part_of_the_report(script):
     """白名单这条来源要出现在分组报告里（和其它来源一个格式）。"""
     out = script.render(script.collect())
     assert script.ALLOWLIST_SOURCE_KEY in out
-    assert "app/core/companion_config.yaml" in out
+    assert "app/core/configuration/companion_config.yaml" in out
 
 
 # --- 红线：脚本不许把 Qt 拉进来 -------------------------------------------

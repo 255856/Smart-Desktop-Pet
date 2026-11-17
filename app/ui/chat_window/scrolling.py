@@ -1,5 +1,5 @@
 """聊天滚动状态与输入区上方的最新消息入口。"""
-from app.core.qt_compat import QObject, QEvent, QToolButton, Qt
+from app.core.qt.qt_compat import QObject, QEvent, QToolButton, Qt
 
 
 class LatestMessageButton(QObject):

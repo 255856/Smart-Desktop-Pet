@@ -24,7 +24,7 @@ from app.infra.rendering.live2d_scene import (
     SceneStore,
 )
 from app.infra.rendering.pet_renderer import ModelCapabilities, PetRenderer
-from app.core.qt_compat import QObject, QTimer, QUrl, QVBoxLayout, QWidget
+from app.core.qt.qt_compat import QObject, QTimer, QUrl, QVBoxLayout, QWidget
 
 # PyQtWebEngine 会在模块加载时初始化 OpenGL plugin，先设置共享上下文
 from PyQt5.QtCore import Qt, QCoreApplication, pyqtSlot as Slot

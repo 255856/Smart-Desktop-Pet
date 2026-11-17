@@ -8,13 +8,13 @@ sys.path.insert(0, str(ROOT))
 
 import pytest
 
-from app.core.qt_compat import QApplication
+from app.core.qt.qt_compat import QApplication
 app = QApplication.instance() or QApplication(sys.argv)
 
-from app.core.config import CharacterConfig
-from app.agents.llm_client import LLMConfig
+from app.core.configuration.config import CharacterConfig
+from app.agents.llm.llm_client import LLMConfig
 from app.ui.chat_window import ChatWindow, Message
-from app.agents.brain_controller import BrainController
+from app.agents.runtime.brain_controller import BrainController
 
 
 # ============================================================
@@ -151,7 +151,7 @@ class TestToolUsagePrompt:
         from app.modules.pet.state import PetState
         from app.modules.reminders.service import ReminderStore
         from app.agents.tools import ToolRegistry
-        from app.core.qt_compat import QApplication
+        from app.core.qt.qt_compat import QApplication
         import tempfile
         import shutil
         from pathlib import Path
@@ -181,7 +181,7 @@ character:
 window:
   scale: 0.4
 """, encoding="utf-8")
-            from app.core.config import load_config
+            from app.core.configuration.config import load_config
             from app.modules.pet.state_manager import StateManager
 
             cfg = load_config(tmp_path / "config.yaml")

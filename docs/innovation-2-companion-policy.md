@@ -15,9 +15,9 @@
 | 路径 | 角色 |
 |---|---|
 | `app/agents/tools/_risk.py` | 60 个工具的 5 档风险表（`TOOL_RISK_LEVEL`）+ `risk_for_tool()` / `is_risky()` |
-| `app/agents/companion_policy.py` | 40 条规则（`RULES_TABLE`）+ 13 条 favor 规则 + `lookup_decision()` |
-| `app/agents/_companion_registry.py` | `thread_id → PetState` 注册表，让 dynamic_prompt 拿到 state |
-| `app/agents/_companion_log.py` | `trace_decision()` / `trace_outcome()` 落 JSON-line 到 `data/companion_log.txt` |
+| `app/agents/prompting/companion_policy.py` | 40 条规则（`RULES_TABLE`）+ 13 条 favor 规则 + `lookup_decision()` |
+| `app/agents/memory/_companion_registry.py` | `thread_id → PetState` 注册表，让 dynamic_prompt 拿到 state |
+| `app/agents/memory/_companion_log.py` | `trace_decision()` / `trace_outcome()` 落 JSON-line 到 `data/companion_log.txt` |
 | `app/eval/state_decision_consistency.py` | 实验 1 跑数脚本（100 scenario × 27 state） |
 | `tests/test_*` | 19+ 个测试覆盖（risk / policy / outcome hook / 决策一致性 / post-LLM 拦截器 / 双路径注入） |
 
@@ -26,10 +26,10 @@
 | 路径 | 改了哪里 |
 |---|---|
 | `app/modules/pet/state.py` | `PetState.quantize()`（LOW/MID/HIGH 三档 + hysteresis）+ `apply_outcome()` 反馈闭环 + 时间衰减 QTimer |
-| `app/core/companion_config.yaml` | 数值公式 + 范围 + 钩子权重（yaml 驱动，免硬编码） |
-| `app/agents/hallucination_guard.py` | `_RISKY_TOOLS` 改从 `_risk` 派生 + `RiskyToolConfirm.set_companion_state()` + `grounding_dynamic_prompt` 加策略层 + `PostLLMStateGuard` post-LLM 拦截器 |
-| `app/agents/langchain_agent.py` | `set_companion_state()` 同步 `_companion_state` + `_confirm_ctrl` + `_post_llm_guard` + `_finish_run_with_outcome()` |
-| `app/core/pet_settings.py` | 设置项清单 + 读写 + 立即生效（控制台的「设置」Tab 靠它） |
+| `app/core/configuration/companion_config.yaml` | 数值公式 + 范围 + 钩子权重（yaml 驱动，免硬编码） |
+| `app/agents/prompting/hallucination_guard.py` | `_RISKY_TOOLS` 改从 `_risk` 派生 + `RiskyToolConfirm.set_companion_state()` + `grounding_dynamic_prompt` 加策略层 + `PostLLMStateGuard` post-LLM 拦截器 |
+| `app/agents/runtime/langchain_agent.py` | `set_companion_state()` 同步 `_companion_state` + `_confirm_ctrl` + `_post_llm_guard` + `_finish_run_with_outcome()` |
+| `app/core/configuration/pet_settings.py` | 设置项清单 + 读写 + 立即生效（控制台的「设置」Tab 靠它） |
 | `app/core/pet_control.py` | 桌宠进程的控制端口（控制台改设置 / 驱动桌宠动作都走它） |
 | `app/ui/ui_controller.py` | 接 `dev_state_pushed` signal → 同步 4 个持有者 + `write_sync` 立即落盘（绕 5s 防抖） |
 | `app/main.py` + `app/ui/chat_window/__init__.py` | `state_provider=lambda: core.state` 注入（双路径都必须传） |
@@ -73,7 +73,7 @@
 - `LangChainAgent._finish_run_with_outcome(success=True/False)` → run 末尾整体调
 - `RiskyToolConfirm._fire_companion_reject_outcome()` → 桌宠自主 REJECT/REFUSE 拦阻时调
 
-数值公式 + 阈值 + 钩子权重全部走 `app/core/companion_config.yaml`，改参数不用动代码。
+数值公式 + 阈值 + 钩子权重全部走 `app/core/configuration/companion_config.yaml`，改参数不用动代码。
 
 ## 4. 防御层
 

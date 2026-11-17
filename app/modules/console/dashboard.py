@@ -16,7 +16,7 @@ from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import Any, Optional
 
-from app.core.local_http import local_request_error
+from app.core.network.local_http import local_request_error
 
 
 log = logging.getLogger(__name__)
@@ -101,10 +101,10 @@ _tools_cache: dict = {}
 
 # 本项目实际调的是 MiniMax **国产平台**（https://api.minimaxi.com/v1），
 # 账单按**元**结算 —— 所以面板的成本 Tab 一律用人民币口径。
-# 美元表（DEFAULT_PRICE_TABLE，国际站）留在 app/agents/model_prices.py 里做对照，
+# 美元表（DEFAULT_PRICE_TABLE，国际站）留在 app/agents/llm/model_prices.py 里做对照，
 # 面板**不混币种**：一个总数里只可能出现一种货币。
 
-# 占位价目表（每百万 token，**人民币**）—— 只在 app/agents/model_prices.py
+# 占位价目表（每百万 token，**人民币**）—— 只在 app/agents/llm/model_prices.py
 # 拿不到时兜底（那时金额一律标 estimated=true，并把用到的单价原样吐出来，
 # 方便人纠正）。数字取自国产平台 MiniMax-M3 标准档官方价。
 
@@ -215,7 +215,7 @@ def _sidecar_status(base_url: Optional[str] = None, timeout: float = 0.4) -> dic
     面板刷新不能被 sidecar 卡住：0.4s 超时 + 连不上就算「没连上」。
     （读的是 GET /health，纯只读，不碰 data/。）
     """
-    from app.agents.memory_client import MemoryClient
+    from app.agents.memory.memory_client import MemoryClient
 
     client = MemoryClient(base_url or "", timeout=timeout)
     health = {}
@@ -276,7 +276,7 @@ def _voice_payload(timeout: float = 4.0) -> dict:
 
 def _memory_sidecar(base_url: Optional[str] = None, timeout: float = 2.0):
     """指向记忆 sidecar 的客户端（面板是独立进程 —— 只能走 HTTP）。"""
-    from app.agents.memory_client import MemoryClient
+    from app.agents.memory.memory_client import MemoryClient
     return MemoryClient(base_url or "", timeout=timeout)
 
 
@@ -405,7 +405,7 @@ def _memory_payload(base_url: Optional[str] = None,
     }
 
 
-# token 台账的 6 个桶字段（app/agents/token_ledger.py 的 BUCKET_FIELDS）。
+# token 台账的 6 个桶字段（app/agents/llm/token_ledger.py 的 BUCKET_FIELDS）。
 # 台账行可能多出别的字段（比如 step），这里只认这 6 个，多余字段一律忽略。
 
 
@@ -588,7 +588,7 @@ def _tool_inventory(trace_db, force: bool = False) -> dict:
     unlock: dict = {}
     mcp_default_level = 8
     try:
-        from app.core.companion_config import companion_config
+        from app.core.configuration.companion_config import companion_config
         levels = companion_config.tool_unlock.levels or {}
         for lvl, names in levels.items():
             for name in names or []:
@@ -910,7 +910,7 @@ def _effective_config(root: Path) -> dict:
     except Exception:
         raw = {}
     try:
-        from app.core.config import load_config
+        from app.core.configuration.config import load_config
         cfg = load_config(root / "config.yaml")
     except Exception as e:
         out["error"] = f"读 config 失败：{e}"
@@ -951,7 +951,7 @@ def _effective_config(root: Path) -> dict:
         out["backend"] = (raw.get("brain") or {}).get("backend")
     out["edit"] = _config_edit_view(raw, cfg)
     try:
-        from app.core.companion_config import companion_config
+        from app.core.configuration.companion_config import companion_config
         levels = companion_config.tool_unlock.levels or {}
         out["unlock"] = {
             "levels": {str(k): list(v or []) for k, v in sorted(levels.items())},
@@ -964,12 +964,13 @@ def _effective_config(root: Path) -> dict:
 
 
 def _pet_status(data_dir: Path) -> dict:
-    """桌宠状态：心情 / 精力 / 饱食 / 好感 / 等级 / 工具解锁进度。"""
+    """桌宠状态：体力 / 饱食 / 饮水 / 心情 / 健康 / 好感 / 等级 / 工具解锁进度。"""
     path = data_dir / "pet_state.json"
     out = {
         "path": str(path), "exists": path.is_file(),
-        "strength_food": 0.0, "feeling": 0.0, "level": 1, "exp": 0.0,
-        "likability": 0.0, "mode": None, "money": 0.0,
+        "strength": 0.0, "strength_food": 0.0, "strength_drink": 0.0,
+        "feeling": 0.0, "health": 0.0, "level": 1, "max_level": 10,
+        "exp": 0.0, "likability": 0.0, "mode": None, "money": 0.0,
         "unlock_progress": {"level": 1, "unlocked_tools": 0, "total_tools": 0,
                             "percent": 0.0},
         "error": None,
@@ -982,21 +983,29 @@ def _pet_status(data_dir: Path) -> dict:
                 state = loaded
         except Exception as e:
             out["error"] = f"读 pet_state 失败：{e}"
-    for key in ("strength_food", "feeling", "exp", "likability", "money"):
+    for key in ("strength", "strength_food", "strength_drink", "feeling",
+                "health", "exp", "likability", "money"):
         out[key] = _float(state.get(key))
-    out["level"] = _int(state.get("level")) or 1
     out["mode"] = state.get("mode")
 
     total = 0
     unlocked = 0
+    max_level = 10
+    levels: dict = {}
     try:
-        from app.core.companion_config import companion_config
+        from app.core.configuration.companion_config import companion_config
+        max_level = max(1, _int(companion_config.leveling.max_level))
         levels = companion_config.tool_unlock.levels or {}
-        total = sum(len(v or []) for v in levels.values())
-        unlocked = sum(len(v or []) for lvl, v in levels.items()
-                       if _int(lvl) <= out["level"])
     except Exception:
         pass
+    # 等级上限跟着 yaml 走：工具解锁表最高就 max_level 级。
+    # 旧存档可能留着越界等级（老版本算出过 Lv.30），显示不存在的等级
+    # 会让人以为「早就满级了还差什么」—— 钳回上限再算解锁进度。
+    out["level"] = max(1, min(max_level, _int(state.get("level")) or 1))
+    out["max_level"] = max_level
+    total = sum(len(v or []) for v in levels.values())
+    unlocked = sum(len(v or []) for lvl, v in levels.items()
+                   if _int(lvl) <= out["level"])
     out["unlock_progress"] = {
         "level": out["level"],
         "unlocked_tools": unlocked,
@@ -1093,7 +1102,7 @@ def _health_report(data_dir: Path, trace_db) -> dict:
 # 原来三个维护端点（backup / reset-ledger / reconciliation）都调
 # _backup_data_dir() 把**整个** data/ 打成 zip —— 里面混着 ~289MB 的
 # langchain_checkpoints.db（应用自己都按 512KB 上限 prune 它，见
-# §app/agents/langchain_agent.py§ 的 _prune_bloated_checkpoint()）。
+# §app/agents/runtime/langchain_agent.py§ 的 _prune_bloated_checkpoint()）。
 # 于是「重置一下 token 账本」也要先付 289MB 的代价。
 #
 # 备份 data/ 下的数据库、台账和文本存档，按操作限定范围：
@@ -1262,10 +1271,10 @@ def create_app(trace_db: str | Path,
     except ImportError as e:
         raise RuntimeError("需要 fastapi：pip install fastapi") from e
 
-    # TraceRecorder 复用一条长连接（见 app/agents/trace.py），
+    # TraceRecorder 复用一条长连接（见 app/agents/runtime/trace.py），
     # 以前每个请求新建一个 recorder（等于每请求开一条连接 + 跑一次建表 DDL），
     # 现在整个 app 共用一个。
-    from app.agents.trace import TraceRecorder
+    from app.agents.runtime.trace import TraceRecorder
     _recorder = TraceRecorder(trace_db)
 
     @asynccontextmanager
@@ -1294,7 +1303,7 @@ def create_app(trace_db: str | Path,
 
     # 项目总览面板的路径解析：
     #   data/ 跟着 trace db 走（面板就是被 --trace-db 指到 data/ 的），
-    #   配置文件跟着仓库根走（config.yaml + app/core/companion_config.yaml）。
+    #   配置文件跟着仓库根走（config.yaml + app/core/configuration/companion_config.yaml）。
     _data_dir = _resolve_data_dir(trace_db)
     _root = _project_root()
 
@@ -1319,6 +1328,10 @@ def create_app(trace_db: str | Path,
     # 这个中间件也会把它替换掉。
     _secrets = _secret_values(_root)
 
+    #: 例外：密钥「小眼睛」这两个端点是**故意**返回原值的（主人明确要看）。
+    #: 它们只回一个字段，别的一律照常脱敏 —— 脱敏网不能为了看自己的 Key 整个拆掉。
+    _secret_reveal_paths = ("/api/settings/secret", "/api/config/secret")
+
     @app.middleware("http")
     async def _redact_secrets(request, call_next):
         error = local_request_error(
@@ -1329,6 +1342,9 @@ def create_app(trace_db: str | Path,
             from fastapi.responses import JSONResponse
             return JSONResponse({"ok": False, "error": error}, status_code=403)
         response = await call_next(request)
+        if request.url.path in _secret_reveal_paths:
+            response.headers["Cache-Control"] = "no-store"
+            return response
         from starlette.concurrency import run_in_threadpool
         _secrets.update(await run_in_threadpool(_secret_values, _root))
         content_type = response.headers.get("content-type", "")
@@ -1364,9 +1380,9 @@ def create_app(trace_db: str | Path,
         数据源：
           - state: data/pet_state.json（yaml persistence.file 配置）
           - trace: data/companion_log.txt（JSON-line，增量解析）
-          - config: app/core/companion_config.yaml（实时读）
+          - config: app/core/configuration/companion_config.yaml（实时读）
         """
-        from app.core.companion_config import companion_config
+        from app.core.configuration.companion_config import companion_config
         cfg = companion_config
 
         # 读 pet_state.json
@@ -1495,7 +1511,7 @@ def create_app(trace_db: str | Path,
         读不到就返回 ok=False + 原因（绝不是 500）。
         """
         try:
-            from app.agents import memory_partitions as mp
+            from app.agents.memory import memory_partitions as mp
         except Exception:  # noqa: BLE001
             return {"ok": False, "reason": "记忆分区模块不可用", "blocks": []}
         spec = (
@@ -1597,6 +1613,46 @@ def create_app(trace_db: str | Path,
             changes = {k: v for k, v in payload.items() if k != "ok"}
         return _pet_control(_control_url).update_settings(changes)
 
+    @app.get("/api/settings/secret")
+    def settings_secret(key: str = ""):
+        """设置 Tab：读某个密钥项的原值（主人点「小眼睛」时才问）。
+
+        平时接口只给掩码；这里按需给原值，且只认设置清单里的 secret 项。
+        """
+        key = str(key or "")
+        if not key:
+            raise HTTPException(400, "缺少密钥项")
+        result = _pet_control(_control_url).secret(key)
+        if not result.get("ok"):
+            return {"ok": False, "key": key, "value": "",
+                    "error": result.get("error") or "桌宠未连接"}
+        return {"ok": True, "key": key, "value": result.get("value") or ""}
+
+    @app.get("/api/config/secret")
+    def config_secret(section: str = "", field: str = ""):
+        """配置 Tab：读 config.yaml 里某个密钥字段的原值。
+
+        只开放 _CONFIG_EDITABLE 里标成 secret 的字段（多模态 Key / Tavily Key），
+        别的字段一律 400 —— 别把这个口子开成任意读文件。
+        """
+        section = str(section or "")
+        field = str(field or "")
+        spec = _CONFIG_EDITABLE.get(section) or {}
+        kind = (spec.get(field) or ("", ""))[0]
+        if kind != "secret":
+            raise HTTPException(400, "该字段不是密钥")
+        path = _root / "config.yaml"
+        value = ""
+        if path.is_file():
+            try:
+                import yaml
+                data = yaml.safe_load(path.read_text(encoding="utf-8")) or {}
+                value = str(((data.get(section) or {}) or {}).get(field) or "")
+            except Exception as exc:  # noqa: BLE001 - 读不到就说读不到
+                return {"ok": False, "key": f"{section}.{field}", "value": "",
+                        "error": "读 config.yaml 失败：%s" % exc}
+        return {"ok": True, "key": f"{section}.{field}", "value": value}
+
     @app.post("/api/settings/action")
     def settings_action(payload: Optional[dict] = None):
         """设置 Tab：运行时动作（换 Live2D 外观 / 试听语音 / 换头像）。"""
@@ -1630,9 +1686,9 @@ def create_app(trace_db: str | Path,
                 sections, applied, rejected, restart = _apply_config_update(payload)
                 backup = None
                 if sections:
-                    from app.core.recovery import backup_file
+                    from app.core.persistence.recovery import backup_file
                     backup = backup_file(_root / "config.yaml")
-                    from app.core.config import save_config_sections
+                    from app.core.configuration.config import save_config_sections
                     save_config_sections(_root / "config.yaml", sections)
                 return {
                     "ok": not rejected,
@@ -1649,7 +1705,7 @@ def create_app(trace_db: str | Path,
     @app.post("/api/config/restore")
     def config_restore(payload: dict):
         with _CONFIG_WRITE_LOCK:
-            from app.core.recovery import restore_file
+            from app.core.persistence.recovery import restore_file
             path = _root / "config.yaml"
             try:
                 if hashlib.sha256(path.read_bytes()).hexdigest() != payload.get("revision"):
@@ -1905,7 +1961,7 @@ def main():
                         help="桌宠进程的控制端口（设置 Tab 靠它实时驱动桌宠）")
     parser.add_argument("--reload", action="store_true")
     args = parser.parse_args()
-    from app.core.local_http import validate_local_bind
+    from app.core.network.local_http import validate_local_bind
     validate_local_bind(args.host)
 
     # 默认在当前目录的 data/ 下找

@@ -10,7 +10,7 @@ from typing import Callable, Optional
 from app.infra.rendering.animations import Animation, AnimationPlayer, Frame
 from app.infra.rendering.pet_renderer import PetRenderer
 from app.infra.rendering.sprite_atlas import SpriteAtlas
-from app.core.qt_compat import QLabel, QPixmap, Qt, QTimer
+from app.core.qt.qt_compat import QLabel, QPixmap, Qt, QTimer
 
 log = logging.getLogger(__name__)
 
@@ -393,7 +393,7 @@ class SpriteRenderer(PetAnimator):
 
         # 立刻显示 fallback 图（避免第一帧加载期间显示空白）
         if self.fallback_image and self.fallback_image.is_file():
-            from app.core.qt_compat import QPixmap
+            from app.core.qt.qt_compat import QPixmap
             pix = QPixmap(str(self.fallback_image))
             if not pix.isNull():
                 pix = pix.scaled(

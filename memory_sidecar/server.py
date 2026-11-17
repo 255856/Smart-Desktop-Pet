@@ -26,7 +26,7 @@ import threading
 import time
 from urllib.parse import parse_qs, urlparse
 
-from app.core.local_http import (local_request_error, BoundedHTTPServer,
+from app.core.network.local_http import (local_request_error, BoundedHTTPServer,
                                  LocalRequestHandler, validate_local_bind)
 
 from .store import LIST_DEFAULT_LIMIT, MemoryStore, prewarm_imports

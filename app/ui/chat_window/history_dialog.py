@@ -4,7 +4,7 @@ from __future__ import annotations
 from datetime import datetime
 from html import escape
 
-from app.core.qt_compat import QDialog, QLabel, QLineEdit, QTextBrowser, QVBoxLayout
+from app.core.qt.qt_compat import QDialog, QLabel, QLineEdit, QTextBrowser, QVBoxLayout
 from app.ui import ui_style
 
 

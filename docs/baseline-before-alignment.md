@@ -127,7 +127,7 @@ system（11678 字符）逐字节相同、tools 61 条相同、主人原话相�
 ### 2.5.1 测量台
 
 新增 `scripts/measure_cache_hit.py`（可复用）：
-走**生产请求路径**（`app/agents/llm_client.py` 的 `LLMClient.chat_stream_events`），
+走**生产请求路径**（`app/agents/llm/llm_client.py` 的 `LLMClient.chat_stream_events`），
 system prompt 用**生产拼装点**（`app/agents/prompt_layer.build_system_prompt`，
 与人设 + SKILL + 【记忆规则】+【可用工具列表】+ style guide +【工具解锁】手册
 + 常量段逐字节一致）= **16201 字符 / 7808 token**；

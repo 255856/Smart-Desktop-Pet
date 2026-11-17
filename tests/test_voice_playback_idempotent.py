@@ -22,10 +22,10 @@ import pytest
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 
-from app.core.qt_compat import QApplication
+from app.core.qt.qt_compat import QApplication
 app = QApplication.instance() or QApplication(sys.argv)
 
-from app.core.config import CharacterConfig
+from app.core.configuration.config import CharacterConfig
 from app.ui.chat_window import ChatWindow, _VoiceClipPlayer
 
 

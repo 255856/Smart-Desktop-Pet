@@ -86,7 +86,7 @@ def test_rotate_crash_log_noop_when_missing(tmp_path):
 # ---------- 异常处理器写入的是脱敏内容 ----------
 
 def test_crash_handler_writes_sanitized_text(fake_root):
-    crash = fake_root / "crash.log"
+    crash = m._crash_log_path()
     try:
         raise RuntimeError("调用失败 key=sk-abcdef1234567890XYZ")
     except RuntimeError:
@@ -100,7 +100,8 @@ def test_enable_crash_diagnostics_sanitizes_previous_log(fake_root):
     """上一轮 faulthandler 写的原始转储，下次启动就地洗掉。"""
     import faulthandler
     import threading
-    crash = fake_root / "crash.log"
+    crash = m._crash_log_path()
+    crash.parent.mkdir(parents=True, exist_ok=True)
     crash.write_text(
         '  File "E:\\study\\desktop-pet\\app\\main.py", line 1 in x\n'
         "    token=abcdef0123456789\n",
@@ -128,7 +129,8 @@ def test_enable_crash_diagnostics_sanitizes_previous_log(fake_root):
 
 def test_crash_mark_writes_crashlog_and_guard(fake_root, monkeypatch):
     """打点：crash.log 里留「正在创建 live2d」，同时写下守卫文件。"""
-    crash = fake_root / "crash.log"
+    crash = m._crash_log_path()
+    crash.parent.mkdir(parents=True, exist_ok=True)
     fh = crash.open("a", encoding="utf-8")
     monkeypatch.setattr(m, "_crash_log_fh", fh)
     try:

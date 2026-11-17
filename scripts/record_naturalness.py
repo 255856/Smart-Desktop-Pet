@@ -70,7 +70,7 @@ DEFAULT_CONFIG = ROOT / "config.yaml"
 _FIXTURE_BY_STEM = {"xiaoxi": "naturalness_cases.json"}
 
 #: BrainController 只认 root 下的这几个 SKILL.md 路径
-#: （app/agents/brain_controller.py::_SKILL_PATH_CANDIDATES）
+#: （app/agents/runtime/brain_controller.py::_SKILL_PATH_CANDIDATES）
 _SKILL_RELPATH = ".agents/skills/desktop-pet-tool-usage/SKILL.md"
 
 
@@ -109,7 +109,7 @@ def _parse_args(argv=None):
 
 
 # --------------------------------------------------------------------------
-# 生产 system prompt（唯一拼装点：app/agents/prompt_layer.py）
+# 生产 system prompt（唯一拼装点：app/agents/prompting/prompt_layer.py）
 # --------------------------------------------------------------------------
 
 def _sha256(text: str) -> str:
@@ -193,11 +193,11 @@ def build_production_prompt(cfg, *, root: Path, tmp_root: Path) -> dict:
     """
     os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
-    from app.core.qt_compat import QApplication
+    from app.core.qt.qt_compat import QApplication
     QApplication.instance() or QApplication(sys.argv[:1])
 
-    from app.agents.brain_controller import BrainController
-    from app.agents.prompt_layer import (
+    from app.agents.runtime.brain_controller import BrainController
+    from app.agents.prompting.prompt_layer import (
         build_dynamic_block,
         build_system_prompt,
         build_tool_handbook,
@@ -252,9 +252,9 @@ def _react_backend_prompt(cfg, brain, persona_blob: str, level: int) -> str:
     """
     import asyncio
 
-    from app.agents.agent import AgentLoop
-    from app.agents.llm_client import LLMClient
-    from app.core.config import LLMConfig
+    from app.agents.runtime.agent import AgentLoop
+    from app.agents.llm.llm_client import LLMClient
+    from app.core.configuration.config import LLMConfig
 
     llm = LLMConfig(api_key=cfg.llm.api_key, model=cfg.llm.model, stream=False)
     client = LLMClient(llm, persona_blob)
@@ -269,8 +269,8 @@ def _react_backend_prompt(cfg, brain, persona_blob: str, level: int) -> str:
 
 def _standard_backend_prompt(cfg, brain, persona_blob: str, level: int) -> str:
     """standard（LangChain）后端真正发出去的那条 system 消息。"""
-    from app.agents.langchain_agent import LangChainAgent
-    from app.core.config import LLMConfig
+    from app.agents.runtime.langchain_agent import LangChainAgent
+    from app.core.configuration.config import LLMConfig
 
     llm = LLMConfig(api_key=cfg.llm.api_key, model=cfg.llm.model, stream=False)
     agent = LangChainAgent(
@@ -290,7 +290,7 @@ def _build_fragments(system_prompt: str, persona: str) -> list:
        （片段必须是 prompt 的逐字子串，所以 suffix 变了片段就跟着变）
     LENGTH_STRATEGY 全文 —— 长度策略（替代硬上限）
     """
-    from app.agents.prompt_layer import CHINESE_SYSTEM_SUFFIX, LENGTH_STRATEGY
+    from app.agents.prompting.prompt_layer import CHINESE_SYSTEM_SUFFIX, LENGTH_STRATEGY
 
     head = (persona or "").strip().splitlines()
     persona_head = head[0].strip() if head else ""
@@ -317,7 +317,7 @@ def resolve_character(cfg, character_arg: str = "") -> tuple:
     """
     rel = (character_arg or "").strip()
     if rel:
-        from app.core.config import load_character_entry
+        from app.core.configuration.config import load_character_entry
 
         entry = load_character_entry(ROOT, rel)
         if not entry.ok:
@@ -487,8 +487,8 @@ def main(argv=None) -> int:
         print("（想重录已经录过的条目，再加 --overwrite）")
         return 2
 
-    from app.core.api_keys import is_placeholder_key
-    from app.core.config import load_config
+    from app.core.configuration.api_keys import is_placeholder_key
+    from app.core.configuration.config import load_config
 
     try:
         cfg = load_config(args.config)
@@ -572,7 +572,7 @@ def main(argv=None) -> int:
         fragments = _build_fragments(system_prompt, cfg.character.persona)
 
         # 本轮易变上下文（当前时间 / 桌宠实时状态）—— 生产走独立的 user 消息
-        from app.agents.llm_client import build_dynamic_context
+        from app.agents.llm.llm_client import build_dynamic_context
         dynamic_context = build_dynamic_context(state=built["state"])
     finally:
         _cleanup_temp_root(tmp_root)

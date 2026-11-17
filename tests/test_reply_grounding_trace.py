@@ -3,7 +3,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from app.core.config import CharacterConfig
+from app.core.configuration.config import CharacterConfig
 from app.ui.chat_window import ChatWindow, Message
 
 

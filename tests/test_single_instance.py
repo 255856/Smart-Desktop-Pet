@@ -4,7 +4,7 @@ import socket
 import subprocess
 import sys
 
-from app.core.single_instance import SingleInstance
+from app.core.platform.single_instance import SingleInstance
 
 
 def test_second_launch_activates_even_with_control_port_occupied(tmp_path):
@@ -26,7 +26,7 @@ def test_second_launch_activates_even_with_control_port_occupied(tmp_path):
 def test_crashed_owner_releases_lock(tmp_path):
     source = (
         "import os, sys; from pathlib import Path; "
-        "from app.core.single_instance import SingleInstance; "
+        "from app.core.platform.single_instance import SingleInstance; "
         "x=SingleInstance(Path(sys.argv[1]),Path(sys.argv[1])/'locks'); "
         "assert x.acquire(); os._exit(19)"
     )

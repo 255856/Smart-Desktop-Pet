@@ -25,7 +25,7 @@ def _arm_backup(item, when_desc: str) -> str:
     以前异常和失败路径返回空串，模型看不到任何提示，就容易替工具把话说满。
     """
     try:
-        from app.core import win_alarm
+        from app.core.platform import win_alarm
         if not win_alarm.is_available():
             return f"。没能加系统级兜底（这台机器不是 Windows）：{_NO_BACKUP_TAIL}"
         name = win_alarm.arm(item.fire_at, item.text, key=item.id)
@@ -129,7 +129,7 @@ def register(reg: ToolRegistry, *, reminders) -> None:
             return f"错误：找不到 id={reminder_id} 的提醒，什么都没删掉。"
         # 同步撤掉系统级兜底，否则桌宠删了提醒、Windows 那边还会照响
         try:
-            from app.core import win_alarm
+            from app.core.platform import win_alarm
             win_alarm.disarm_key(reminder_id)
         except Exception:  # noqa: BLE001
             pass

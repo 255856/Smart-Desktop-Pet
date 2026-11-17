@@ -1,6 +1,6 @@
 """companion_policy 决策查表单元测试。"""
 from app.modules.pet.state import PetState
-from app.agents.companion_policy import (
+from app.agents.prompting.companion_policy import (
     RULES_TABLE, Rule, Decision, ANY,
     lookup_decision, quantize_state,
 )
@@ -217,7 +217,7 @@ def test_memory_tools_are_not_gated_by_the_pets_mood():
     但记事不是危险动作 —— 主人刚说过的事因为桌宠当时心情不好就没存下来，
     主人后面问它就「忘了」（实测 companion_log 里 remember_fact 有 CONFIRM 的记录）。
     """
-    from app.agents.companion_policy import lookup_decision
+    from app.agents.prompting.companion_policy import lookup_decision
     from app.modules.pet.state import PetState
 
     st = PetState()

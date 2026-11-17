@@ -19,10 +19,10 @@ import pytest
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 
-from app.core.qt_compat import QApplication
+from app.core.qt.qt_compat import QApplication
 app = QApplication.instance() or QApplication(sys.argv)
 
-from app.core.config import CharacterConfig
+from app.core.configuration.config import CharacterConfig
 from app.modules.chat import stickers as st
 from app.modules.chat.stickers import (catalogue, catalogue_digest, get_sticker,
                                  normalize_emotion, parse_sticker_marker,

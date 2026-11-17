@@ -24,10 +24,10 @@ import pytest
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 
-from app.core.qt_compat import QApplication
+from app.core.qt.qt_compat import QApplication
 app = QApplication.instance() or QApplication(sys.argv)
 
-from app.core.config import CharacterConfig
+from app.core.configuration.config import CharacterConfig
 from app.ui.chat_window import ChatWindow, Message
 from app.ui.chat_window.utils import (
     compute_reply_gap_ms, reply_pacing_settings, split_reply_sentences,
@@ -41,7 +41,7 @@ from app.ui.chat_window.utils import (
 def _cw(tmp_path) -> ChatWindow:
     """一个聊天窗（落库指到临时目录，别把测试消息写进主人的聊天记录）。"""
     from app.modules.chat.chat_store import ChatStore
-    llm_cfg = type("L", (), {"model": "test", "api_key": "test"})()
+    llm_cfg = type("L", (), {"model": "test", "api_key": "test", "stream": True})()
     cw = ChatWindow(llm_cfg, CharacterConfig(name="小汐", persona=""),
                     "assets/sprites", asr_enabled=False)
     cw.chat_store = ChatStore(data_file=tmp_path / "chat.db", legacy_json=None)
@@ -340,7 +340,7 @@ def test_switching_persona_starts_a_new_context():
     from app.ui.chat_window.message import Message
 
     char_cfg = CharacterConfig(name="小汐")
-    llm_cfg = type("L", (), {"model": "test", "api_key": "test"})()
+    llm_cfg = type("L", (), {"model": "test", "api_key": "test", "stream": False})()
     cw = ChatWindow(llm_cfg, char_cfg, "assets/sprites")
 
     cw.history = [Message(role="user", content="旧人设的对话"),

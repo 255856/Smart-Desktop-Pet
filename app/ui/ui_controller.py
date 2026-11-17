@@ -7,12 +7,12 @@ import json
 import time
 from pathlib import Path
 
-from app.core.qt_compat import QObject, QTimer, Signal
+from app.core.qt.qt_compat import QObject, QTimer, Signal
 from .chat_window import ChatWindow
 from app.ui.pet_window import PetWindow
 from app.modules.pet.state_manager import StateManager
 from app.modules.pet.state import is_night
-from app.core.tray import TrayController
+from app.core.qt.tray import TrayController
 
 log = logging.getLogger(__name__)
 
@@ -90,11 +90,11 @@ class UIController(QObject):
 
         # 设置中枢：读写 settings.json + 把改动应用到运行中的桌宠。
         # 控制台（浏览器）改设置走它 —— 主程序开本地控制端口接请求。
-        from app.core.pet_settings import SettingsService
-        from app.core.settings_store import SettingsStore as _SS
+        from app.core.configuration.pet_settings import SettingsService
+        from app.core.configuration.settings_store import SettingsStore as _SS
         # 启动时用 settings.json 里的 activitywatch 值覆盖 cfg
         try:
-            from app.core.settings_store import SettingsStore
+            from app.core.configuration.settings_store import SettingsStore
             _store_pre = SettingsStore()
             for _key, _attr, _cast in (
                     ("activitywatch_enabled", "enabled", bool),
@@ -164,11 +164,12 @@ class UIController(QObject):
         """
         try:
             from app.core.pet_control import PetControlServer
-            from app.core.main_thread import MainThreadInvoker
+            from app.core.qt.main_thread import MainThreadInvoker
             self._main_invoker = MainThreadInvoker(self)
             self.control_server = PetControlServer(
                 get_settings=lambda: self._main_call(self._settings_payload),
                 get_schema=lambda: self._main_call(self.settings.schema),
+                get_secret=lambda key: self._main_call(self._settings_secret, key),
                 update_settings=self._update_settings,
                 get_appearance=lambda: self._main_call(self._control_appearance),
                 list_avatars=lambda: self._main_call(self._control_avatars),
@@ -261,7 +262,7 @@ class UIController(QObject):
         self.alarm.confirmed.connect(self._ack_alarm_notification)
         self.alarm.deferred.connect(self._ack_alarm_notification)
 
-        from app.core.qt_compat import QApplication
+        from app.core.qt.qt_compat import QApplication
         at_quit = QApplication.instance()
         if at_quit is not None:
             at_quit.aboutToQuit.connect(self._on_about_to_quit)
@@ -413,7 +414,7 @@ class UIController(QObject):
         else:
             self._record_alarm_notification(text, kind)
         # 系统通知（桌宠自己的置顶窗已是可靠通道，失败也无所谓）
-        from app.core import toast
+        from app.core.qt import toast
         toast.show(kind, text)
 
     def _speak_alarm(self, text: str) -> None:
@@ -467,7 +468,7 @@ class UIController(QObject):
 
     def _show_werewolf(self) -> None:
         """打开狼人杀窗口（标准 9 人局，桌宠当主持人上帝）。"""
-        from app.ui.werewolf_window import WerewolfWindow
+        from app.ui.games.werewolf_window import WerewolfWindow
         ww = self._werewolf_window
         if ww is None or not ww.isVisible():
             enable_llm = bool(self.cfg.has_api_key())
@@ -522,7 +523,7 @@ class UIController(QObject):
 
     def _show_gomoku(self) -> None:
         """打开五子棋窗口（重复打开复用已存在窗口）。"""
-        from app.ui.gomoku_window import GomokuWindow
+        from app.ui.games.gomoku_window import GomokuWindow
         gw = self._gomoku_window
         if gw is None or not gw.isVisible():
             gw = GomokuWindow()
@@ -539,7 +540,7 @@ class UIController(QObject):
 
     def _on_gomoku_finished(self, result: str, difficulty: str) -> None:
         """一局结束：按难度/结果发放金币（受每日上限约束），桌宠做反应。"""
-        from app.ui.gomoku_window import REWARDS
+        from app.ui.games.gomoku_window import REWARDS
         gw = self._gomoku_window
         amount = 0
         if result in ("win", "lose", "draw"):
@@ -558,7 +559,7 @@ class UIController(QObject):
 
     def _show_xiangqi(self) -> None:
         """打开中国象棋窗口（重复打开复用已存在窗口）。"""
-        from app.ui.xiangqi_window import XiangqiWindow
+        from app.ui.games.xiangqi_window import XiangqiWindow
         xw = self._xiangqi_window
         if xw is None or not xw.isVisible():
             xw = XiangqiWindow()
@@ -592,7 +593,7 @@ class UIController(QObject):
 
     def _on_xiangqi_finished(self, result: str, difficulty: str) -> None:
         """一局结束：按难度/结果发放金币（受每日上限约束），桌宠做反应。"""
-        from app.ui.xiangqi_window import REWARDS
+        from app.ui.games.xiangqi_window import REWARDS
         xw = self._xiangqi_window
         amount = 0
         # 困毙/和棋：不发金币（按 draw 处理）
@@ -870,7 +871,7 @@ class UIController(QObject):
         """缩放窗口尺寸变化后，重新预缩放 atlas 中所有帧的 pixmap。"""
         if not self._is_sprite():
             return  # live2d 没有 atlas，窗口尺寸由 PetWindow 自己 resize
-        from app.ui.pixmap_utils import scale_pixmap_keep_alpha, clear_pixmap_cache
+        from app.ui.widgets.pixmap_utils import scale_pixmap_keep_alpha, clear_pixmap_cache
         clear_pixmap_cache()
         atlas = self.pet.atlas
         target_size = self.pet._window_size
@@ -969,7 +970,7 @@ class UIController(QObject):
 
     def _on_bot_avatar_changed(self, path: str) -> None:
         """持久化角色头像，并刷新已打开的聊天窗口。"""
-        from app.core.qt_compat import QPixmap
+        from app.core.qt.qt_compat import QPixmap
         source = Path(path)
         target = (source if source.is_absolute() else Path(self.root) / source).resolve()
         from app.modules.appearance.service import avatar_allowed
@@ -977,7 +978,7 @@ class UIController(QObject):
             raise ValueError("请选择头像目录中的图片")
         if not target.is_file() or QPixmap(str(target)).isNull():
             raise ValueError("头像文件不存在或无法读取")
-        from app.core.config import save_config_sections
+        from app.core.configuration.config import save_config_sections
         save_config_sections(Path(self.root) / "config.yaml", {"chat": {"bot_avatar_path": str(target)}})
         self.cfg.chat.bot_avatar_path = str(target)
         if self._chat_window is not None:
@@ -1006,7 +1007,7 @@ class UIController(QObject):
         if not self._is_sprite():
             log.info("帧时长仅 sprite 模式可用（Live2D 无帧图）")
             return
-        from app.core.qt_compat import QThread
+        from app.core.qt.qt_compat import QThread
 
         script = app_root() / "tools" / "_legacy" / "rename_to_vpet.py"
 
@@ -1059,8 +1060,8 @@ class UIController(QObject):
         cw = self._chat_window
         if cw is None or not cw.isVisible():
             # 创建 trace recorder（聊天每次会写一条 run 到 SQLite，Dashboard 显示）
-            from app.agents.trace import TraceRecorder
-            from app.agents.langchain_config import LangChainAgentConfig
+            from app.agents.runtime.trace import TraceRecorder
+            from app.agents.runtime.langchain_config import LangChainAgentConfig
             trace = TraceRecorder(self.root / "data" / "traces.db")
             # 上一个进程留下的 status=running 行只有这里能判死（见 trace.py
             # reclaim_orphan_runs）：不判的话控制台永远显示「进行中」
@@ -1195,7 +1196,7 @@ class UIController(QObject):
         结果通过信号回到主线程再处理（slot 必须是本对象的方法，
         这样才是 queued 连接，回主线程执行）。
         """
-        from app.core.qt_compat import QThread
+        from app.core.qt.qt_compat import QThread
 
         class _PortWaiter(QThread):
             ready = Signal(bool)
@@ -1271,7 +1272,7 @@ class UIController(QObject):
     def _find_app(self):
         """找到 App 实例（通过 Qt 顶层窗口反查不靠谱，用 App 注入更稳）。"""
         # App 把自己挂到了 QApplication 的静态属性上（启动时设置）
-        from app.core.qt_compat import QApplication
+        from app.core.qt.qt_compat import QApplication
         qa = QApplication.instance()
         return getattr(qa, "_desktop_pet_app", None) if qa else None
 
@@ -1438,6 +1439,18 @@ class UIController(QObject):
             self, "_tts_rebuild",
             {"state": "idle", "error": "", "updated": 0})
         return values
+
+    def _settings_secret(self, key: str) -> str:
+        """某个密钥项的原值（控制台点「小眼睛」时才问）。
+
+        只给 secret 类设置项的原值；别的一律空字符串 —— 别把别的东西
+        顺着这个口子漏出去。密钥不进日志。
+        """
+        try:
+            return self.settings.secret_value(str(key or ""))
+        except Exception:  # noqa: BLE001 - 读不到就说读不到
+            log.warning("读取密钥 %s 失败", key)
+            return ""
 
     def _rebuild_tts_blocking(self, revision=None) -> None:
         """按 cfg 重建 TTS 引擎（后台线程；minimax 首次克隆可能耗时）。"""
@@ -1811,14 +1824,17 @@ class UIController(QObject):
 
         # -- 模型 --------------------------------------------------------
         if any(k.startswith("model_") for k in changes):
+            # 只应用本次变更；旧 settings.json 可能保留手工修改 config.yaml
+            # 之前的值，切流式开关不能把模型地址或密钥一并改回旧值。
+            llm = self.cfg.llm
             self._on_model_config_changed({
-                "base_url": str(self._setting("model_base_url", "")),
-                "api_key": str(self._setting("model_api_key", "")),
-                "model": str(self._setting("model_name", "")),
-                "temperature": float(self._setting("model_temperature", 0.8)),
-                "max_tokens": int(self._setting("model_max_tokens", 4096)),
-                "timeout": int(self._setting("model_timeout", 60)),
-                "stream": bool(self._setting("model_stream", True)),
+                "base_url": str(changes.get("model_base_url", llm.base_url)),
+                "api_key": str(changes.get("model_api_key", llm.api_key)),
+                "model": str(changes.get("model_name", llm.model)),
+                "temperature": float(changes.get("model_temperature", llm.temperature)),
+                "max_tokens": int(changes.get("model_max_tokens", llm.max_tokens)),
+                "timeout": int(changes.get("model_timeout", llm.timeout)),
+                "stream": bool(changes.get("model_stream", llm.stream)),
             })
 
         # -- 渲染器 / 水印（重启生效，只落盘） -----------------------------
@@ -1842,7 +1858,7 @@ class UIController(QObject):
             self._on_checkin()
             return {"ok": True, "message": "今天已经签到过啦" if checked else "签到成功，金币 +100"}
         if action == "open_pet_panel":
-            from app.core.qt_compat import QCursor
+            from app.core.qt.qt_compat import QCursor
             self.pet._show_pet_panel(QCursor.pos(), tab=0)
             return {"ok": True, "message": "桌宠面板已打开"}
         if action == "voice_job_retry" and not self.cfg.character.voice_service_enabled:
@@ -1911,7 +1927,7 @@ class UIController(QObject):
             return {"ok": accepted, "message": "试听已加入朗读队列" if accepted else "",
                     "error": "" if accepted else "语音引擎暂不可用"}
         if action == "voice_profiles":
-            from app.core.config import add_local_voice_profiles
+            from app.core.configuration.config import add_local_voice_profiles
             add_local_voice_profiles(self.cfg.character, Path(self.root))
             profiles = [{"name": v.name, "engine": "gptsovits" if v.ref_audio else "edge",
                          "ref_audio": v.ref_audio, "prompt_text": v.prompt_text}
@@ -1966,7 +1982,7 @@ class UIController(QObject):
     #  Live2D：模型 / 场景 / 动作配置
     def _live2d_models(self) -> list:
         """可用的 Live2D 模型列表（当前用的那个标记 current）。"""
-        from app.core.live2d_config import list_models
+        from app.core.configuration.live2d_config import list_models
         root = _attr(self, "root")
         if root is None:
             return []
@@ -2018,7 +2034,7 @@ class UIController(QObject):
 
     def _live2d_scene_save(self, scene_id: str, bundle) -> dict:
         """保存一个触发场景的外观组合。"""
-        from app.core.live2d_config import dict_to_bundle
+        from app.core.configuration.live2d_config import dict_to_bundle
         r = self._live2d_renderer()
         if r is None:
             return {"ok": False, "error": "当前不是 Live2D 渲染器"}
@@ -2037,7 +2053,7 @@ class UIController(QObject):
 
     def _live2d_action_save(self, params: dict) -> dict:
         """新建 / 更新一个自定义动作。"""
-        from app.core.live2d_config import dict_to_bundle
+        from app.core.configuration.live2d_config import dict_to_bundle
         r = self._live2d_renderer()
         if r is None:
             return {"ok": False, "error": "当前不是 Live2D 渲染器"}
@@ -2087,7 +2103,7 @@ class UIController(QObject):
 
     def _live2d_preview(self, bundle) -> dict:
         """试穿一套外观（约 2.6 秒后恢复）。"""
-        from app.core.live2d_config import dict_to_bundle
+        from app.core.configuration.live2d_config import dict_to_bundle
         r = self._live2d_renderer()
         if r is None:
             return {"ok": False, "error": "当前不是 Live2D 渲染器"}
@@ -2100,7 +2116,7 @@ class UIController(QObject):
         不同模型的表情/发型/配件/手势条目不一样 —— 这里按当前模型给，
         场景配置存在 ``data/live2d_scenes/<模型目录名>.json``，换模型自动换一份。
         """
-        from app.core.live2d_config import (action_configs, hook_options,
+        from app.core.configuration.live2d_config import (action_configs, hook_options,
                                             item_labels, model_action_configs,
                                             scene_configs)
         r = self._live2d_renderer()
@@ -2193,7 +2209,7 @@ class UIController(QObject):
 
         # Dashboard / Demo 子进程 terminate（在 App 上）
         try:
-            from app.core.qt_compat import QApplication
+            from app.core.qt.qt_compat import QApplication
             app_ref = getattr(QApplication.instance(), "_desktop_pet_app", None)
             if app_ref is not None:
                 for _attr in ("_dashboard_pid", "_demo_pid"):
@@ -2227,5 +2243,5 @@ class UIController(QObject):
 
     def _quit(self) -> None:
         """退出应用。"""
-        from app.core.qt_compat import QApplication
+        from app.core.qt.qt_compat import QApplication
         QApplication.instance().quit()

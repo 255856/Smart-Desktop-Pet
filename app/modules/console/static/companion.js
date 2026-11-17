@@ -4,6 +4,9 @@ let companionToastTimer;
 let voiceProfiles=[];
 let voiceJobsLoading=false;
 let voiceJobsSignature="";
+let voiceJobItems=[];
+//: 合成任务一页 8 条 —— 任务卡带音频控件，一页太多滚动起来会迷路。
+const VOICE_JOB_PAGE=8;
 const PAGE_TITLES={today:"今天，也一起慢慢来。",settings:"把喜欢的样子，留下来。",inbox:"每一条消息，都有去处。",memory:"一点一点，记得更清楚。",voice:"让声音，也有熟悉的温度。",cost:"知道花在哪里，用起来更安心。",runs:"聊过的事，都能回头看看。",tools:"她能做什么，你来决定。",decision:"每一次回应，都有来由。",state:"陪伴的日子，慢慢长大。",config:"连接好，剩下的交给陪伴。",health:"有问题，知道从哪里处理。"};
 const SETTING_HINT={voice_service_enabled:"关闭后停止语音合成、试听与唱歌，也不会自动启动本地 GPT-SoVITS 模型",model_base_url:"支持兼容 OpenAI 的接口",model_api_key:"留空保留当前密钥",model_name:"填写服务提供的模型名称",tts_enabled:"在支持的回复场景中自动朗读",tts_engine:"选择实际使用的语音服务",current_voice:"也可以在上方音色卡片中选择",notification_quiet:"普通消息保留在收件箱，不弹出提示",reminder_sound:"到点事项播放提示音",reminder_speech:"到点事项同时读给你听"};
 const VOICE_ENGINE_LABEL={edge:"Edge 朗读",gptsovits:"本地 GPT-SoVITS",minimax:"MiniMax 语音"};
@@ -202,9 +205,15 @@ async function loadVoiceJobs(){
     if(signature===voiceJobsSignature)return;
     if([...document.querySelectorAll("#voiceJobs audio")].some(a=>!a.paused))return;
     voiceJobsSignature=signature;
-    const states={pending:"合成中",done:"已完成",failed:"失败",cancelled:"已取消"};
-    document.getElementById("voiceJobs").innerHTML=items.length?items.map(j=>'<article class="voice-model-card" style="margin-top:12px"><b>'+esc(j.text||j.id)+'</b><small>'+esc(j.queued?"排队中":j.stage||states[j.state]||j.state)+' · '+esc(new Date((j.created||j.updated||0)*1000).toLocaleString())+'</small>'+(j.error?'<p class="hint warn">'+esc(j.error)+'</p>':'')+(j.has_audio?'<audio controls preload="none" src="/api/voice/jobs/'+encodeURIComponent(j.id)+'/audio" aria-label="播放合成结果"></audio>':'')+(j.state==="pending"?'<button type="button" class="btn" data-voice-job="'+esc(j.id)+'" data-job-action="cancel">取消合成</button>':j.retryable&&["failed","cancelled"].includes(j.state)?'<button type="button" class="btn" data-voice-job="'+esc(j.id)+'" data-job-action="retry">重新合成</button>':'')+'</article>').join(""):'<div class="inbox-empty">还没有合成任务。你可以在聊天中让桌宠朗读或唱歌。</div>';
+    voiceJobItems=items;
+    renderVoiceJobs();
   }finally{voiceJobsLoading=false;}
+}
+function renderVoiceJobs(){
+  const items=voiceJobItems||[],states={pending:"合成中",done:"已完成",failed:"失败",cancelled:"已取消"};
+  document.getElementById("voiceJobs").innerHTML=items.length?paged(items,"voiceJobs",VOICE_JOB_PAGE).map(j=>'<article class="voice-model-card" style="margin-top:12px"><b>'+esc(j.text||j.id)+'</b><small>'+esc(j.queued?"排队中":j.stage||states[j.state]||j.state)+' · '+esc(new Date((j.created||j.updated||0)*1000).toLocaleString())+'</small>'+(j.error?'<p class="hint warn">'+esc(j.error)+'</p>':'')+(j.has_audio?'<audio controls preload="none" src="/api/voice/jobs/'+encodeURIComponent(j.id)+'/audio" aria-label="播放合成结果"></audio>':'')+(j.state==="pending"?'<button type="button" class="btn" data-voice-job="'+esc(j.id)+'" data-job-action="cancel">取消合成</button>':j.retryable&&["failed","cancelled"].includes(j.state)?'<button type="button" class="btn" data-voice-job="'+esc(j.id)+'" data-job-action="retry">重新合成</button>':'')+'</article>').join(""):'<div class="inbox-empty">还没有合成任务。你可以在聊天中让桌宠朗读或唱歌。</div>';
+  const pager=document.getElementById("voiceJobsPager");
+  if(pager)pager.innerHTML=pagerBar(items.length,"voiceJobs",VOICE_JOB_PAGE,true);
 }
 async function loadVoiceProfiles(){
   const data=await api("/api/voice/profiles");
@@ -238,6 +247,19 @@ function initCompanion(){
   document.getElementById("inboxStatus").onchange=e=>{INBOX.status=e.target.value;INBOX.offset=0;loadTab("inbox");};
   document.getElementById("inboxArchived").onchange=e=>{INBOX.archived=e.target.checked;INBOX.offset=0;loadTab("inbox");};
   document.getElementById("inboxRefresh").onclick=()=>loadTab("inbox");
+  document.getElementById("inboxHandleAll").onclick=async e=>{
+    const btn=e.currentTarget;
+    if(!window.confirm("把当前筛选下的待处理消息一次处理完？\n\n（提醒也会顺带撤掉桌宠那边的闹钟）"))return;
+    btn.disabled=true;
+    try{
+      const result=await apiRaw("/api/inbox/bulk",{method:"POST",headers:{"Content-Type":"application/json"},
+        body:JSON.stringify({action:"handle",category:INBOX.category,status:INBOX.status,archived:INBOX.archived})});
+      companionToast(result.handled?"已处理 "+result.handled+" 条消息":"没有待处理的消息");
+      INBOX.signature="";
+      await loadInbox();
+    }catch(error){companionToast("没能全部处理："+error.message);}
+    finally{btn.disabled=false;}
+  };
   document.getElementById("inboxCategories").addEventListener("click",e=>{
     const b=e.target.closest("[data-category]");if(!b)return;
     INBOX.category=b.dataset.category;INBOX.offset=0;

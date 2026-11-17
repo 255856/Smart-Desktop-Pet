@@ -1,7 +1,7 @@
 # -*- coding: utf-8 -*-
 """标准后端（LangChain）工具结果契约：失败可见 / 统一裁剪 / 单工具超时。
 
-ReAct 路径（app/agents/agent.py + ToolRegistry.execute）早就有这套契约：
+ReAct 路径（app/agents/runtime/agent.py + ToolRegistry.execute）早就有这套契约：
     · 失败      → 信封 status=error（界面显示 ✕）
     · 超大结果  → 统一裁剪（trim_tool_result：50000 / 45000 / 2000）
     · 卡死的工具 → 单工具超时（TOOL_CALL_TIMEOUT_SECONDS）+ 整轮预算
@@ -11,7 +11,7 @@ ReAct 路径（app/agents/agent.py + ToolRegistry.execute）早就有这套契�
     · 超大结果   → 整段塞进上下文，没有统一裁剪
     · 卡死的工具 → 整轮对话跟着卡住
 
-这里锁住 app/agents/langchain_agent.py 新加的适配层
+这里锁住 app/agents/runtime/langchain_agent.py 新加的适配层
 （app/agents/tools/_core.py::wrap_tool_fn）。
 """
 from __future__ import annotations
@@ -20,13 +20,13 @@ import asyncio
 import sys
 import time
 
-from app.agents.langchain_agent import convert_tools
+from app.agents.runtime.langchain_agent import convert_tools
 from app.agents.tools import Tool, ToolRegistry
 from app.agents.tools import _core as tool_core
 from app.agents.tools._core import _ERROR_PREFIXES
 
 # QApplication 必须先于任何 QWidget 存在（跟 tests/test_tool_status_truth.py 同款）
-from app.core.qt_compat import QApplication
+from app.core.qt.qt_compat import QApplication
 app = QApplication.instance() or QApplication(sys.argv)
 
 from app.ui.chat_window.utils import _tool_status
@@ -70,8 +70,8 @@ def test_standard_preserves_failure_from_gateway_envelope():
 def test_standard_stream_reconstructs_interleaved_tool_arguments():
     from unittest.mock import MagicMock
     from langchain_core.messages import AIMessageChunk, ToolMessage
-    from app.agents.langchain_agent import LangChainAgent, LangChainAgentConfig
-    from app.agents.llm_client import LLMConfig
+    from app.agents.runtime.langchain_agent import LangChainAgent, LangChainAgentConfig
+    from app.agents.llm.llm_client import LLMConfig
     import json
 
     agent = LangChainAgent(LLMConfig(api_key='sk-test', model='test'), ToolRegistry(),
@@ -239,8 +239,8 @@ def test_standard_langchain_level_error_is_reported_as_failure():
     from unittest.mock import MagicMock
     from langchain_core.messages import ToolMessage
 
-    from app.agents.langchain_agent import LangChainAgent, LangChainAgentConfig
-    from app.agents.llm_client import LLMConfig
+    from app.agents.runtime.langchain_agent import LangChainAgent, LangChainAgentConfig
+    from app.agents.llm.llm_client import LLMConfig
 
     reg = _reg(Tool(name="echo", description="回显",
                     parameters={"type": "object", "properties": {
@@ -277,7 +277,7 @@ class TestToolPhaseBudget:
     """整轮工具预算：ReAct 路径早有（agent.py），standard 路径靠 middleware 补上。"""
 
     def test_budget_runs_out_and_resets(self):
-        from app.agents.tool_budget_middleware import ToolPhaseBudget
+        from app.agents.runtime.tool_budget_middleware import ToolPhaseBudget
 
         b = ToolPhaseBudget(budget_seconds=0.01)
         time.sleep(0.05)
@@ -290,14 +290,14 @@ class TestToolPhaseBudget:
         assert b.remaining() > 0
 
     def test_zero_budget_means_no_limit(self):
-        from app.agents.tool_budget_middleware import ToolPhaseBudget
+        from app.agents.runtime.tool_budget_middleware import ToolPhaseBudget
 
         b = ToolPhaseBudget(budget_seconds=0)
         assert b.remaining() == float("inf")
 
     def test_middleware_blocks_the_call_when_exhausted(self):
         import asyncio
-        from app.agents.tool_budget_middleware import ToolPhaseBudget
+        from app.agents.runtime.tool_budget_middleware import ToolPhaseBudget
 
         b = ToolPhaseBudget(budget_seconds=0.01)
         time.sleep(0.03)

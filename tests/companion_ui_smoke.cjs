@@ -32,7 +32,15 @@ w.companionToast = message => notices.push(message);
 const start = html.indexOf('function renderSettings(){');
 const end = html.indexOf('/* ---- Live2D：模型', start);
 assert(start > 0 && end > start);
+const secretStart = html.indexOf('function secretFieldHtml(opts){');
+const secretEnd = html.indexOf('function _setRowControl(item, value, gate){', secretStart);
+assert(secretStart > 0 && secretEnd > secretStart);
+vm.runInContext(html.slice(secretStart, secretEnd), context);
 vm.runInContext(html.slice(start, end), context);
+const draftStart = html.indexOf('function captureSettingsDraft(el){');
+const draftEnd = html.indexOf('async function loadSettings(note){', draftStart);
+assert(draftStart > 0 && draftEnd > draftStart);
+vm.runInContext(html.slice(draftStart, draftEnd), context);
 w.loadSettings = async () => {
   w.SETTINGS.values.bot_avatar_path = snapshot.avatar;
   w.SETTINGS.avatars = [{path:snapshot.avatar,name:'上传头像',group:'上传'}];
@@ -60,5 +68,21 @@ const settle = async () => {for(let i=0;i<12;i++)await new Promise(resolve=>setI
   assert(d.querySelector('.today-portrait img').src.includes('selected.png'));
   assert.equal(d.querySelector('#sidebarCompanion img').src,d.querySelector('.today-portrait img').src);
   assert(d.querySelector('[data-avatar].on'));
-  console.log('Companion DOM checks passed: today/sidebar avatar, same-path revision, upload and selection refresh.');
+  // 点击眼睛只显示密钥；查看原值不能变成一项未保存的设置。
+  const holder = d.createElement('div');
+  holder.innerHTML = w.secretFieldHtml({id:'set_model_api_key',dataSet:'model_api_key',source:'settings'});
+  d.body.appendChild(holder);
+  const keyInput = d.getElementById('set_model_api_key');
+  const eye = holder.querySelector('[data-secret-eye]');
+  w.SETTINGS.values.model_api_key = '******rent';
+  w.api = async url => {assert.equal(url,'/api/settings/secret?key=model_api_key');return {ok:true,value:'sk-current'};};
+  await w.toggleSecretEye(eye);
+  assert.equal(keyInput.type,'text');
+  assert.equal(keyInput.value,'sk-current');
+  w.captureSettingsDraft(keyInput);
+  assert(!Object.hasOwn(w.SETTINGS.draft,'model_api_key'));
+  keyInput.value='sk-updated';
+  w.captureSettingsDraft(keyInput);
+  assert.equal(w.SETTINGS.draft.model_api_key,'sk-updated');
+  console.log('Companion DOM checks passed: avatar sync/upload and secret reveal without draft mutation.');
 })().catch(error=>{console.error(error);process.exitCode=1;}).finally(()=>w.close());

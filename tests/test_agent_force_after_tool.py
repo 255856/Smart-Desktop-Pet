@@ -2,7 +2,7 @@
 import asyncio
 from types import SimpleNamespace
 
-from app.agents.agent import AgentLoop
+from app.agents.runtime.agent import AgentLoop
 from app.agents.tools import Tool, ToolRegistry
 
 

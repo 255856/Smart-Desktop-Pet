@@ -512,7 +512,7 @@
 
 > 内置的 voice MCP server（`app/infra/mcp/voice_server.py`）。**只复用本机已经装好的模型**：
 > 合成走本机 GPT-SoVITS 服务（默认 `http://127.0.0.1:9880`），唱歌走本机 RVC 权重
-> （默认 `da_fei_yu.pth`，配在 `app/core/companion_config.yaml` 的 `voice.rvc` 段）。
+> （默认 `da_fei_yu.pth`，配在 `app/core/configuration/companion_config.yaml` 的 `voice.rvc` 段）。
 > **绝不下载任何模型**：本机没有的音色，工具会如实说「音色不在本地」。
 >
 > 语音是**桌宠自己决定**要不要发（默认不朗读每条回复；开关 `voice.auto_read`）。
@@ -594,7 +594,7 @@ ActivityWatch 与文件系统那 7 个工具**不在** `_RISKY_TOOLS` 里（只�
 
 ## 危险工具清单（25 个）
 
-集中在 `app/agents/tools/_risk.py` 的 `TOOL_RISK_LEVEL`（5 档：SAFE / LOW / MEDIUM / HIGH / IRREVERSIBLE），自动派生 `_RISKY_TOOLS`（≥ MEDIUM）。`backend=lightweight` 走 `app/agents/agent.py` 的 `DANGEROUS_TOOLS` 弹窗拦截，`backend=standard` 走 `app/agents/hallucination_guard.RiskyToolConfirm` 中间件 + `PostLLMStateGuard` post-LLM 拦截器。
+集中在 `app/agents/tools/_risk.py` 的 `TOOL_RISK_LEVEL`（5 档：SAFE / LOW / MEDIUM / HIGH / IRREVERSIBLE），自动派生 `_RISKY_TOOLS`（≥ MEDIUM）。`backend=lightweight` 走 `app/agents/runtime/agent.py` 的 `DANGEROUS_TOOLS` 弹窗拦截，`backend=standard` 走 `app/agents/hallucination_guard.RiskyToolConfirm` 中间件 + `PostLLMStateGuard` post-LLM 拦截器。
 
 弹窗 confirm 的 6 个：
 
@@ -694,7 +694,7 @@ __all__ = ["register"]
 
 ### 危险工具
 
-如果工具涉及"开 / 关硬件 / 杀进程 / 执行脚本"，加入 `app/agents/agent.py` 的 `DANGEROUS_TOOLS` 集合，会自动走确认弹窗。
+如果工具涉及"开 / 关硬件 / 杀进程 / 执行脚本"，加入 `app/agents/runtime/agent.py` 的 `DANGEROUS_TOOLS` 集合，会自动走确认弹窗。
 
 ### 接入 `build_default_tools`
 
@@ -747,7 +747,7 @@ app/agents/tools/
 | 工具核心类型（Tool / ToolRegistry / is_safe_url） | `app/agents/tools/_core.py` |
 | 工具注册入口 | `app/agents/tools/__init__.py` |
 | 各工具模块 | `app/agents/tools/_*.py` |
-| 危险工具集合 | `app/agents/agent.py`（`DANGEROUS_TOOLS`） |
+| 危险工具集合 | `app/agents/runtime/agent.py`（`DANGEROUS_TOOLS`） |
 | 语音唤醒 | `app/modules/voice/wake_word.py` |
 | 单元测试 | `tests/test_*.py` |
 

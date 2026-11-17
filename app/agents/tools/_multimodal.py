@@ -294,7 +294,7 @@ def _download_to_uploads(url_or_data: str, kind: str) -> str:
                 raise ValueError("媒体内容为空或过大")
             target.write_bytes(content)
         elif url_or_data.startswith(("http://", "https://")):
-            from app.core.public_http import public_stream
+            from app.core.network.public_http import public_stream
 
             deadline = time.monotonic() + 120
             received = 0

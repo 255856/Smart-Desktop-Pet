@@ -16,7 +16,7 @@ from pathlib import Path
 
 import pytest
 
-from app.core.api_keys import PLACEHOLDER_KEYS, is_placeholder_key
+from app.core.configuration.api_keys import PLACEHOLDER_KEYS, is_placeholder_key
 
 ROOT = Path(__file__).resolve().parent.parent
 
@@ -56,9 +56,9 @@ def test_placeholder_keys_is_frozenset():
 
 @pytest.mark.parametrize("file_rel,needles", [
     # 每一处的判定语句必须出现 is_placeholder_key(
-    ("app/core/config.py", ["is_placeholder_key("]),
-    ("app/agents/llm_client.py", ["is_placeholder_key("]),
-    ("app/agents/proactive.py", ["is_placeholder_key("]),
+    ("app/core/configuration/config.py", ["is_placeholder_key("]),
+    ("app/agents/llm/llm_client.py", ["is_placeholder_key("]),
+    ("app/agents/runtime/proactive.py", ["is_placeholder_key("]),
     ("app/ui/chat_window/__init__.py", ["is_placeholder_key("]),
 ])
 def test_critical_callers_use_helper(file_rel, needles):
@@ -73,8 +73,8 @@ def test_critical_callers_use_helper(file_rel, needles):
 
 
 @pytest.mark.parametrize("file_rel", [
-    "app/core/config.py",
-    "app/agents/proactive.py",
+    "app/core/configuration/config.py",
+    "app/agents/runtime/proactive.py",
     "app/ui/chat_window/__init__.py",
 ])
 def test_no_inline_placeholder_literal_in_critical_files(file_rel):
@@ -106,7 +106,7 @@ def test_no_inline_placeholder_literal_in_critical_files(file_rel):
 
 def test_config_has_api_key_true_for_real_key():
     """真实链：Config 加载 → has_api_key()。"""
-    from app.core.config import Config
+    from app.core.configuration.config import Config
     cfg = Config(llm={"api_key": "sk-real-1234567890"})
     assert cfg.has_api_key() is True
 
@@ -118,6 +118,6 @@ def test_config_has_api_key_true_for_real_key():
 ])
 def test_config_has_api_key_false_for_placeholders(bad_key):
     """穿透：Config 加载占位符 → has_api_key() 必为 False。"""
-    from app.core.config import Config
+    from app.core.configuration.config import Config
     cfg = Config(llm={"api_key": bad_key})
     assert cfg.has_api_key() is False, bad_key

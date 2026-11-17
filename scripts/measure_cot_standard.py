@@ -4,9 +4,9 @@
 背景
 ----
 config.yaml 里 brain.backend=standard —— 生产走的是 LangChain 标准后端
-（app/agents/langchain_agent.py），**不是**手写 ReAct 那条。
-CoT 预算修复只做在 ReAct 路径（app/agents/llm_client.py +
-app/agents/agent.py）上，standard 路径完全没碰：
+（app/agents/runtime/langchain_agent.py），**不是**手写 ReAct 那条。
+CoT 预算修复只做在 ReAct 路径（app/agents/llm/llm_client.py +
+app/agents/runtime/agent.py）上，standard 路径完全没碰：
   · 不认「整轮只有思维链」（CoT 吃光输出预算 → 主人看不到答案）；
   · 不重问（ReAct 那条有 cot_only_retry 事件）；
   · 逐块清洗 → **跨块**的思维链会漏进正文。
@@ -94,11 +94,11 @@ def prepare_env(cfg):
       只有执行函数换成「假执行」—— 测量时不该真开记事本 / 真跑脚本。
     """
     os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
-    from app.core.qt_compat import QApplication
+    from app.core.qt.qt_compat import QApplication
     QApplication.instance() or QApplication(sys.argv[:1])
 
-    from app.agents.brain_controller import BrainController
-    from app.agents.prompt_layer import build_turn_context
+    from app.agents.runtime.brain_controller import BrainController
+    from app.agents.prompting.prompt_layer import build_turn_context
     from app.modules.reminders.service import ReminderStore
     from app.agents.tools import Tool, ToolRegistry
 
@@ -107,7 +107,7 @@ def prepare_env(cfg):
     tmp_root = Path(tempfile.mkdtemp(prefix="cot_std_measure_"))
     rn._prepare_temp_root(ROOT, tmp_root)
     # token 台账重定向到临时目录：测量**不许**往 data/ 下写东西
-    # （app/agents/token_ledger.py 支持这个环境变量）
+    # （app/agents/llm/token_ledger.py 支持这个环境变量）
     os.environ["DESKTOP_PET_TOKEN_LEDGER"] = str(tmp_root / "token-usage.jsonl")
 
     cfg2 = copy.deepcopy(cfg)
@@ -221,7 +221,7 @@ def _install_recording_model() -> None:
 
 async def one_run(agent, question: str, turn_ctx: str) -> dict:
     """跑一轮 standard 后端，返回这一轮的全部可观测事实。"""
-    from app.agents.llm_client import is_cot_only_reply
+    from app.agents.llm.llm_client import is_cot_only_reply
 
     before = len(_RECORDER.requests)
     events: list[tuple] = []
@@ -292,8 +292,8 @@ def _system_stable(systems: list) -> bool:
 # --------------------------------------------------------------------------
 
 async def run(args) -> int:
-    from app.core.api_keys import is_placeholder_key
-    from app.core.config import load_config
+    from app.core.configuration.api_keys import is_placeholder_key
+    from app.core.configuration.config import load_config
 
     cfg = load_config(args.config)
     api_key = str(cfg.llm.api_key or "").strip()
@@ -301,9 +301,9 @@ async def run(args) -> int:
         print("config.yaml 里没有可用的 llm.api_key，先填好再跑。")
         return 2
 
-    from app.agents.langchain_agent import LangChainAgent
-    from app.agents.langchain_config import LangChainAgentConfig
-    from app.core.config import LLMConfig
+    from app.agents.runtime.langchain_agent import LangChainAgent
+    from app.agents.runtime.langchain_config import LangChainAgentConfig
+    from app.core.configuration.config import LLMConfig
 
     env = prepare_env(cfg)
     _install_recording_model()

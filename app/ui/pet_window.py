@@ -9,7 +9,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Callable, Optional
 
-from app.core.qt_compat import (
+from app.core.qt.qt_compat import (
     QColor, QCursor, QDragEnterEvent, QDragLeaveEvent,
     QDragMoveEvent, QDropEvent, QEvent, QHBoxLayout, QLabel,
     QMouseEvent, QPainter, QPainterPath, QPixmap, QPoint, QProgressBar,
@@ -21,7 +21,7 @@ from app.core.pet_control import (
     PetPokeService, register_poke_handler, unregister_poke_handler,
 )
 from app.ui import ui_style
-from app.ui.pixmap_utils import clear_pixmap_cache
+from app.ui.widgets.pixmap_utils import clear_pixmap_cache
 
 log = logging.getLogger(__name__)
 
@@ -1036,7 +1036,7 @@ class PetWindow(QWidget):
 
     def _on_file_dropped(self, path: Path) -> None:
         """文件拖入弹窗：吃掉或转换。"""
-        from app.ui.file_dialog import (
+        from app.ui.widgets.file_dialog import (
             show_file_dialog, send_to_recycle_bin, convert_file,
         )
 

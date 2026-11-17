@@ -1,10 +1,20 @@
-# pyproject.toml
-# Ruff 静态检查配置
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+python_files = ["test_*.py"]
+python_classes = ["Test*"]
+python_functions = ["test_*"]
+norecursedirs = ["_artifacts", ".git", ".local-packages", "node_modules"]
+cache_dir = "tests/_artifacts/cache/pytest"
+
+[tool.coverage.run]
+data_file = "tests/_artifacts/cache/.coverage"
+
 [tool.ruff]
 # 桌宠跨 Python 3.10/3.11/3.12 跑（见 .github/workflows/test.yml）
 target-version = "py310"
 line-length = 100
 extend-exclude = ["tests/_artifacts"]
+cache-dir = "tests/_artifacts/cache/ruff"
 
 [tool.ruff.lint]
 # 检查未使用导入、未定义名称、重复定义和 zip 长度约束。

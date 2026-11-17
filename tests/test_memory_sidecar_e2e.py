@@ -26,7 +26,7 @@ ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
-from app.agents.memory_client import MemoryClient  # noqa: E402
+from app.agents.memory.memory_client import MemoryClient  # noqa: E402
 from app.agents.tools import ToolRegistry  # noqa: E402
 from app.agents.tools._memory import register as register_memory_tools  # noqa: E402
 

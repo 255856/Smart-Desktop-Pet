@@ -31,10 +31,10 @@ import pytest
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 
-from app.core.qt_compat import QApplication
+from app.core.qt.qt_compat import QApplication
 app = QApplication.instance() or QApplication(sys.argv)
 
-from app.core.config import CharacterConfig
+from app.core.configuration.config import CharacterConfig
 from app.ui.chat_window import ChatWindow
 from app.ui.chat_window import _job_time_value, _voice_job_deadline
 
@@ -66,7 +66,7 @@ def _patch_voice_out(monkeypatch, tmp_path) -> Path:
     两处都要打：`_recover_voice_jobs` 用的是 chat_window 模块里那份引用，
     而 read_voice_job → voice_job_path 走的是 utils 里的那份。
     """
-    import app.ui.chat_window as _cwmod
+    import app.ui.chat_window.voice as _cwmod
     from app.ui.chat_window import utils as _u
     out = tmp_path / "voice_out"
     out.mkdir(parents=True, exist_ok=True)

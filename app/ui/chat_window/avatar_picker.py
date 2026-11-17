@@ -13,13 +13,13 @@ from __future__ import annotations
 import logging
 from pathlib import Path
 
-from app.core.qt_compat import (
+from app.core.qt.qt_compat import (
     QFileDialog, QHBoxLayout, QLabel, QPushButton, QScrollArea,
     QTabWidget, QToolButton, QVBoxLayout, QWidget,
     Qt, Signal,
 )
 from app.ui.chat_window.tool_unlock_dialog import FlowLayout
-from app.ui.dialog_shell import FramelessDialog
+from app.ui.widgets.dialog_shell import FramelessDialog
 
 log = logging.getLogger(__name__)
 
@@ -147,7 +147,7 @@ class AvatarPickerDialog(FramelessDialog):
     # ---- 单个头像按钮 ----
     def _make_avatar_button(self, path: Path) -> QToolButton:
         """做一个方形头像按钮: 缩略图 + 文件名（悬停 tooltip）。"""
-        from app.core.qt_compat import QIcon
+        from app.core.qt.qt_compat import QIcon
         btn = QToolButton()
         btn.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonTextUnderIcon)
         btn.setIconSize(_size(THUMB))
@@ -230,7 +230,7 @@ class AvatarPickerDialog(FramelessDialog):
 
 
 def _size(v: int):
-    from app.core.qt_compat import QSize
+    from app.core.qt.qt_compat import QSize
     return QSize(v, v)
 
 

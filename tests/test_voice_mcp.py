@@ -486,7 +486,7 @@ class TestRvcSafety:
         合成是**后台任务**：MCP 调用立刻返回（带任务号），所以这个上限
         管的是合成本身最多跑多久。
         """
-        from app.core import companion_config as cc
+        from app.core.configuration import companion_config as cc
         raw = cc._read_yaml(cc._default_yaml_path()) or {}
         rvc = (raw.get("voice") or {}).get("rvc") or {}
         timeout_s = float(rvc.get("timeout_s") or 0)
@@ -587,18 +587,18 @@ class TestBrainRegistration:
     """桌宠侧：voice server 要被注册、白名单要放行、手册要提一嘴。"""
 
     def test_voice_mcp_enabled_by_default(self):
-        from app.agents.brain_controller import BrainController
+        from app.agents.runtime.brain_controller import BrainController
         assert BrainController._voice_mcp_enabled() is True
 
     def test_allowlist_has_voice_prefix(self):
         """mcp_voice_ 前缀在执行期白名单里（否则工具会被闸拦住）。"""
-        from app.core import companion_config as cc
+        from app.core.configuration import companion_config as cc
         raw = cc._read_yaml(cc._default_yaml_path()) or {}
         prefixes = raw["tool_allowlist"]["prefixes"]
         assert "mcp_voice_" in prefixes
 
     def test_handbook_mentions_voice_when_registered(self):
-        from app.agents.prompt_layer import build_tool_handbook
+        from app.agents.prompting.prompt_layer import build_tool_handbook
         from app.agents.tools import ToolRegistry
         reg = ToolRegistry()
         reg.register(vs and __import__("app.agents.tools", fromlist=["Tool"]).Tool(
@@ -618,7 +618,7 @@ class TestBrainRegistration:
         assert "不要" in handbook and "唱完了" in handbook
 
     def test_handbook_has_no_voice_section_without_tools(self):
-        from app.agents.prompt_layer import build_tool_handbook
+        from app.agents.prompting.prompt_layer import build_tool_handbook
         from app.agents.tools import ToolRegistry
         handbook = build_tool_handbook(registry=ToolRegistry(), level=10)
         assert "【语音】" not in handbook
@@ -632,7 +632,7 @@ class TestAutoReadSwitch:
     """A4：默认不朗读；开关能把它打开。"""
 
     def test_default_table_has_auto_read_off(self):
-        from app.core import companion_config as cc
+        from app.core.configuration import companion_config as cc
         raw = cc._read_yaml(cc._default_yaml_path()) or {}
         assert raw["voice"]["auto_read"] is False
 

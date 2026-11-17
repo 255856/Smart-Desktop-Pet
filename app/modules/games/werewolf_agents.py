@@ -303,7 +303,7 @@ class WerewolfAgent:
         """调用 LLM；返回解析后的 dict（want_json）或纯文本；失败返回 None。"""
         if self.client is None:
             return None
-        from app.agents.llm_client import ChatMessage
+        from app.agents.llm.llm_client import ChatMessage
         msgs = [ChatMessage(role="user", content=user_prompt)]
         try:
             # system_prompt 在 client 构造时已固定；这里把当前局面放进 system 通道
@@ -726,7 +726,7 @@ class HostAgent:
         """非关键的串场台词（开场/结算等）；LLM 失败则给模板。"""
         if self.client is None:
             return self._template(situation)
-        from app.agents.llm_client import ChatMessage
+        from app.agents.llm.llm_client import ChatMessage
         try:
             self.client.system_prompt = self._system
             raw = await _llm_chat(

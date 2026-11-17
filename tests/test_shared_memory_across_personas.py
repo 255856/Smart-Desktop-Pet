@@ -21,16 +21,16 @@ ROOT = Path(__file__).resolve().parent.parent
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
-from app.core.qt_compat import QApplication  # noqa: E402
+from app.core.qt.qt_compat import QApplication  # noqa: E402
 
 app = QApplication.instance() or QApplication(sys.argv[:1])
 
-from app.agents.langchain_config import LangChainAgentConfig  # noqa: E402
-from app.agents.sessions import SessionStore  # noqa: E402
-from app.agents.token_ledger import (  # noqa: E402
+from app.agents.runtime.langchain_config import LangChainAgentConfig  # noqa: E402
+from app.agents.runtime.sessions import SessionStore  # noqa: E402
+from app.agents.llm.token_ledger import (  # noqa: E402
     current_session, default_ledger_path, record_usage, set_session,
 )
-from app.core.config import CharacterConfig, LLMConfig  # noqa: E402
+from app.core.configuration.config import CharacterConfig, LLMConfig  # noqa: E402
 from app.modules.chat.chat_store import SHARED_BUCKET, ChatStore  # noqa: E402
 from app.agents.tools import ToolRegistry  # noqa: E402
 from app.ui.chat_window import (  # noqa: E402
@@ -176,7 +176,7 @@ def _read_state(db_path, thread_id: str):
 class TestSharedCheckpointThread:
     def test_all_personas_resolve_to_same_thread_id(self, tmp_path):
         """真 LangChainAgent 把三个 session_id 解析成同一个 thread_id。"""
-        from app.agents.langchain_agent import LangChainAgent
+        from app.agents.runtime.langchain_agent import LangChainAgent
 
         ckpt = tmp_path / "ckpt.db"
         cfg = LangChainAgentConfig(enable_checkpointer=True,
@@ -204,7 +204,7 @@ class TestSharedCheckpointThread:
         threads = {}
         for name in PERSONAS:
             cw = _make_window(name, langchain_cfg=cfg)
-            from app.agents.langchain_agent import LangChainAgent
+            from app.agents.runtime.langchain_agent import LangChainAgent
             agent = LangChainAgent(
                 llm_cfg=_llm_cfg(), registry=ToolRegistry(),
                 persona="你是%s。" % name, cfg=cfg,
@@ -254,7 +254,7 @@ class _FakeState:
 
 class TestSharedProactiveRemarks:
     def _brain(self):
-        from app.agents.proactive import ProactiveBrain
+        from app.agents.runtime.proactive import ProactiveBrain
         return ProactiveBrain(
             llm_cfg=_llm_cfg(), persona="你是小汐。", state=_FakeState(),
             memory=None, char_name="小汐",
@@ -262,7 +262,7 @@ class TestSharedProactiveRemarks:
 
     def test_remark_made_as_xiaoxi_visible_to_dayufeiyu(self, monkeypatch):
         """小汐搭的一句话，切到大肥鱼后照样在 prompt 里。"""
-        import app.agents.proactive as proactive_mod
+        import app.agents.runtime.proactive as proactive_mod
 
         brain = self._brain()
         brain._on_done("小汐今天问主人吃饭了没")
@@ -411,7 +411,7 @@ class TestMigration:
 
 class TestPersonaSwitchKeepsMemory:
     def test_switch_changes_persona_but_not_session_or_history(self, monkeypatch):
-        import app.core.config as config_mod
+        import app.core.configuration.config as config_mod
 
         # 别把主人选的人设写进仓库 data/
         monkeypatch.setattr(config_mod, "save_character_selection",

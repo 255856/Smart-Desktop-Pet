@@ -47,7 +47,7 @@ def test_renderer_ui_shows_real_value_not_store():
 
 def test_renderer_tip_explains_config_priority():
     """提示文案要说明"以 config.yaml 为准"，否则用户以为能改。"""
-    src = _src("app/core/pet_settings.py")
+    src = _src("app/core/configuration/pet_settings.py")
     assert "restart" in src, (
         "渲染引擎切换没标「重启生效」—— 用户以为改了立刻就换了"
     )
@@ -73,7 +73,7 @@ def test_sprite_idle_respects_lock():
 
 def test_lock_first_idle_hidden_for_live2d():
     """Live2D 没有帧序列，这个选项对它是死的 —— 不该显示。"""
-    src = _src("app/core/pet_settings.py")
+    src = _src("app/core/configuration/pet_settings.py")
     assert "lock_first_idle" in src, "锁第一帧选项没了"
     src = _src("app/ui/ui_controller.py")
     assert "_is_sprite" in src, "没按渲染器类型判断锁第一帧是否有效"
@@ -123,11 +123,11 @@ def test_sprite_lock_first_idle_behaviour(qapp):
 
 def test_langchain_agent_respects_stream_setting():
     """langchain_agent 不能硬编码 streaming=True。"""
-    src = _src("app/agents/langchain_agent.py")
+    src = _src("app/agents/runtime/langchain_agent.py")
     assert "streaming=True" not in src, (
         "langchain_agent 又硬编码 streaming=True —— 流式开关还是死的"
     )
-    node = _func_node("app/agents/langchain_agent.py", "_build_model")
+    node = _func_node("app/agents/runtime/langchain_agent.py", "_build_model")
     assert node is not None
     body = _ast.dump(node)
     assert "streaming" in body
@@ -136,7 +136,7 @@ def test_langchain_agent_respects_stream_setting():
 
 def test_llm_client_chat_stream_honors_stream_flag():
     """关流式时别再发 SSE + 再 fallback 重发一次（一个请求发两遍）。"""
-    node = _func_node("app/agents/llm_client.py", "chat_stream")
+    node = _func_node("app/agents/llm/llm_client.py", "chat_stream")
     assert node is not None
     body = _ast.dump(node)
     assert "_fetch_non_streaming" in body
@@ -181,7 +181,7 @@ def test_lock_first_idle_restored_on_startup():
 
 def test_developer_mode_persisted():
     """开发者模式：勾了要能保持（之前不存，重启就关）。"""
-    src = _src("app/core/pet_settings.py")
+    src = _src("app/core/configuration/pet_settings.py")
     assert "developer_mode" in src, "开发者模式没进设置项清单"
     src = _src("app/ui/ui_controller.py")
     assert "developer_mode" in src, "主程序没读开发者模式"
@@ -202,7 +202,7 @@ def test_developer_mode_changed_signal_is_wired():
 
 def test_voice_options_follow_engine():
     """语音音色只有 edge 认 —— 切到 gptsovits/minimax 时不该还杵在那儿。"""
-    src = _src("app/core/pet_settings.py")
+    src = _src("app/core/configuration/pet_settings.py")
     for key in ("tts_voice", "tts_engine", "current_voice", "minimax_voice_id"):
         assert key in src, f"设置项清单少了 {key}"
     src = _src("app/ui/ui_controller.py")
@@ -233,14 +233,14 @@ def test_preview_voice_uses_live_engine_instance():
 
 def test_proactive_interval_range_matches_backend():
     """设置项的间隔范围要跟 ProactiveBrain 的钳制规则一致。"""
-    src = _src("app/core/pet_settings.py")
+    src = _src("app/core/configuration/pet_settings.py")
     assert '"proactive_min_minutes"' in src
     # 下限最少 2 分钟（后端会抬到 2），上限至少 6 分钟
     assert '"min": 2, "max": 720' in src, "间隔下限范围不是 2~720"
     assert '"min": 6, "max": 720' in src, "间隔上限范围不是 6~720"
 
     # 后端同一套规则（主人要求: 下限最低 2, 上限最低 6）
-    backend = _src("app/agents/proactive.py")
+    backend = _src("app/agents/runtime/proactive.py")
     assert "max(2, int(min_minutes))" in backend, "后端下限钳制不是 2"
     assert "max(6, self.min_minutes, int(max_minutes))" in backend, "后端上限钳制不是 6"
 
@@ -253,7 +253,7 @@ def test_api_preset_clears_key():
     控制台没有「一键预设」按钮了（面板删了），但密钥是掩码回显的：
     掩码值不能被当成新 Key 写回去。
     """
-    from app.core.pet_settings import coerce
+    from app.core.configuration.pet_settings import coerce
     assert coerce("model_api_key", "sk-abc12345678") == "sk-abc12345678"
     assert coerce("model_api_key", "******5678") is None, (
         "掩码被当成新 Key 写回去了 —— 真 key 会被冲掉"
@@ -265,7 +265,7 @@ def test_api_preset_clears_key():
 
 def test_proactive_follows_llm_timeout():
     """面板的「超时时间」要管主动关心（之前它固定走 20 秒）。"""
-    node = _func_node("app/agents/proactive.py", "set_request_timeout")
+    node = _func_node("app/agents/runtime/proactive.py", "set_request_timeout")
     assert node is not None, "ProactiveBrain 缺 set_request_timeout"
     src = _src("app/ui/ui_controller.py")
     assert "set_request_timeout" in src, "模型配置变更时没同步主动关心的超时"
@@ -275,7 +275,7 @@ def test_proactive_follows_llm_timeout():
 
 def test_snapshot_to_store_covers_all_groups():
     """「保存设置」要真落盘 —— 设置项清单要覆盖所有分组。"""
-    from app.core.pet_settings import SETTING_SCHEMA
+    from app.core.configuration.pet_settings import SETTING_SCHEMA
     for key in ("crossfade_enabled", "motion_idle_s", "motion_walk_s",
                 "motion_decide_s", "fps_monitor", "frame_ms",
                 "lock_first_idle", "developer_mode", "proactive_enabled",
@@ -285,8 +285,8 @@ def test_snapshot_to_store_covers_all_groups():
 
 def test_reset_writes_store_and_model_config():
     """「重置默认值」要写 store 并立即生效（之前只重置 UI）。"""
-    from app.core.pet_settings import SettingsService
-    node = _func_node("app/core/pet_settings.py", "reset_defaults")
+    from app.core.configuration.pet_settings import SettingsService
+    node = _func_node("app/core/configuration/pet_settings.py", "reset_defaults")
     assert node is not None, "缺 reset_defaults"
     body = _ast.dump(node)
     assert "update" in body, "重置后没写 store —— 重启又被旧值盖回来"
@@ -298,10 +298,10 @@ def test_reset_writes_store_and_model_config():
 
 def test_load_defaults_does_not_write_store():
     """恢复默认只动非模型项 —— 模型配置是主人特意填的，不能被刷掉。"""
-    from app.core.pet_settings import SETTING_SCHEMA
+    from app.core.configuration.pet_settings import SETTING_SCHEMA
     model_keys = [k for k in SETTING_SCHEMA if k.startswith("model_")]
     assert model_keys, "模型配置不在设置项清单里？"
-    src = _src("app/core/pet_settings.py")
+    src = _src("app/core/configuration/pet_settings.py")
     assert 'if key.startswith("model_")' in src, (
         "重置逻辑没区分模型配置 —— 会把主人填的模型名冲掉"
     )
@@ -313,10 +313,10 @@ def test_tool_unlock_window_type_and_modality():
     """工具解锁窗口: 无边框 + 顶层 + ApplicationModal。
 
     主人要求：打开后其他窗口点不动（modal）、固定在最上面（StaysOnTopHint）。
-    无边框外壳（去原生标题栏）由 app/ui/dialog_shell.py 统一提供。
+    无边框外壳（去原生标题栏）由 app/ui/widgets/dialog_shell.py 统一提供。
     """
     src = _src("app/ui/chat_window/tool_unlock_dialog.py")
-    shell = _src("app/ui/dialog_shell.py")
+    shell = _src("app/ui/widgets/dialog_shell.py")
     assert "WindowStaysOnTopHint" in src, "没设 WindowStaysOnTopHint"
     assert "ApplicationModal" in src, "没设 ApplicationModal（其他窗口能抢焦点）"
     # 少了 FramelessWindowHint，系统原生标题栏会跟自绘标题栏叠成两个
@@ -352,13 +352,13 @@ def test_chat_avatar_hover_hook_installed():
 
 def test_frameless_resizer_freeze_translucent_param():
     """FramelessResizer 必须支持 freeze_translucent=False —— 半透明窗缩放期间不能整块变黑。"""
-    src = _src("app/ui/frameless.py")
+    src = _src("app/ui/widgets/frameless.py")
     assert "freeze_translucent" in src, (
         "FramelessResizer 没 freeze_translucent 参数 —— "
         "半透明窗口 (chat / memory_panel / werewolf) 缩放期间会变黑"
     )
     # _freeze_heavy_paint 必须尊重该开关
-    node = _func_node("app/ui/frameless.py", "_freeze_heavy_paint")
+    node = _func_node("app/ui/widgets/frameless.py", "_freeze_heavy_paint")
     assert node is not None
     assert "_freeze_translucent" in _attrs(node), (
         "_freeze_heavy_paint 没尊重 freeze_translucent —— "
@@ -369,7 +369,7 @@ def test_frameless_resizer_freeze_translucent_param():
 def test_memory_panel_and_werewolf_have_resizer():
     """记忆 / 狼人杀 窗口: 无边框 + FramelessResizer (角落拖角缩放)。"""
     mem_src = _src("app/ui/memory_panel.py")
-    ww_src = _src("app/ui/werewolf_window.py")
+    ww_src = _src("app/ui/games/werewolf_window.py")
     for name, src in (("memory_panel", mem_src), ("werewolf_window", ww_src)):
         assert "FramelessResizer" in src, f"{name} 没挂 FramelessResizer"
         assert "freeze_translucent=False" in src, (
@@ -380,7 +380,7 @@ def test_memory_panel_and_werewolf_have_resizer():
 def test_memory_panel_and_werewolf_have_minimum_size():
     """窗口缩放有底线 —— 拖角缩到看不见任何东西, 体验就崩了。"""
     mem_src = _src("app/ui/memory_panel.py")
-    ww_src = _src("app/ui/werewolf_window.py")
+    ww_src = _src("app/ui/games/werewolf_window.py")
     for name, src in (("memory_panel", mem_src), ("werewolf_window", ww_src)):
         assert "setMinimumSize" in src or "setMinimumWidth" in src, (
             f"{name} 没设最小尺寸 —— 拖角能缩到看不见内容"
@@ -500,7 +500,7 @@ def test_control_tab_dropped_shortcut_and_emotion_panel():
     panel = _src("app/ui/pet_panel.py")
     for method in ("get_emotion_options", "get_hairstyle_options", "get_menu_groups"):
         assert method in panel
-    from app.core.pet_settings import SETTING_SCHEMA
+    from app.core.configuration.pet_settings import SETTING_SCHEMA
     for name in ("btn_chat", "btn_sleep", "emo_btns"):
         assert name not in SETTING_SCHEMA, f"设置项清单混进了 {name}"
 
@@ -509,7 +509,7 @@ def test_control_tab_dropped_shortcut_and_emotion_panel():
 
 def test_settings_schema_covers_all_groups():
     """每个分组都要有设置项，且每项都得有标签和类型。"""
-    from app.core.pet_settings import GROUP_ORDER, SETTING_SCHEMA
+    from app.core.configuration.pet_settings import GROUP_ORDER, SETTING_SCHEMA
     groups = {spec["group"] for spec in SETTING_SCHEMA.values()}
     for g in GROUP_ORDER:
         assert g in groups, f"分组 {g} 一个设置项都没有"
@@ -521,8 +521,8 @@ def test_settings_schema_covers_all_groups():
 
 def test_settings_values_mask_the_api_key():
     """控制台不能拿到 API Key 原文。"""
-    from app.core.pet_settings import SettingsService
-    from app.core.settings_store import SettingsStore
+    from app.core.configuration.pet_settings import SettingsService
+    from app.core.configuration.settings_store import SettingsStore
     import tempfile
     from pathlib import Path
     with tempfile.TemporaryDirectory() as td:
@@ -536,8 +536,8 @@ def test_settings_values_mask_the_api_key():
 
 def test_settings_update_persists_and_calls_apply_hook():
     """改设置要落盘 + 立即应用到桌宠。"""
-    from app.core.pet_settings import SettingsService
-    from app.core.settings_store import SettingsStore
+    from app.core.configuration.pet_settings import SettingsService
+    from app.core.configuration.settings_store import SettingsStore
     import tempfile
     from pathlib import Path
     with tempfile.TemporaryDirectory() as td:
@@ -556,8 +556,8 @@ def test_settings_update_persists_and_calls_apply_hook():
 
 def test_settings_update_clamps_out_of_range():
     """越界的值要夹回合法范围，不能照单全收。"""
-    from app.core.pet_settings import SettingsService
-    from app.core.settings_store import SettingsStore
+    from app.core.configuration.pet_settings import SettingsService
+    from app.core.configuration.settings_store import SettingsStore
     import tempfile
     from pathlib import Path
     with tempfile.TemporaryDirectory() as td:
@@ -570,8 +570,8 @@ def test_settings_update_clamps_out_of_range():
 
 def test_settings_update_rejects_unknown_keys():
     """不认识的键要拒掉（别把乱七八糟的东西写进 settings.json）。"""
-    from app.core.pet_settings import SettingsService
-    from app.core.settings_store import SettingsStore
+    from app.core.configuration.pet_settings import SettingsService
+    from app.core.configuration.settings_store import SettingsStore
     import tempfile
     from pathlib import Path
     with tempfile.TemporaryDirectory() as td:
@@ -584,8 +584,8 @@ def test_settings_update_rejects_unknown_keys():
 
 def test_settings_reset_keeps_model_config():
     """恢复默认不动模型配置 —— 那是主人特意填的。"""
-    from app.core.pet_settings import SettingsService
-    from app.core.settings_store import SettingsStore
+    from app.core.configuration.pet_settings import SettingsService
+    from app.core.configuration.settings_store import SettingsStore
     import tempfile
     from pathlib import Path
     with tempfile.TemporaryDirectory() as td:
@@ -600,8 +600,8 @@ def test_settings_reset_keeps_model_config():
 
 def test_settings_schema_lists_ranges_for_panel():
     """面板要能渲染滑块 —— 范围必须给出去。"""
-    from app.core.pet_settings import SettingsService
-    from app.core.settings_store import SettingsStore
+    from app.core.configuration.pet_settings import SettingsService
+    from app.core.configuration.settings_store import SettingsStore
     import tempfile
     from pathlib import Path
     with tempfile.TemporaryDirectory() as td:
@@ -616,9 +616,9 @@ def test_tool_unlock_has_titlebar_window_chrome():
 
     之前顶部只有一个灰色栏, 看起来跟其他窗口不一样;
     现在无边框 + 圆角卡片 + 自绘标题栏(─/▢/X) + 拖动,
-    由 app/ui/dialog_shell.py 统一提供, 工具解锁窗 / 头像选择窗共用。
+    由 app/ui/widgets/dialog_shell.py 统一提供, 工具解锁窗 / 头像选择窗共用。
     """
-    shell = _src("app/ui/dialog_shell.py")
+    shell = _src("app/ui/widgets/dialog_shell.py")
     # 标题栏: 必须用 ui_style.TITLEBAR_QSS (渐变) + QToolButton#win_btn 样式,
     # 自造 objectName 会没样式 → 渲染成系统默认灰色方块 (主人反馈的"灰色栏")
     assert "TITLEBAR_QSS" in shell, "标题栏没用 ui_style.TITLEBAR_QSS"
@@ -653,7 +653,7 @@ def test_popup_windows_share_frameless_shell():
         "头像选择窗没走 FramelessDialog 外壳"
     )
     # 外壳必须真的去掉了原生标题栏, 否则会跟自绘标题栏叠一起
-    shell = _src("app/ui/dialog_shell.py")
+    shell = _src("app/ui/widgets/dialog_shell.py")
     assert "FramelessWindowHint" in shell
     assert "WA_TranslucentBackground" in shell, "外壳没开透明背景（圆角阴影会露白边）"
 
@@ -666,7 +666,7 @@ def test_tts_settings_follow_engine():
     控制台是网页表单（没有「显隐行」这回事），但主程序侧要按引擎
     分流：edge 音色只对 edge 生效，GPT-SoVITS 的参考音频只对 gptsovits 生效。
     """
-    from app.core.pet_settings import SETTING_SCHEMA
+    from app.core.configuration.pet_settings import SETTING_SCHEMA
     for key in ("tts_voice", "current_voice", "gptsovits_ref_audio",
                 "gptsovits_prompt_text", "minimax_voice_id"):
         assert key in SETTING_SCHEMA, f"设置项清单少了 {key}"
@@ -682,7 +682,7 @@ def test_tts_settings_follow_engine():
 
 def test_tts_engine_options_are_listed():
     """引擎下拉要有三个选项，不然换不了厂商。"""
-    from app.core.pet_settings import SETTING_SCHEMA
+    from app.core.configuration.pet_settings import SETTING_SCHEMA
     assert SETTING_SCHEMA["tts_engine"]["options"] == \
         ["edge", "gptsovits", "minimax"]
 
@@ -690,8 +690,8 @@ def test_tts_engine_options_are_listed():
 # ---------- 2026-11-03 修复：模型组回显、枚举校验、门控、重建反馈 ----------
 
 def _temp_service(tmpdir, cfg_text=""):
-    from app.core.pet_settings import SettingsService
-    from app.core.settings_store import SettingsStore
+    from app.core.configuration.pet_settings import SettingsService
+    from app.core.configuration.settings_store import SettingsStore
     root = Path(tmpdir)
     if cfg_text:
         (root / "config.yaml").write_text(cfg_text, encoding="utf-8")
@@ -704,7 +704,7 @@ def test_model_keys_written_to_store_so_panel_echoes_them():
     依赖：values() 和 UIController._setting() 都只读 store。
     """
     import tempfile
-    from app.core.pet_settings import SETTING_SCHEMA
+    from app.core.configuration.pet_settings import SETTING_SCHEMA
     with tempfile.TemporaryDirectory() as td:
         svc = _temp_service(td, "llm:\n  model: old-model\n  timeout: 30\n")
         svc.prepare({"model_name": "new-model", "model_timeout": 120})
@@ -744,7 +744,7 @@ def test_enum_options_are_validated():
 def test_reset_defaults_covers_all_non_model_keys():
     """恢复默认要覆盖全部非模型项（含 9 个字符串项）。"""
     import tempfile
-    from app.core.pet_settings import SETTING_SCHEMA
+    from app.core.configuration.pet_settings import SETTING_SCHEMA
     with tempfile.TemporaryDirectory() as td:
         svc = _temp_service(td)
         want = len([k for k in SETTING_SCHEMA if not k.startswith("model_")])
@@ -759,7 +759,7 @@ def test_reset_defaults_covers_all_non_model_keys():
 def test_renderer_locked_by_config_and_gating_flags():
     """config.yaml 显式写 renderer → schema 标只读；帧图专属项带门控标记。"""
     import tempfile
-    from app.core.pet_settings import SETTING_SCHEMA
+    from app.core.configuration.pet_settings import SETTING_SCHEMA
     with tempfile.TemporaryDirectory() as td:
         svc = _temp_service(td, "pet:\n  renderer: live2d\n")
         items = {i["key"]: i for i in svc.schema()}

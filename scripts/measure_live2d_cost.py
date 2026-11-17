@@ -196,7 +196,7 @@ def _child_main(args) -> int:
     import psutil  # noqa: PLC0415
 
     os.environ.setdefault("OMP_NUM_THREADS", "1")
-    from app.core.webengine_env import configure_webengine_env  # noqa: PLC0415
+    from app.core.qt.webengine_env import configure_webengine_env  # noqa: PLC0415
 
     configure_webengine_env(trim=(args.chromium_trim == "on"))
     # 唯一 user-data-dir：父进程据此认领并清理残留的 Chromium 进程
@@ -206,7 +206,7 @@ def _child_main(args) -> int:
     from PyQt5.QtCore import Qt, QCoreApplication  # noqa: PLC0415
 
     QCoreApplication.setAttribute(Qt.AA_ShareOpenGLContexts, True)
-    from app.core.qt_compat import QApplication  # noqa: PLC0415
+    from app.core.qt.qt_compat import QApplication  # noqa: PLC0415
 
     app = QApplication([sys.argv[0]])
 
@@ -271,7 +271,7 @@ def _child_main(args) -> int:
                 renderer = Live2DRenderer(**_kwargs)
         else:
             from app.infra.rendering.sprite_renderer import SpriteRenderer  # noqa: PLC0415
-            from app.core.qt_compat import QSize  # noqa: PLC0415
+            from app.core.qt.qt_compat import QSize  # noqa: PLC0415
 
             renderer = SpriteRenderer(
                 sprite_dir=Path(args.sprite_dir),

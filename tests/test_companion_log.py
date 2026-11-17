@@ -2,8 +2,8 @@
 import json
 from pathlib import Path
 
-from app.agents import _companion_log as _cl
-from app.agents._companion_log import (
+from app.agents.memory import _companion_log as _cl
+from app.agents.memory._companion_log import (
     trace_decision, trace_outcome, read_recent,
 )
 
@@ -13,7 +13,7 @@ def _default_log_path():
     重定向到临时目录的隔离闸才生效 —— 直接 import 会拿到旧引用）。
     """
     return _cl._default_log_path()
-from app.agents.hallucination_guard import RiskyToolConfirm
+from app.agents.prompting.hallucination_guard import RiskyToolConfirm
 from app.modules.pet.state import PetState
 
 

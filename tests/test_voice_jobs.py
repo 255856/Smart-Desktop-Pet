@@ -381,7 +381,7 @@ class TestProbeFailFast:
 
     def test_fail_ttl_defaults_are_long_and_configurable(self):
         """失败缓存默认 10-30 分钟（60 秒等于每分钟再假死一次）。"""
-        from app.core import companion_config as cc
+        from app.core.configuration import companion_config as cc
         raw = cc._read_yaml(cc._default_yaml_path()) or {}
         rvc = (raw.get("voice") or {}).get("rvc") or {}
         ttl = float(rvc.get("probe_fail_ttl_s") or 0)

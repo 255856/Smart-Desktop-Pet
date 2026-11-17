@@ -19,7 +19,7 @@ enable_legacy_packages(ROOT)
 #    chromadb 的 Rust 绑定就是这么炸的（access violation，整进程崩）。
 #    趁 Qt 还没加载（下面的 ASR fixture 会 import PyQt5），先把**系统**那份
 #    MSVC 运行时预加载进来，全进程就都用系统那份 → 不再抢。
-from app.core.msvc_runtime import preload_system_msvc_runtime  # noqa: E402
+from app.core.platform.msvc_runtime import preload_system_msvc_runtime  # noqa: E402
 
 preload_system_msvc_runtime()
 
@@ -98,7 +98,7 @@ def pytest_collection_modifyitems(config, items):
 @pytest.fixture(autouse=True)
 def _isolate_tool_choice_denylist(tmp_path):
     """把 tool_choice 黑名单（落盘路径 + 内存态）整体隔离到临时目录，逐用例重置。"""
-    from app.agents import llm_client as lc
+    from app.agents.llm import llm_client as lc
 
     lc._TOOL_CHOICE_CACHE = tmp_path / "denylist.json"
     lc._TOOL_CHOICE_IGNORED.clear()
@@ -146,7 +146,7 @@ def _isolate_repo_data_dir(tmp_path_factory):
     应用里有两处「相对路径」默认值（相对进程 CWD = 仓库根）：
       · app/modules/chat/chat_store.py —— ChatStore 默认 data/chat_history.db：
         建一个 ChatWindow 就会把**测试消息追加进用户的真实聊天历史**；
-      · app/agents/_companion_log.py —— _default_log_path() → data/companion_log.txt：
+      · app/agents/memory/_companion_log.py —— _default_log_path() → data/companion_log.txt：
         写一条决策 trace 就往用户的真实日志里追加一行。
 
     数据红线：测试不许碰用户数据。（记忆那边同样有一条闸：
@@ -156,7 +156,7 @@ def _isolate_repo_data_dir(tmp_path_factory):
     tmp = tmp_path_factory.mktemp("repo_data_isolation")
 
     # 决策 trace 日志 → 临时文件
-    from app.agents import _companion_log as cl_mod
+    from app.agents.memory import _companion_log as cl_mod
     _orig_log_path = cl_mod._default_log_path
     log_path = tmp / "companion_log.txt"
     cl_mod._default_log_path = lambda: log_path
@@ -208,7 +208,7 @@ def _no_system_alarm_shell():
     真要验真计划任务的用例用 real_schtasks fixture 临时换回来。
     """
     global _REAL_SCHTASKS_RUN
-    from app.core import win_alarm
+    from app.core.platform import win_alarm
 
     _REAL_SCHTASKS_RUN = win_alarm._run
     win_alarm._run = lambda *args, **kwargs: (1, "")
@@ -219,7 +219,7 @@ def _no_system_alarm_shell():
 @pytest.fixture
 def real_schtasks(_no_system_alarm_shell):
     """临时把 win_alarm 的 _run 换回真的（真系统计划任务用例专用）。"""
-    from app.core import win_alarm
+    from app.core.platform import win_alarm
 
     noop = win_alarm._run
     win_alarm._run = _REAL_SCHTASKS_RUN
@@ -234,10 +234,10 @@ def allow_loopback_fetch(monkeypatch):
     """让公网抓取在测试里可以连本机临时起的 HTTP 服务器。
 
     公网抓取默认拒绝解析到环回 / 私有地址的域名（SSRF 防护，
-    见 app/core/public_http.py）。测试要抓的正是本机测试服务器，
+    见 app/core/network/public_http.py）。测试要抓的正是本机测试服务器，
     所以这里把解析器放宽到环回地址，其余地址照旧按公网规则拒。
     """
-    from app.core import public_http
+    from app.core.network import public_http
 
     def _resolve(url):
         host = url.host or ""
@@ -256,7 +256,7 @@ def allow_loopback_fetch(monkeypatch):
 def qapp():
     """提供 QApplication 单例（Qt 测试需要）。"""
     os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
-    from app.core.qt_compat import QApplication
+    from app.core.qt.qt_compat import QApplication
     # 只传程序名，不把 pytest 自己的 argv 喂给 Qt，避免 --cov-report 等参数被 Qt 误解析
     app = QApplication.instance() or QApplication(sys.argv[:1])
     yield app

@@ -1,6 +1,6 @@
 import pytest
 
-from app.core.recovery import backup_file, restore_file
+from app.core.persistence.recovery import backup_file, restore_file
 from memory_sidecar.store import MemoryStore
 
 

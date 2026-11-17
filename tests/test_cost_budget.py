@@ -1,7 +1,7 @@
 """输入侧预算 + 可见告警的单元测试。
 
 覆盖：
-  - 预算配置来自 app/core/companion_config.yaml（**绝不读 config.yaml**）
+  - 预算配置来自 app/core/configuration/companion_config.yaml（**绝不读 config.yaml**）
   - 用户覆盖文件优先（不写仓库 data/，改的是临时目录）
   - 超预算 -> 台账里出现**可见告警**（附加字段，不是新行类型）
   - 告警同时走主人看得见的通道（桌宠气泡 / Windows 系统通知）
@@ -18,10 +18,10 @@ from pathlib import Path
 
 import pytest
 
-from app.agents import model_prices as mp
-from app.agents import token_ledger as tl
-from app.agents.token_ledger import TokenLedger
-from app.core import owner_notice
+from app.agents.llm import model_prices as mp
+from app.agents.llm import token_ledger as tl
+from app.agents.llm.token_ledger import TokenLedger
+from app.core.qt import owner_notice
 
 ROOT = Path(__file__).resolve().parent.parent
 
@@ -59,7 +59,7 @@ def _use_budget(monkeypatch, limit=1000, idle=300, notice_interval=0):
 
 def test_budget_section_lives_in_companion_config_yaml():
     """预算配置在 companion_config.yaml 的 cost_budget 段。"""
-    from app.core import companion_config as cc
+    from app.core.configuration import companion_config as cc
     raw = cc._read_yaml(cc._default_yaml_path()) or {}
     block = raw.get("cost_budget")
     assert isinstance(block, dict), "companion_config.yaml 里没有 cost_budget 段"
@@ -72,7 +72,7 @@ def test_budget_section_lives_in_companion_config_yaml():
 
 def test_budget_config_never_reads_config_yaml(monkeypatch):
     """**绝不读 config.yaml**（那里有 API key）。"""
-    from app.core import companion_config as cc
+    from app.core.configuration import companion_config as cc
     seen = []
     original = cc._read_yaml
 
@@ -90,7 +90,7 @@ def test_budget_config_never_reads_config_yaml(monkeypatch):
 
 def test_user_override_file_wins(monkeypatch, tmp_path):
     """data/companion_config.yaml（用户覆盖）优先于仓库默认表。"""
-    from app.core import companion_config as cc
+    from app.core.configuration import companion_config as cc
     override = tmp_path / "companion_config.yaml"
     override.write_text(
         "cost_budget:\n  input_tokens_per_turn: 1234\n", encoding="utf-8")

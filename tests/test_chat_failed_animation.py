@@ -1,5 +1,5 @@
 """失败回复结束后，等待动画不得再次改写聊天内容。"""
-from app.core.config import CharacterConfig, LLMConfig
+from app.core.configuration.config import CharacterConfig, LLMConfig
 from app.ui.chat_window import ChatWindow, Message
 
 

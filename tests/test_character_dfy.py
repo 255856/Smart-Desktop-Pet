@@ -95,7 +95,7 @@ def test_name_is_da_feiyu():
 
 def test_load_config_reads_dfy(tmp_path: Path):
     """character_file 指向 dfy.yaml 时，load_config() 能读出 name / persona。"""
-    from app.core.config import load_config
+    from app.core.configuration.config import load_config
 
     (tmp_path / "characters").mkdir()
     shutil.copy2(DFY, tmp_path / "characters" / "dfy.yaml")
@@ -119,9 +119,9 @@ def test_dfy_is_a_selectable_character():
     assert "dfy" in names, f"dfy 不在可选角色列表里：{names}"
     assert "xiaoxi" in names and "xiaoxiao" in names
 
-    # 运行时角色注册表（app.core.config.list_characters）也要认它
+    # 运行时角色注册表（app.core.configuration.config.list_characters）也要认它
     try:
-        from app.core.config import list_characters as registry_list
+        from app.core.configuration.config import list_characters as registry_list
     except ImportError:  # pragma: no cover - 老版本没有注册表
         return
     entries = {e.file_name: e for e in registry_list(ROOT)}

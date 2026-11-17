@@ -19,8 +19,8 @@
 """
 from __future__ import annotations
 
-from app.agents import hallucination_guard
-from app.agents.agent import DANGEROUS_TOOLS
+from app.agents.prompting import hallucination_guard
+from app.agents.runtime.agent import DANGEROUS_TOOLS
 from app.agents.tools import _risk
 from app.agents.tools._risk import HIGH, IRREVERSIBLE, LOW, MEDIUM, SAFE
 

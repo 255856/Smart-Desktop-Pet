@@ -12,7 +12,7 @@
 
 ```powershell
 cd E:\study\desktop-pet
-copy config.example.yaml config.yaml
+copy config/examples/config.example.yaml config.yaml
 # 编辑 config.yaml：填 llm.api_key（或改 base_url 用 Ollama）
 ```
 

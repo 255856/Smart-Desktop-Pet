@@ -62,7 +62,7 @@ def script():
 
 def _cfg_for_character(entry):
     """按角色条目拼一份配置（人设 / 角色文件都换成那个角色）。"""
-    from app.core.config import load_config
+    from app.core.configuration.config import load_config
 
     cfg = load_config(str(ROOT / "config.yaml"))
     cfg.character.name = entry.name
@@ -82,7 +82,7 @@ def cfg_current():
     环境变量 NATURALNESS_CHARACTER 可以**手动**指定角色（验证用），
     跟 tests/test_naturalness.py 用的是同一个开关。
     """
-    from app.core.config import load_config, load_character_entry
+    from app.core.configuration.config import load_config, load_character_entry
 
     cfg = load_config(str(ROOT / "config.yaml"))
     override = os.environ.get("NATURALNESS_CHARACTER", "").strip()
@@ -129,7 +129,7 @@ def character_productions(script):
 
     每个角色一个独立的临时 root —— 记忆库 / 会话库互不干扰。
     """
-    from app.core.config import list_characters
+    from app.core.configuration.config import list_characters
 
     out = []
     for entry in list_characters(ROOT):
@@ -183,7 +183,7 @@ def test_fixture_fragments_are_verbatim_substrings(production, cases):
 def test_fixture_fragments_keep_the_chinese_suffix_and_length_strategy(
         production, cases):
     """片段必须含中文输出约束全文 + 长度策略（否则 HARD_CAP 检查是空转）。"""
-    from app.agents.prompt_layer import CHINESE_SYSTEM_SUFFIX, LENGTH_STRATEGY
+    from app.agents.prompting.prompt_layer import CHINESE_SYSTEM_SUFFIX, LENGTH_STRATEGY
 
     for case in cases:
         fragments = case.get("system_prompt_fragments") or []

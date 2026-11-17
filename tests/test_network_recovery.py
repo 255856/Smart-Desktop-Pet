@@ -7,7 +7,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 import httpx
 
-from app.agents.llm_client import ChatMessage, LLMClient, LLMConfig
+from app.agents.llm.llm_client import ChatMessage, LLMClient, LLMConfig
 from app.ui.chat_window.worker import USER_FRIENDLY_NETWORK_ERROR, _failure_message
 
 

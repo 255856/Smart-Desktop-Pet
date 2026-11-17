@@ -9,6 +9,7 @@ from __future__ import annotations
 import json
 import logging
 import urllib.error
+import urllib.parse
 import urllib.request
 
 log = logging.getLogger(__name__)
@@ -63,6 +64,10 @@ class PetControlClient:
     def schema(self) -> dict:
         """设置项清单（标签 / 范围 / 选项）。"""
         return self._call("GET", "/schema")
+
+    def secret(self, key: str) -> dict:
+        """某个密钥项的原值（主人点「小眼睛」时才调）。"""
+        return self._call("GET", "/secret?key=" + urllib.parse.quote(str(key or "")))
 
     def update_settings(self, changes: dict) -> dict:
         """改一批设置（立即在桌宠上生效）。"""

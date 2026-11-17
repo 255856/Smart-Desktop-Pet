@@ -67,13 +67,13 @@ def main() -> int:
         os.environ["QTWEBENGINE_CHROMIUM_FLAGS"] = (
             os.environ.get("QTWEBENGINE_CHROMIUM_FLAGS", "")
             + f" --user-data-dir={Path(tmp) / 'chromium'}")
-        from app.core.webengine_env import configure_webengine_env
+        from app.core.qt.webengine_env import configure_webengine_env
 
         configure_webengine_env(trim="on")
         from PyQt5.QtCore import Qt, QTimer, QCoreApplication
 
         QCoreApplication.setAttribute(Qt.AA_ShareOpenGLContexts, True)
-        from app.core.qt_compat import QApplication
+        from app.core.qt.qt_compat import QApplication
 
         app = QApplication([sys.argv[0]])
         from app.infra.rendering.live2d_renderer import Live2DRenderer

@@ -16,7 +16,7 @@ from pathlib import Path
 
 import pytest
 
-from app.agents import vision
+from app.agents.llm import vision
 
 
 # -------------------- image_path_to_data_url --------------------
@@ -54,7 +54,7 @@ class TestImagePathToDataUrl:
 
     def test_oversize_file_raises(self, tmp_path, monkeypatch):
         # 把 cap 调小以便测试
-        from app.agents import vision as v
+        from app.agents.llm import vision as v
         monkeypatch.setattr(v, "MAX_IMAGE_B64_BYTES", 100)
         f = tmp_path / "big.png"
         f.write_bytes(b"X" * 200)
@@ -84,7 +84,7 @@ class TestBytesToDataUrl:
         assert url.startswith("data:image/jpeg;base64,")
 
     def test_oversize_raises(self, monkeypatch):
-        from app.agents import vision as v
+        from app.agents.llm import vision as v
         monkeypatch.setattr(v, "MAX_IMAGE_B64_BYTES", 50)
         with pytest.raises(ValueError, match="too large"):
             vision.bytes_to_data_url(b"X" * 100)
@@ -143,7 +143,7 @@ class TestEncodeLocalImages:
 
 class TestBuildVisionMessages:
     def test_empty_history(self):
-        from app.agents.llm_client import ChatMessage, LLMClient
+        from app.agents.llm.llm_client import ChatMessage, LLMClient
         msgs = LLMClient.build_vision_messages(
             "what?", ["data:image/png;base64,AAA"]
         )
@@ -155,7 +155,7 @@ class TestBuildVisionMessages:
         assert msgs[0].content[1]["type"] == "image_url"
 
     def test_with_history(self):
-        from app.agents.llm_client import ChatMessage, LLMClient
+        from app.agents.llm.llm_client import ChatMessage, LLMClient
         history = [
             ChatMessage(role="user", content="hi"),
             ChatMessage(role="assistant", content="hello"),
@@ -169,7 +169,7 @@ class TestBuildVisionMessages:
         assert isinstance(msgs[2].content, list)
 
     def test_history_not_mutated(self):
-        from app.agents.llm_client import ChatMessage, LLMClient
+        from app.agents.llm.llm_client import ChatMessage, LLMClient
         history = [ChatMessage(role="user", content="hi")]
         msgs = LLMClient.build_vision_messages("看图", ["data:..."], history=history)
         # 调用方拿到的是新 list(history 被浅拷贝,加了 multimodal 进来)
@@ -181,7 +181,7 @@ class TestBuildVisionMessages:
 
 class TestBuildPayloadAcceptsMultimodal:
     def test_payload_serializes_list_content(self):
-        from app.agents.llm_client import ChatMessage, LLMClient, LLMConfig
+        from app.agents.llm.llm_client import ChatMessage, LLMClient, LLMConfig
         client = LLMClient(LLMConfig(), system_prompt="sys")
         msgs = LLMClient.build_vision_messages(
             "描述", ["data:image/png;base64,XYZ"]
@@ -198,7 +198,7 @@ class TestBuildPayloadAcceptsMultimodal:
 
     def test_payload_passes_through_string_content_unchanged(self):
         """非 multimodal 路径仍要工作 —— 字符串 content 不能被改动。"""
-        from app.agents.llm_client import ChatMessage, LLMClient, LLMConfig
+        from app.agents.llm.llm_client import ChatMessage, LLMClient, LLMConfig
         client = LLMClient(LLMConfig(), system_prompt="sys")
         msgs = [ChatMessage(role="user", content="hi")]
         payload = client._build_payload(msgs)
@@ -225,8 +225,8 @@ class TestLangChainAgentRunWithMultimodal:
     HumanMessage 正确构造(端到端验证,不需要真实 LLM)。"""
 
     def test_run_passes_list_to_human_message(self):
-        from app.agents.langchain_agent import LangChainAgent, LangChainAgentConfig
-        from app.agents.llm_client import LLMConfig
+        from app.agents.runtime.langchain_agent import LangChainAgent, LangChainAgentConfig
+        from app.agents.llm.llm_client import LLMConfig
         from app.agents.tools import ToolRegistry
 
         agent = LangChainAgent(

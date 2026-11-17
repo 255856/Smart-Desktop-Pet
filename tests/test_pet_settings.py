@@ -19,8 +19,8 @@ sys.path.insert(0, str(ROOT))
 
 # ── 设置中枢 ─────────────────────────────────────────────────────────────
 def _service(tmp_path, **kwargs):
-    from app.core.pet_settings import SettingsService
-    from app.core.settings_store import SettingsStore
+    from app.core.configuration.pet_settings import SettingsService
+    from app.core.configuration.settings_store import SettingsStore
     store = SettingsStore(tmp_path / "settings.json")
     return SettingsService(store, **kwargs), store
 
@@ -110,7 +110,7 @@ def test_model_config_goes_to_config_yaml(tmp_path):
 
 
 def test_failed_config_commit_does_not_apply_or_update_cache(tmp_path, monkeypatch):
-    from app.core import pet_settings
+    from app.core.configuration import pet_settings
 
     svc, store = _service(tmp_path, project_root=tmp_path)
     config = tmp_path / "config.yaml"
@@ -354,7 +354,7 @@ if(JSON.stringify(_collectSettings('voice'))!==JSON.stringify({voice_service_ena
 # ── Live2D 模型 / 场景 / 动作配置 ─────────────────────────────────────────
 def test_list_models_finds_model_dirs(tmp_path):
     """扫模型根目录，找出所有含 *.model3.json 的目录。"""
-    from app.core.live2d_config import list_models
+    from app.core.configuration.live2d_config import list_models
     repo = tmp_path
     root = repo / "assets" / "live2d"
     (root / "cat" / "cat_model").mkdir(parents=True)
@@ -375,7 +375,7 @@ def test_list_models_finds_model_dirs(tmp_path):
 
 def test_scene_catalog_covers_all_scene_groups():
     """场景清单要含聊天情绪 / 状态 / 互动三组 + 游戏场景。"""
-    from app.core.live2d_config import scene_catalog
+    from app.core.configuration.live2d_config import scene_catalog
     from app.infra.rendering.live2d_scene import (SCENE_GROUP_CHAT, SCENE_GROUP_INTERACT,
                                             SCENE_GROUP_STATE)
     catalog = scene_catalog()
@@ -391,7 +391,7 @@ def test_scene_catalog_covers_all_scene_groups():
 
 def test_hook_options_include_tool_and_model_hooks():
     """钩子 = 工具动作 + 模型自带动作（不同模型不一样）。"""
-    from app.core.live2d_config import hook_options
+    from app.core.configuration.live2d_config import hook_options
 
     class _Profile:
         actions = {"my_special_move": object()}
@@ -408,7 +408,7 @@ def test_hook_options_include_tool_and_model_hooks():
 
 def test_bundle_roundtrip():
     """外观组合 dict ↔ SceneBundle 往返不丢东西。"""
-    from app.core.live2d_config import bundle_to_dict, dict_to_bundle
+    from app.core.configuration.live2d_config import bundle_to_dict, dict_to_bundle
     data = {"emotion": "脸红", "hairstyle": "小辫",
             "toggles": ["比心", "右喵喵拳"], "hold_ms": 1200}
     bundle = dict_to_bundle(data)
@@ -420,7 +420,7 @@ def test_bundle_roundtrip():
 
 
 def test_summarize_marks_natural_emotion():
-    from app.core.live2d_config import dict_to_bundle, summarize
+    from app.core.configuration.live2d_config import dict_to_bundle, summarize
     out = summarize(dict_to_bundle({"emotion": "natural"}))
     assert "自然" in out
     assert summarize(dict_to_bundle({})) == "默认（不改变）"
@@ -462,8 +462,8 @@ def test_main_thread_invoker_runs_on_the_main_thread():
     跨线程直接改桌宠窗口会崩（实测：改一次缩放桌宠就退出了）。
     """
     os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
-    from app.core.qt_compat import QApplication
-    from app.core.main_thread import MainThreadInvoker
+    from app.core.qt.qt_compat import QApplication
+    from app.core.qt.main_thread import MainThreadInvoker
     app = QApplication.instance() or QApplication([])
     main_thread = app.thread()
 
@@ -476,8 +476,8 @@ def test_main_thread_invoker_runs_on_the_main_thread():
 
 def test_main_thread_invoker_propagates_errors():
     os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
-    from app.core.qt_compat import QApplication
-    from app.core.main_thread import MainThreadInvoker
+    from app.core.qt.qt_compat import QApplication
+    from app.core.qt.main_thread import MainThreadInvoker
     QApplication.instance() or QApplication([])
 
     invoker = MainThreadInvoker()
@@ -491,8 +491,8 @@ def test_main_thread_invoker_propagates_errors():
 
 def test_settings_update_can_be_split_into_prepare_and_apply(tmp_path):
     """落盘与「应用到桌宠」要能分开 —— 后者必须在主线程跑。"""
-    from app.core.pet_settings import SettingsService
-    from app.core.settings_store import SettingsStore
+    from app.core.configuration.pet_settings import SettingsService
+    from app.core.configuration.settings_store import SettingsStore
     store = SettingsStore(tmp_path / "settings.json")
     svc = SettingsService(store)
     applied = []

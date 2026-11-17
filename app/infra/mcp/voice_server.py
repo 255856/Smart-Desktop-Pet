@@ -625,7 +625,7 @@ def _run_proc(cmd, *, cwd=None, env=None, timeout: float = 300.0,
     config_key：这个阶段对应的配置项名（写进 error，方便主人以后放宽）。
     """
     _check_cancelled()
-    from app.core.orphan_cleanup import owned_process_env
+    from app.core.platform.orphan_cleanup import owned_process_env
     kwargs = dict(cwd=cwd, env=owned_process_env(env))
     if os.name == "nt":
         kwargs["creationflags"] = getattr(
@@ -1841,7 +1841,7 @@ def _tavily_key() -> str:
     优先 config.yaml 的 brain.tavily_api_key，其次环境变量 TAVILY_API_KEY。
     """
     try:
-        from app.core.config import load_config
+        from app.core.configuration.config import load_config
         cfg = load_config()
         key = getattr(getattr(cfg, "brain", None), "tavily_api_key", "") or ""
         if key:

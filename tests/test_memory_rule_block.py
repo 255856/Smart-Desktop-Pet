@@ -22,14 +22,14 @@ sys.path.insert(0, str(ROOT))
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
-from app.agents.agent import AgentLoop, _ALWAYS_TOOL_NAMES  # noqa: E402
-from app.agents.brain_controller import MEMORY_RULE_BLOCK  # noqa: E402
+from app.agents.runtime.agent import AgentLoop, _ALWAYS_TOOL_NAMES  # noqa: E402
+from app.agents.runtime.brain_controller import MEMORY_RULE_BLOCK  # noqa: E402
 
 
 # ── 1) 规则是常量 ─────────────────────────────────────────────────────────
 def test_memory_rule_block_is_a_constant_string():
     """常量：同一份内容、长度有界、不含每轮变的东西。"""
-    from app.agents import brain_controller as bc
+    from app.agents.runtime import brain_controller as bc
 
     assert isinstance(bc.MEMORY_RULE_BLOCK, str)
     assert bc.MEMORY_RULE_BLOCK is MEMORY_RULE_BLOCK
@@ -55,7 +55,7 @@ def test_memory_rule_block_keeps_the_three_categories():
 
 def test_memory_rule_block_is_byte_identical_across_calls():
     """连续读两次必须逐字节相同（它进 system prompt，变了就掉缓存）。"""
-    from app.agents import brain_controller as bc
+    from app.agents.runtime import brain_controller as bc
 
     a = bc.MEMORY_RULE_BLOCK
     b = bc.MEMORY_RULE_BLOCK

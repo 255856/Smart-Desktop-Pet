@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""app/agents/memory_client.py 的测试：端点 / 形状 / **绝不抛异常** / 冷却。
+"""app/agents/memory/memory_client.py 的测试：端点 / 形状 / **绝不抛异常** / 冷却。
 
 不要求真 sidecar、网络或模型：全部 IO 走 tests/fake_sidecar.py 里的假实现。
 """
@@ -16,7 +16,7 @@ ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 sys.path.insert(0, str(Path(__file__).resolve().parent))   # tests/fake_sidecar.py
 
-from app.agents.memory_client import (  # noqa: E402
+from app.agents.memory.memory_client import (  # noqa: E402
     DEFAULT_MAX_ROWS,
     MEMORY_BLOCK_HEADER,
     MEMORY_BLOCK_LEGEND,
@@ -60,7 +60,7 @@ def test_list_recovers_after_transient_failure(monkeypatch, failure):
 
 
 def test_list_404_capability_cache_expires(monkeypatch):
-    from app.agents.memory_client import LIST_CAPABILITY_TTL
+    from app.agents.memory.memory_client import LIST_CAPABILITY_TTL
 
     now = [100.0]
     calls = []

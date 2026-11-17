@@ -21,7 +21,7 @@ from __future__ import annotations
 
 import pytest
 
-from app.agents.langchain_agent import convert_tools
+from app.agents.runtime.langchain_agent import convert_tools
 from app.agents.tools import build_default_tools
 
 

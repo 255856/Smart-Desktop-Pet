@@ -42,7 +42,7 @@ def register(reg: ToolRegistry, skills_dir=None) -> None:
     )
     def use_skill(name: str) -> str:
         """按名字取一个技能。"""
-        from app.agents.skills import list_skills, load_skill
+        from app.agents.prompting.skills import list_skills, load_skill
 
         d = _SKILLS_DIR
         if d is None:

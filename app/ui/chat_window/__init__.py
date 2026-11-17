@@ -15,7 +15,6 @@ from typing import Any, Callable, Optional
 #: 模型这一轮没给出文字、但确实跑了工具时，**界面**替它补的一句。
 #: 只在工具真的成了时才成立 —— 工具失败时这句是假的（主人以为成功了），
 #: 渲染层会按工具真实状态换成诚实的说法（落库的原文不动）。
-_UI_TOOL_DONE_TEXT = "好的，已经帮主人搞定啦~"
 
 #: 人设口癖 → 开场白语气词（顺序即优先级，先认出哪个用哪个）。
 #: 认不出来就不加语气词 —— 宁可平一点，也不能替人设乱加口癖
@@ -30,10 +29,20 @@ _PERSONA_TONES = (
 )
 
 #: 上面那句在工具失败时的诚实版本。
-_UI_TOOL_DONE_FAIL_TEXT = (
-    "唔…刚才那一步没能成功，主人看看上面的操作记录，"
-    "要的话我再试一次~"
+
+#: 等待回复时的「三点波浪」帧表：每帧三个点各占一档。
+#: 亮点（active）在三个点之间来回跑 —— 只闪不跑会像卡住，跑起来才像「在写」。
+#: 之前是一个点原地闪 + 三个 ● 塞进 6px 的小方框里，糊成一坨方块。
+_TYPING_FRAMES = (
+    ("active", "mid", "dim"),
+    ("mid", "active", "dim"),
+    ("dim", "active", "mid"),
+    ("dim", "mid", "active"),
+    ("mid", "dim", "active"),
+    ("active", "dim", "mid"),
 )
+#: 每档的字号（pt）—— 大小也参与动画，只靠颜色变化太单薄。
+_TYPING_DOT_SIZE = {"active": 11, "mid": 9, "dim": 7}
 
 # 头像目录：随代码提交（assets/ 默认进 git）。
 # 预设头像 assets/avatars/presets/, 用户上传 assets/avatars/uploads/
@@ -81,7 +90,7 @@ def _convert_loaded_tools(stored_tools):
     return out
 
 
-from app.core.qt_compat import (
+from app.core.qt.qt_compat import (
     QApplication, QFileDialog, QFont, QFrame, QHBoxLayout, QKeyEvent,
     QLabel, QMenu, QMessageBox, QPixmap, QPlainTextEdit, QPushButton,
     QDialog, QDialogButtonBox, QListWidget, QListWidgetItem,
@@ -94,14 +103,13 @@ from app.core.qt_compat import (
 )
 
 from app.modules.voice.character import Emotion, guess_emotion, parse_reply
-from app.core.config import (CharacterConfig, LLMConfig, list_characters,
+from app.core.configuration.config import (CharacterConfig, LLMConfig, list_characters,
                              switch_character as _switch_character)
-from app.core.api_keys import is_placeholder_key
-from app.agents.llm_client import ChatMessage, LLMClient
-from app.agents.agent import AgentLoop, DANGEROUS_TOOLS as DANGEROUS_TOOLS
+from app.core.configuration.api_keys import is_placeholder_key
+from app.agents.llm.llm_client import ChatMessage, LLMClient
+from app.agents.runtime.agent import AgentLoop, DANGEROUS_TOOLS as DANGEROUS_TOOLS
 # 上下文压缩（摘要并遗忘）—— 阈值 / 保留比例 / 摘要请求
-from app.agents.compaction import (
-    SUMMARY_MARKER,
+from app.agents.runtime.compaction import (
     SUMMARY_PERSONA,
     CompactionSettings,
     apply_compaction,
@@ -113,20 +121,17 @@ from app.agents.compaction import (
 # langchain_openai（实测 1.84 s + 1.00 s），而 lightweight 后端根本用不到。
 # 需要时在 _kickoff_llm 里延迟 import（见该函数）。
 # 配置 dataclass 是零依赖的，从轻量模块拿。
-from app.agents.langchain_config import LangChainAgentConfig
+from app.agents.runtime.langchain_config import LangChainAgentConfig
 from app.agents.tools import ToolRegistry
 # 表情包（send_sticker）：目录 + 产物解析 + 本地图 -> data URL
-from app.modules.chat.stickers import (STICKER_TOOL_NAME,
-                                resolve_sticker_artifact,
-                                sticker_data_url)
 from app.modules.voice.asr import SpeechRecognizer, asr_available
 from app.modules.chat.chat_store import SHARED_BUCKET, ChatStore
 
 # 危险工具的中文标签（弹窗里给主人看）+ 等待上限 — 拆到 chat_window.utils
 from .utils import _DANGEROUS_LABELS, _CONFIRM_TIMEOUT_S  # noqa: F401
-from app.agents.trace import TraceRecorder
+from app.agents.runtime.trace import TraceRecorder
 from app.ui import ui_style
-from app.ui.elided_label import ElidedLabel
+from app.ui.widgets.elided_label import ElidedLabel
 from app.ui.memory_panel import MemoryDialog
 
 log = logging.getLogger(__name__)
@@ -139,7 +144,7 @@ log = logging.getLogger(__name__)
 # 实测故障（A3 / E1 / C1重跑 / D1 四次）：发出消息后 150~202 秒**一个字都没有**，
 # 进程空闲（不是忙等），界面上只有一个不会动的「三点」。成因：
 #   · standard 后端走 LangChainAgent 自带的 ChatOpenAI，它的 timeout 只约束
-#     **单次读**（app/agents/langchain_agent.py 里传的 timeout），不是整轮预算；
+#     **单次读**（app/agents/runtime/langchain_agent.py 里传的 timeout），不是整轮预算；
 #   · config.yaml 的 chat.request_timeout_s（默认 20）只给了轻量后端的
 #     LLMClient（见 _kickoff_llm 里 client 的构造），standard 路径压根没读它。
 # 于是 standard 路径**没有任何「一轮最多等多久」**：模型不回字，界面就一直转。
@@ -182,42 +187,8 @@ def _turn_budget_seconds(chat_cfg, raw_chat) -> "tuple[float, float]":
             _pick("turn_budget_s", _TURN_BUDGET_DEFAULT_S))
 
 
-def _job_time_value(value) -> float:
-    """任务 json 里的一个时间字段 → epoch 秒；读不懂返回 0.0。
-
-    deadline / pid / heartbeat / stage 这些字段是**别人并行加的**，界面这边
-    只读、不依赖：写成数字、数字字符串、ISO 串（带不带时区）都得认出来。
-    """
-    if value is None or isinstance(value, bool):
-        return 0.0
-    if isinstance(value, (int, float)):
-        v = float(value)
-        # 毫秒时间戳（1e11 量级 = 1973 年以后不会出现的秒数）→ 折算成秒
-        return v / 1000.0 if v > 1e11 else v
-    text = str(value).strip()
-    if not text:
-        return 0.0
-    try:
-        v = float(text)
-        return v / 1000.0 if v > 1e11 else v
-    except ValueError:
-        pass
-    try:
-        import datetime as _dt
-        return _dt.datetime.fromisoformat(text.replace("Z", "+00:00")).timestamp()
-    except Exception:  # noqa: BLE001
-        return 0.0
 
 
-def _voice_job_deadline(job: dict) -> float:
-    """任务 json 的 `deadline`（epoch 秒）；没有 / 读不懂 → 0.0。
-
-    0.0 的语义是「这份 json 没有截止时刻」→ 调用方回落到老逻辑
-    （登记时间 + job_timeout_s）。缺字段必须能跑，见 _voice_job_expired。
-    """
-    if not isinstance(job, dict):
-        return 0.0
-    return _job_time_value(job.get("deadline"))
 
 
 #: 这次**进程**里已经播报过的遗留任务指纹（job_id@state@updated）。
@@ -226,99 +197,6 @@ def _voice_job_deadline(job: dict) -> float:
 _VOICE_RECOVERED_FINGERPRINTS: set = set()
 
 
-class _VoiceClipPlayer:
-    """聊天窗自己的音频播放器：**同一时间只放一条**，stop() 停得住。
-
-    为什么不直接用 app.modules.voice.voice.play_audio_file：那个入口只回 True/False，
-    拿不到播放进程的句柄 —— 主人连点几次播放按钮就会起好几个 ffplay 一起响
-    （实测叠音），聊天窗关掉也没人收尸（进程泄漏）。
-    这里自己拿着句柄：play 之前先 stop，关窗再 stop 一次。
-    """
-
-    def __init__(self) -> None:
-        self._proc = None        # ffplay 子进程（没有 = None）
-        self._backend = ""       # 这一条用的是哪个后端
-        self.path = ""           # 正在放（或刚放完）的那条音频
-
-    def play(self, path, duration: float = 0.0) -> bool:
-        """放一条音频 —— 放之前先把上一条停掉，绝不叠着放。"""
-        self.stop()
-        p = Path(str(path or ""))
-        self.path = str(p)
-        if not p.is_file():
-            return False
-        # 一、ffplay：有进程句柄，stop() 能真的掐掉它
-        try:
-            import shutil
-            ffplay = shutil.which("ffplay")
-        except Exception:  # noqa: BLE001
-            ffplay = None
-        if ffplay:
-            args = [ffplay, "-nodisp", "-autoexit", "-loglevel", "error",
-                    "-hide_banner"]
-            dur = float(duration or 0.0)
-            if dur > 0:
-                args.extend(["-t", "%.1f" % (dur + 0.5)])
-            args.append(str(p))
-            try:
-                import subprocess
-                self._proc = subprocess.Popen(
-                    args, stdout=subprocess.DEVNULL,
-                    stderr=subprocess.DEVNULL,
-                    creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
-                self._backend = "ffplay"
-                return True
-            except Exception as e:  # noqa: BLE001
-                log.warning("播放语音失败（ffplay）%s：%s", p.name, e)
-                self._proc = None
-        # 二、winsound：单通道异步播放，新的一条自动顶掉旧的
-        try:
-            import winsound
-            winsound.PlaySound(
-                str(p),
-                winsound.SND_FILENAME | winsound.SND_ASYNC
-                | winsound.SND_NODEFAULT)
-            self._backend = "winsound"
-            return True
-        except Exception as e:  # noqa: BLE001
-            log.warning("播放语音失败（winsound）%s：%s", p.name, e)
-        # 三、pygame：同一个 mixer，load 之前先 stop
-        try:
-            import pygame
-            if not pygame.mixer.get_init():
-                pygame.mixer.init()
-            pygame.mixer.music.stop()
-            pygame.mixer.music.load(str(p))
-            pygame.mixer.music.play()
-            self._backend = "pygame"
-            return True
-        except Exception as e:  # noqa: BLE001
-            log.warning("播放语音失败（pygame）%s：%s", p.name, e)
-            return False
-
-    def stop(self) -> None:
-        """把正在放的这条停下来（切条 / 关窗 / 播新的之前都走这里）。"""
-        proc, self._proc = self._proc, None
-        if proc is not None:
-            try:
-                if proc.poll() is None:
-                    proc.terminate()
-                    try:
-                        proc.wait(timeout=1)
-                    except Exception:  # noqa: BLE001
-                        proc.kill()
-            except Exception as e:  # noqa: BLE001
-                log.debug("收播放进程失败：%s", e)
-        backend, self._backend = self._backend, ""
-        try:
-            if backend == "winsound":
-                import winsound
-                winsound.PlaySound(None, winsound.SND_PURGE)
-            elif backend == "pygame":
-                import pygame
-                pygame.mixer.music.stop()
-        except Exception as e:  # noqa: BLE001
-            log.debug("停语音失败：%s", e)
 
 
 class _NoCmdNavQTextBrowser(QTextBrowser):
@@ -589,9 +467,12 @@ def _migrate_legacy_char_checkpoints(db_path,
 
 from .job_actions import VoiceJobActions
 from .tool_rendering import ToolRendering
+from .reply_stream import ReplyStream
+from .rendering import MessageRendering
+from .voice import ChatVoice, _VoiceClipPlayer, _job_time_value, _voice_job_deadline  # noqa: F401
 
 
-class ChatWindow(QWidget, VoiceJobActions, ToolRendering):
+class ChatWindow(QWidget, VoiceJobActions, ToolRendering, ReplyStream, ChatVoice, MessageRendering):
     """独立聊天窗。"""
 
     #: 这次**进程**里已经处理过的遗留语音任务指纹（见 _recover_voice_jobs）。
@@ -844,7 +725,7 @@ class ChatWindow(QWidget, VoiceJobActions, ToolRendering):
         self.chat_store = ChatStore(character_name=SHARED_BUCKET)  # 聊天历史持久化
         _ico = app_root() / "assets" / "icon.ico"
         if _ico.is_file():
-            from app.core.qt_compat import QIcon
+            from app.core.qt.qt_compat import QIcon
             self.setWindowIcon(QIcon(str(_ico)))
         self.resize(760, 640)
         self.setMinimumSize(520, 420)
@@ -867,7 +748,7 @@ class ChatWindow(QWidget, VoiceJobActions, ToolRendering):
         # 改用自包含的 data URI：<img src="data:image/png;base64,...">）
         self._avatar_data_bot: str = ""
         # 本地图片 → data URL 的记忆化缓存。
-        # _msg_html 被 380 ms 的 _typing_timer 驱动 → 流式期间每秒约 2.6 次
+        # _msg_html 被 260 ms 的 _typing_timer 驱动 → 流式期间每秒约 3.8 次
         # 重新读盘 + 重新 base64（单文件上限 8 MiB）。按 (路径, mtime, size)
         # 缓存编码结果，重复渲染直接命中。
         self._img_data_url_cache: dict[tuple, str] = {}
@@ -877,7 +758,7 @@ class ChatWindow(QWidget, VoiceJobActions, ToolRendering):
             chat_cfg.bot_avatar_path if chat_cfg is not None else ""
         ) or ""
         # 上下文压缩（摘要并遗忘）。阈值 / 保留比例 / 摘要超时走
-        # app/core/companion_config.yaml 的 context_compaction 段。
+        # app/core/configuration/companion_config.yaml 的 context_compaction 段。
         self._compaction_settings: CompactionSettings = load_compaction_settings()
         # 正在跑的后台摘要（worker / plan / inflight 三个状态一起管）
         self._compaction_worker: Optional[_CompactionWorker] = None
@@ -949,7 +830,9 @@ class ChatWindow(QWidget, VoiceJobActions, ToolRendering):
         self._trace_flush_timer.timeout.connect(self._flush_trace_text)
         self._typing_frame = 0
         self._typing_timer = QTimer(self)
-        self._typing_timer.setInterval(380)
+        # 260ms 一帧：6 帧跑完一轮波浪 ≈ 1.5s，比原来的 380ms×3 顺，
+        # 又不至于把流式期间的整段重绘拖得太频繁。
+        self._typing_timer.setInterval(260)
         self._typing_timer.timeout.connect(self._on_typing_tick)
         self._typing_timer.start()
 
@@ -1096,7 +979,7 @@ class ChatWindow(QWidget, VoiceJobActions, ToolRendering):
     @staticmethod
     def _draw_avatar_char(p: QPainter, ch: str, size: int) -> None:
         """在圆形头像中央画白色加粗字符。"""
-        from app.core.qt_compat import QFont
+        from app.core.qt.qt_compat import QFont
         f = QFont("Microsoft YaHei UI")
         f.setPixelSize(max(12, int(size * 0.5)))
         f.setBold(True)
@@ -1228,7 +1111,7 @@ class ChatWindow(QWidget, VoiceJobActions, ToolRendering):
             except Exception as e:  # noqa: BLE001
                 log.warning("重拼 system prompt 失败: %s", e)
         try:
-            from app.agents.agent import apply_persona_to_client
+            from app.agents.runtime.agent import apply_persona_to_client
             return apply_persona_to_client(None, persona)
         except Exception as e:  # noqa: BLE001
             log.warning("拼 system prompt 失败: %s", e)
@@ -1312,8 +1195,8 @@ class ChatWindow(QWidget, VoiceJobActions, ToolRendering):
     def _persist_chat_overrides(self) -> None:
         """把当前 chat 段(头像路径等)merge 写回 config.yaml。"""
         try:
-            from app.core.config import Config, save_chat_overrides
-            from app.core.config import ChatConfig as _CC
+            from app.core.configuration.config import Config, save_chat_overrides
+            from app.core.configuration.config import ChatConfig as _CC
             chat_cfg = _CC(
                 request_timeout_s=self._chat_timeout_s or 20,
                 show_tool_steps=self._show_tool_steps,
@@ -1543,7 +1426,7 @@ class ChatWindow(QWidget, VoiceJobActions, ToolRendering):
         # / 命令补全 —— 让主人输入 "/skills/" 时 popup 列出当前 skills_dir 下所有 skill 名字
         skill_names: list[str] = []
         try:
-            from app.agents.skills import list_skills
+            from app.agents.prompting.skills import list_skills
             skill_names = list_skills(getattr(self, "_skills_dir", None) or "skills")
         except Exception:
             pass
@@ -1671,7 +1554,7 @@ class ChatWindow(QWidget, VoiceJobActions, ToolRendering):
         cl.addWidget(input_container)
 
         # 无边框窗口没有系统边框,补上「拖拽四边/四角调整大小」
-        from app.ui.frameless import FramelessResizer
+        from app.ui.widgets.frameless import FramelessResizer
         self._resizer = FramelessResizer(self).attach()
 
         # 旧属性兼容
@@ -1746,7 +1629,7 @@ class ChatWindow(QWidget, VoiceJobActions, ToolRendering):
                 self._on_send()
             return
         # 其他键：默认行为
-        from app.core.qt_compat import QPlainTextEdit as _QPT
+        from app.core.qt.qt_compat import QPlainTextEdit as _QPT
         _QPT.keyPressEvent(self.input_edit, event)
 
     def _open_memory(self) -> None:
@@ -2217,7 +2100,7 @@ class ChatWindow(QWidget, VoiceJobActions, ToolRendering):
         # /skills[/<name>]: 列出所有 / 单独激活某个 skill。
 # `/skills/<name>` 跟「聊天开头写 /skills/<name>」是同一条激活路径
         if cmd == "/skills" or cmd.startswith("/skills/"):
-            from app.agents.skills import list_skills
+            from app.agents.prompting.skills import list_skills
             skills_dir = getattr(self, "_skills_dir", None) or "skills"
             if cmd.startswith("/skills/"):
                 skill_name = cmd[len("/skills/"):].strip().strip("/")
@@ -2554,7 +2437,7 @@ class ChatWindow(QWidget, VoiceJobActions, ToolRendering):
             except Exception as e:  # noqa: BLE001 - 摘要失败不许炸聊天路径
                 log.warning("上下文压缩：摘要失败（%s）", e)
                 return ""
-        from app.agents.compaction import summarise_history
+        from app.agents.runtime.compaction import summarise_history
         client = None
         try:
             from copy import copy
@@ -2729,7 +2612,7 @@ class ChatWindow(QWidget, VoiceJobActions, ToolRendering):
         - 设置 self._active_skill, 旧值若不同会覆盖
         - 系统消息反映激活结果
         """
-        from app.agents.skills import load_skill
+        from app.agents.prompting.skills import load_skill
         skills_dir = getattr(self, "_skills_dir", None) or "skills"
         name = (name or "").strip().strip("/")
         if not name:
@@ -2757,7 +2640,7 @@ class ChatWindow(QWidget, VoiceJobActions, ToolRendering):
         """返回要拼到 system_prompt 末尾的当前激活 skill 文本。无激活时返回空串。"""
         if not self._active_skill:
             return ""
-        from app.agents.skills import load_skill
+        from app.agents.prompting.skills import load_skill
         skills_dir = getattr(self, "_skills_dir", None) or "skills"
         body = load_skill(skills_dir, self._active_skill)
         if not body:
@@ -2770,7 +2653,7 @@ class ChatWindow(QWidget, VoiceJobActions, ToolRendering):
         """per-message 主线: 给定 skill 名字, 返回对应的 skill prompt 段。"""
         if not name:
             return ""
-        from app.agents.skills import load_skill
+        from app.agents.prompting.skills import load_skill
         skills_dir = getattr(self, "_skills_dir", None) or "skills"
         body = load_skill(skills_dir, name)
         if not body:
@@ -2907,7 +2790,7 @@ class ChatWindow(QWidget, VoiceJobActions, ToolRendering):
 
     def _add_pending_thumbnail(self, target: Path, size: int) -> None:
         """在 pending_strip 上加一个缩略图卡片 (缩略图 + 文件名 + × 按钮)。"""
-        from app.core.qt_compat import QLabel
+        from app.core.qt.qt_compat import QLabel
         # 容器: 80x80 圆角白底, 上方放缩略图, 下方文件名
         box = QFrame()
         box.setObjectName("pending_thumb_box")
@@ -3017,7 +2900,7 @@ class ChatWindow(QWidget, VoiceJobActions, ToolRendering):
             self.input_edit.setPlainText(prefix + current.lstrip())
         self.input_edit.setFocus()
         # 移动 cursor 到文本末尾
-        from app.core.qt_compat import QTextCursor
+        from app.core.qt.qt_compat import QTextCursor
         cursor = self.input_edit.textCursor()
         cursor.movePosition(QTextCursor.End)
         self.input_edit.setTextCursor(cursor)
@@ -3089,7 +2972,7 @@ class ChatWindow(QWidget, VoiceJobActions, ToolRendering):
             lc_agent = getattr(self, "_lc_agent", None)
             state = getattr(lc_agent, "_companion_state", None) if lc_agent else None
             if state is not None:
-                from app.agents.companion_policy import lookup_decision
+                from app.agents.prompting.companion_policy import lookup_decision
                 decision = lookup_decision(state, tool_name)
                 q = state.quantize()
                 sat_q = q.get("satiety", "MID")
@@ -3097,7 +2980,7 @@ class ChatWindow(QWidget, VoiceJobActions, ToolRendering):
                 level_q = q.get("level", "MID")
                 favor_q = q.get("favor", "MID")
             # 写 trace_decision (无论 state 是否拿到, 都落一行 —— multimodal 行为可观察)
-            from app.agents._companion_log import trace_decision
+            from app.agents.memory._companion_log import trace_decision
             thread_id = getattr(lc_agent, "thread_id", "default") if lc_agent else "default"
             trace_decision(
                 thread_id=thread_id,
@@ -3279,7 +3162,7 @@ class ChatWindow(QWidget, VoiceJobActions, ToolRendering):
             return                      # 幂等：一个窗口只预热一次
         self._asr_warmup_scheduled = True
         try:
-            from app.core.qt_compat import QTimer
+            from app.core.qt.qt_compat import QTimer
             QTimer.singleShot(getattr(self, "_asr_warmup_delay_ms", 1000),
                               self._launch_asr_warmup)
         except Exception as e:  # noqa: BLE001
@@ -3293,7 +3176,7 @@ class ChatWindow(QWidget, VoiceJobActions, ToolRendering):
         """
         if self.asr is None or not getattr(self.char_cfg, "voice_service_enabled", True):
             return
-        from app.core.qt_compat import QObject, Signal, is_qobject_alive
+        from app.core.qt.qt_compat import QObject, Signal, is_qobject_alive
         if not is_qobject_alive(self):
             # 窗口已经被销毁（sip.isdeleted）→ 放弃预热，别碰已释放的 Qt 对象
             log.debug("ASR 模型预热：窗口已析构，放弃预热")
@@ -3385,7 +3268,7 @@ class ChatWindow(QWidget, VoiceJobActions, ToolRendering):
             name, args_pretty, _on_result,
         )
         from PyQt5.QtCore import QMetaObject
-        from app.core.qt_compat import Qt as _Qt
+        from app.core.qt.qt_compat import Qt as _Qt
         QMetaObject.invokeMethod(
             self,
             "_invoke_confirm_dispatch_slot",
@@ -3495,7 +3378,7 @@ class ChatWindow(QWidget, VoiceJobActions, ToolRendering):
         来源：context_provider 绑着的 BrainController.chat_context_dynamic()
         （只有它手里有桌宠实时状态）；拿不到就退化成「只有时间」。
         """
-        from app.agents.llm_client import build_dynamic_context
+        from app.agents.llm.llm_client import build_dynamic_context
         owner = getattr(self.context_provider, "__self__", None)
         for holder in (owner, getattr(owner, "brain", None)):
             fn = getattr(holder, "chat_context_dynamic", None)
@@ -3529,7 +3412,7 @@ class ChatWindow(QWidget, VoiceJobActions, ToolRendering):
         本轮主人说的话（最后一条 user 消息）作为 query 传下去 ——
         长期记忆块按它召回。
         """
-        from app.agents.llm_client import inject_dynamic_context
+        from app.agents.llm.llm_client import inject_dynamic_context
         if not msgs:
             return msgs
         query = ""
@@ -3767,7 +3650,7 @@ class ChatWindow(QWidget, VoiceJobActions, ToolRendering):
             # LangChainAgent 的构造），这里把窗口知道的 id 写进台账的当前
             # 会话 —— 两条后端路径因此落进同一个 session 桶。
             try:
-                from app.agents.token_ledger import (
+                from app.agents.llm.token_ledger import (
                     set_session as _set_ledger_session,
                 )
                 _set_ledger_session(self._ledger_session or "")
@@ -3810,8 +3693,8 @@ class ChatWindow(QWidget, VoiceJobActions, ToolRendering):
             if self.backend == "standard":
                 # 延迟 import：LangChain 那一坨依赖（langchain.agents /
                 # langchain_openai）很重，模块级 import 会拖慢启动
-                # （见 app/agents/langchain_agent.py 的延迟导入说明）。
-                from app.agents.langchain_agent import LangChainAgent
+                # （见 app/agents/runtime/langchain_agent.py 的延迟导入说明）。
+                from app.agents.runtime.langchain_agent import LangChainAgent
                 lc_agent = LangChainAgent(
                     llm_cfg=self.llm_cfg,
                     registry=self.registry,
@@ -4080,559 +3963,6 @@ class ChatWindow(QWidget, VoiceJobActions, ToolRendering):
                 QDesktopServices.openUrl(url)
             except Exception:  # noqa: BLE001
                 log.warning("打开外部链接失败: %s", url)
-
-    def _voice_player_obj(self):
-        """拿这个窗口的播放器（懒创建：主人不点播放就不占一个进程位）。"""
-        player = getattr(self, "_voice_player", None)
-        if player is None:
-            factory = type(self)._VOICE_PLAYER_FACTORY
-            player = factory() if factory is not None else _VoiceClipPlayer()
-            self._voice_player = player
-        return player
-
-    def _stop_voice_playback(self) -> None:
-        """停掉正在放的声音，并撤掉「正在播放」高亮。
-
-        切条（播新的之前）/ 关窗都走这里 —— 不然那条音频会一直响到自然结束，
-        连点几次播放就叠成一片（owner 实测的叠音）。
-        """
-        player = getattr(self, "_voice_player", None)
-        if player is not None:
-            try:
-                player.stop()
-            except Exception as e:  # noqa: BLE001
-                log.debug("停语音失败：%s", e)
-        self._voice_player_path = ""
-        try:
-            self._voice_play_timer.stop()
-        except Exception:  # noqa: BLE001
-            pass
-        self._on_voice_play_finished()
-
-    def _play_voice_artifact(self, path: str) -> None:
-        """播放一条语音产物（后台放，不打扰聊天）。
-
-        点了就响：**不弹窗、不抢焦点、不动滚动条、不动聊天内容**。
-        放不出来只在光标处冒一句提示 + 记日志，不打断主人的阅读。
-
-        **幂等**：同一时间只有一条音频在响。再点同一条 = 从头重放一次，
-        点别的条 = 先把上一条停掉 —— 原来是「起一个后台进程就不管了」，
-        连点几次就叠着放（owner 实测）。
-
-        「正在播放」的样子 = 播放按钮自己换个颜色（见 _apply_voice_playing_format）——
-        **只改那一个按钮的字符格式**，文档不重建、不重排，
-        聊天区的文字 / 消息条数 / 滚动位置在点播放前后一模一样。
-        """
-        try:
-            p = Path(str(path or ""))
-        except Exception:  # noqa: BLE001
-            return
-        if not p.is_file():
-            self._voice_play_hint("音频文件已经不在了")
-            return
-        dur = 0.0
-        try:
-            dur = float(self._voice_dur_map.get(str(p), 0.0) or 0.0)
-        except Exception:  # noqa: BLE001
-            dur = 0.0
-        player = self._voice_player_obj()
-        # 播新的之前先把旧的停掉：同一时间只允许一条在响
-        self._stop_voice_playback()
-        ok = False
-        try:
-            ok = bool(player.play(p, dur))
-        except Exception as e:  # noqa: BLE001
-            log.warning("播放语音失败 %s：%s", p, e)
-        if not ok:
-            self._voice_play_hint("语音没放出来：本机没有可用的播放器")
-            return
-        self._voice_player_path = str(p)
-        # 正在播放：按钮高亮 + 定时撤掉
-        key = _voice_play_key(str(p))
-        self._voice_playing_key = key
-        self._apply_voice_playing_format(key, True)
-        # 播完撤高亮（按元数据时长计时；读不到时长就按 3 秒算）
-        self._voice_play_timer.start(max(300, int((dur or 3.0) * 1000) + 200))
-
-    def _on_voice_play_finished(self) -> None:
-        """语音放完了：把「正在播放」的高亮撤掉（只动那一个按钮）。"""
-        key = getattr(self, "_voice_playing_key", "") or ""
-        self._voice_playing_key = ""
-        if key:
-            self._apply_voice_playing_format(key, False)
-
-    def _apply_voice_playing_format(self, key: str, playing: bool) -> None:
-        """给某条语音的播放按钮换状态（播放中 = 「正在响」的图标 + 高亮）。
-
-        只改**那一个按钮**的字符格式（图标 / 前景色 / 背景色）——
-        文档不重建、不重排：聊天区的文字、消息条数、滚动位置一个字都不变。
-        """
-        if not key:
-            return
-        try:
-            from PyQt5.QtGui import QBrush, QColor, QTextCharFormat
-            doc = self.chat_view.document()
-            href = "#vp-%s" % key
-            cursor = self.chat_view.textCursor()
-            block = doc.begin()
-            while block.isValid():
-                it = block.begin()
-                while not it.atEnd():
-                    frag = it.fragment()
-                    if frag.isValid() and frag.charFormat().anchorHref() == href:
-                        # 复制原格式（锚点 href 在格式里，不能整个换掉）
-                        fmt = QTextCharFormat(frag.charFormat())
-                        if playing:
-                            # 记下原样，放完原样换回去（别把按钮底色弄丢）
-                            self._voice_saved_fmt = fmt
-                            fmt.setBackground(QBrush(QColor("#e0e7ff")))
-                            fmt.setForeground(QBrush(QColor("#4338ca")))
-                        else:
-                            saved = getattr(self, "_voice_saved_fmt", None)
-                            if saved is not None:
-                                fmt = QTextCharFormat(saved)
-                            self._voice_saved_fmt = None
-                        cursor.setPosition(frag.position())
-                        cursor.setPosition(
-                            frag.position() + max(1, len(frag.text())),
-                            QTextCursor.MoveMode.KeepAnchor)
-                        cursor.setCharFormat(fmt)
-                    it += 1
-                block = block.next()
-        except Exception as e:  # noqa: BLE001
-            log.debug("语音条播放态没画上：%s", e)
-
-    def _voice_play_hint(self, text: str) -> None:
-        """播放失败时冒一句提示（不弹窗、不抢焦点、不动滚动）。"""
-        log.warning("语音条：%s", text)
-        try:
-            from PyQt5.QtGui import QCursor
-            from PyQt5.QtWidgets import QToolTip
-            view = getattr(self, "chat_view", None)
-            QToolTip.showText(QCursor.pos(), text, view)
-        except Exception:  # noqa: BLE001
-            pass
-
-    # ------------------------------------------------------------------
-    # 语音合成：先回复，后合成
-    # ------------------------------------------------------------------
-    #
-    # 语音工具是**两段式**的：它立刻返回一句「已经受理」，真的合成在后台跑。
-    # 这里盯住**还在 pending 的那几个任务**：
-    #   · 合成好了 → 往聊天里补一条带语音条的消息（主人点一下才放）；
-    #   · 合成失败 → 往聊天里补一条「合成失败：…」（不装没发生）。
-    # 没有 pending 任务时定时器是**停着的** —— 不扫产物目录，不费电。
-
-    @staticmethod
-    def _voice_job_poll_ms() -> int:
-        """盯合成任务的轮询间隔（毫秒）。"""
-        try:
-            from app.modules.voice.voice import load_voice_settings
-            cfg = load_voice_settings() or {}
-            ms = int(cfg.get("job_poll_interval_ms") or 1000)
-        except Exception:  # noqa: BLE001
-            ms = 1000
-        return max(200, min(5000, ms))
-
-    @staticmethod
-    def _voice_job_timeout_s() -> float:
-        """等一次合成最多等多久（秒）。
-
-        超过就把这次任务**如实说成超时**并放弃盯它 ——
-        不然语音 server 要是中途挂了，任务永远停在 pending，
-        这个表就永远转下去。
-        """
-        try:
-            from app.modules.voice.voice import load_voice_settings
-            cfg = load_voice_settings() or {}
-            sec = float(cfg.get("job_timeout_s") or 3600)
-        except Exception:  # noqa: BLE001
-            sec = 3600.0
-        return max(60.0, sec)
-
-    def _track_voice_job(self, name: str, args: str, result: str) -> None:
-        """语音工具的结果里带任务号 → 登记成「在跑的合成」。"""
-        if name not in _VOICE_KIND:
-            return
-        job_id = voice_job_id(result)
-        if not job_id:
-            return
-        # 顺手读一眼任务 json：里面有 stage（下载中 / 分离中 / 音转音中）
-        # 和 deadline（生产端自己的截止时刻）。**都是可选字段** —— 没有就
-        # 按老逻辑来（界面不依赖别人先加字段）。
-        job = read_voice_job(job_id)
-        self._voice_pending_jobs[job_id] = {
-            "job_id": job_id,
-            "tool": name,
-            "args": args or "{}",
-            "result": result or "",
-            "since": time.time(),
-            "stage": str(job.get("stage") or ""),
-            "shown_stage": str(job.get("stage") or ""),
-            "deadline": _voice_job_deadline(job),
-        }
-        # 这一轮自己发起的合成才允许把这一轮的 run 按在「进行中」
-        if getattr(self, "_trace_run_id", None):
-            mine = getattr(self, "_run_voice_jobs", None)
-            if mine is None:
-                mine = self._run_voice_jobs = set()
-            mine.add(job_id)
-        if not self._voice_job_timer.isActive():
-            self._voice_job_timer.start()
-
-    def _voice_job_expired(self, job_id: str, job: dict) -> bool:
-        """这次合成是不是**该判死**了。
-
-        判据优先用任务 json 自己的 `deadline`（生产端算出来的截止时刻）：
-        服务端 1800 秒就放弃，而界面原来只看 job_timeout_s（3600）——
-        于是「服务端早停了，界面还空转半小时」。
-        老版本 json 没有 deadline → 回落到老逻辑（登记时间 + job_timeout_s）。
-        """
-        now = time.time()
-        deadline = _voice_job_deadline(job) or float(
-            self._voice_pending_jobs.get(job_id, {}).get("deadline") or 0.0)
-        if deadline > 0:
-            return now >= deadline
-        since = float(self._voice_pending_jobs.get(job_id, {}).get("since") or 0.0)
-        return bool(since) and (now - since) > self._voice_job_timeout_s()
-
-    def _voice_job_pending_stage(self, name: str, result: str) -> str:
-        """这一行语音工具**现在**还在不在跑；在跑的话返回给主人看的阶段文案。
-
-        返回 ""（没在跑）/ "进行中" / "进行中·分离中"。
-        stage 是别人并行加的字段（下载中 / 分离中 / 音转音中）——
-        没有这个字段就只说「进行中」，**不编**阶段。
-        """
-        if name not in _VOICE_KIND:
-            return ""
-        job_id = voice_job_id(result or "")
-        if not job_id:
-            return ""
-        info = self._voice_pending_jobs.get(job_id)
-        if not info:
-            return ""
-        stage = str(info.get("stage") or "").strip()
-        from app.modules.voice.job_control import cancel_path
-        if cancel_path(voice_job_path(job_id)).exists():
-            stage = "正在取消"
-        # 「已经等了多久」由界面按 created 算 —— 服务端不往 stage 里写时间，
-        # 否则会和下载进度互相覆盖（实测日志来回抖）。长阶段（分离/音转音）
-        # 在 CPU 上要十几分钟，不动的时间显示会让人以为卡死。
-        spent = ""
-        created = info.get("created")
-        try:
-            if created:
-                mins = (time.time() - float(created)) / 60.0
-                if mins >= 1.0 and stage and stage not in ("排队中", "已受理"):
-                    spent = "（已 %d 分钟）" % int(mins)
-        except (TypeError, ValueError):
-            spent = ""
-        return ("进行中·%s%s" % (stage, spent)) if stage else "进行中"
-
-    def _check_voice_jobs(self) -> None:
-        """看一眼还在跑的合成：跑完了就把结果发进聊天。"""
-        if not self._voice_pending_jobs:
-            self._voice_job_timer.stop()
-            return
-        stage_changed = False
-        for job_id in list(self._voice_pending_jobs.keys()):
-            job = read_voice_job(job_id)
-            state = str(job.get("state") or "")
-            if not job or state == "pending":
-                # 语音 server 要是中途挂了，任务会永远停在 pending ——
-                # 到点就如实说超时，别让这个表永远转下去。
-                info = self._voice_pending_jobs.get(job_id) or {}
-                stage = str(job.get("stage") or "")
-                if stage != str(info.get("shown_stage") or ""):
-                    # 阶段变了（下载中 → 分离中 → 音转音中）→ 重画一次，
-                    # 让「进行中」把阶段带上，主人不用对着一个不动的字猜。
-                    info["stage"] = stage
-                    info["shown_stage"] = stage
-                    self._voice_pending_jobs[job_id] = info
-                    stage_changed = True
-                if self._voice_job_expired(job_id, job):
-                    self._voice_pending_jobs.pop(job_id, None)
-                    self._voice_job_failed({"error": "合成超时了，没有结果。"})
-                continue
-            self._voice_pending_jobs.pop(job_id, None)
-            from app.modules.voice.job_control import cancel_path
-            if (job_id in getattr(self, "_voice_cancelled_jobs", set())
-                    or cancel_path(voice_job_path(job_id)).exists()):
-                job = dict(job, state="cancelled", error="任务已取消")
-                state = "cancelled"
-            if state == "done":
-                self._voice_job_arrived(job)
-            else:
-                self._voice_job_failed(job)
-        if stage_changed and not self._generating:
-            # 只在**阶段真的变了**时重画（流式期间让收尾自己刷新，别抢）
-            self._rebuild_chat_view_from_history()
-        if not self._voice_pending_jobs:
-            self._voice_job_timer.stop()
-            # 语音表已经空了：还挂在「等合成」的 run 一条都不许留
-            self._settle_leftover_voice_runs()
-
-    def _settle_leftover_voice_runs(self) -> None:
-        """监控表空了，可还有 run 挂在「等合成」→ 逐条判死。
-
-        走到这里说明结果永远收不到了（任务文件没了 / 被外部清掉），
-        那就如实记 failed，绝不让它一直「进行中」。
-        """
-        deferred = getattr(self, "_deferred_run_jobs", None) or {}
-        for rid in list(deferred.keys()):
-            self._end_trace_run("failed", "合成任务已经不在监控里（没收到结果）",
-                                rid=rid)
-
-    def _trace_pending_voice(self) -> set:
-        """这一轮**自己**发起的、现在还没跑完的语音合成 job id。"""
-        mine = set(getattr(self, "_run_voice_jobs", None) or ())
-        pending = set(getattr(self, "_voice_pending_jobs", None) or {})
-        return mine & pending
-
-    def _end_trace_run(self, status: str, text: str = "", rid=None) -> None:
-        """收一条 run（幂等，可重复调用）。
-
-        所有「这一轮结束了」的出口都必须经过这里：收尾永远留一行 debug 日志
-        （rid + 最终 status），异常也不许静默吞掉 —— 否则下次还是查不出来。
-        """
-        target = rid or getattr(self, "_trace_run_id", None)
-        if not target:
-            return
-        ok = False
-        if self.trace is None:
-            log.debug("trace 收尾跳过 rid=%s status=%s（没有 recorder）", target, status)
-        else:
-            try:
-                self.trace.end_run(target, text or "", status=status)
-                ok = True
-            except Exception as e:  # noqa: BLE001
-                log.warning("trace 收尾失败 rid=%s status=%s：%s", target, status, e)
-        log.debug("trace 收尾 rid=%s status=%s 成功=%s", target, status, ok)
-        deferred = getattr(self, "_deferred_run_jobs", None)
-        if isinstance(deferred, dict):
-            deferred.pop(target, None)
-        if getattr(self, "_trace_run_id", None) == target:
-            self._trace_run_id = None
-
-    def _finish_voice_run(self, status: str, text: str = "") -> None:
-        """后台合成有结果了 → 把**等在它上面的那一轮** run 收尾。
-
-        关键：按登记过的 rid（_deferred_run_jobs）收，不按 self._trace_run_id ——
-        后者在下一轮开始时就换人了，靠它收尾会收错那一轮，而真正在等合成的
-        这一条永远停在「进行中」（主人实测：唱完歌再聊天，两条都挂在进行中）。
-        """
-        if self.trace is None:
-            return
-        pending = set(getattr(self, "_voice_pending_jobs", None) or {})
-        deferred = getattr(self, "_deferred_run_jobs", None)
-        if not isinstance(deferred, dict):
-            deferred = self._deferred_run_jobs = {}
-        settled = 0
-        for rid, jobs in list(deferred.items()):
-            if set(jobs or ()) & pending:
-                continue                 # 这一轮还有别的合成在跑，再等等
-            deferred.pop(rid, None)
-            try:
-                self.trace.end_run(rid, text or "", status=status)
-                settled += 1
-                log.debug("trace 合成收尾 rid=%s status=%s", rid, status)
-            except Exception as e:  # noqa: BLE001
-                log.warning("trace 合成收尾失败 rid=%s status=%s：%s", rid, status, e)
-        if settled:
-            return
-        # 兜底（老路径 / 直接调用）：收当前 rid。**正在生成中的那一轮绝不动**，
-        # 否则一个迟到的合成结果会把下一轮按掉。
-        rid = getattr(self, "_trace_run_id", None)
-        if rid and not getattr(self, "_generating", False):
-            self._end_trace_run(status, text, rid=rid)
-
-    @staticmethod
-    def _voice_job_recover_minutes() -> float:
-        """启动扫描只捞**最近这么多分钟**还在跑的任务（默认 30）。
-
-        配置键 voice.job_recover_minutes；写坏了 / 没写都按 30 分钟。
-        """
-        try:
-            from app.modules.voice.voice import load_voice_settings
-            cfg = load_voice_settings() or {}
-            minutes = float(cfg.get("job_recover_minutes") or 30.0)
-        except Exception:  # noqa: BLE001
-            minutes = 30.0
-        return max(1.0, min(24.0 * 60.0, minutes))
-
-    def _voice_recover_summary(self, count: int) -> bool:
-        """上次没跑完的语音任务：**只**说一句人话，不刷屏。
-
-        一个进程只说一次（关掉聊天窗再打开不重复）；说过就返回 False。
-        """
-        seen = type(self)._VOICE_RECOVERED_FINGERPRINTS
-        if "recover-summary" in seen:
-            return False
-        seen.add("recover-summary")
-        msg = Message(role="system", content=(
-            "上次还有 %d 个语音任务没跑完，我没再打扰你。" % int(count)))
-        self._voice_arrived.append(msg)
-        self._insert_message_before_anchor(msg)
-        return True
-
-    def _recover_voice_jobs(self) -> dict:
-        """启动时把上一次运行遗留、**还在跑**的合成任务捡回来。
-
-        `_voice_pending_jobs` **只活在内存里** —— 重启一次全丢：任务还在跑的话，
-        跑完了聊天窗一句话都不说。但这个入口**不是**「把历史重播一遍」：
-        owner 实测早上打开聊天窗，被十几条几小时前（甚至 14 小时前）的
-        「合成失败」刷屏，把当时的对话全冲掉了 —— 那是 24 小时窗口、
-        而且 done/failed 一并播报的锅。现在的规矩：
-          · 只认 state=pending、且 created 在最近 job_recover_minutes（默认 30）
-            分钟内的任务，重新纳入监控（最多 _VOICE_RECOVER_MAX_LIVE 个）；
-          · done / failed 一律**不播报**：上一次会话里已经说过了，重播就是刷屏；
-          · 超窗的 pending 一个任务都不发，最多压成**一句**汇总；
-          · 恢复播报总条数上限 = 2 条仍在跑 + 1 条汇总，且不带技术前缀。
-
-        pid / heartbeat / stage / deadline 都是**别人并行加的**可选字段：
-        没有也能跑，这里全部 get 取、缺了就走老逻辑。
-        _VOICE_RECOVER_ENABLED=False（测试）时直接返回空统计、不扫目录。
-        返回一份统计（日志和测试都看它）。
-        """
-        import json as _json
-        stats = {"scanned": 0, "pending": 0, "done": 0, "failed": 0,
-                 "expired": 0, "skipped": 0, "summary": 0, "announced": 0}
-        if not type(self)._VOICE_RECOVER_ENABLED:
-            return stats
-        try:
-            out_dir, _meta_suffix = _voice_meta_settings()
-            paths = (sorted(out_dir.glob("*" + _VOICE_JOB_SUFFIX))
-                     if out_dir.is_dir() else [])
-        except Exception as e:  # noqa: BLE001
-            log.warning("启动扫描合成任务失败（不影响聊天）：%s", e)
-            return stats
-        window_s = self._voice_job_recover_minutes() * 60.0
-        now = time.time()
-        live: list = []        # 窗口内还在跑的：真的接着盯
-        stale = 0              # 超窗还在 pending 的：只数个数，不吭声
-        for path in paths:
-            stats["scanned"] += 1
-            job_id = path.name[:-len(_VOICE_JOB_SUFFIX)]
-            if job_id in self._voice_pending_jobs or job_id in self._voice_recovered:
-                continue          # 已经在盯 / 已经处理过 -> 不重复
-            try:
-                job = _json.loads(path.read_text(encoding="utf-8"))
-            except Exception:  # noqa: BLE001
-                stats["skipped"] += 1
-                continue
-            if not isinstance(job, dict):
-                stats["skipped"] += 1
-                continue
-            job.setdefault("id", job_id)
-            state = str(job.get("state") or "")
-            ts = (_job_time_value(job.get("created"))
-                  or _job_time_value(job.get("updated")))
-            if not ts:
-                try:
-                    ts = path.stat().st_mtime
-                except OSError:
-                    ts = now
-            if state != "pending":
-                # done / failed：上一次会话里已经播过了，重播就是刷屏
-                if state == "done":
-                    stats["done"] += 1
-                elif state == "failed":
-                    stats["failed"] += 1
-                else:
-                    stats["skipped"] += 1      # 认不出的状态不猜，静默跳过
-                self._voice_recovered.add(job_id)
-                continue
-            if (now - ts) > window_s:
-                # 早就没人管的老 pending：静默放过（一个任务一条消息都不发）
-                stats["expired"] += 1
-                stale += 1
-                self._voice_recovered.add(job_id)
-                continue
-            live.append((job_id, job, ts))
-        # 窗口内的继续盯，但最多盯回 _VOICE_RECOVER_MAX_LIVE 个
-        limit = max(0, int(type(self)._VOICE_RECOVER_MAX_LIVE or 0))
-        kept = live[:limit]
-        for job_id, job, ts in kept:
-            self._voice_pending_jobs[job_id] = {
-                "job_id": job_id,
-                "tool": str(job.get("tool") or "mcp_voice_sing"),
-                "args": "{}",
-                "result": "",
-                "since": min(ts, now),
-                "stage": str(job.get("stage") or ""),
-                "shown_stage": "",
-                "deadline": _voice_job_deadline(job),
-                "recovered": True,
-            }
-            self._voice_recovered.add(job_id)
-            stats["pending"] += 1
-        # 没盯回来的（超窗的 + 超出上限的）：最多压成一句汇总
-        quiet = stale + max(0, len(live) - len(kept))
-        if quiet and self._voice_recover_summary(quiet):
-            stats["summary"] = 1
-            stats["announced"] += 1
-        if self._voice_pending_jobs and not self._voice_job_timer.isActive():
-            self._voice_job_timer.start()
-        if stats["scanned"]:
-            log.info("启动扫描合成任务：%s", stats)
-        return stats
-
-    def _voice_job_arrived(self, job: dict) -> None:
-        """合成好了 → 往聊天里补一条带语音条的消息（自动出现，不用主人点）。
-
-        只有**这一轮真的在盯**的任务才走到这里（重启恢复不重播历史结果）。
-        """
-        path = str(job.get("path") or "")
-        dur = float(job.get("duration") or 0.0)
-        size = int(job.get("size") or 0)
-        tool = str(job.get("tool") or "mcp_voice_sing")
-        args = str(job.get("args") or "{}")
-        if not path or not Path(path).is_file():
-            self._voice_job_failed({"error": "合成完了但音频文件不在了：%s" % path})
-            return
-        # 结果文本按生产端的约定写（界面靠它解析路径 / 时长 / 体积）
-        text = ("语音合成好了（%.1f 秒，%.1f KB）。音频在 %s。"
-                % (dur, size / 1024.0, path))
-        body = str(job.get("note") or "")
-        msg = Message(role="assistant", content=body,
-                      tools=[(tool, args, text, "ok")])
-        self._voice_arrived.append(msg)
-        self._insert_message_before_anchor(msg)
-        # 合成到货 → 那一轮从「进行中」变成「成功」
-        self._finish_voice_run("success", str(job.get("note") or ""))
-
-    def _insert_message_before_anchor(self, msg: Message) -> None:
-        """把一条消息插在**流式占位气泡之前**。
-
-        占位气泡每次重画都会把「anchor → 末尾」整段删掉再重画 ——
-        追加在它后面的东西（语音条）会被一起抹掉。
-        插在前面、再把 anchor 往后挪，就不会被擦。
-        """
-        html = self._msg_html(msg)
-        anchor = getattr(self, "_streaming_anchor_pos", None)
-        cursor = self.chat_view.textCursor()
-        if anchor is None:
-            cursor.movePosition(QTextCursor.MoveOperation.End)
-            self._insert_msg_html(cursor, html, is_user=False)
-            cursor.insertBlock()
-            return
-        cursor.setPosition(anchor)
-        start = cursor.position()
-        self._insert_msg_html(cursor, html, is_user=False)
-        cursor.insertBlock()
-        self._streaming_anchor_pos = start + (cursor.position() - start)
-
-    def _voice_job_failed(self, job: dict) -> None:
-        """合成失败 → 如实说出来（不装没发生，也不给一个坏掉的语音条）。"""
-        err = str(job.get("error") or "不知道是哪一步失败了")
-        # 记一笔：这一轮之后模型若在回复里说「搞定了」，由 _honesty_guard_voice_claim 纠正。
-        self._last_voice_failure = (str(job.get("id") or ""), err, time.time())
-        label = "合成已取消" if job.get("state") == "cancelled" else "合成失败"
-        msg = Message(role="system", content="%s：%s" % (label, err))
-        self._voice_arrived.append(msg)
-        self._insert_message_before_anchor(msg)
-        # 合成失败 → 那一轮从「进行中」变成「失败」
-        self._finish_voice_run("failed", "合成失败：%s" % err)
 
     def _show_image_popup(self, url: str) -> None:
         """点击 chat 缩略图弹原图 QDialog, Esc / 点 × 关闭。
@@ -5102,366 +4432,6 @@ class ChatWindow(QWidget, VoiceJobActions, ToolRendering):
         except Exception:
             pass
 
-    def _on_chunk(self, tok: str) -> None:
-        if tok:
-            # 第一个字到了 = 有进展，首字预算换成整轮预算
-            self._note_turn_progress()
-        if self._current_bot_msg is None:
-            return
-        from app.agents.llm_client import sanitize_text
-        # 原始累积（worker 来的 token 已做流式安全清洗）；最终文本以 _on_done(full) 为准
-        self._streaming_raw = (self._streaming_raw or "") + tok
-        # 流式渲染统一走最终规范：聊天窗也不闪现 CoT / 规则复读 / 英文思考。
-        # 占位气泡的 content 直接存清洗后的显示文本（CoT 阶段保持空 → 三点动画）。
-        #
-        # 清洗整段累积文本是 O(累积长度)；每个 token 都做一遍 → 总开销 O(n²)。
-        # 改成按累积增长量节流：值跟以前完全一样（同一个函数、同一个输入），
-        # 只是更新点变稀。第一块 token 必算（气泡要立刻有内容）。
-        changed = False
-        now = time.monotonic()
-        growth = len(self._streaming_raw) - self._san_len
-        # Geometric growth bounds repeated full scans during bursts. A timed
-        # update keeps normal network streaming responsive; finalization always
-        # performs the full authoritative normalization in _on_done.
-        step = max(self._SAN_STEP, self._san_len // 16)
-        if (self._san_len == 0 or growth >= step
-                or (growth >= self._SAN_STEP
-                    and now - getattr(self, "_san_updated_at", now) >= 0.1)):
-            self._san_updated_at = now
-            self._san_len = len(self._streaming_raw)
-            sanitized = sanitize_text(self._streaming_raw,
-                                      grounded_texts=self._reply_source_texts()).strip()
-            self._streaming_san = sanitized
-            changed = True
-        else:
-            sanitized = self._streaming_san
-        self._current_bot_msg.content = sanitized
-        # 文字什么时候刷到 chat_view：
-        #   以前是「等 TTS prepare 完 → sentence_ready → 刷新」（音画同步）。
-        #   但默认**不朗读**（voice.auto_read=false）时，这条链路根本不跑 →
-        #   文字会一直等到最后**一次性蹦出来**（owner 报的「一下子全输出了」）。
-        #   所以：TTS 不接管文字的时候，文字**立刻**流式出（更快，也更对）。
-        if getattr(self, "_reply_pacing_on", False):
-            # 逐句投递：成句的部分排队发出去；占位气泡显示「已发的句子 + 尾巴」
-            self._pacing_feed(sanitized)
-            # content 要存**已显示的全文**（已发句子 + 尾巴），不是只有尾巴：
-            # 出错 / 叫停时走的是 _current_bot_msg 的渲染路径，
-            # 这里只留尾巴的话，主人已经看到的句子会被整段抹掉。
-            self._current_bot_msg.content = ("".join(self._reply_sent)
-                                             + self._reply_tail)
-            if changed:
-                self._refresh_streaming_message()
-        elif changed and self._streaming_shows_live():
-            self._refresh_streaming_message()
-        # Trace：累计的原始文本。原先每个 token 写一行（一次 sqlite commit + fsync，
-        # 实测 6.5 ms/token → 40 tok/s 时每秒白占 260 ms GUI 线程）。
-        # 现在攒批 + 定时 flush：Dashboard 只取最后一条 accumulated
-        # （app/modules/console/dashboard.py:409 遍历 text 事件取最后一个 accumulated），
-        # 所以中途合并不影响显示效果。
-        if self.trace is not None and self._trace_run_id and tok:
-            self._trace_text_buf.append(tok)
-            if not self._trace_flush_timer.isActive():
-                self._trace_flush_timer.start()
-        # 同步桌宠头顶气泡（与聊天窗同一份清洗后文本，口型同步也用它）
-        if sanitized:
-            self.streaming_chunk.emit(sanitized)
-            # **逐句 prepare**：每收完一句话立即启动后台 QThread 准备 TTS
-            self._tts_drain_sentences(sanitized)
-
-    def _streaming_shows_live(self) -> bool:
-        """流式期间文字要不要**立刻**显示（不等 TTS 音频）。
-
-        老设计：文字等音频备好再一起出现（音画同步）—— 那条链路是
-        「逐句 prepare → sentence_ready → _refresh_streaming_message」。
-
-        但默认已经**不朗读**（§voice.auto_read§ 默认 false）：
-        那条链路根本不会跑，文字就只剩「最后一次性蹦出来」一种表现
-        （owner 反馈：「回复不是一句一句的，而是一下子全部输出了」）。
-
-        所以规则很简单：
-        - 没有 TTS（§tts_enabled§ 关 / §tts§ 为空）→ 立刻流式出；
-        - 有 TTS 但**不朗读** → 立刻流式出（没有任何理由等音频）；
-        - 有 TTS 且要朗读 → 保持老行为（文字跟着音频一起出）。
-        """
-        if not getattr(self.char_cfg, "tts_enabled", False) or self.tts is None:
-            return True
-        return not self._voice_auto_read_enabled()
-
-    # ------------------------------------------------------------------
-    # 逐句投递（qq-bridge 那种「一句话一条消息」）
-    #
-    # owner 原话：「回复还是一下子蹦出来…我需要按照 qq-bridge 一样一句话
-    # 一句话回复」。所以：模型每说完一句，就作为**一条独立气泡**发出去，
-    # 句与句之间隔一小会儿（默认 1~3 秒，配置在 companion_config.yaml）。
-    #
-    # 三条硬规矩：
-    # **模型看到的历史不变** —— 落库 / 进 history 的还是**一整条**
-    #      assistant 消息（拆句只是「显示层」的事）；
-    # **一个字都不能丢** —— 气泡拼回去 == 原回复（切分点上少了空白而已）；
-    # **主人叫停就不发了** —— 剩下的句子直接作废。
-    # ------------------------------------------------------------------
-
-    def _reply_pacing_config(self) -> dict:
-        """逐句投递的设置（companion_config.yaml 的 reply_pacing 段）。"""
-        cfg = getattr(self, "_reply_pacing_cfg", None)
-        if cfg is None:
-            try:
-                cfg = reply_pacing_settings()
-            except Exception:  # noqa: BLE001 —— 配置读不到也别不说话
-                cfg = {}
-            if not cfg:
-                cfg = {
-                    "enabled": True, "min_gap_ms": 1000, "max_gap_ms": 3000,
-                    "long_gap_probability": 0.0, "long_gap_min_ms": 5000,
-                    "long_gap_max_ms": 10000, "max_chars_per_bubble": 200,
-                }
-            self._reply_pacing_cfg = cfg
-        return cfg
-
-    def _reply_pacing_enabled(self) -> bool:
-        """这一轮要不要逐句投递（默认要 —— owner 就是为这个提的需求）。"""
-        try:
-            return bool(self._reply_pacing_config().get("enabled", True))
-        except Exception:  # noqa: BLE001
-            return True
-
-    def _reply_pacing_reset(self) -> None:
-        """新一轮开始：把逐句投递的状态清干净。"""
-        # 只有「文字是实时往外蹦」的时候才逐句投递 ——
-        # TTS 开着且要朗读时，文字本来就跟着音频一句一句出（音画同步那条路），
-        # 那条路上再插一层间隔会把音画同步弄乱。
-        try:
-            live = bool(self._streaming_shows_live())
-        except Exception:  # noqa: BLE001
-            live = True
-        self._reply_pacing_on = self._reply_pacing_enabled() and live
-        self._reply_queue = []
-        self._reply_sent = []
-        self._reply_sent_pos = 0
-        self._reply_tail = ""
-        self._reply_last_sent_ts = 0.0
-        self._reply_final = False
-        self._reply_stopped = False
-        self._reply_tools_shown = 0
-        self._reply_base_text = ""
-        try:
-            self._reply_pacer.stop()
-        except Exception:  # noqa: BLE001
-            pass
-
-    def _reply_pacing_limit(self) -> int:
-        """一个气泡最多多少字（超了按次要标点 / 长度拆）。"""
-        try:
-            return int(self._reply_pacing_config().get(
-                "max_chars_per_bubble", 200))
-        except Exception:  # noqa: BLE001
-            return 200
-
-    def _reply_sent_has(self, sentence: str) -> bool:
-        """这句是不是已经发过了 / 已经排队了（重扫时去重）。
-
-        队列里也要查 —— 排队但还没发出去的句子，在 _on_done 重新扫一遍
-        的时候不能又排一次（否则同一句话会出现两条气泡）。
-        """
-        key = "".join(str(sentence).split())
-        if not key:
-            return True
-        for done in list(self._reply_sent) + list(self._reply_queue):
-            if "".join(str(done).split()) == key:
-                return True
-        return False
-
-    def _pacing_feed(self, accumulated: str) -> None:
-        """把累积文本里**已经成句**的部分排进队列。
-
-        尾巴（还没成句的那半句）留在占位气泡里，等下一段文字到了再拼。
-        """
-        if not getattr(self, "_reply_pacing_on", False):
-            return
-        if getattr(self, "_reply_stopped", False):
-            return
-        if not accumulated:
-            return
-        rescanned = False
-        if len(accumulated) < self._reply_sent_pos:
-            # 清洗后的文本跳变了（sanitize 会回头改字）→ 从头重扫
-            self._reply_sent_pos = 0
-            rescanned = True
-        scan = accumulated[self._reply_sent_pos:]
-        try:
-            sentences, tail = split_reply_sentences(
-                scan, self._reply_pacing_limit())
-        except Exception:  # noqa: BLE001
-            return
-        self._reply_sent_pos = len(accumulated) - len(tail)
-        self._reply_tail = tail
-        if rescanned:
-            # 从头重扫：已经发过的不再发一遍（文本变过，位置对不上了）
-            fresh = [s for s in sentences if not self._reply_sent_has(s)]
-        else:
-            # 增量扫描：扫描位置保证这些都是**新出现的**句子 ——
-            # 模型真连说两遍一样的（「好的。好的，我马上来。」）两句都要发出来，
-            # 不能按文本全等去重（那会把第二句静默吞掉）。
-            fresh = list(sentences)
-        if fresh:
-            self._pacing_enqueue(fresh)
-
-    def _pacing_enqueue(self, sentences: list) -> None:
-        """句子排进队列，并安排下一次发送。"""
-        if not sentences or getattr(self, "_reply_stopped", False):
-            return
-        self._reply_queue.extend(sentences)
-        if not self._reply_pacer.isActive():
-            self._reply_pacer.start(self._pacing_next_delay_ms())
-
-    def _pacing_next_delay_ms(self) -> int:
-        """下一句什么时候发（毫秒）。
-
-        · 第一句**立刻**发（一句的回复不许磨蹭）；
-        · 之后按配置随机 1~3 秒 —— **无条件**等这一下
-          （跟 qq-bridge 的 sendMessagesV2 一个路子：两条消息之间就是有间隔）。
-        """
-        if not self._reply_sent:
-            return 0
-        try:
-            gap = compute_reply_gap_ms(self._reply_pacing_config())
-        except Exception:  # noqa: BLE001
-            gap = 1000
-        return max(0, int(gap))
-
-    def _on_reply_pacer_tick(self) -> None:
-        """节拍器到点：发下一句。"""
-        if getattr(self, "_reply_stopped", False):
-            self._reply_queue = []
-            return
-        if self._reply_queue:
-            sentence = self._reply_queue.pop(0)
-            self._reply_sent.append(sentence)
-            self._reply_last_sent_ts = time.monotonic()
-            try:
-                self._render_reply_bubble(sentence)
-            except Exception:  # noqa: BLE001
-                log.exception("逐句投递渲染失败")
-        if self._reply_queue:
-            # 还有下一句 → 按间隔排下一次
-            self._reply_pacer.start(self._pacing_next_delay_ms())
-            return
-        # 队列空了：模型也说完了 → 收尾
-        if getattr(self, "_reply_final", False):
-            self._finish_reply_pacing()
-
-    def _reply_bubble_message(self) -> Message:
-        """当前这条回复对应的**气泡**消息（一条回复只有一个气泡）。
-
-        内容 = 已经发出的句子 + 还没成句的尾巴；工具块跟着这个气泡走。
-        """
-        sent = "".join(str(s) for s in (getattr(self, "_reply_sent", None) or []))
-        tail = str(getattr(self, "_reply_tail", "") or "")
-        try:
-            tools = list(getattr(self._current_bot_msg, "tools", None) or [])
-        except Exception:  # noqa: BLE001
-            tools = []
-        return Message(
-            role="assistant",
-            content=sent + tail,
-            emotion=getattr(self._current_bot_msg, "emotion", None),
-            speaker=self.char_cfg.name,
-            tools=tools,
-        )
-
-    def _reply_placeholder_html(self) -> str:
-        """占位气泡的 HTML：已经发出的句子 + 尾巴 + 打字指示器。
-
-        **一条回复只有一个气泡**：逐句投递时是把这个气泡的正文加长，
-        不是每句新建一个气泡 —— 否则一条回复会挂好几个名字和时间
-        （owner 截图：每句后面都跟一次「大肥鱼 21:37」）。
-        """
-        return self._msg_html(self._reply_bubble_message(), streaming_meta="typing…")
-
-    def _streaming_html(self, finished: bool) -> str:
-        """流式占位气泡该显示什么。"""
-        if finished:
-            return self._msg_html(self._current_bot_msg)
-        if getattr(self, "_reply_pacing_on", False):
-            return self._reply_placeholder_html()
-        return self._msg_html(self._current_bot_msg, streaming_meta="typing…")
-
-    def _render_reply_bubble(self, sentence: str) -> None:
-        """把这一句并进**同一个**回复气泡（名字/时间只出现一次）。
-
-        原来每句都新建一个带 msg-label 的完整气泡 → 一条回复挂了好几个名字
-        （owner 截图：每句后面都跟一次「大肥鱼 21:37」），而且视图跟
-        history 对不上（history 里只有一条消息 → 重建历史后形状变了）。
-        现在：整条回复一个气泡，逐句只是把气泡正文加长。
-        """
-        if getattr(self, "_streaming_anchor_pos", None) is None:
-            # 没有占位气泡（理论上不该发生）→ 退化成普通追加
-            cursor = self.chat_view.textCursor()
-            cursor.movePosition(QTextCursor.MoveOperation.End)
-            cursor.insertHtml(self._reply_placeholder_html())
-            cursor.insertBlock()
-            return
-        # 正文与气泡保持一致（出错 / 收尾时都拿它当权威来源）
-        self._current_bot_msg.content = ("".join(str(s) for s in (getattr(self, "_reply_sent", None) or []))
-                                         + str(getattr(self, "_reply_tail", "") or ""))
-        # 从锚点重画整个气泡：正文变长、名字还是只有一个
-        self._refresh_streaming_message()
-
-    def _pacing_feed_final(self, text: str) -> None:
-        """收尾：把最后一段（可能没有句末标点）也排进队列。"""
-        try:
-            sentences, tail = split_reply_sentences(
-                text, self._reply_pacing_limit(), split_tail=True)
-        except Exception:  # noqa: BLE001
-            sentences, tail = [], ""
-        fresh = [s for s in sentences if not self._reply_sent_has(s)]
-        if tail and not self._reply_sent_has(tail):
-            fresh.append(tail)
-        if fresh:
-            self._pacing_enqueue(fresh)
-        self._reply_tail = ""
-
-    def _flush_reply_extras(self) -> None:
-        """空实现：最终气泡已带全文与全部工具块（保留以兼容老调用点）。
-
-        原来这里会**另外**补两条气泡：正文尾部追加的多模态产物、
-        以及最后一句之后才跑完的工具块。
-        现在一条回复只有一个气泡，最终气泡（_current_bot_msg）本身
-        就带全文 + 全部工具块 —— 再补一份就是重复。
-        """
-        return
-    def _flush_pacing_tail(self) -> None:
-        """叫停 / 收尾：尾巴并进**同一条**气泡（没有尾巴就删掉占位）。"""
-        anchor = getattr(self, "_streaming_anchor_pos", None)
-        if anchor is None:
-            return
-        tail = (getattr(self, "_reply_tail", "") or "").strip()
-        try:
-            if tail:
-                # 尾巴是这条回复的一部分 → 并进气泡（名字只出现一次）
-                self._reply_tail = tail
-                self._current_bot_msg.content = ("".join(self._reply_sent) + tail)
-                self._refresh_streaming_message(finished=True)
-                # **别清 anchor**：收尾还要把这条气泡换成最终消息；
-                # 清了就变成「碎片气泡 + 又追加一条完整气泡」= 同一条回复显示两次。
-            else:
-                cursor = self.chat_view.textCursor()
-                cursor.setPosition(anchor)
-                cursor.movePosition(QTextCursor.MoveOperation.End,
-                                 QTextCursor.MoveMode.KeepAnchor)
-                cursor.removeSelectedText()
-                self._streaming_anchor_pos = None
-        except Exception:  # noqa: BLE001
-            log.exception("逐句投递收尾（尾巴）失败")
-        self._reply_tail = ""
-
-    def _finish_reply_pacing(self) -> None:
-        """逐句投递送完了 → 正式收尾（写历史 / 落库 / 通知桌宠）。"""
-        # 正文尾部追加的多模态产物、以及最后才跑完的工具块，
-        # 都已经在**最终那条气泡**里（_current_bot_msg 带全文 + 全部工具），
-        # 不用再单独补气泡 —— 补了会跟最终气泡重复一份。
-        self._finalize_reply()
-
     def _flush_trace_text(self) -> None:
         """把攒下的 token 批量写成一条 trace 事件（一次 commit 顶 N 次）。"""
         self._trace_flush_timer.stop()
@@ -5479,154 +4449,6 @@ class ChatWindow(QWidget, VoiceJobActions, ToolRendering):
         except Exception:  # noqa: BLE001
             log.debug("trace flush text 失败", exc_info=True)
 
-    # 中文/英文/数字标点都算句末边界。GPT-SoVITS 一次合成一句短句的体感最自然
-    _TTS_SENT_END = re.compile(r"[。！？!?\n;；]+")
-
-    def _voice_auto_read_enabled(self) -> bool:
-        """自动朗读开关（默认**关**）。
-
-        语音改成「桌宠**自己决定**要不要发」（走 MCP 工具 mcp_voice_speak / mcp_voice_sing），
-        所以这里默认**不**再逐句朗读每条回复。开关在 companion_config.yaml 的
-        voice.auto_read（默认 false）——改成 true 就恢复原来的逐句朗读。
-
-        读的是 app/modules/voice/voice.py 的 load_voice_settings：按 yaml 的 mtime 缓存，
-        主人改完 yaml 自动生效，不用重启桌宠。读不到就按「关」处理（宁可安静，
-        也不要对着每句话聒噪）。
-        """
-        try:
-            from app.modules.voice.voice import load_voice_settings
-            return bool((load_voice_settings() or {}).get("auto_read", False))
-        except Exception:  # noqa: BLE001
-            return False
-
-    def _tts_drain_sentences(self, accumulated: str) -> None:
-        """逐句准备 TTS：累积内容里每出现句末标点，启动后台 QThread 调 tts.prepare(句子)。
-
-        prepare 完成后 emit sentence_ready(text) → 主线程才在 chat_view 渲染该句 +
-        调 tts.speak(text) 让 worker 立即播放（缓存命中）。
-
-        关键设计：流式期间 chat_view 不显示句子（保持「准备语音…」占位），声音准
-        备好后**一起**出现——实现「文字与语音同步」。
-
-        为什么用 _tts_sent_tail 字符偏移而不依赖 startswith：累积是 sanitize_text 输
-        出，可能跳变（修整段落 / 剥离 think 标签），前缀匹配会失效。
-        """
-        if not self.char_cfg.tts_enabled or self.tts is None:
-            return
-        # 默认不朗读：语音改成桌宠自己决定要不要发（voice.auto_read，默认 false）
-        if not self._voice_auto_read_enabled():
-            return
-        sent_tail = getattr(self, "_tts_sent_tail", 0)
-        if sent_tail > len(accumulated):
-            sent_tail = 0
-        scan = accumulated[sent_tail:]
-        last_end = 0
-        for m in self._TTS_SENT_END.finditer(scan):
-            sentence = scan[last_end:m.end()].strip()
-            last_end = m.end()
-            if sentence:
-                self._launch_sentence_prepare(sentence)
-        self._tts_sent_tail = sent_tail + last_end
-        # 保留无句末标点的尾部；_on_done 时 _flush_tts_tail_to_prepare 会
-        # 为它启动 prepare（否则尾部丢失 → 只能靠 reply_ready 整段补播 → 重复播报）
-        self._tts_tail = scan[last_end:]
-
-    def _launch_sentence_prepare(self, sentence: str) -> None:
-        """为单句启动后台 QThread 调 tts.prepare(sentence)，完成后 emit (seq, sentence)
-        给 _on_sentence_ready 入队。"""
-        from app.core.qt_compat import QThread, Signal
-
-        seq = self._tts_seq_next
-        self._tts_seq_next += 1
-
-        class _PrepareWorker(QThread):
-            done = Signal(int, str)
-
-            def __init__(self, tts_obj, seq_id, txt):
-                super().__init__()
-                self.tts_obj = tts_obj
-                self.seq_id = seq_id
-                self.txt = txt
-
-            def run(self):
-                try:
-                    self.tts_obj.prepare(self.txt)
-                except Exception:  # noqa: BLE001
-                    log.exception("TTS.prepare 异常: %r", self.txt[:60])
-                self.done.emit(self.seq_id, self.txt)
-
-        w = _PrepareWorker(self.tts, seq, sentence)
-        w.done.connect(self._on_sentence_ready)
-        # 保留引用防 GC，等线程结束自动清理
-        self._sentence_workers.append(w)
-        w.finished.connect(lambda ww=w: self._sentence_workers.remove(ww))
-        self._tts_prepare_inflight += 1
-        w.start()
-
-    def _on_sentence_ready(self, seq: int, sentence: str) -> None:
-        """单句 TTS prepare 完成:把该句入队等按序播放。"""
-        self._committed_text = (self._committed_text or "") + sentence
-        self._pending_speak[seq] = sentence
-        self._drain_speak_queue()
-        self._tts_prepare_inflight = max(0, self._tts_prepare_inflight - 1)
-        # 最后一个 prepare 回来了 → 收尾（若之前被延后）
-        if self._finalize_pending and self._tts_prepare_inflight <= 0:
-            self._finalize_reply()
-
-    def _drain_speak_queue(self) -> None:
-        """按 _seq 顺序把 _pending_speak 里「连续编号」的句子依次 speak。
-
-        任意句子准备完成就调用一次;只在编号严格连续时才继续消费,
-        缺号时不消费(等缺失的更早句子 prepare 完)。
-        """
-        while self._tts_seq_drain in self._pending_speak:
-            sentence = self._pending_speak.pop(self._tts_seq_drain)
-            self._tts_seq_drain += 1
-            try:
-                self.tts.speak(sentence)
-            except Exception:  # noqa: BLE001
-                log.exception("TTS.speak 入队失败: %r", sentence[:60])
-
-    def _flush_tts_tail_to_prepare(self) -> None:
-        """_on_done 时把最后一段无句末标点的尾部启动 prepare（之前只是送 speak）。
-
-        注意：每 chunk 的 _tts_drain_sentences 已启动句子的 prepare worker。
-        如果 _tts_tail 还有内容（最后一段无句末标点），这里启动它的 prepare。
-        """
-        tail = (self._tts_tail or "").strip()
-        if (tail and self.char_cfg.tts_enabled and self.tts is not None
-                and self._voice_auto_read_enabled()):
-            self._launch_sentence_prepare(tail)
-        # 重置（避免下次会话污染）
-        self._tts_tail = ""
-        self._tts_sent_tail = 0
-
-    def _wait_all_sentence_workers(self, timeout_s: float = 120.0) -> None:
-        """等所有 sentence prepare 完成 —— 但**不阻塞主线程**。
-
-        原来的实现在这里用 processEvents()+sleep 自旋,最长卡 120 秒:
-        桌宠动画 / 气泡 / 托盘 / 输入框全部冻住（而且 processEvents 会重入
-        事件循环,让 _on_chunk 插进 _on_done 执行途中）。
-
-        现在改成：
-          - 没有 prepare 在跑 → 立刻收尾（和原来一样）
-          - 还有 prepare 在跑 → 记下待收尾状态,等最后一个 prepare 回来
-            （_on_sentence_ready）时再收尾,「文字等语音」的观感不变
-          - 同时挂 watchdog：prepare 永远不回来时也能收尾（对应原来的超时放弃）
-        """
-        if self._tts_prepare_inflight <= 0:
-            self._finalize_reply()
-            return
-        self._finalize_pending = True
-        self._finalize_watchdog.start(int(max(1.0, timeout_s) * 1000))
-
-    def _on_finalize_watchdog(self) -> None:
-        """watchdog：prepare 迟迟不回来 → 放弃等待,照常收尾。"""
-        if not self._finalize_pending:
-            return
-        log.warning("TTS prepare 超时（%d 个 worker 未完成），放弃等待",
-                    self._tts_prepare_inflight)
-        self._finalize_reply()
 
     def _finalize_reply(self) -> None:
         """回复收尾：正式写入 history / chat_store / chat_view / trace。
@@ -5797,7 +4619,7 @@ class ChatWindow(QWidget, VoiceJobActions, ToolRendering):
         # 解析 [emotion] 标签
         parsed = parse_reply(full)
         # 最终清洗（每个 chunk 内 sanitize 过，但跨 chunk 的长括号段要等全文）
-        from app.agents.llm_client import sanitize_text
+        from app.agents.llm.llm_client import sanitize_text
         parsed.text = sanitize_text(parsed.text, grounded_texts=self._reply_source_texts())
         # 仅在模型真的没标情绪（tag_found=False）时才按关键词兜底
         if not parsed.tag_found:
@@ -5837,6 +4659,7 @@ class ChatWindow(QWidget, VoiceJobActions, ToolRendering):
         # LLM 通过 generate_image/video/audio 工具生成产物时,从 msg.tools 倒着扫
         # 把 multimodal URL 重新拼到 content 末尾(扛住上面 content=parsed.text 的覆盖)
         self._reinject_multimodal_from_tools(self._current_bot_msg)
+        self._tts_drain_sentences(parsed.text)
         self._flush_tts_tail_to_prepare()  # 启动尾部 prepare
         # 收尾（写 history / 渲染 / 通知桌宠）。若还有 prepare 没回来，
         # 这里不阻塞主线程，改由 _finalize_reply 延后执行。
@@ -5948,7 +4771,7 @@ class ChatWindow(QWidget, VoiceJobActions, ToolRendering):
         都没有:居中在主屏
         任何方案都得裁回当前屏幕内(双屏拔了一根 / 改了分辨率也不会跑丢)
         """
-        from app.core.qt_compat import QSettings, QGuiApplication
+        from app.core.qt.qt_compat import QSettings, QGuiApplication
         settings = QSettings("MiniMax", "DesktopPet")
         saved = settings.value("chat_window/pos", None)
         if saved and isinstance(saved, str):
@@ -5983,7 +4806,7 @@ class ChatWindow(QWidget, VoiceJobActions, ToolRendering):
             self.move(x, y)
 
     def _on_any_screen(self, x, y):
-        from app.core.qt_compat import QGuiApplication
+        from app.core.qt.qt_compat import QGuiApplication
         for screen in QGuiApplication.screens():
             geo = screen.availableGeometry()
             if geo.contains(x, y):
@@ -5992,7 +4815,7 @@ class ChatWindow(QWidget, VoiceJobActions, ToolRendering):
 
     def moveEvent(self, ev):
         try:
-            from app.core.qt_compat import QSettings
+            from app.core.qt.qt_compat import QSettings
             QSettings("MiniMax", "DesktopPet").setValue(
                 "chat_window/pos", f"{self.x()},{self.y()}")
         except Exception:
@@ -6005,7 +4828,7 @@ class ChatWindow(QWidget, VoiceJobActions, ToolRendering):
         拖动窗口到屏幕顶端触发系统最大化时, 按钮文字也要跟着切到「还原」。
         """
         try:
-            from app.core.qt_compat import QEvent
+            from app.core.qt.qt_compat import QEvent
             if event.type() == QEvent.Type.WindowStateChange:
                 if hasattr(self, "btn_max"):
                     if self.isMaximized():
@@ -6021,633 +4844,6 @@ class ChatWindow(QWidget, VoiceJobActions, ToolRendering):
 
 
 
-
-    def _voice_bubbles_html(self, tools: list, msg_ts: float = 0.0) -> str:
-        """语音条：一次语音一条独立消息（时长 / 文件名 / 再听一遍）。
-
-        语音是**听得见的消息**，不能只缩在「已执行操作」里面 ——
-        主人要一眼看到「念了多久、音频在哪、能不能再听一遍」。
-        解析不出产物就**不出声**（退化成普通工具行），不编路径。
-        """
-        if not tools:
-            return ""
-        rows = []
-        for t in tools:
-            name, args, result, status = _unpack_tool(t)
-            if name not in _VOICE_KIND:
-                continue
-            # 只有真成了才出语音条（失败的那步在工具块里已经标红）
-            if _tool_status(result, status) != "ok":
-                continue
-            art = resolve_voice_artifact(name, args, result, at=msg_ts)
-            if not art:
-                continue
-            rows.append(self._voice_bubble_html(art))
-        return "".join(rows)
-
-    def _voice_bubble_html(self, art: dict) -> str:
-        """一条语音条（voice bubble）的 HTML —— **QQ 语音消息**那样子。
-
-        一个播放按钮 + 一排波形 + 时长，就这一行。
-
-        **没有文件名**，也没有「11.8 秒 + 文件名」那一坨
-        （owner 原话：「不要显示『11.8 秒 sing_20261030-200825.wav』这种东西」）。
-
-        波形怎么来的（**不说假话**）：
-          · 文件还在、而且是能读的 wav → 按采样算的**真包络**（每段的 RMS）；
-          · 读不出来（文件没了 / 不是 wav）→ 由「路径 + 时长」算的
-            **装饰性图案**，只是「像波形」，不代表音频里的真实起伏。
-
-        播放入口用**页内锚点**（#vp-KEY），不用自定义 scheme：
-        QTextBrowser 点自定义 scheme 的链接会把它当成「新文档地址」重载，
-        整份聊天区会被清空（空白）—— 详见 _on_chat_anchor_clicked。
-        """
-        dur = float(art.get("duration") or 0.0)
-        dur_txt = ("%.1f 秒" % dur) if dur > 0 else "时长未知"
-        path = str(art.get("path") or "")
-        bars = voice_waveform_bars(path, dur, buckets=voice_bar_count(dur))
-        wave_html = "".join(
-            '<i class="voice-bar" style="height:%dpx"></i>'
-            % max(2, int(round(h * 0.16)))
-            for h in bars
-        )
-        if art.get("exists"):
-            key = _voice_play_key(path)
-            self._voice_play_map[key] = path
-            self._voice_dur_map[path] = dur
-            play = (
-                '<a href="#vp-%s" class="voice-btn" title="播放这条语音">'
-                '<img class="voice-ico" src="%s" alt=""/>'
-                '</a>' % (key, voice_play_icon_data_url())
-            )
-            cls = "voice-bubble vkey-%s" % key
-        else:
-            play = '<span class="voice-missing">音频文件已不在</span>'
-            cls = "voice-bubble voice-missing"
-        return (
-            '<div class="%s">'
-            '%s'
-            '<span class="voice-wave">%s</span>'
-            '<span class="voice-dur">%s</span>'
-            '</div>'
-        ) % (cls, play, wave_html, dur_txt)
-
-    # ------------------------------------------------------------------
-    # 表情包（send_sticker）
-    #
-    # 表情包是**一条消息**，跟语音条一个级别：结果一到就画成独立气泡，
-    # **不等这一轮说完**（等了主人就看不到"桌宠现在什么心情"）。
-    # ------------------------------------------------------------------
-
-    def _sticker_bubbles_html(self, tools: list) -> str:
-        """消息里的表情包气泡（历史回放走这条路）。
-
-        已经**单独画过**的（这一轮里 send_sticker 的结果一到就画了）
-        跳过 —— 同一张表情不画两遍。
-        """
-        if not tools:
-            return ""
-        rows = []
-        for t in tools:
-            name, args, result, status = _unpack_tool(t)
-            if name != STICKER_TOOL_NAME:
-                continue
-            # 只有真成了才出表情包（失败的那步在工具块里已经标红）
-            if _tool_status(result, status) != "ok":
-                continue
-            if (name, args, result) in getattr(self, "_sticker_shown", set()):
-                continue
-            art = resolve_sticker_artifact(name, args, result)
-            if not art or not art.get("exists"):
-                continue
-            html = self._sticker_bubble_html(art)
-            if html:
-                rows.append(html)
-        return "".join(rows)
-
-    def _sticker_bubble_html(self, art: dict) -> str:
-        """一张表情包的气泡 HTML —— 图片 + 名字，点图看大图。
-
-        图读不出来（文件没了 / 不是 png）就返回空串 —— **绝不画坏图**。
-        """
-        path = str(art.get("path") or "")
-        url = sticker_data_url(path)
-        if not url:
-            return ""
-        label = _html_escape(str(art.get("label") or "表情包"))
-        # 点开看大图：跟聊天里的普通图片走同一套 img-open 锚点
-        key = _img_open_key(path)
-        self._img_open_map[key] = "file:///" + path.replace("\\", "/")
-        return (
-            '<div class="sticker-bubble">'
-            '<a href="#img-%s" title="点击看大图">'
-            '<img class="sticker-img" src="%s" alt="%s" width="160" height="160"/>'
-            '</a>'
-            '<div class="sticker-cap">%s</div>'
-            '</div>'
-        ) % (key, url, label, label)
-
-    def _handle_sticker_tool(self, name: str, args: str, result: str,
-                             status: str = "") -> None:
-        """send_sticker 的结果到了 → **立刻**画一个表情包气泡。
-
-        这一步**不能**被"没有当前气泡"挡住 —— 表情包是界面自己的事。
-        """
-        if name != STICKER_TOOL_NAME:
-            return
-        try:
-            if _tool_status(result, status) != "ok":
-                return
-            art = resolve_sticker_artifact(name, args, result)
-            # 文件没了 / 解析不出来 → 不画气泡（工具块里已经如实标红）
-            if not art or not art.get("exists"):
-                log.info("表情包产物不可用，跳过气泡：%s", art)
-                return
-            html = self._sticker_bubble_html(art)
-            if not html:
-                return
-            self._sticker_shown.add((name, args, result))
-            self._sticker_arrived.append(art)
-            self._insert_sticker_bubble(html)
-        except Exception:  # noqa: BLE001
-            log.exception("表情包气泡渲染失败")
-
-    def _insert_sticker_bubble(self, html: str) -> None:
-        """把表情包气泡插进聊天区。
-
-        插在**流式占位气泡前面**（而不是追加到末尾）：占位气泡每次刷新都会
-        把"锚点 -> 末尾"整段删掉重画（_refresh_streaming_message），追加在
-        末尾的表情包会被一起擦掉。插在锚点前面、再把锚点往后挪，就不会被擦。
-        """
-        try:
-            cursor = self.chat_view.textCursor()
-            anchor = getattr(self, "_streaming_anchor_pos", None)
-            if anchor is None:
-                cursor.movePosition(QTextCursor.MoveOperation.End)
-                cursor.insertHtml(html)
-                cursor.insertBlock()
-            else:
-                cursor.setPosition(anchor)
-                start = cursor.position()
-                cursor.insertHtml(html)
-                cursor.insertBlock()
-                # 占位气泡被往后挪了这么远 → 锚点跟着挪
-                self._streaming_anchor_pos = start + (cursor.position() - start)
-            sb = self.chat_view.verticalScrollBar()
-            sb.setValue(sb.maximum())
-        except Exception:  # noqa: BLE001
-            log.exception("插入表情包气泡失败")
-
-    def _thoughts_html(self, thoughts: list) -> str:
-        """思考块：折叠展示（默认收起，主人点开看推理过程）。
-
-        用 div.thinking 类 + <details> 嵌套实现折叠;思考过程单独走自定义 div。
-        """
-        if not thoughts:
-            return ""
-        joined = "\n".join(f"> {t.strip()}" for t in thoughts if t.strip())
-        # 折叠（<details>）：最多 6 行可折叠，避免铺满屏幕
-        return (
-            '<div class="thinking">'
-            '<details>'
-            '<summary class="thinking-head">'
-            f'思考过程（{len(thoughts)} 步）</summary>'
-            '<pre class="thinking-body">'
-            + _html_escape(joined) + '</pre>'
-            '</details>'
-            '</div>'
-        )
-
-    def _execs_html(self, execs: list) -> str:
-        """命令执行块：终端风格（深色背景 + monospace 字体 + exit_code 标记）。"""
-        if not execs:
-            return ""
-        rows = []
-        for i, e in enumerate(execs):
-            cmd = _html_escape(e.get("cmd", ""))
-            output = _html_escape(e.get("output", ""))
-            ec = int(e.get("exit_code", 0))
-            # 颜色交给 CSS（.execs-exit.ok / .execs-exit），两套主题同步
-            ec_state = "ok" if ec == 0 else "failed"
-            ec_icon = "[完成]" if ec == 0 else "[失败]"
-            rows.append(
-                '<div class="execs-row">'
-                f'<div class="execs-cmd-line">$ {cmd}</div>'
-                f'<pre class="execs-output">{output}</pre>'
-                f'<div class="execs-exit {ec_state}">'
-                f'{ec_icon} exit_code={ec}</div>'
-                '</div>'
-            )
-        head = (
-            '<div class="execs-head">执行命令 · '
-            + str(len(execs)) + '</div>'
-        )
-        return '<div class="execs">' + head + "".join(rows) + '</div>'
-
-    def _file_edits_html(self, tools: list) -> str:
-        """文件编辑块：从工具调用结果里抽 path 变更。
-        只展示 write_file / edit_file / shell 类工具触发的"文件改动"。
-        """
-        if not tools:
-            return ""
-        edits = []
-        for t in tools:
-            # 容错：tests/legacy 可能传 (name, args) 二元组；生产是三元
-            if len(t) == 3:
-                name, args, _result = t
-            else:
-                name, args = t[:2]
-            try:
-                import json as _json
-                a = _json.loads(args) if isinstance(args, str) else (args or {})
-            except Exception:
-                continue
-            if not isinstance(a, dict):
-                continue
-            path = a.get("path") or a.get("file_path") or a.get("filepath") or a.get("file")
-            content = a.get("content")
-            if not path or not isinstance(path, str):
-                continue
-            if name not in ("write_file", "edit_file", "replace_in_file"):
-                continue
-            edits.append({
-                "path": path,
-                "size": len(content) if isinstance(content, str) else 0,
-                "preview": (content[:120] + "…") if isinstance(content, str) and len(content) > 120
-                           else (content if isinstance(content, str) else ""),
-            })
-        if not edits:
-            return ""
-        rows = []
-        for e in edits:
-            rows.append(
-                '<div class="file-edit-row">'
-                f'<b>{_html_escape(e["path"])}</b>'
-                f'&nbsp;<span class="file-edit-size">· {e["size"]} 字节</span>'
-                '</div>'
-            )
-        head = (
-            '<div class="file-edits-head">文件编辑 · '
-            + str(len(edits)) + '</div>'
-        )
-        return '<div class="file-edits">' + head + "".join(rows) + '</div>'
-
-    def _msg_mood_to_border(self) -> str:
-        """把桌宠当前 mood 量化 → 心情色 token (signature 元素).
-
-        state 为 None / quantize 失败 → MOOD_NONE (暖灰)
-        mood HIGH → 樱粉 (热情)
-        mood MID  → 蜜桃 (温和)
-        mood LOW  → 雾蓝 (低落)
-
-        配合 CHAT_MD_CSS 的 .msg-assistant border-left + 内联 style 覆盖,
-        主人看到桌宠心情直接呈现在聊天气泡左边, 不需要专门看状态栏.
-        """
-        try:
-            state = self._attached_state
-            if state is None:
-                return ui_style.MOOD_NONE
-            q = state.quantize()
-            mood = q.get("mood", "MID")
-            if mood == "HIGH":
-                return ui_style.MOOD_HIGH
-            if mood == "LOW":
-                return ui_style.MOOD_LOW
-            return ui_style.MOOD_MID
-        except Exception:  # noqa: BLE001
-            return ui_style.MOOD_NONE
-
-    def _msg_html(self, msg: Message, *, streaming_meta: Optional[str] = None) -> str:
-        """按已完成的 Message 渲染成 HTML 字符串 (MiniMax Code 风格线性流)。
-
-        布局 (CSS 驱动):
-            <div class="msg msg-{role}">
-                <div class="msg-label">
-                    <span class="who">{role_label}</span>
-                    <span class="ts">{time}</span>
-                </div>
-                <div class="msg-body">
-                    <!-- 工具/思考/命令/文件块 (assistant only, prepend) -->
-                    <!-- markdown-rendered 文本 -->
-                </div>
-            </div>
-        头像不再放在 chat 内,桌宠头顶像由 pet_window 显示。
-        """
-        if msg.role == "system":
-            raw = (msg.content or "").replace("&", "&amp;").replace(
-                "<", "&lt;").replace(">", "&gt;").replace("\n", "<br/>")
-            return (
-                '<div style="text-align:center;margin:10px 0;">'
-                f'<span class="system-msg">{raw}</span></div>'
-            )
-
-        is_user = msg.role == "user"
-        # 主人的消息标「主人」：中文应用，而且人设里桌宠就是这么称呼主人的
-        # 桌宠自己：显示**说话当时**的人设名（换人设后老消息不会被改成新人设）
-        role_label = "主人" if is_user else _html_escape(
-            getattr(msg, "speaker", "") or self.char_cfg.name or "桌宠")
-
-        # 空 content + 无 tools → 灰色 placeholder 提示
-        # 流式时跳过 placeholder,由 _typing_dots_html 负责显示 dots
-        raw = msg.content or ""
-
-        # 压缩摘要条目：role 仍是 "user"（它要进 LLM 的历史，role 不能改），
-        # 但**显示上绝不能冒充主人说话** —— 它是系统生成的上下文摘要，
-        # 标成「主人」会让主人以为刚才那句是自己说的。渲染成一条独立的居中说明。
-        #
-        # 判定用**前缀**（app/agents/compaction.py::summary_entry_content 生成的正文
-        # 一定以标记开头）：原来用 in 匹配，主人自己写「【历史摘要】」四个字
-        # 也会被当成摘要条 —— 主人说的话被改标成「历史摘要」，等于替主人改口。
-        if raw.lstrip().startswith(SUMMARY_MARKER):
-            body = _html_escape(raw).replace("\n", "<br/>")
-            return (
-                '<div class="msg msg-summary">'
-                '<div class="msg-label">'
-                '<span class="who">历史摘要</span>'
-                '<span class="ts">更早的对话已压缩</span>'
-                "</div>"
-                f'<div class="msg-body summary-body">{body}</div>'
-                "</div>"
-            )
-        if (not raw.strip() and not (msg.tools or []) and not streaming_meta):
-            time_str = _format_time_short(msg.ts)
-            label_html = (
-                f'<div class="msg-label">'
-                f'<span class="who">{role_label}</span>'
-                f'<span class="ts">{time_str}</span>'
-                f'</div>'
-            )
-            role_class = "msg-user" if is_user else "msg-assistant"
-            return (
-                f'<div class="msg {role_class}">'
-                f'{label_html}'
-                '<div class="msg-body">'
-                '<span class="empty-msg-hint">'
-                '[此消息内容为空，可能是早期生成失败]</span>'
-                '</div>'
-                '</div>'
-            )
-
-        # 清理内容
-        raw = self._clean_content(raw)
-        # 上传 / 拖图产生的 file:// URL 在 markdown 里 QTextBrowser 不一定 load;
-        # 渲染前把 ![alt](file://...) 替换成 data: URL,让 QTextBrowser 自包含 base64 嵌图
-        raw = self._inline_local_images_to_data_url(raw)
-
-        # HTML 转义 + markdown 渲染 (两边都做 markdown;user 消息内容一般很短, 走 markdown 没副作用)
-        body_html = self._render_markdown(raw)
-
-        # 界面自己补的「已经帮主人搞定啦~」只在工具**真的成了**时才成立。
-        # 工具失败时这句是假的（主人以为成功了，其实没成）—— 显示层换成
-        # 诚实的说法；落库的原文不动（模型看到的历史保持原样）。
-        if (not is_user) and raw.strip() == _UI_TOOL_DONE_TEXT \
-                and self._tools_failed(getattr(msg, "tools", None)):
-            body_html = (
-                '<div class="msg-notice">%s</div>'
-                % _html_escape(_UI_TOOL_DONE_FAIL_TEXT)
-            )
-
-        # 流式输出中:正文末尾追加「三点跳动」等待动画
-        # 只要 streaming_meta 非空就显示 dots, 与 emotion 无关
-        if not is_user and streaming_meta:
-            body_html = body_html + self._typing_dots_html()
-
-        # 工具/思考/命令/文件块 (assistant only, prepend 到 body 前)
-        if not is_user:
-            thoughts_html = self._thoughts_html(getattr(msg, "thoughts", []) or [])
-            execs_html = self._execs_html(getattr(msg, "execs", []) or [])
-            file_edits_html = self._file_edits_html(msg.tools)
-            # 传 id(msg) 让 _tool_steps_html 把折叠状态按消息分别存
-            tools_html = (
-                self._tool_steps_html(msg.tools, msg_id=id(msg))
-                if (msg.tools and self._show_tool_steps) else ""
-            )
-            # 语音条：语音是「一条消息」，不受「显示工具步骤」那个开关影响
-            voice_html = self._voice_bubbles_html(msg.tools, msg_ts=msg.ts)
-            # 表情包：同样是一条消息（这一轮里已经单独画过的会跳过）
-            sticker_html = self._sticker_bubbles_html(msg.tools)
-            prepend = (thoughts_html + execs_html + file_edits_html
-                       + tools_html + voice_html + sticker_html)
-            if prepend:
-                body_html = prepend + body_html
-
-        time_str = _format_time_short(msg.ts)
-        label_html = (
-            f'<div class="msg-label">'
-            f'<span class="who">{role_label}</span>'
-            f'<span class="ts">{time_str}</span>'
-            f'</div>'
-        )
-        role_class = "msg-user" if is_user else "msg-assistant"
-        # signature 元素 — 桌宠消息左边 3px 心情色带
-        # _msg_mood_to_border(quantize → mood HIGH/MID/LOW) 映射到 MOOD_HIGH/MID/LOW
-        # 没量化数据时 (state=None) 走 MOOD_NONE (暖灰)
-        msg_style = ""
-        if not is_user:
-            try:
-                border_color = self._msg_mood_to_border()
-            except Exception:  # noqa: BLE001
-                border_color = ui_style.MOOD_NONE
-            msg_style = f' style="border-left:3px solid {border_color};"'
-        # **对齐写进内联样式**（QQ 那样：主人的在右、她的在左，名字跟气泡同侧）。
-        # Qt 富文本对「继承来的块对齐」最不可靠 —— 上一条主人消息是右对齐时，
-        # 下一条（她的）名字会跟着右对齐 → 名字和气泡分家（owner 报的「名字错位」）。
-        # 内联样式优先级最高，不吃继承。
-        align = "right" if is_user else "left"
-        if msg_style:
-            msg_style = msg_style[:-1] + f' text-align:{align};"'
-        else:
-            msg_style = f' style="text-align:{align};"'
-        content_html = f'{label_html}<div class="msg-body">{body_html}</div>'
-        if is_user:
-            bubble_style = self._BUBBLE_STYLE_USER
-            app = QApplication.instance()
-            manager = getattr(app, "_pet_theme_manager", None) if app else None
-            if manager is not None:
-                bubble_style = manager.translate(bubble_style)
-            content_html = (
-                '<table align="right" width="85%" cellspacing="0" cellpadding="0"><tr>'
-                f'<td style="{bubble_style}">{content_html}</td></tr></table>')
-        return (
-            f'<div class="msg {role_class}"{msg_style}>'
-            f'{content_html}'
-            f'</div>'
-        )
-
-    def _clean_content(self, text: str) -> str:
-        """清理消息内容:去掉首尾空白,字面量 \\n 转实际换行,折叠连续空行。
-
-        \n\n 段间隔保留(语义需要),但 \n\n\n\n+ 折叠。
-        """
-        import re
-        # 字面量 \n（反斜杠+n）→ 实际换行
-        text = text.replace("\\n", "\n")
-        # 折叠 3+ 连续空行 → 2 行
-        text = re.sub(r"\n{3,}", "\n\n", text)
-        # 去掉首尾空白
-        text = text.strip()
-        return text
-
-    def _inline_local_images_to_data_url(self, text: str) -> str:
-        """把 markdown 里的本地图片引用 (file:///) 替换成 data: URL,
-        让 QTextBrowser 自包含 base64 嵌图。
-        PyQt5 5.x 的 QTextBrowser 对 file:// 嵌图支持不稳,data: URL 稳定可靠。
-
-        范围:
-          - 只处理 markdown 形式 `![alt](file:///...)`, 扫的是 image 链接
-          - file 存在 + size < 8 MiB 才 inline (太大直接显示 file:// 文字)
-          - 非 file:// 引用 (http/https/data:) 原样保留
-          - 失败 fallback: 保持原 file:// 文字, 不抛异常
-
-        还支持项目内相对路径 (assets/uploads/xxx.png), 按 self._uploads_dir()
-        解析; 文件找不到时替换成「[图片已丢失: <basename>]」让主人知道是哪张图
-        没了, 不再是空白方块。
-        """
-        import re as _re
-        import base64 as _b64
-        # markdown image 形 ![alt](URL) — 抓 alt + url
-        # URL 可以是 file:///, http(s)://, data:, 或项目内相对路径 (含 assets/ 开头)
-        pattern = _re.compile(r'!\[([^\]]*)\]\(([^)\s]+)\)')
-
-        uploads_root = self._uploads_dir() if hasattr(self, "_uploads_dir") else None
-        # _uploads_dir = project_root / "assets" / "uploads", 解相对路径用
-        # project_root (uploads_root.parent.parent), 不是 uploads_root.parent
-        project_root = uploads_root.parent.parent if uploads_root is not None else None
-
-        def _resolve_local_path(url: str) -> Optional[Path]:
-            """把 url 解析成可读 file path; 非本地或解析失败返 None。"""
-            if url.startswith("file:///"):
-                try:
-                    from urllib.parse import urlsplit
-                    from urllib.request import url2pathname
-                    return Path(url2pathname(urlsplit(url).path))
-                except Exception:
-                    return None
-            # 项目内相对路径 (assets/uploads/xxx.png)
-            if project_root is not None and (
-                url.startswith("assets/")
-                or url.startswith("./assets/")
-            ):
-                rel = url.lstrip("./")
-                return project_root / rel
-            return None
-
-        def _replace(m: "re.Match[str]") -> str:
-            alt = m.group(1) or "图片"
-            url = m.group(2)
-
-            # http(s):// data: → 原样保留
-            if url.startswith(("http://", "https://", "data:")):
-                return m.group(0)
-
-            p = _resolve_local_path(url)
-            if p is None:
-                return m.group(0)
-            if not p.is_file():
-                # 文件丢失给清晰提示,不再空白
-                return f"*[图片已丢失: {p.name}]*"
-            try:
-                st = p.stat()
-            except OSError:
-                return f"*[图片读取失败: {p.name}]*"
-            if st.st_size > 8 * 1024 * 1024:
-                return m.group(0)
-            # 记忆化：同一张图在流式期间会被反复编码（每秒 ~2.6 次），
-            # 按 (路径, mtime, size) 命中缓存就不用再读盘 + base64。
-            try:
-                cache_key = (str(p.resolve()), st.st_mtime_ns, st.st_size)
-            except OSError:
-                cache_key = (str(p), st.st_mtime_ns, st.st_size)
-            cached = self._img_data_url_cache.get(cache_key)
-            if cached is not None:
-                self._doc_has_inline_images = True
-                return f"![{alt}]({cached})"
-            try:
-                data = p.read_bytes()
-            except OSError:
-                return f"*[图片读取失败: {p.name}]*"
-            ext = p.suffix.lower().lstrip(".")
-            mime = {
-                "png": "image/png",
-                "jpg": "image/jpeg",
-                "jpeg": "image/jpeg",
-                "gif": "image/gif",
-                "bmp": "image/bmp",
-                "webp": "image/webp",
-            }.get(ext, "application/octet-stream")
-            b64 = _b64.b64encode(data).decode("ascii")
-            data_url = f"data:{mime};base64,{b64}"
-            # 只缓存小图（base64 后体积翻倍），条目数也封顶，别把内存吃光
-            if len(data) <= self._IMG_CACHE_MAX_BYTES:
-                if len(self._img_data_url_cache) >= self._IMG_CACHE_MAX_ENTRIES:
-                    self._img_data_url_cache.clear()
-                self._img_data_url_cache[cache_key] = data_url
-            self._doc_has_inline_images = True
-            return f"![{alt}]({data_url})"
-
-        return pattern.sub(_replace, text)
-
-    def _render_markdown(self, text: str) -> str:
-        from .markdown import render_markdown
-        try:
-            width = self.chat_view.viewport().width()
-        except Exception:
-            width = 0
-        return render_markdown(text, viewport_width=width, image_map=self._img_open_map)
-
-    def _insert_placeholder(self, msg: Message) -> int:
-        """在 chat_view 文档末尾插入占位 div，返回该 div 起始的字符位置（作为 patch anchor）。
-
-        PR-fix-line-breaks: cursor.insertHtml() 不会自动创建新 <p>，必须 insertBlock()
-        强制开始新段落，否则消息会全部挤在同一个 <p> 里。
-        """
-        html = self._streaming_html(False)
-        cursor = self.chat_view.textCursor()
-        cursor.movePosition(QTextCursor.MoveOperation.End)
-        # 记录 anchor（插入前的位置），后续 refresh 从 anchor 到末尾删除旧内容
-        anchor = cursor.position()
-        cursor.insertHtml(html)
-        cursor.insertBlock()  # 强制新段落：下一条消息会从新 <p> 开始
-        sb = self.chat_view.verticalScrollBar()
-        sb.setValue(sb.maximum())
-        return anchor
-
-    def _insert_msg_html(self, cursor, html: str, *, is_user: bool) -> None:
-        """插入一条消息的 HTML，并把**对齐写进块格式**。
-
-        Qt 富文本里 CSS 的 text-align **盖不住**「插入时继承来的块对齐」——
-        上一条是右对齐（主人）时，下一条（她的）名字会跟着右对齐 →
-        名字和气泡分家（owner 报的「名字错位」）。
-        QQ 的做法：主人的消息靠右、她的靠左，**名字跟气泡同侧**。
-        """
-        try:
-            from app.core.qt_compat import Qt
-            fmt = cursor.blockFormat()
-            fmt.setAlignment(Qt.AlignmentFlag.AlignRight if is_user
-                            else Qt.AlignmentFlag.AlignLeft)
-            cursor.setBlockFormat(fmt)
-        except Exception:  # noqa: BLE001
-            pass
-        cursor.insertHtml(html)
-
-    def _render_message(self, msg: Message, streaming: bool = False) -> None:
-        """渲染一条消息到 chat_view 末尾，强制独立段落。
-
-        滚动到最底改用 QTimer.singleShot(0, ...) 延迟到下一事件循环。
-        老代码直接 sb.setValue(sb.maximum()) 在 insertHtml 后立即调 —— 这时
-        layout 还没完成, sb.maximum() 可能是旧值, 看着像「没滚到底」。
-        延迟 0ms 让 chat_view 先 layout 完再算滚动条, 之后 setValue(maximum) 准。
-        """
-        sb = self.chat_view.verticalScrollBar()
-        follow = sb.value() >= sb.maximum() - 4
-        html = self._msg_html(msg)
-        cursor = self.chat_view.textCursor()
-        cursor.movePosition(QTextCursor.MoveOperation.End)
-        self._insert_msg_html(cursor, html, is_user=(msg.role == "user"))
-        cursor.insertBlock()
-        # 延后到下一事件循环再滚, 让 layout 把 scroll bar maximum 算准
-        if follow and not getattr(self, "_rebuilding_chat", False):
-            QTimer.singleShot(0, self._latest_messages.jump)
 
     def _chat_input_min_height(self) -> int:
         """两行文字 + 上下内边距（CSS 里 padding: 6px 10px）。"""
@@ -6768,21 +4964,23 @@ class ChatWindow(QWidget, VoiceJobActions, ToolRendering):
         if was_at_bottom:
             sb.setValue(sb.maximum())
 
-    def _typing_dots_html(self) -> str:
-        """回复等待中的「三点跳动」动画：三个圆点依次点亮、循环流动。
+    def _typing_dots_html(self, label: str = "正在输入") -> str:
+        """回复等待中的「三点波浪」：亮点在三个点之间来回跑，字号跟着起伏。
 
         Qt 富文本不支持 CSS @keyframes，动画由 QTimer 定时推进 _typing_frame
-        并整体重绘占位气泡。颜色交给 CHAT_MD_CSS 里定义的 .typing-dot 类。
+        并整体重绘占位气泡。颜色/字号分档在 CHAT_MD_CSS 的 .typing-dot 类里。
+
+        label 区分「还在想」和「已经在写」—— 没出字时说正在输入是假话。
         """
-        frame = getattr(self, "_typing_frame", 0) % 3
+        frame = getattr(self, "_typing_frame", 0) % len(_TYPING_FRAMES)
         dots = []
-        for i in range(3):
-            cls = "typing-dot active" if i == frame else "typing-dot"
-            dots.append(f'<span class="{cls}">●</span>')
-        return (
-            '<span style="font-size:13px;letter-spacing:1px;">'
-            + ''.join(dots) + '</span>'
-        )
+        for level in _TYPING_FRAMES[frame]:
+            cls = {"active": "typing-dot active",
+                   "mid": "typing-dot mid"}.get(level, "typing-dot")
+            dots.append(f'<span class="{cls}" style="font-size:'
+                        f'{_TYPING_DOT_SIZE[level]}pt;">●</span>')
+        return (f'<span class="typing-label">{_html_escape(label)}</span>'
+                '<span class="typing-dots">' + ''.join(dots) + '</span>')
 
     def _on_typing_tick(self) -> None:
         """定时推进等待动画：仅当存在未完成的流式占位气泡时重绘。"""
@@ -6790,7 +4988,10 @@ class ChatWindow(QWidget, VoiceJobActions, ToolRendering):
             return
         if getattr(self, "_streaming_anchor_pos", None) is None:
             return
-        self._typing_frame = (getattr(self, "_typing_frame", 0) + 1) % 3
+        self._typing_frame = (getattr(self, "_typing_frame", 0) + 1) % len(_TYPING_FRAMES)
+        # 短回复末尾不足一个批次时也要刷新，不能一直等下一个网络块。
+        if self._san_len < len(self._streaming_raw or ""):
+            self._on_chunk("")
         self._refresh_streaming_message()
 
     reply_ready = Signal(str, object, bool)   # text, Emotion, tts_enabled

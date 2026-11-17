@@ -3,16 +3,16 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
-from app.core.qt_compat import (
+from app.core.qt.qt_compat import (
     QCursor, QEvent, QObject, QToolTip,
 )
-from app.ui.window_drag import TitleBarDrag
+from app.ui.widgets.window_drag import TitleBarDrag
 
 if TYPE_CHECKING:
     from app.ui.chat_window import ChatWindow
 
 
-# 标题栏拖动已抽到 app.ui.window_drag 供弹窗外壳共用，这里保留旧名
+# 标题栏拖动已抽到 app.ui.widgets.window_drag 供弹窗外壳共用，这里保留旧名
 _TitleBarDrag = TitleBarDrag
 
 

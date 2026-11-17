@@ -15,7 +15,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Optional
 
-from app.core.qt_compat import QObject, QTimer, Signal
+from app.core.qt.qt_compat import QObject, QTimer, Signal
 
 log = logging.getLogger(__name__)
 

@@ -16,8 +16,8 @@ import asyncio
 
 import pytest
 
-from app.agents.langchain_agent import LangChainAgent, LangChainAgentConfig
-from app.agents.llm_client import LLMConfig
+from app.agents.runtime.langchain_agent import LangChainAgent, LangChainAgentConfig
+from app.agents.llm.llm_client import LLMConfig
 from app.agents.tools import ToolRegistry
 
 
@@ -74,7 +74,7 @@ class TestMemoryInjection:
 
     def test_memory_block_reaches_the_model_via_volatile_channel(self):
         """记忆块通过易变通道到达模型（build_turn_context → provider）。"""
-        from app.agents import prompt_layer
+        from app.agents.prompting import prompt_layer
 
         mem = _FakeMemory(block="主人喜欢喝冰美式。")
         old_provider = prompt_layer._memory_block_provider
@@ -137,7 +137,7 @@ class TestSystemPromptComposition:
         # 真正的端到端:需要 mock create_agent 来抓 system_prompt 参数
         from langchain.agents import create_agent as real_create_agent
 
-        with patch("app.agents.langchain_agent.create_agent",
+        with patch("app.agents.runtime.langchain_agent.create_agent",
                    side_effect=lambda **kwa: captured.update(kwa) or original) as _:
             agent._agent = None
             asyncio.run(agent._ensure_agent())
@@ -172,7 +172,7 @@ class TestSystemPromptComposition:
             from unittest.mock import patch
             captured = {}
             original = agent._agent
-            with patch("app.agents.langchain_agent.create_agent",
+            with patch("app.agents.runtime.langchain_agent.create_agent",
                        side_effect=lambda **kwa: captured.update(kwa) or original):
                 agent._agent = None
                 asyncio.run(agent._ensure_agent())

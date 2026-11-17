@@ -326,7 +326,7 @@ def test_graph_all_mode_leaves_no_node_isolated(tmp_path):
 
 # ── 客户端 ────────────────────────────────────────────────────────────────
 def test_client_graph_mode_and_sleep_endpoints(tmp_path):
-    from app.agents.memory_client import MemoryClient
+    from app.agents.memory.memory_client import MemoryClient
     store = _seeded_store(tmp_path)
     srv = MemorySidecarServer(store, port=0, warmup=False)
     port = srv.start()

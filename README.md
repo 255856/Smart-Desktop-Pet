@@ -28,7 +28,7 @@ python -m venv .venv
 # Windows PowerShell: .venv\Scripts\Activate.ps1
 # macOS/Linux: source .venv/bin/activate
 python -m pip install -r requirements.txt
-cp config.example.yaml config.yaml     # Windows: copy config.example.yaml config.yaml
+cp config/examples/config.example.yaml config.yaml     # Windows: copy config/examples/config.example.yaml config.yaml
 # 填 llm.api_key（MiniMax / OpenAI 兼容），然后：
 python main.py
 ```
@@ -45,7 +45,7 @@ python main.py
 
 ## 配置
 
-`config.yaml`（照着 `config.example.yaml` 改）常用几项：
+`config.yaml`（照着 `config/examples/config.example.yaml` 改）常用几项：
 
 | 键 | 说明 |
 |---|---|

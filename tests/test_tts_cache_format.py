@@ -109,7 +109,7 @@ def test_chat_window_tts_drain_no_duplicate_queue(monkeypatch):
     from PyQt5.QtWidgets import QApplication
     app = QApplication.instance() or QApplication(sys.argv)
 
-    from app.core.config import LLMConfig, CharacterConfig
+    from app.core.configuration.config import LLMConfig, CharacterConfig
     from app.ui.chat_window import ChatWindow
     from app.modules.voice.voice import TTS
 
@@ -160,7 +160,7 @@ def test_prepare_worker_signal_arity_in_source():
     import ast
     from pathlib import Path
 
-    src = Path("app/ui/chat_window/__init__.py").read_text(encoding="utf-8")
+    src = Path("app/ui/chat_window/voice.py").read_text(encoding="utf-8")
     tree = ast.parse(src)
 
     target = None
@@ -201,7 +201,7 @@ def test_prepare_worker_emit_passes_correct_arity():
     import ast
     from pathlib import Path
 
-    src = Path("app/ui/chat_window/__init__.py").read_text(encoding="utf-8")
+    src = Path("app/ui/chat_window/voice.py").read_text(encoding="utf-8")
     tree = ast.parse(src)
     target = None
     for node in ast.walk(tree):
@@ -247,7 +247,7 @@ def test_chat_window_drain_speak_queue_preserves_order():
     from PyQt5.QtWidgets import QApplication
     app = QApplication.instance() or QApplication(sys.argv)
 
-    from app.core.config import LLMConfig, CharacterConfig
+    from app.core.configuration.config import LLMConfig, CharacterConfig
     from app.ui.chat_window import ChatWindow
     from app.modules.voice.voice import TTS
 

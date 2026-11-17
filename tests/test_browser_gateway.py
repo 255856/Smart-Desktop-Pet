@@ -8,7 +8,7 @@ ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 os.environ.setdefault('QT_QPA_PLATFORM', 'offscreen')
 
-from app.core.qt_compat import QApplication  # noqa: E402
+from app.core.qt.qt_compat import QApplication  # noqa: E402
 
 
 def _reg_with_fake_browser():
@@ -54,7 +54,7 @@ def test_gateway_dispatches_by_action(qapp):
 
 
 def test_gateway_schema_accepts_object_in_standard_backend():
-    from app.agents.langchain_agent import _internal_tool_to_langchain
+    from app.agents.runtime.langchain_agent import _internal_tool_to_langchain
 
     reg = _reg_with_fake_browser()
     gw = reg._tools['browser']

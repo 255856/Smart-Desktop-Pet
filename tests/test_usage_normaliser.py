@@ -5,7 +5,7 @@
 """
 from __future__ import annotations
 
-from app.agents.llm_client import (
+from app.agents.llm.llm_client import (
     UsageEvent,
     build_usage_event,
     normalize_usage,

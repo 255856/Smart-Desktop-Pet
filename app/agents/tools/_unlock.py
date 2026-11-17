@@ -31,7 +31,7 @@ def load_unlock_config(cfg=None) -> None:
 
     cfg: 传入的 companion_config 对象。若为 None 或没有 tool_unlock 字段
         (比如误传了主配置 config.yaml 的 Config),自动回落到
-        app.core.companion_config 的 singleton —— 那里才是 tool_unlock 的家。
+        app.core.configuration.companion_config 的 singleton —— 那里才是 tool_unlock 的家。
     """
     global TOOL_UNLOCK, UNLOCK_REWARDS, UNLOCK_CELEBRATE, MCP_DEFAULT_LEVEL, _LOADED
     if _LOADED:
@@ -40,7 +40,7 @@ def load_unlock_config(cfg=None) -> None:
     if block is None:
         # cfg 不带 tool_unlock(传了主配置 / None)→ 回落到 companion_config
         try:
-            from app.core.companion_config import companion_config as _cc
+            from app.core.configuration.companion_config import companion_config as _cc
             block = getattr(_cc, "tool_unlock", None)
         except Exception as e:  # noqa: BLE001
             log.warning("工具解锁: companion_config 读取失败 %s, 全部工具可见", e)

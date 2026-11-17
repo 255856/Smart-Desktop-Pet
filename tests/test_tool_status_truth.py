@@ -22,11 +22,11 @@ import sys
 
 import pytest
 
-from app.agents.agent import _tool_event_status
+from app.agents.runtime.agent import _tool_event_status
 from app.agents.tools._core import ToolResult
 
 # QApplication 必须先于任何 QWidget 存在（跟 tests/test_chat_rendering.py 同款）
-from app.core.qt_compat import QApplication
+from app.core.qt.qt_compat import QApplication
 app = QApplication.instance() or QApplication(sys.argv)
 
 from app.ui.chat_window.utils import _tool_status, _unpack_status_mark
@@ -133,7 +133,7 @@ class _SpyClient:
         self.stream_calls: list[dict] = []
         self._responses = list(responses)
         self.system_prompt = ""
-        from app.agents.llm_client import LLMConfig
+        from app.agents.llm.llm_client import LLMConfig
         self.cfg = LLMConfig(api_key="test",
                              base_url="http://localhost:1/v1",
                              model="test", stream=True)
@@ -159,7 +159,7 @@ def _boom(app_name):
 
 def test_agent_tool_event_carries_envelope_status():
     """真实 AgentLoop：tool 事件必须把信封状态带出来（第 5 元）。"""
-    from app.agents.agent import AgentLoop
+    from app.agents.runtime.agent import AgentLoop
     from app.agents.tools import ToolRegistry, Tool
 
     reg = ToolRegistry()
@@ -225,7 +225,7 @@ def test_worker_signal_carries_status_to_the_ui_slot():
 
 def test_chat_window_tool_card_shows_the_envelope_status():
     """真实 ChatWindow：工具卡片按信封状态渲染（失败不是 ✓ 完成）。"""
-    from app.core.config import CharacterConfig
+    from app.core.configuration.config import CharacterConfig
     from app.ui.chat_window import ChatWindow
     from app.ui.chat_window.message import Message
 

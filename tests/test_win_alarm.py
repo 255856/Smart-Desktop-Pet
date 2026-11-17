@@ -22,7 +22,7 @@ import pytest
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 
-from app.core import win_alarm  # noqa: E402
+from app.core.platform import win_alarm  # noqa: E402
 
 
 def _task_exists(name: str) -> bool:
@@ -180,7 +180,7 @@ def test_add_reminder_reports_backup_honestly(qapp, tmp_path, real_schtasks):
         # 30 分钟够长 → 一定注册了兜底，文案必须说出来
         assert "系统级兜底" in out, out
     finally:
-        from app.core import win_alarm as wa
+        from app.core.platform import win_alarm as wa
         for it in store.list():
             wa.disarm_key(it.id)
         win_alarm.cleanup_stale()
@@ -201,7 +201,7 @@ def test_add_reminder_short_says_no_backup(qapp, tmp_path):
 
 
 def test_delete_reminder_withdraws_backup(qapp, tmp_path, real_schtasks):
-    from app.core import win_alarm as wa
+    from app.core.platform import win_alarm as wa
     from app.modules.reminders.service import ReminderStore
     from app.agents.tools import _reminder as R
     from app.agents.tools._core import ToolRegistry
@@ -225,7 +225,7 @@ def test_delete_reminder_withdraws_backup(qapp, tmp_path, real_schtasks):
 
 
 def test_countdown_cancel_withdraws_backup(qapp, real_schtasks):
-    from app.core import win_alarm as wa
+    from app.core.platform import win_alarm as wa
     from app.agents.tools import _timer as T
 
     if not wa.is_available():

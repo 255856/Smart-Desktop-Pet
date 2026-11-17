@@ -9,7 +9,7 @@ from dataclasses import dataclass
 from enum import Enum
 from typing import Callable, Optional
 
-from app.core.qt_compat import QCursor, QGuiApplication, QPoint, QRect, QTimer
+from app.core.qt.qt_compat import QCursor, QGuiApplication, QPoint, QRect, QTimer
 
 log = logging.getLogger(__name__)
 

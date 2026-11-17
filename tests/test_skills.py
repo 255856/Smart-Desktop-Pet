@@ -15,7 +15,7 @@ from pathlib import Path
 
 import pytest
 
-from app.agents import skills
+from app.agents.prompting import skills
 
 
 @pytest.fixture(autouse=True)
@@ -111,7 +111,7 @@ class TestLoadSkills:
 
 class TestSizeCap:
     def test_truncates_huge_file(self, tmp_path, monkeypatch):
-        from app.agents import skills as s
+        from app.agents.prompting import skills as s
         monkeypatch.setattr(s, "_MAX_FILE_BYTES", 100)
         _write(tmp_path / "huge.md", "X" * 5000)
         content = skills.load_skill(tmp_path, "huge")
@@ -149,8 +149,8 @@ class TestCache:
 
 class TestLangChainAgentIntegration:
     def _make_agent(self, **kwargs):
-        from app.agents.langchain_agent import LangChainAgent, LangChainAgentConfig
-        from app.agents.llm_client import LLMConfig
+        from app.agents.runtime.langchain_agent import LangChainAgent, LangChainAgentConfig
+        from app.agents.llm.llm_client import LLMConfig
         from app.agents.tools import ToolRegistry
 
         defaults = dict(
@@ -214,7 +214,7 @@ class TestLangChainAgentIntegration:
         asyncio.run(agent._ensure_agent())
         # 构造参数本身没变（还是没传 skills_dir）
         assert agent._skills_dir is None
-        from app.agents.prompt_layer import app_root
+        from app.agents.prompting.prompt_layer import app_root
         default_dir = app_root() / "skills"
         # 默认不注入任何 skill（skills/ 目录里的行为包要显式激活）
         assert agent._cached_skills == ""

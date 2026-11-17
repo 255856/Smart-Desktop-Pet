@@ -17,13 +17,13 @@ os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from PyQt5.QtWidgets import QApplication
-from app.core.qt_compat import QApplication as _QA
+from app.core.qt.qt_compat import QApplication as _QA
 
 # 模块级单例 QApplication：所有测试复用同一个，避免每个 case 都重新创建导致 hang
 _app = _QA.instance() or _QA(sys.argv[:1])
 
 from app.modules.games.xiangqi import RED, BLACK, Move, XiangqiGame
-from app.ui.xiangqi_window import (
+from app.ui.games.xiangqi_window import (
     XiangqiWindow, REWARDS, COMMENTS, SETTLE_COMMENTS,
     XiangqiBoardWidget, DIFF_LABEL,
 )

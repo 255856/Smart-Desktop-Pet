@@ -10,7 +10,7 @@
 
 ### 闪退 / 启动崩溃
 
-1. 看 `crash.log` 末尾（gitignore）。现在是**追加 + 256KB 轮转**（超出转成 `crash.log.1`，只留一份），
+1. 看 `logs/crash.log` 末尾（gitignore）。现在是**追加 + 256KB 轮转**（超出转成 `logs/crash.log.1`，只留一份），
    写入前会脱敏（抹 `sk-`/Bearer/api_key/token 等，绝对路径压成 `…\末两段`）；
    但**崩溃瞬间的 faulthandler 原始转储无法当场脱敏**，它保真落盘、下次启动才被就地洗一遍——
    所以分享日志前请先重启一次桌宠，或手工检查路径。崩溃发生前一刻的位置会记成 `[crash-mark] 正在…`，
@@ -28,7 +28,7 @@
 1. `stage` 字段 —— 下载阶段会写 `下载中 已 X MB`，这是脚本真实落盘量驱动的；
 2. `data/voice_out/voice_lib/incoming/` 与 `E:\AI\RVC\logs\fetch\` 里文件是否在长。
 
-下载有两道自保（`app/core/companion_config.yaml` 的 voice.rvc 段）：
+下载有两道自保（`app/core/configuration/companion_config.yaml` 的 voice.rvc 段）：
 
 | 配置 | 默认 | 作用 |
 |---|---|---|
@@ -89,7 +89,7 @@
 
 ```powershell
 # 看启动 log 有没有 self._state_provider is None warning
-type E:\study\desktop-pet\crash.log
+type E:\study\desktop-pet\logs\crash.log
 # 选 搜索 "self._state_provider is None" → 有 → 路径 2
 # 选 搜索 "改写失败" → 有 → 路径 3
 # 都没有 → 路径 1 (backend 没切)
@@ -110,7 +110,7 @@ python -m pytest tests/test_companion_policy.py -v
 
 - `character.tts_enabled: true`
 - Windows 上 pygame 需要音频设备；如在远程桌面里无音频 → 改 `tts_engine: edge` 用浏览器
-- GPT-SoVITS 没启动 → 看 TTS 引擎启动横幅；自动拉起 `start_tts_api.bat` 失败会重试
+- GPT-SoVITS 没启动 → 看 TTS 引擎启动横幅；自动拉起 `scripts/windows/start_tts_api.bat` 失败会重试
 
 ### 音色不对
 
@@ -147,7 +147,7 @@ ffmpeg 截：`ffmpeg -i input.wav -ss 00:00:01 -t 5 -c copy ref.wav`
 
 - `brain.proactive_enabled: true`
 - `proactive_min_minutes` 调到 1 测试（默认 25~45 分钟）
-- 看 `crash.log` 里是否有 ProactiveBrain 异常
+- 看 `logs/crash.log` 里是否有 ProactiveBrain 异常
 
 ## 创新点 2（状态决策耦合）
 

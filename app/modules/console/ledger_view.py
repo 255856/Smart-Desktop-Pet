@@ -72,14 +72,14 @@ def _hit_rate(hit: int, miss: int) -> float:
 
 
 def _load_model_prices():
-    """模型价格来源：app/agents/model_prices.py。
+    """模型价格来源：app/agents/llm/model_prices.py。
 
     拿不到就返回 None —— 面板退回占位价目表，金额一律标 estimated=true。
     落地之后：只要它提供 estimate_cost(buckets, model=..., table=...) -> dict，
     面板会自动改用它的结果（这里不用再改）。
     """
     try:
-        from app.agents import model_prices
+        from app.agents.llm import model_prices
     except Exception:  # noqa: BLE001
         return None
     fn = getattr(model_prices, "estimate_cost", None)
@@ -89,13 +89,13 @@ def _load_model_prices():
 def _price_table():
     """本项目实际用的价目表：**人民币**（MiniMax 国产平台）。
 
-    app/agents/model_prices.py 里现在有两张表：
+    app/agents/llm/model_prices.py 里现在有两张表：
       - DEFAULT_PRICE_TABLE：美元（国际站）
       - CNY_PRICE_TABLE：人民币（国产平台）—— 本项目实际调的就是它
     一张表一个币种，面板只报人民币，绝不把两种币种加进同一个总数。
     """
     try:
-        from app.agents import model_prices
+        from app.agents.llm import model_prices
     except Exception:  # noqa: BLE001
         return None
     tbl = getattr(model_prices, "CNY_PRICE_TABLE", None)
@@ -143,7 +143,7 @@ def _estimate_cost(buckets: dict, model: Optional[str] = None,
         "price_source": "placeholder",
         "price_table": COST_TABLE_LABEL,
         "rates_per_million": dict(price),
-        "note": ("真实价目表（app/agents/model_prices.py）没加载上，"
+        "note": ("真实价目表（app/agents/llm/model_prices.py）没加载上，"
                  "这里的金额是占位价目表算出的估算值"),
     }
     real = _load_model_prices()
@@ -173,7 +173,7 @@ def _estimate_cost(buckets: dict, model: Optional[str] = None,
             out["estimated"] = bool(got.get("estimated"))
             out["price_source"] = got.get("price_source") or "model_prices"
             out["price_table"] = COST_TABLE_LABEL
-            out["note"] = "金额来自 app/agents/model_prices.py"
+            out["note"] = "金额来自 app/agents/llm/model_prices.py"
     if model:
         out["model"] = str(model)
     return out

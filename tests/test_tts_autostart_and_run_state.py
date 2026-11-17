@@ -45,7 +45,7 @@ def test_ensure_tts_without_cmd_reports_clearly(qapp, tmp_path, monkeypatch):
 
 def test_run_stays_running_while_voice_job_pending(qapp, tmp_path):
     """这一轮还有后台合成在跑 → run 的状态是「进行中」，不是「成功」。"""
-    from app.core.config import CharacterConfig
+    from app.core.configuration.config import CharacterConfig
     from app.ui.chat_window import ChatWindow
     cw = ChatWindow(type('L', (), {'model': 't', 'api_key': 't'})(),
                     CharacterConfig(name='dfy', persona=''), 'assets/sprites',

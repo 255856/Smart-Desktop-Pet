@@ -37,7 +37,7 @@ character:
 
 ```powershell
 # 项目根目录
-start_tts_api.bat
+scripts/windows/start_tts_api.bat
 ```
 
 或直接：

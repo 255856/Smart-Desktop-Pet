@@ -7,7 +7,7 @@ from pathlib import Path
 from urllib.parse import unquote, urlsplit
 from urllib.request import url2pathname
 
-from app.agents.vision import build_multimodal_content, image_path_to_data_url
+from app.agents.llm.vision import build_multimodal_content, image_path_to_data_url
 
 TEXT_SUFFIXES = frozenset({
     '.txt', '.md', '.csv', '.tsv', '.json', '.yaml', '.yml', '.log',

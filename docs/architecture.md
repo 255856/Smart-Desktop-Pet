@@ -5,7 +5,11 @@
 ```text
 app/
   main.py                  桌面应用装配、生命周期
-  agents/                  Agent 后端、LLM、prompt、预算、追踪、记忆客户端
+  agents/
+    runtime/               Agent 执行、会话、预算、追踪
+    llm/                   LLM 客户端、价格、用量、视觉
+    prompting/             提示词、技能、输出策略
+    memory/                记忆客户端与分区
     tools/                 工具注册表、风险规则与实现（不依赖 Qt）
   modules/
     pet/                   PetState、状态管理、物品与养成
@@ -22,12 +26,21 @@ app/
     rendering/             sprite、Live2D、WebEngine 桥与 SDK
     mcp/                   MCP 协议、内置服务
     screenshot.py          系统截图适配
-  core/                    公共配置、设置、平台、HTTP 与日志
-  ui/                      Qt 窗口、控件、界面控制器
-    chat_window/           消息、工具详情、附件、滚动与后台 worker
+  core/
+    configuration/         配置文件、设置服务和持久化设置
+    platform/              Windows 系统适配与单实例
+    network/               本机及公网 HTTP
+    persistence/           保存、恢复
+    qt/                    Qt 兼容层、主题、托盘与 WebEngine 环境
+  ui/                      桌宠视图与控制器
+    widgets/               通用窗口控件
+    games/                 小游戏窗口
+    chat_window/           聊天视图、流式、语音、渲染与后台 worker
   eval/                    决策评测
   mcp/                     旧 python -m 命令兼容入口
 memory_sidecar/            独立记忆进程，JSON 记忆卡为真值
+config/examples/           首次启动所用的配置示例
+scripts/windows/           Windows 辅助启动脚本
 ```
 
 ## 依赖与归属
@@ -35,6 +48,8 @@ memory_sidecar/            独立记忆进程，JSON 记忆卡为真值
 `ui / router → agents / service → infra / repository`。`core` 提供公共能力，新增邮件、头像等业务代码放进对应功能模块。跨模块调用公开接口，不从 UI 导入工具私有实现。只为实际需求增加 service、repository、schemas 文件。
 
 Agent 的 lightweight 与 standard 后端继续共用提示词、工具风险表、执行预算和输出过滤。控制台作为独立 FastAPI 进程运行，通过本机控制端口操作桌宠，通过记忆 sidecar 的 HTTP 接口读取记忆；UI 状态修改必须在 Qt 主线程进行。
+
+控制台的「流式输出」打开时，聊天气泡随着可见文本增量增长，TTS 准备不阻塞文字；关闭时等模型结束后再显示正文。回复仍走同一条最终清洗与持久化路径。聊天窗口的相关代码分别位于 `reply_stream.py`、`voice.py` 和 `rendering.py`。
 
 Live2D 的 Python 渲染器通过本机 HTTP 服务提供桥页面与模型资源，通过 WebChannel 发送回调。头部和眼睛跟踪输入在 motion 更新后、物理计算前写入；眼睛比头部更快跟上目标，物理链继续驱动身体。此次只改渲染逻辑，不改模型、动作文件或贴图。
 
@@ -59,7 +74,7 @@ Live2D 的 Python 渲染器通过本机 HTTP 服务提供桥页面与模型资�
 
 ## 日志与本机数据
 
-日志统一包含时间、级别、服务、模块和消息；异常保留堆栈。终端支持颜色时使用颜色，文件使用普通 UTF-8。桌面应用、控制台、记忆服务分别写入 `logs/pet.log`、`logs/dashboard.log`、`logs/memory.log`，按 2 MB 保留三份轮转备份。后台子进程原始输出保存在 `logs/*-console.log`，记忆进程原始输出为 `logs/memory_sidecar.log`。正常 HTTP 轮询和第三方调试输出不刷屏。
+日志统一包含时间、级别、服务、模块和消息；异常保留堆栈。终端支持颜色时使用颜色，文件使用普通 UTF-8。桌面应用、控制台、记忆服务分别写入 `logs/pet.log`、`logs/dashboard.log`、`logs/memory.log`，按 2 MB 保留三份轮转备份。原生崩溃转储写到 `logs/crash.log`。后台子进程原始输出保存在 `logs/*-console.log`，记忆进程原始输出为 `logs/memory_sidecar.log`。正常 HTTP 轮询和第三方调试输出不刷屏。
 
 `data/`、`assets/`、`models/`、`voice/`、本机配置及已有数据库继续使用原位置。配置路径、聊天记录和记忆库没有随源码目录迁移。新增头像统一转成 256×256 PNG，保存在 `assets/avatars/uploads/`；聊天和控制台使用同一份头像来源和文件版本信息。
 

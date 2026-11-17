@@ -154,7 +154,7 @@ def test_v212_risky_tools_derived_from_risk_table():
       - 集合里每个工具的 risk 都 ≥ MEDIUM (跟默认 is_risky 阈值匹配)
       - 加新工具后 (这里手动模拟) 集合自动扩展
     """
-    from app.agents.hallucination_guard import _RISKY_TOOLS
+    from app.agents.prompting.hallucination_guard import _RISKY_TOOLS
     from app.agents.tools._risk import risk_for_tool, MEDIUM, is_risky
 
     assert isinstance(_RISKY_TOOLS, frozenset), (
@@ -197,7 +197,7 @@ def test_v212_risky_prompt_fragment_lists_high_and_irreversible():
       - HIGH 档工具都列 (set_wifi 等)
       - MEDIUM / LOW / SAFE 档**不**列 (避免 prompt 过长)
     """
-    from app.agents.hallucination_guard import _RISKY_PROMPT_FRAGMENT
+    from app.agents.prompting.hallucination_guard import _RISKY_PROMPT_FRAGMENT
 
     # HIGH + IRREVERSIBLE 档都应出现 (全部 IRREVERSIBLE + HIGH 工具)
     must_have_irreversible = ["kill_process", "lock_screen"]
@@ -229,7 +229,7 @@ def test_v212_anti_hallucination_suffix_uses_fragment():
     注: 这里**不**直接比 suffix 全文, 只比关键内容 (因为 suffix 头部"防幻觉基线"
     是手写的字符串, 不会因这次改动变, 不必 assert)。
     """
-    from app.agents.hallucination_guard import (
+    from app.agents.prompting.hallucination_guard import (
         _ANTI_HALLUCINATION_SUFFIX, _RISKY_PROMPT_FRAGMENT,
     )
     assert _RISKY_PROMPT_FRAGMENT in _ANTI_HALLUCINATION_SUFFIX or (

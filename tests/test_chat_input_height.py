@@ -8,12 +8,12 @@ ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 os.environ.setdefault('QT_QPA_PLATFORM', 'offscreen')
 
-from app.core.qt_compat import QApplication
+from app.core.qt.qt_compat import QApplication
 
 
 def test_input_box_starts_at_two_lines_and_grows(qapp, tmp_path):
     """输入框：两行高度起步，输入多了才长高（底部不留大片空白）。"""
-    from app.core.config import CharacterConfig
+    from app.core.configuration.config import CharacterConfig
     from app.ui.chat_window import ChatWindow
     cw = ChatWindow(type('L', (), {'model': 't', 'api_key': 't'})(),
                     CharacterConfig(name='dfy', persona=''), 'assets/sprites',

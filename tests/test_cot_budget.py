@@ -28,10 +28,10 @@ from pathlib import Path
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from app.agents.agent import AgentLoop  # noqa: E402
-from app.agents.llm_client import (LLMClient, load_output_budget,  # noqa: E402
+from app.agents.runtime.agent import AgentLoop  # noqa: E402
+from app.agents.llm.llm_client import (LLMClient, load_output_budget,  # noqa: E402
                                   resolve_output_budget)
-from app.core.config import LLMConfig  # noqa: E402
+from app.core.configuration.config import LLMConfig  # noqa: E402
 
 #: 一段典型的英文思维链（MiniMax-M3 的真实风格）
 COT = ("We need answer Chinese in persona, short but this is technical. "
@@ -192,7 +192,7 @@ class TestOutputBudgetTiers:
         import yaml
         raw = yaml.safe_load(
             Path(__file__).resolve().parent.parent.joinpath(
-                "app/core/companion_config.yaml").read_text(encoding="utf-8"))
+                "app/core/configuration/companion_config.yaml").read_text(encoding="utf-8"))
         block = raw["output_budget"]
         for key in ("floor", "short", "medium", "long",
                     "short_input_chars", "long_input_chars"):
@@ -211,7 +211,7 @@ class TestOutputBudgetTiers:
 
     def test_tiers_are_configurable(self, tmp_path, monkeypatch):
         """用户覆盖表（data/companion_config.yaml）能改档位。"""
-        from app.core import companion_config as cc
+        from app.core.configuration import companion_config as cc
         override = tmp_path / "companion_config.yaml"
         override.write_text(
             "output_budget:\n  floor: 300\n  short: 400\n"
@@ -280,7 +280,7 @@ class TestWasteAbort:
     def test_abort_can_be_switched_off(self, monkeypatch):
         """开关关掉 → 行为跟以前一样（跑完整个请求）。"""
         import dataclasses
-        import app.agents.llm_client as lc
+        import app.agents.llm.llm_client as lc
         base = lc.load_output_budget(force=True)
         monkeypatch.setattr(
             lc, "load_output_budget",

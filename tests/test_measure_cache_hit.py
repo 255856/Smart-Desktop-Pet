@@ -59,7 +59,7 @@ def test_ledger_points_to_temp_file_not_repo_data():
 
 def test_ledger_env_is_overridable_by_conftest(tmp_path):
     """台账路径由环境变量决定（conftest 已经把它指到临时文件）。"""
-    from app.agents.token_ledger import default_ledger_path
+    from app.agents.llm.token_ledger import default_ledger_path
     default = default_ledger_path()
     repo_ledger = (ROOT / "data" / "token-usage.jsonl").resolve()
     assert default.resolve() != repo_ledger
@@ -77,7 +77,7 @@ def test_build_messages_production_shape():
     # 主人原话逐字节不变（意图判定读的是它）
     assert msgs[-1]["content"] == "今天天气怎么样？"
     # 易变段带时间戳，且在主人原话**前面**
-    from app.agents.llm_client import DYNAMIC_CONTEXT_HEADER
+    from app.agents.llm.llm_client import DYNAMIC_CONTEXT_HEADER
     assert msgs[0]["content"].startswith(DYNAMIC_CONTEXT_HEADER)
     assert "当前时间" in msgs[0]["content"]
 
@@ -201,7 +201,7 @@ def test_format_table_shows_cached_tokens_and_gap():
 def test_production_system_prompt_is_byte_stable():
     """隔一秒重建两次 system prompt，必须逐字节相同（否则缓存必失效）。"""
     import time
-    from app.core.config import load_config
+    from app.core.configuration.config import load_config
     cfg = load_config(ROOT / "config.yaml")
     sp1 = mch.build_system_prompt(cfg, "production")
     time.sleep(1.05)
@@ -211,7 +211,7 @@ def test_production_system_prompt_is_byte_stable():
 
 
 def test_short_system_prompt_is_fixed_and_small():
-    from app.core.config import load_config
+    from app.core.configuration.config import load_config
     cfg = load_config(ROOT / "config.yaml")
     sp = mch.build_system_prompt(cfg, "short")
     assert sp == mch.build_system_prompt(cfg, "short")
@@ -236,7 +236,7 @@ def test_cli_exposes_measurement_knobs():
 
 def test_main_without_api_key_exits_without_request(monkeypatch, capsys):
     """没有可用 key 时 main() 直接返回 2 —— 绝不发请求、绝不打真 key。"""
-    import app.core.config as core_config
+    import app.core.configuration.config as core_config
 
     real_load = core_config.load_config
 

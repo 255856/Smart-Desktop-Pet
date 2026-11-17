@@ -28,10 +28,10 @@ import pytest
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 
-from app.core.qt_compat import QApplication
+from app.core.qt.qt_compat import QApplication
 app = QApplication.instance() or QApplication(sys.argv)
 
-from app.core.config import CharacterConfig, load_character_entry
+from app.core.configuration.config import CharacterConfig, load_character_entry
 from app.ui import ui_style as _us
 from app.ui.chat_window import ChatWindow, Message
 
@@ -56,7 +56,7 @@ def _cw(name: str = "小汐", persona: str = "") -> ChatWindow:
 
 def test_summary_entry_is_rendered_as_summary_block():
     """压缩摘要条目（内容以【历史摘要】开头）→ 独立摘要块，不是「主人」说的话。"""
-    from app.agents.compaction import SUMMARY_MARKER
+    from app.agents.runtime.compaction import SUMMARY_MARKER
     cw = _cw()
     msg = Message(role="user", content=SUMMARY_MARKER + "（更早的对话已经压缩成下面这段）\n以前聊过天气")
     html = cw._msg_html(msg)
@@ -67,7 +67,7 @@ def test_summary_entry_is_rendered_as_summary_block():
 
 def test_user_message_mentioning_summary_marker_is_not_a_summary():
     """主人自己写到「【历史摘要】」→ 仍然是主人的话，不能被改标成摘要条。"""
-    from app.agents.compaction import SUMMARY_MARKER
+    from app.agents.runtime.compaction import SUMMARY_MARKER
     cw = _cw()
     msg = Message(role="user", content="刚才那个【历史摘要】是什么意思？")
     html = cw._msg_html(msg)
@@ -383,7 +383,7 @@ def test_xiaoxi_greeting_still_meows():
 
 def test_ui_fallback_claim_is_replaced_when_tool_failed():
     """工具失败时，界面补的那句「已经帮主人搞定啦~」不能显示（是假的）。"""
-    from app.ui.chat_window import _UI_TOOL_DONE_TEXT
+    from app.ui.chat_window.rendering import _UI_TOOL_DONE_TEXT
     cw = _cw()
     msg = Message(role="assistant", content=_UI_TOOL_DONE_TEXT, tools=[
         ("open_app", '{"app_name":"记事本"}', "失败：没有找到该应用", "error"),
@@ -395,7 +395,7 @@ def test_ui_fallback_claim_is_replaced_when_tool_failed():
 
 def test_ui_fallback_claim_is_kept_when_tool_succeeded():
     """工具真的成了 → 那句话成立，照旧显示。"""
-    from app.ui.chat_window import _UI_TOOL_DONE_TEXT
+    from app.ui.chat_window.rendering import _UI_TOOL_DONE_TEXT
     cw = _cw()
     msg = Message(role="assistant", content=_UI_TOOL_DONE_TEXT, tools=[
         ("add_reminder", '{"content":"开会"}', "已设置提醒", "ok"),
@@ -420,9 +420,9 @@ def test_streaming_shows_text_live_when_not_reading_aloud():
     cw._voice_auto_read_enabled = lambda: False
     assert cw._streaming_shows_live() is True
 
-    # 有 TTS、而且要朗读 → 保持老行为（文字跟着音频一起出）
+    # 有 TTS、而且要朗读 → 流式文字仍然立即显示
     cw._voice_auto_read_enabled = lambda: True
-    assert cw._streaming_shows_live() is False
+    assert cw._streaming_shows_live() is True
 
     # 根本没有 TTS → 立刻流式出
     cw.tts = None

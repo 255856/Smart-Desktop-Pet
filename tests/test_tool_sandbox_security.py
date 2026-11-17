@@ -231,7 +231,7 @@ def test_open_app_popen_never_uses_shell(monkeypatch):
 
     monkeypatch.setattr(system_tools.subprocess, "Popen", spy)
     monkeypatch.setattr(
-        "app.core.app_registry.get_registry",
+        "app.core.platform.app_registry.get_registry",
         lambda: type("R", (), {"resolve": lambda self, n: None})(),
     )
     reg = build_default_tools(state=_State(), reminders=None, memory=None)

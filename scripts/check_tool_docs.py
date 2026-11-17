@@ -6,8 +6,8 @@
 docs/tools-reference.md                          面向人的工具手册
 .agents/skills/desktop-pet-tool-usage/SKILL.md   喂给模型的 skill
 app/agents/tools/_risk.py                        每个工具的风险等级
-app/agents/agent.py                               agent 侧的工具名引用
-app/core/companion_config.yaml                   执行期白名单（tool_allowlist 段）
+app/agents/runtime/agent.py                               agent 侧的工具名引用
+app/core/configuration/companion_config.yaml                   执行期白名单（tool_allowlist 段）
 
 一个文件里可能有**多处**名字清单（agent.py 就有 4 处），每一处单独对账，
 报告按「来源」分组 —— 每条差异都写明来自哪个文件的哪一处，
@@ -77,7 +77,7 @@ MCP_SERVERS_PATH = ROOT / "mcp_servers.yaml"
 CONFIG_PATH = ROOT / "app" / "core" / "companion_config.yaml"
 
 # 执行期白名单那条的来源 key（错误文案要专门写「执行期会被拒」）
-ALLOWLIST_SOURCE_KEY = "app/core/companion_config.yaml tool_allowlist"
+ALLOWLIST_SOURCE_KEY = "app/core/configuration/companion_config.yaml tool_allowlist"
 
 # Qt 绑定：脚本一旦把它们拉进来就说明哪里写错了（对账不该碰 GUI）
 QT_ROOTS = ("pyqt5", "pyqt6", "pyside2", "pyside6")
@@ -120,11 +120,11 @@ ALLOWLIST: dict[str, dict[str, str]] = {
         "delete_file": "工具本体不存在(仓库里只在 tests/stress_run.py 的危险名清单里出现): "
                        "风险表按 RISK_RATIONALE[4]「文件物理删除」占 IRREVERSIBLE 档",
     },
-    "app/agents/agent.py DANGEROUS_TOOLS": {
+    "app/agents/runtime/agent.py DANGEROUS_TOOLS": {
         "shutdown_computer": "预留未实现：agent.py 的 DANGEROUS_TOOLS 里留着占位，"
                              "对应工具函数故意没写（docs/tools-reference.md 有说明）",
     },
-    "app/agents/agent.py _INTENT_TOOL_NAMES": {
+    "app/agents/runtime/agent.py _INTENT_TOOL_NAMES": {
         "mcp_aw_aw_browser_tabs": "代码侧旧名：真实工具是 mcp_aw_aw_get_browser_tabs"
                                   "（app/infra/mcp/activitywatch_server.py:245）。本阶段不改代码，"
                                   "先让这处漂移在 CI 里可见（后续阶段修）",
@@ -133,19 +133,19 @@ ALLOWLIST: dict[str, dict[str, str]] = {
     },
     # _TOOL_PRETTY 只是「工具名 -> 中文标签」的兜底映射（agent.py 空总结时用）。
     # 往后这里再冒出「只有资料里有」的名字，就是真漂移，必须报出来。
-    "app/agents/agent.py _TOOL_PRETTY": {},
-    "app/agents/agent.py _INTENT_BLOCKED_TOOLS": {},
+    "app/agents/runtime/agent.py _TOOL_PRETTY": {},
+    "app/agents/runtime/agent.py _INTENT_BLOCKED_TOOLS": {},
     # 执行期白名单这条来源：有意为之的差异登记处。
     # 例：某个工具**故意**不进执行期白名单（运行期就该被拒）→ 在这里登记
     # 并写清理由，对账就不会把它当成部署 bug 报出来。
-    "app/core/companion_config.yaml tool_allowlist": {},
+    "app/core/configuration/companion_config.yaml tool_allowlist": {},
 }
 
 # 幽灵工具名 -> 已知还在引用它们的位置（只报告，不阻断）
 PHANTOM_REFS: dict[str, tuple[str, ...]] = {
-    "send_email": ("app/agents/tools/_risk.py", "app/agents/hallucination_guard.py",
+    "send_email": ("app/agents/tools/_risk.py", "app/agents/prompting/hallucination_guard.py",
                    "app/agents/tools/_subagent.py"),
-    "shutdown_computer": ("app/agents/agent.py", "app/agents/hallucination_guard.py",
+    "shutdown_computer": ("app/agents/runtime/agent.py", "app/agents/prompting/hallucination_guard.py",
                           "app/ui/chat_window/utils.py"),
 }
 
@@ -294,25 +294,25 @@ def _read_risk_names() -> set:
 
 def _read_dangerous_names() -> set:
     """agent.py 的 DANGEROUS_TOOLS：需要二次确认的危险工具。"""
-    from app.agents.agent import DANGEROUS_TOOLS
+    from app.agents.runtime.agent import DANGEROUS_TOOLS
     return set(DANGEROUS_TOOLS)
 
 
 def _read_intent_names() -> set:
     """agent.py 的 _INTENT_TOOL_NAMES：意图 -> 工具白名单。"""
-    from app.agents.agent import _INTENT_TOOL_NAMES
+    from app.agents.runtime.agent import _INTENT_TOOL_NAMES
     return {n for names in _INTENT_TOOL_NAMES.values() for n in names}
 
 
 def _read_pretty_names() -> set:
     """agent.py 的 _TOOL_PRETTY：工具名 -> 中文标签（空总结时的角色化兜底）。"""
-    from app.agents.agent import _TOOL_PRETTY
+    from app.agents.runtime.agent import _TOOL_PRETTY
     return set(_TOOL_PRETTY)
 
 
 def _read_blocked_names() -> set:
     """agent.py 的 _INTENT_BLOCKED_TOOLS：意图下硬拒的工具名。"""
-    from app.agents.agent import _INTENT_BLOCKED_TOOLS
+    from app.agents.runtime.agent import _INTENT_BLOCKED_TOOLS
     return {n for d in _INTENT_BLOCKED_TOOLS.values() for n in d}
 
 
@@ -324,7 +324,7 @@ class AllowlistView(NamedTuple):
 
 
 def _read_allowlist_policy() -> Optional[AllowlistView]:
-    """执行期白名单：app/core/companion_config.yaml 的 tool_allowlist 段。
+    """执行期白名单：app/core/configuration/companion_config.yaml 的 tool_allowlist 段。
 
     走工具层自己的读取口（app/agents/tools/_core.load_tool_allowlist）：
     它把默认 yaml 和用户覆盖 yaml 合并 —— 跟**运行期真正生效**的策略同一份，
@@ -375,24 +375,24 @@ SOURCE_SPECS: tuple[dict, ...] = (
         "note": "风险表只管内置工具；MCP 工具运行时桥接，不进静态表",
     },
     {
-        "key": "app/agents/agent.py DANGEROUS_TOOLS",
-        "file": "app/agents/agent.py",
+        "key": "app/agents/runtime/agent.py DANGEROUS_TOOLS",
+        "file": "app/agents/runtime/agent.py",
         "read": _read_dangerous_names,
         "scope": "none",
         "required": "never",
         "note": "只有危险工具在名单里，其余的工具不在名单是正常的",
     },
     {
-        "key": "app/agents/agent.py _INTENT_TOOL_NAMES",
-        "file": "app/agents/agent.py",
+        "key": "app/agents/runtime/agent.py _INTENT_TOOL_NAMES",
+        "file": "app/agents/runtime/agent.py",
         "read": _read_intent_names,
         "scope": "none",
         "required": "never",
         "note": "意图白名单：名字写错 → 该意图永远选不到那个工具",
     },
     {
-        "key": "app/agents/agent.py _TOOL_PRETTY",
-        "file": "app/agents/agent.py",
+        "key": "app/agents/runtime/agent.py _TOOL_PRETTY",
+        "file": "app/agents/runtime/agent.py",
         "read": _read_pretty_names,
         "scope": "none",
         "required": "never",
@@ -400,8 +400,8 @@ SOURCE_SPECS: tuple[dict, ...] = (
                 "但它说明工具改过名而 agent 侧没跟",
     },
     {
-        "key": "app/agents/agent.py _INTENT_BLOCKED_TOOLS",
-        "file": "app/agents/agent.py",
+        "key": "app/agents/runtime/agent.py _INTENT_BLOCKED_TOOLS",
+        "file": "app/agents/runtime/agent.py",
         "read": _read_blocked_names,
         "scope": "none",
         "required": "never",
@@ -409,7 +409,7 @@ SOURCE_SPECS: tuple[dict, ...] = (
     },
     {
         "key": ALLOWLIST_SOURCE_KEY,
-        "file": "app/core/companion_config.yaml",
+        "file": "app/core/configuration/companion_config.yaml",
         "read": _read_allowlist_policy,
         "scope": "live",
         "required": "always",
@@ -610,7 +610,7 @@ def collect(strict_docs: bool = False) -> dict:
             elif d["source"] == ALLOWLIST_SOURCE_KEY:
                 # 执行期白名单也是单源真相：注册表里有、策略里没有 = 运行期会被拒
                 errors.append("工具 " + d["name"] + " 不在执行期白名单里"
-                              "（app/core/companion_config.yaml 的 tool_allowlist 段）"
+                              "（app/core/configuration/companion_config.yaml 的 tool_allowlist 段）"
                               "→ 运行期执行会被拒绝（部署 bug）")
             else:
                 errors.append(d["source"] + " 里没有收录工具 " + d["name"])

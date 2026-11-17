@@ -91,6 +91,7 @@ assets/tts_cache/
 app/assets/tts_cache/
 #运行时生成的文件（图片，视频，音频）
 assets/uploads/
+assets/avatars/uploads/
 
 # 运行时数据目录整体忽略（memory/reminders/注册表/缓存等本机数据）
 data/

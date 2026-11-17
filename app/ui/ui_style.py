@@ -4,7 +4,7 @@ from __future__ import annotations
 from app.core.paths import app_root
 import string
 
-from app.core.qt_compat import Qt, QMenu
+from app.core.qt.qt_compat import Qt, QMenu
 
 # 图标资源（统一用 PNG，SVG 在 QSS 里支持不稳定）
 _ICON_DIR = app_root() / "assets" / "icons"
@@ -12,7 +12,7 @@ _ARROW_URL = (_ICON_DIR / "arrow_down.png").as_posix()
 _ARROW_UP_URL = (_ICON_DIR / "arrow_up.png").as_posix()
 _CHECK_URL = (_ICON_DIR / "check.png").as_posix()
 
-from app.core.ui_theme import DARK, LIGHT
+from app.core.qt.ui_theme import DARK, LIGHT
 
 BG = LIGHT["bg"]
 CARD = LIGHT["card"]
@@ -561,8 +561,13 @@ div.plan-card{margin:8px 0 14px 0;padding:10px 12px;background:$bg_plan;border:1
 div.plan-card .plan-card-head{color:$text_plan_head;font-weight:600;margin-bottom:6px;}
 div.plan-card .plan-card-body{white-space:pre-wrap;color:$text_plan_body;line-height:1.55;}
 td.bubble{line-height:1.7;font-size:11pt;}
-.typing-dot{display:inline-block;width:6px;height:6px;border-radius:50%;margin:0 2px;background:$text_dot;vertical-align:middle;}
-.typing-dot.active{background:$text_dot_active;}"""
+/* 等待回复的「三点波浪」：点用字符画 + 字号/颜色分三档，
+   动画靠 QTimer 推进帧号（Qt 富文本不支持 @keyframes）。 */
+.typing-dots{display:inline-block;letter-spacing:1px;}
+.typing-dot{color:$text_dot;}
+.typing-dot.mid{color:$text_dot_mid;}
+.typing-dot.active{color:$text_dot_active;}
+.typing-label{color:$text_quiet;font-size:9.5pt;margin-right:6px;vertical-align:middle;}"""
 )
 
 #: 亮色主题配色（默认）
@@ -621,6 +626,7 @@ _CHAT_MD_LIGHT = {
     "text_summary_ts": "#94a3b8",
     "text_summary_body": "#64748b",
     "text_dot": "#cbd5e1",
+    "text_dot_mid": "#dfa6b6",
     "text_dot_active": "#9D4C63",
     "text_preview": "#9ca3af",
     "text_mark_ok": "#16a34a",
@@ -689,6 +695,7 @@ _CHAT_MD_DARK = {
     "text_summary_ts": "#8d97a8",
     "text_summary_body": "#a6aec0",
     "text_dot": "#4a4358",
+    "text_dot_mid": "#8a7c92",
     "text_dot_active": "#f0a8bd",
     "text_preview": "#9a92ab",
     "text_mark_ok": "#4ade80",

@@ -39,7 +39,7 @@ if (ROOT / ".local-packages").is_dir():
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
-from app.agents.prompt_layer import (  # noqa: E402
+from app.agents.prompting.prompt_layer import (  # noqa: E402
     anti_hallucination_suffix,
     build_turn_context,
     load_style_guide,
@@ -77,15 +77,15 @@ class _FakeRegistry:
 
 def _make_react(registry, level=LEVEL):
     """ReAct 后端（轻量循环）。client 传 None —— 这里只测 prompt 组装。"""
-    from app.agents.agent import AgentLoop
+    from app.agents.runtime.agent import AgentLoop
     return AgentLoop(client=None, registry=registry,
                      level_getter=lambda: level)
 
 
 def _make_standard(registry, level=LEVEL, persona=PERSONA_BLOB):
     """standard 后端（LangChain）。"""
-    from app.agents.langchain_agent import LangChainAgent
-    from app.agents.llm_client import LLMConfig
+    from app.agents.runtime.langchain_agent import LangChainAgent
+    from app.agents.llm.llm_client import LLMConfig
     llm = LLMConfig(api_key="sk-test", model="test-model", stream=False)
     return LangChainAgent(llm_cfg=llm, registry=registry, persona=persona,
                           level_getter=lambda: level)
@@ -118,12 +118,12 @@ def brain(tmp_path_factory):
     """真 BrainController（临时 root，不碰 data/ 下的真库）。"""
     import shutil
 
-    from app.core.qt_compat import QApplication
+    from app.core.qt.qt_compat import QApplication
     QApplication.instance() or QApplication(sys.argv[:1])
 
-    from app.core.config import load_config
+    from app.core.configuration.config import load_config
     from app.modules.pet.state_manager import StateManager
-    from app.agents.brain_controller import BrainController
+    from app.agents.runtime.brain_controller import BrainController
 
     tmp = tmp_path_factory.mktemp("brain_parity")
     skill_dst = tmp / ".agents" / "skills" / "desktop-pet-tool-usage"
@@ -153,9 +153,9 @@ def test_production_path_system_prompts_are_byte_identical(brain):
         system = persona + "\n\n" + BrainController.chat_context() + skill_prompt
     然后 ReAct 侧走 LLMClient + AgentLoop，standard 侧走 LangChainAgent。
     """
-    from app.agents.agent import AgentLoop
-    from app.agents.langchain_agent import LangChainAgent
-    from app.agents.llm_client import LLMClient, LLMConfig
+    from app.agents.runtime.agent import AgentLoop
+    from app.agents.runtime.langchain_agent import LangChainAgent
+    from app.agents.llm.llm_client import LLMClient, LLMConfig
 
     # 往长期记忆里塞一条 —— 证明记忆块在**两个后端**都在。
     # 长期记忆现在住在独立进程 memory_sidecar 里：HTTP 层换成进程内的假实现
@@ -235,8 +235,8 @@ def test_react_production_client_prompt_matches_standard():
     走的是生产路径：LLMClient.__init__ → AgentLoop 起跑前重拼
     （工具注册表 + 当前等级只有 ReAct 这边拿得到）。
     """
-    from app.agents.agent import AgentLoop
-    from app.agents.llm_client import LLMClient, LLMConfig
+    from app.agents.runtime.agent import AgentLoop
+    from app.agents.llm.llm_client import LLMClient, LLMConfig
 
     reg = _FakeRegistry()
     llm = LLMConfig(api_key="sk-test", model="test-model", stream=False)
@@ -269,7 +269,7 @@ def test_anti_hallucination_baseline_appears_exactly_once():
 
 def test_grounding_middleware_does_not_duplicate_the_baseline():
     """LangChain 的 grounding middleware 现在是**幂等透传**，不再重复注入。"""
-    from app.agents.hallucination_guard import grounding_dynamic_prompt
+    from app.agents.prompting.hallucination_guard import grounding_dynamic_prompt
 
     class _Req:
         def __init__(self, system_prompt):
@@ -301,7 +301,7 @@ def test_style_guide_is_appended_verbatim():
 
 def test_missing_style_guide_does_not_break_the_prompt():
     """style guide 读不到时**静默跳过**，绝不让聊天崩。"""
-    from app.agents.prompt_layer import load_style_guide as _load
+    from app.agents.prompting.prompt_layer import load_style_guide as _load
 
     missing = ROOT / "characters" / "__not_exist__.md"
     assert _load(missing) == ""
@@ -371,7 +371,7 @@ def test_state_strategy_only_lives_in_the_volatile_channel():
 
 def test_turn_context_keeps_owner_message_untouched():
     """易变上下文是**独立的 user 消息**，主人的原话保持字节不变。"""
-    from app.agents.llm_client import inject_dynamic_context
+    from app.agents.llm.llm_client import inject_dynamic_context
 
     ctx = build_turn_context(now=datetime.datetime(2026, 1, 2, 3, 4, 5))
     msgs = inject_dynamic_context(

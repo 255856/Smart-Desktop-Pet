@@ -23,7 +23,7 @@ class _SpyClient:
         self.stream_calls: list[dict] = []
         self._responses = list(responses or [{"text": "ok", "tool_calls": []}])
         self.system_prompt = ""
-        from app.agents.llm_client import LLMConfig
+        from app.agents.llm.llm_client import LLMConfig
         self.cfg = LLMConfig(api_key="test",
                              base_url="http://localhost:1/v1",
                              model="test", stream=True)
@@ -86,7 +86,7 @@ class TestAgentLoopReAct:
 
     def test_standard_react_tool_then_final_answer(self):
         """标准 ReAct：模型调工具 → 看到结果 → 给 final answer。"""
-        from app.agents.agent import AgentLoop
+        from app.agents.runtime.agent import AgentLoop
         reg = self._make_registry()
 
         # 轮 0：模型决定调 open_app
@@ -121,7 +121,7 @@ class TestAgentLoopReAct:
 
     def test_final_answer_not_empty_after_tool_execution(self):
         """修复验证：工具调完后 final answer 不为空（之前的 bug 是空）。"""
-        from app.agents.agent import AgentLoop
+        from app.agents.runtime.agent import AgentLoop
         reg = self._make_registry()
 
         # 模拟「模型只调工具，没给文字」+「最后一轮才给 final answer」
@@ -154,7 +154,7 @@ class TestAgentLoopReAct:
 
     def test_force_final_after_many_tool_only_turns(self):
         """连续多轮纯调工具 → 强制进入 final 阶段（去掉 tools）。"""
-        from app.agents.agent import AgentLoop, MAX_CONSECUTIVE_TOOL_ONLY_TURNS
+        from app.agents.runtime.agent import AgentLoop, MAX_CONSECUTIVE_TOOL_ONLY_TURNS
         reg = self._make_registry()
 
         # 模型连续 4 轮纯调工具（无文字），第 4 轮时被强制 final
@@ -202,7 +202,7 @@ class TestAgentLoopReAct:
 
     def test_force_retry_emits_meta_event(self):
         """第一轮 force_tool_use 后模型仍只回文字 → 注入 user prompt 重试。"""
-        from app.agents.agent import AgentLoop
+        from app.agents.runtime.agent import AgentLoop
         reg = self._make_registry()
 
         client = _SpyClient(responses=[
@@ -246,7 +246,7 @@ class TestAgentLoopReAct:
 
     def test_chitchat_no_force_tool_use(self):
         """闲聊类消息 → 不强制 force_tool_use。"""
-        from app.agents.agent import AgentLoop
+        from app.agents.runtime.agent import AgentLoop
         reg = self._make_registry()
         client = _SpyClient(responses=[
             {"text": "你好呀主人~", "tool_calls": []},
@@ -264,7 +264,7 @@ class TestAgentLoopReAct:
 
     def test_dangerous_tool_confirmation(self):
         """lock_screen 是危险工具，应走 confirm_tool 回调。"""
-        from app.agents.agent import AgentLoop
+        from app.agents.runtime.agent import AgentLoop
         reg = self._make_registry()
 
         # 用户拒绝 lock_screen
@@ -300,7 +300,7 @@ class TestAgentLoopReAct:
 
     def test_done_payload_passed_through(self):
         """done 事件的 payload 应该是 final answer（聊天窗口据此显示回复）。"""
-        from app.agents.agent import AgentLoop
+        from app.agents.runtime.agent import AgentLoop
         reg = self._make_registry()
 
         client = _SpyClient(responses=[

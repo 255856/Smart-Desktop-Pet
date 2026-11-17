@@ -54,7 +54,7 @@ ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
-from app.agents.memory_client import MemoryClient, category_to_kind  # noqa: E402
+from app.agents.memory.memory_client import MemoryClient, category_to_kind  # noqa: E402
 
 # ===========================================================================
 # 一、合成语料（⚠️ 全部虚构，不取自 data/ 下的真实记忆）

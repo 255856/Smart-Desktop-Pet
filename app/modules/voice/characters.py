@@ -8,7 +8,7 @@ from typing import Optional
 
 import yaml
 
-from app.core.config import CharacterConfig, Config
+from app.core.configuration.config import CharacterConfig, Config
 
 log = logging.getLogger(__name__)
 

@@ -20,7 +20,7 @@ import types
 
 import pytest
 
-from app.agents.trace import ORPHAN_REASON, TraceRecorder, run_is_live
+from app.agents.runtime.trace import ORPHAN_REASON, TraceRecorder, run_is_live
 from app.ui.chat_window import ChatWindow
 
 

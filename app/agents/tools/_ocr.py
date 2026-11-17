@@ -119,7 +119,7 @@ def _vision(image_path: str, prompt: str) -> str:
     v16 复用 _multimodal._CONFIG, base_url / api_key 从 llm 段共享 (主人 plan 是统一 key)。
     """
     # 读图 + base64 内联
-    from app.agents.vision import (
+    from app.agents.llm.vision import (
         image_path_to_data_url,
         build_multimodal_content,
     )

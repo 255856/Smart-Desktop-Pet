@@ -10,7 +10,7 @@ import pytest
 # （SettingsWindow 在 QT offscreen 下需要完整构建）
 @pytest.fixture
 def qapp():
-    from app.core.qt_compat import QApplication
+    from app.core.qt.qt_compat import QApplication
     app = QApplication.instance() or QApplication([])
     yield app
 
@@ -106,7 +106,7 @@ def controller(qapp, tmp_path):
     brain = _make_brain()
     motion = _make_motion()
 
-    from app.core.settings_store import SettingsStore
+    from app.core.configuration.settings_store import SettingsStore
     real_init = SettingsStore.__init__
 
     def _tmp_init(self, path="settings.json"):
@@ -126,9 +126,19 @@ def controller(qapp, tmp_path):
     yield ctrl
 
 
+def test_stream_setting_keeps_current_model_config(controller):
+    controller.settings_store.set("model_api_key", "stale-key")
+    controller.cfg.llm.api_key = "current-key"
+    controller.cfg.llm.base_url = "https://current.example/v1"
+    controller._apply_settings_changed({"model_stream": False})
+    assert controller.cfg.llm.stream is False
+    assert controller.cfg.llm.api_key == "current-key"
+    assert controller.cfg.llm.base_url == "https://current.example/v1"
+
+
 def test_lightweight_chat_opens_without_langchain(controller, tmp_path, monkeypatch):
     import builtins
-    from app.agents.langchain_config import LangChainAgentConfig
+    from app.agents.runtime.langchain_config import LangChainAgentConfig
     from app.ui import ui_controller
 
     controller.root = tmp_path
@@ -137,11 +147,11 @@ def test_lightweight_chat_opens_without_langchain(controller, tmp_path, monkeypa
     controller.cfg.brain.langchain.checkpoint_db = "data/checkpoints.db"
     chat = MagicMock()
     monkeypatch.setattr(ui_controller, "ChatWindow", chat)
-    monkeypatch.setattr("app.agents.trace.TraceRecorder", MagicMock())
+    monkeypatch.setattr("app.agents.runtime.trace.TraceRecorder", MagicMock())
     original_import = builtins.__import__
 
     def import_without_langchain(name, *args, **kwargs):
-        if name == "app.agents.langchain_agent" or name.startswith(("langchain", "langgraph")):
+        if name == "app.agents.runtime.langchain_agent" or name.startswith(("langchain", "langgraph")):
             raise ModuleNotFoundError(name)
         return original_import(name, *args, **kwargs)
 
@@ -169,7 +179,7 @@ class TestFireAlarm:
 
     def test_fire_calls_bubble_animation_alarm_and_toast(self, controller, monkeypatch):
         toast_calls = []
-        monkeypatch.setattr("app.core.toast.show",
+        monkeypatch.setattr("app.core.qt.toast.show",
                              lambda kind, text: toast_calls.append((kind, text)))
 
         # 注入 mock alarm
@@ -200,7 +210,7 @@ class TestFireAlarm:
         """动画 trigger_scene 抛异常时，其他三件仍要做完（不能整条失败）。"""
         controller.pet.animator.trigger_scene.side_effect = RuntimeError("simulated")
         controller.alarm = MagicMock()
-        monkeypatch.setattr("app.core.toast.show",
+        monkeypatch.setattr("app.core.qt.toast.show",
                              lambda kind, text: None)
         # 不应抛异常
         controller._fire_alarm("喝水")
@@ -297,7 +307,7 @@ class TestSignalRouting:
     def test_on_reminder_triggered_uses_alarm_pipeline(self, controller, monkeypatch):
         """reminder_fired → _on_reminder_triggered → _fire_alarm（走完整闹钟通道）。"""
         controller.alarm = MagicMock()
-        monkeypatch.setattr("app.core.toast.show",
+        monkeypatch.setattr("app.core.qt.toast.show",
                              lambda kind, text: None)
         controller._on_reminder_triggered("吃药")
         controller.alarm.fire.assert_called_once()
@@ -308,7 +318,7 @@ class TestSignalRouting:
     def test_on_alarm_fired_passes_text_through(self, controller, monkeypatch):
         """brain.alarm_fired（countdown 到点）→ _on_alarm_fired → _fire_alarm。"""
         controller.alarm = MagicMock()
-        monkeypatch.setattr("app.core.toast.show",
+        monkeypatch.setattr("app.core.qt.toast.show",
                              lambda kind, text: None)
         controller._on_alarm_fired("煮面时间到", kind="⏰ 倒计时结束")
         controller.alarm.fire.assert_called_once_with(
@@ -319,7 +329,7 @@ class TestSignalRouting:
 def test_alarm_inbox_tracks_completion_and_snooze(controller, tmp_path, monkeypatch):
     from app.modules.notifications.repository import NotificationStore
     controller.notifications = NotificationStore(tmp_path / "inbox.db")
-    monkeypatch.setattr("app.core.toast.show", lambda *args: None)
+    monkeypatch.setattr("app.core.qt.toast.show", lambda *args: None)
     controller.settings.update({"reminder_sound": False, "reminder_speech": False})
     try:
         controller._fire_alarm("喝水")

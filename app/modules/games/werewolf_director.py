@@ -1,7 +1,7 @@
 # -*- coding: utf-8 -*-
 """狼人杀 Director：后台线程里的异步"导演"，驱动完整一局并与 UI 同步。
 
-- 运行在独立 QThread（仿 app/agents/proactive.py 的 _ChatOnceWorker），
+- 运行在独立 QThread（仿 app/agents/runtime/proactive.py 的 _ChatOnceWorker），
   在自己的 asyncio 事件循环里为每个 NPC / 主持人创建独立 LLMClient。
 - 确定性规则结算全部交给 WerewolfGame；Agent 只负责台词与决策。
 - 轮到真人玩家时发 request_action 信号并等待 UI 回填（threading.Event，
@@ -23,7 +23,7 @@ import threading
 from collections import Counter
 from typing import Dict, List, Optional
 
-from app.core.qt_compat import QThread, Signal
+from app.core.qt.qt_compat import QThread, Signal
 from app.modules.games.werewolf import (
     WerewolfGame, ROLE_LABEL,
     WOLF, SEER, WITCH, HUNTER, CAMP_WOLF, CAMP_GOOD,
@@ -170,7 +170,7 @@ class WerewolfDirector(QThread):
             a.semaphore = sem
         self.host.semaphore = sem
         if self.enable_llm and self.llm_cfg is not None:
-            from app.agents.llm_client import LLMClient
+            from app.agents.llm.llm_client import LLMClient
             for a in self.agents.values():
                 a.bind_client(LLMClient(
                     self.llm_cfg, "",

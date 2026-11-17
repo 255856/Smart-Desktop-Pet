@@ -18,8 +18,8 @@ from pathlib import Path
 
 import pytest
 
-from app.agents import model_prices as mp
-from app.agents.token_ledger import TokenLedger
+from app.agents.llm import model_prices as mp
+from app.agents.llm.token_ledger import TokenLedger
 
 ROOT = Path(__file__).resolve().parent.parent
 

@@ -24,7 +24,7 @@ ROOT = Path(__file__).resolve().parents[1]
 
 def _cfg():
     sys.path.insert(0, str(ROOT))
-    from app.core.config import load_config
+    from app.core.configuration.config import load_config
     return load_config(str(ROOT / "config.yaml"))
 
 

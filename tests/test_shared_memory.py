@@ -21,7 +21,7 @@ TESTS_DIR = os.path.dirname(os.path.abspath(__file__))
 if TESTS_DIR not in sys.path:
     sys.path.insert(0, TESTS_DIR)
 
-from app.agents.memory_client import (  # noqa: E402
+from app.agents.memory.memory_client import (  # noqa: E402
     CATEGORY_TO_KIND, MemoryClient, category_to_kind,
 )
 from fake_sidecar import install  # noqa: E402
@@ -139,7 +139,7 @@ def test_remember_fact_shared_lands_as_topic_card():
 
 def test_proactive_context_includes_shared_memories():
     """ProactiveBrain 构造 context_base 时, 应包含 shared_memories 字段。"""
-    from app.agents.proactive import ProactiveBrain
+    from app.agents.runtime.proactive import ProactiveBrain
 
     fake_llm = mock.MagicMock()
     fake_llm.model = "test"
@@ -195,7 +195,7 @@ def test_proactive_context_includes_shared_memories():
 
 def test_proactive_survives_memory_read_failure():
     """记忆读失败（sidecar 挂了 / 没有 recent_shared）→ 空列表，不抛。"""
-    from app.agents.proactive import ProactiveBrain
+    from app.agents.runtime.proactive import ProactiveBrain
 
     fake_llm = mock.MagicMock()
     fake_llm.model = "test"

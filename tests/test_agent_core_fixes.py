@@ -6,7 +6,7 @@ from unittest.mock import patch
 
 import pytest
 
-from app.agents.agent import AgentLoop, _pending_actions
+from app.agents.runtime.agent import AgentLoop, _pending_actions
 from app.agents.tools import ToolRegistry, Tool
 from app.agents.tools._core import ToolResult
 
@@ -80,8 +80,8 @@ def test_partial_retry_includes_missing_goal(monkeypatch):
 
 
 def test_real_saver_retention_resume_and_prune(tmp_path):
-    from app.agents.langchain_agent import LangChainAgent
-    from app.agents.checkpoint_maintenance import retain_checkpoints
+    from app.agents.runtime.langchain_agent import LangChainAgent
+    from app.agents.runtime.checkpoint_maintenance import retain_checkpoints
     from langgraph.checkpoint.sqlite.aio import AsyncSqliteSaver
     from langgraph.graph import START, END, StateGraph, MessagesState
     from langchain_core.messages import AIMessage, HumanMessage
@@ -122,8 +122,8 @@ def test_real_saver_retention_resume_and_prune(tmp_path):
 
 
 def test_checkpoint_maintenance_preserves_interrupt_and_resume(tmp_path):
-    from app.agents.checkpoint_maintenance import retain_checkpoints
-    from app.agents.langchain_agent import LangChainAgent
+    from app.agents.runtime.checkpoint_maintenance import retain_checkpoints
+    from app.agents.runtime.langchain_agent import LangChainAgent
     from langgraph.checkpoint.sqlite.aio import AsyncSqliteSaver
     from langgraph.graph import START, END, StateGraph, MessagesState
     from langgraph.types import interrupt, Command
@@ -159,9 +159,9 @@ def test_checkpoint_maintenance_preserves_interrupt_and_resume(tmp_path):
 
 
 def test_plan_replaces_history_and_retains_bounded_real_checkpoints(tmp_path):
-    from app.agents.langchain_agent import LangChainAgent, LangChainAgentConfig
-    from app.agents.llm_client import LLMConfig
-    from app.agents.request_budget import current_request_budget
+    from app.agents.runtime.langchain_agent import LangChainAgent, LangChainAgentConfig
+    from app.agents.llm.llm_client import LLMConfig
+    from app.agents.runtime.request_budget import current_request_budget
     from langgraph.checkpoint.sqlite.aio import AsyncSqliteSaver
     from langgraph.graph import START, END, StateGraph, MessagesState
     from langchain_core.messages import AIMessage
@@ -202,9 +202,9 @@ def test_plan_replaces_history_and_retains_bounded_real_checkpoints(tmp_path):
 
 
 def test_plan_and_run_serialize_and_close_before_retention(monkeypatch):
-    from app.agents.langchain_agent import LangChainAgent, LangChainAgentConfig
-    from app.agents.llm_client import LLMConfig
-    from app.agents.request_budget import current_request_budget
+    from app.agents.runtime.langchain_agent import LangChainAgent, LangChainAgentConfig
+    from app.agents.llm.llm_client import LLMConfig
+    from app.agents.runtime.request_budget import current_request_budget
 
     async def run():
         agent = LangChainAgent(LLMConfig(), ToolRegistry(), cfg=LangChainAgentConfig())
@@ -229,7 +229,7 @@ def test_plan_and_run_serialize_and_close_before_retention(monkeypatch):
             maintenance.append(True)
 
         agent._run = agent._plan = operation
-        monkeypatch.setattr("app.agents.checkpoint_maintenance.retain_checkpoints", retain)
+        monkeypatch.setattr("app.agents.runtime.checkpoint_maintenance.retain_checkpoints", retain)
 
         async def consume(stream):
             async for _ in stream:
@@ -250,8 +250,8 @@ def test_plan_and_run_serialize_and_close_before_retention(monkeypatch):
 
 
 def test_plan_early_close_stops_graph_before_checkpoint_maintenance(monkeypatch):
-    from app.agents.langchain_agent import LangChainAgent
-    from app.agents.llm_client import LLMConfig
+    from app.agents.runtime.langchain_agent import LangChainAgent
+    from app.agents.llm.llm_client import LLMConfig
     from langchain_core.messages import AIMessageChunk
     closed = []
 
@@ -274,7 +274,7 @@ def test_plan_early_close_stops_graph_before_checkpoint_maintenance(monkeypatch)
         agent._ensure_agent = ensure
         agent._agent = Graph()
         agent._checkpointer = NS(conn=True)
-        monkeypatch.setattr("app.agents.checkpoint_maintenance.retain_checkpoints", retain)
+        monkeypatch.setattr("app.agents.runtime.checkpoint_maintenance.retain_checkpoints", retain)
         stream = agent.plan([{"role": "user", "content": "规划"}])
         assert (await stream.__anext__())[0] == "text"
         await stream.aclose()
@@ -284,8 +284,8 @@ def test_plan_early_close_stops_graph_before_checkpoint_maintenance(monkeypatch)
 
 
 def test_transport_deadline_closes_stalled_stream():
-    from app.agents.llm_client import LLMClient
-    from app.agents.request_budget import RequestBudget, current_request_budget, RequestBudgetExceeded
+    from app.agents.llm.llm_client import LLMClient
+    from app.agents.runtime.request_budget import RequestBudget, current_request_budget, RequestBudgetExceeded
     closed = []
     client = LLMClient.__new__(LLMClient)
 
@@ -312,7 +312,7 @@ def test_transport_deadline_closes_stalled_stream():
 
 
 def test_standard_model_calls_use_shared_budget_and_retry_transient_errors():
-    from app.agents.request_budget import (RequestBudget, RequestBudgetExceeded,
+    from app.agents.runtime.request_budget import (RequestBudget, RequestBudgetExceeded,
                                          current_request_budget, model_budget_middleware)
     from langchain.agents.middleware.types import ModelResponse
     from langchain_core.messages import AIMessage
@@ -347,7 +347,7 @@ def test_standard_model_calls_use_shared_budget_and_retry_transient_errors():
 
 
 def test_converted_tools_recheck_execution_allowlist():
-    from app.agents.langchain_agent import convert_tools
+    from app.agents.runtime.langchain_agent import convert_tools
     reg = make_registry()
     converted = convert_tools(reg)[0]
     with patch.object(reg, "_allowlist_allows", return_value=(False, "not_allowed")):
@@ -355,7 +355,7 @@ def test_converted_tools_recheck_execution_allowlist():
 
 
 def test_standard_graph_enforces_budget_on_python310():
-    from app.agents.request_budget import (RequestBudget, RequestBudgetExceeded,
+    from app.agents.runtime.request_budget import (RequestBudget, RequestBudgetExceeded,
                                          current_request_budget, model_budget_middleware)
     from langchain.agents import create_agent
     from langchain_core.language_models.chat_models import BaseChatModel
@@ -384,8 +384,8 @@ def test_standard_graph_enforces_budget_on_python310():
 
 @pytest.mark.parametrize("known", [False, True])
 def test_force_protocol_and_agent_share_retry_budget(monkeypatch, known):
-    from app.agents import llm_client as lc
-    from app.agents.request_budget import current_request_budget
+    from app.agents.llm import llm_client as lc
+    from app.agents.runtime.request_budget import current_request_budget
     monkeypatch.setattr("app.agents.tools._unlock.compute_unlocked", lambda *a, **k: {"open_app"})
     capability = {"ignored": known}
     monkeypatch.setattr(lc, "_tool_choice_is_ignored", lambda model: capability["ignored"])
@@ -495,7 +495,7 @@ def test_text_only_greeting_streams_before_model_finishes():
 
 @pytest.mark.parametrize("value", [-1, "2", True])
 def test_backends_reject_same_raw_invalid_values(value):
-    from app.agents.langchain_agent import convert_tools
+    from app.agents.runtime.langchain_agent import convert_tools
     calls = []
     reg = ToolRegistry()
     reg.register(Tool("bounded", "synthetic", {
@@ -509,14 +509,14 @@ def test_backends_reject_same_raw_invalid_values(value):
 
 def test_long_stream_has_bounded_full_scans_and_preserves_final_text():
     from app.ui.chat_window import ChatWindow
-    from app.agents.llm_client import sanitize_text
+    from app.agents.llm.llm_client import sanitize_text
     text = "这是一段中文说明。" * 1800
-    window = NS(_current_bot_msg=NS(content=""), _streaming_raw="", _san_len=0, _SAN_STEP=32,
+    window = NS(llm_cfg=NS(stream=True), _current_bot_msg=NS(content=""), _streaming_raw="", _san_len=0, _SAN_STEP=32,
                 _streaming_san="", trace=None, _note_turn_progress=lambda: None,
                 _reply_source_texts=lambda: (), _streaming_shows_live=lambda: True,
                 _refresh_streaming_message=lambda: None, streaming_chunk=NS(emit=lambda t: None),
                 _tts_drain_sentences=lambda t: None)
-    with patch("app.agents.llm_client.sanitize_text", wraps=sanitize_text) as clean, patch(
+    with patch("app.agents.llm.llm_client.sanitize_text", wraps=sanitize_text) as clean, patch(
             "app.ui.chat_window.time.monotonic", return_value=1):
         for index in range(0, len(text), 2):
             ChatWindow._on_chunk(window, text[index:index + 2])
@@ -527,7 +527,7 @@ def test_long_stream_has_bounded_full_scans_and_preserves_final_text():
 
 def test_long_stream_timed_update_keeps_small_network_chunks_visible():
     from app.ui.chat_window import ChatWindow
-    window = NS(_current_bot_msg=NS(content=""), _streaming_raw="中文说明。" * 1800,
+    window = NS(llm_cfg=NS(stream=True), _current_bot_msg=NS(content=""), _streaming_raw="中文说明。" * 1800,
                 _san_len=9000, _SAN_STEP=32, _san_updated_at=1.0,
                 _streaming_san="旧文本", trace=None, _note_turn_progress=lambda: None,
                 _reply_source_texts=lambda: (), _streaming_shows_live=lambda: True,

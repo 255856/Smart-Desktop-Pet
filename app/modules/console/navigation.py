@@ -5,7 +5,7 @@ import asyncio
 import uuid
 from fastapi import HTTPException, WebSocket, WebSocketDisconnect
 
-from app.core.local_http import local_request_error
+from app.core.network.local_http import local_request_error
 
 PAGES = frozenset({"today", "settings", "inbox", "memory", "voice", "runs", "health",
                    "cost", "tools", "decision", "config", "state"})

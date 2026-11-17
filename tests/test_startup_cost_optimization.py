@@ -167,7 +167,7 @@ def test_load_model_passes_idle_fps(monkeypatch):
 # --------------------------------------------------------------------------
 def test_webengine_flags_include_trim():
     """瘦身 flag 要在（少进程 / 少后台任务）。"""
-    from app.core.webengine_env import chromium_flags
+    from app.core.qt.webengine_env import chromium_flags
 
     flags = chromium_flags()
     for flag in ("--disable-breakpad", "--disable-background-networking",
@@ -179,7 +179,7 @@ def test_webengine_flags_include_trim():
 
 def test_webengine_trim_can_be_disabled():
     """trim=False 时只留 GPU flag（量"改造前"基线时用）。"""
-    from app.core.webengine_env import chromium_flags
+    from app.core.qt.webengine_env import chromium_flags
 
     flags = chromium_flags(trim=False)
     assert "--use-gl=angle" in flags
@@ -188,7 +188,7 @@ def test_webengine_trim_can_be_disabled():
 
 def test_configure_webengine_env_does_not_override():
     """外部已经设过 QTWEBENGINE_CHROMIUM_FLAGS 时不要覆盖（用户的优先）。"""
-    from app.core.webengine_env import configure_webengine_env
+    from app.core.qt.webengine_env import configure_webengine_env
 
     env = {"QTWEBENGINE_CHROMIUM_FLAGS": "--mine"}
     out = configure_webengine_env(env)
@@ -201,7 +201,7 @@ def test_configure_webengine_env_does_not_override():
 # --------------------------------------------------------------------------
 def test_settings_schema_has_idle_fps():
     """设置面板要能改静置帧率（只加一个开关，不铺开一堆）。"""
-    from app.core.pet_settings import SETTING_SCHEMA, GROUP_ORDER
+    from app.core.configuration.pet_settings import SETTING_SCHEMA, GROUP_ORDER
 
     spec = SETTING_SCHEMA.get("live2d_idle_fps")
     assert spec is not None, "缺少 live2d_idle_fps 设置项"

@@ -12,7 +12,7 @@ from ._core import ToolRegistry
 from ._decorator import tool
 
 if TYPE_CHECKING:  # pragma: no cover - 仅供类型标注
-    from app.core.installed_apps import InstalledApp
+    from app.core.platform.installed_apps import InstalledApp
 
 # cmd.exe / POSIX shell 的元字符。open_app 的兜底 PATH 搜索不允许出现这些字符，
 # 否则会被 shell 当成命令分隔符 / 引号逃逸，形成命令注入
@@ -45,7 +45,7 @@ def _find_installed_candidates(
     否则会把系统扫两遍（冷缓存时原本要先阻塞 3 s、再阻塞 3 s）。
     """
     try:
-        from app.core.installed_apps import find_similar_apps
+        from app.core.platform.installed_apps import find_similar_apps
         return find_similar_apps(
             query, limit=limit * 2, min_ratio=0.55, wait=True, timeout=3.0,
         )
@@ -75,7 +75,7 @@ def _collect_suggestions(
 
     # 内置映射相似候选
     try:
-        from app.core.app_registry import get_registry
+        from app.core.platform.app_registry import get_registry
         reg = get_registry()
         # 内置 key 相似候选（这是「名字对名字」，已装应用是「名字对显示名」）
         for display, score in reg.find_similar_in_registry(query, limit=limit * 2):
@@ -207,7 +207,7 @@ def open_app(app_name: str) -> str:
         - 成功："已启动 <名称>（<路径>）"
         - 失败："错误：..." 或 "未找到应用 ... + 候选列表"
     """
-    from app.core.app_registry import get_registry
+    from app.core.platform.app_registry import get_registry
 
     name = (app_name or "").strip()
     if not name:
@@ -350,7 +350,7 @@ def list_installed_apps_tool(query: str = "", limit: int = 20) -> str:
     给 LLM 用来在用户说「打开 XX」时先发现真实应用名。
     """
     try:
-        from app.core.installed_apps import list_installed_apps, find_similar_apps
+        from app.core.platform.installed_apps import list_installed_apps, find_similar_apps
     except ImportError as e:  # noqa: BLE001
         return f"错误：installed_apps 模块导入失败：{e}"
     if query and query.strip():
@@ -453,7 +453,7 @@ def take_screenshot_tool() -> str:
 def clipboard_copy(text: str) -> str:
     """把文本复制到系统剪贴板。"""
     try:
-        from app.core.qt_compat import QApplication
+        from app.core.qt.qt_compat import QApplication
         app = QApplication.instance()
         if app is None:
             return "错误：无 GUI 应用实例"

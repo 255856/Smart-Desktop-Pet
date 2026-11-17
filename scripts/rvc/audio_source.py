@@ -11,12 +11,12 @@ from email.message import Message
 import httpx
 
 try:
-    from app.core.public_http import public_stream
+    from app.core.network.public_http import public_stream
 except ModuleNotFoundError:
     import sys
     from pathlib import Path
     sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
-    from app.core.public_http import public_stream
+    from app.core.network.public_http import public_stream
 from dataclasses import dataclass
 from html.parser import HTMLParser
 

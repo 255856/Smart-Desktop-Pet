@@ -5,7 +5,7 @@ from abc import ABC, abstractmethod
 from dataclasses import dataclass
 from typing import Optional
 
-from app.core.qt_compat import QWidget
+from app.core.qt.qt_compat import QWidget
 
 
 @dataclass(frozen=True)

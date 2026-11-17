@@ -14,16 +14,16 @@ ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 os.environ.setdefault('QT_QPA_PLATFORM', 'offscreen')
 
-from app.core.qt_compat import QApplication  # noqa: E402
+from app.core.qt.qt_compat import QApplication  # noqa: E402
 
 
 def main() -> int:
     qapp = QApplication.instance() or QApplication(sys.argv[:1])
-    from app.core.config import load_config
-    from app.agents.brain_controller import BrainController
+    from app.core.configuration.config import load_config
+    from app.agents.runtime.brain_controller import BrainController
     from app.modules.reminders.service import ReminderStore
     from app.ui.chat_window import ChatWindow
-    from app.agents.langchain_config import LangChainAgentConfig
+    from app.agents.runtime.langchain_config import LangChainAgentConfig
 
     cfg = load_config(str(ROOT / 'config.yaml'))
     print('[1/5] 启动大脑（含 MCP 桥接：语音 server 要起 RVC）…', flush=True)

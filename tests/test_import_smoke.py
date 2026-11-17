@@ -1,7 +1,7 @@
 """逐个 import app/ 下的每个模块 —— 搬家改造期间最怕「绿灯下悄悄坏了」。
 
 pytest 只收集**被测试引用过**的模块（约 121 个），app/ 里剩下的几十个
-（app/core/local_http.py、app/infra/mcp/activitywatch_server.py 这些）
+（app/core/network/local_http.py、app/infra/mcp/activitywatch_server.py 这些）
 一次都没被 import 过 —— 目录搬家时它们断掉，测试照样全绿，
 要等真跑起来才炸。这个用例把 app/ 全扫一遍，缺哪块自己喊出来。
 

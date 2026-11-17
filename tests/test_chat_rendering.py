@@ -1,4 +1,5 @@
 """Chat rendering 单元测试（气泡样式 + 头像 + 工具调用 + 流式提示）。"""
+import re
 import sys
 import shutil
 import tempfile
@@ -11,11 +12,12 @@ sys.path.insert(0, str(ROOT))
 
 import time
 
-from app.core.qt_compat import QApplication
+from app.core.qt.qt_compat import QApplication
 app = QApplication.instance() or QApplication(sys.argv)
 
-from app.core.config import CharacterConfig
-from app.ui.chat_window import ChatWindow, Message, _html_escape, _format_time_short
+from app.core.configuration.config import CharacterConfig
+from app.ui.chat_window import (ChatWindow, Message, _html_escape,
+                                _format_time_short, _TYPING_FRAMES)
 from app.modules.voice.character import Emotion
 
 
@@ -263,6 +265,7 @@ def test_chat_md_css_registered():
            / "app" / "ui" / "chat_window" / "__init__.py").read_text(
         encoding="utf-8",
     )
+    src += "\n" + (ROOT / "app/ui/chat_window/rendering.py").read_text(encoding="utf-8")
     found_md = False
     found_msg_html = False
     has_user_branch = False
@@ -295,7 +298,7 @@ def test_chat_md_css_registered():
 
 
 def test_streaming_indicator():
-    """流式输出：bot 气泡末尾应有「三点跳动」等待动画（无 emotion 时）。"""
+    """流式输出：bot 气泡末尾应有「三点波浪」等待动画（无 emotion 时）。"""
     char_cfg = CharacterConfig(name="测试")
     llm_cfg = type("L", (), {"model": "test", "api_key": "test"})()
     cw = ChatWindow(llm_cfg, char_cfg, "assets/sprites")
@@ -312,7 +315,35 @@ def test_streaming_indicator():
     assert html.count("typing-dot active") == 1, (
         f"应该有且仅一个高亮点, 实际 {html.count('typing-dot active')}"
     )
-    print("[OK] Streaming indicator (three bouncing dots) shown with new CSS-class pattern")
+    # 波浪：亮点在三个点之间跑，每帧都只有一个亮点
+    positions = []
+    for frame in range(len(_TYPING_FRAMES)):
+        cw._typing_frame = frame
+        frame_html = cw._typing_dots_html("正在输入")
+        assert frame_html.count("typing-dot active") == 1, (
+            f"第 {frame} 帧应恰好一个亮点，实际 {frame_html}"
+        )
+        classes = re.findall(r'class="(typing-dot(?: active| mid)?)"', frame_html)
+        assert len(classes) == 3, f"每帧应渲染三个点，实际 {classes}"
+        positions.append(classes.index("typing-dot active"))
+    assert len(set(positions)) == 3, (
+        f"亮点位置应随帧变化（波浪），实际 {positions}"
+    )
+    # 还没出字时说「正在思考」，出字后说「正在输入」—— 假话不说
+    empty_html = cw._msg_html(Message(role="assistant", content="", emotion=None),
+                              streaming_meta="typing…")
+    assert "正在思考" in empty_html, "没出字时不该说「正在输入」"
+    assert "正在输入" in html, "已经在写字时该说「正在输入」"
+    print("[OK] Streaming indicator (three-dot wave) shown with new CSS-class pattern")
+
+
+def test_typing_frames_keep_one_highlight():
+    """帧表本身：6 帧循环、每帧恰好一个亮点。"""
+    assert len(_TYPING_FRAMES) == 6
+    for frame in _TYPING_FRAMES:
+        assert len(frame) == 3, "每帧必须是三个点"
+        assert frame.count("active") == 1, f"每帧只能有一个亮点: {frame}"
+    print("[OK] Typing wave frames: 3 dots, exactly one highlight per frame")
 
 
 def test_system_message():
@@ -400,7 +431,7 @@ def test_tool_calls_display():
 def test_ai_coding_blocks_rendered():
     """AI Coding 风格：思考（折叠）+ 命令块（终端）+ 文件编辑块 + 工具步骤同时出现。"""
     from app.ui.chat_window import ChatWindow
-    from app.core.config import LLMConfig, CharacterConfig
+    from app.core.configuration.config import LLMConfig, CharacterConfig
     cw = ChatWindow(LLMConfig(), CharacterConfig(name='test'),
                     'assets/sprites', asr_enabled=False)
     msg = Message(
@@ -444,7 +475,7 @@ def test_user_emoji_in_content_escaped():
 
 def test_input_key_press_enter_sends():
     """Enter 直接发送（不带 modifier）。"""
-    from app.core.qt_compat import Qt, QKeyEvent
+    from app.core.qt.qt_compat import Qt, QKeyEvent
     char_cfg = CharacterConfig(name="测试")
     llm_cfg = type("L", (), {"model": "test", "api_key": "test"})()
     cw = ChatWindow(llm_cfg, char_cfg, "assets/sprites")
@@ -467,7 +498,7 @@ def test_input_key_press_enter_sends():
 
 def test_input_key_press_shift_enter_newline():
     """Shift+Enter 插入换行，不发送。"""
-    from app.core.qt_compat import Qt, QKeyEvent
+    from app.core.qt.qt_compat import Qt, QKeyEvent
     char_cfg = CharacterConfig(name="测试")
     llm_cfg = type("L", (), {"model": "test", "api_key": "test"})()
     cw = ChatWindow(llm_cfg, char_cfg, "assets/sprites")
@@ -493,7 +524,7 @@ def test_input_key_press_shift_enter_newline():
 
 def test_input_key_press_ctrl_enter_newline():
     """Ctrl+Enter 插入换行（兼容现代 IDE / 聊天工具习惯），不发送。"""
-    from app.core.qt_compat import Qt, QKeyEvent
+    from app.core.qt.qt_compat import Qt, QKeyEvent
     char_cfg = CharacterConfig(name="测试")
     llm_cfg = type("L", (), {"model": "test", "api_key": "test"})()
     cw = ChatWindow(llm_cfg, char_cfg, "assets/sprites")
@@ -551,11 +582,11 @@ def test_custom_avatar_loaded_from_path():
 
     用户头像已移除,只验证 bot (桌宠) 头像流程。
     """
-    from app.core.config import LLMConfig, CharacterConfig, ChatConfig
+    from app.core.configuration.config import LLMConfig, CharacterConfig, ChatConfig
     with tempfile.TemporaryDirectory() as tmp:
         tmp_path = Path(tmp)
         red_png = tmp_path / "red_bot.png"
-        from app.core.qt_compat import QPixmap, QColor, QImage
+        from app.core.qt.qt_compat import QPixmap, QColor, QImage
         img = QImage(32, 32, QImage.Format.Format_ARGB32)
         img.fill(QColor(255, 0, 0))
         assert QPixmap.fromImage(img).save(str(red_png), "PNG")
@@ -578,7 +609,7 @@ def test_user_avatar_removed_entirely():
     """用户头像已彻底移除。_make_avatar_pixmap('user') 不再
     生成真图 (返回 null QPixmap), 也不应有 _user_avatar_path / _avatar_data_user
     这些字段。"""
-    from app.core.config import LLMConfig
+    from app.core.configuration.config import LLMConfig
     char_cfg = CharacterConfig(name='test')
     cw = ChatWindow(LLMConfig(), char_cfg, 'assets/sprites', asr_enabled=False)
     # 不应有 _user_avatar_path
@@ -603,13 +634,13 @@ def test_set_custom_avatar_copies_and_persists():
 
     用户头像已移除,只测 bot 角色。user 角色调用必须返回 False。
     """
-    from app.core.config import LLMConfig, CharacterConfig, ChatConfig, load_config
+    from app.core.configuration.config import LLMConfig, CharacterConfig, ChatConfig, load_config
     with tempfile.TemporaryDirectory() as tmp:
         tmp_path = Path(tmp)
         cfg_path = tmp_path / "config.yaml"
         cfg_path.write_text("chat:\n  request_timeout_s: 30\n", encoding="utf-8")
 
-        from app.core.qt_compat import QImage, QPixmap, QColor
+        from app.core.qt.qt_compat import QImage, QPixmap, QColor
         src_img = tmp_path / "source.png"
         img = QImage(16, 16, QImage.Format.Format_ARGB32)
         img.fill(QColor(0, 255, 0))   # 纯绿
@@ -801,7 +832,7 @@ def test_v6_per_message_toggle_state():
     from PyQt5.QtCore import QUrl
     from app.ui.chat_window import ChatWindow
     from app.ui.chat_window.message import Message
-    from app.core.config import LLMConfig, CharacterConfig
+    from app.core.configuration.config import LLMConfig, CharacterConfig
     from app.modules.voice.character import Emotion
 
     cw = ChatWindow(LLMConfig(), CharacterConfig(name='测试'),
@@ -873,7 +904,7 @@ def test_v6_english_commands_with_plan_skills():
     v7 升级: /help 输出的 helper 文案改成中文 ('常用命令'), 命令字面量保留英文。
     """
     from app.ui.chat_window import ChatWindow
-    from app.core.config import LLMConfig, CharacterConfig
+    from app.core.configuration.config import LLMConfig, CharacterConfig
 
     cw = ChatWindow(LLMConfig(), CharacterConfig(name='test'),
                     'assets/sprites', asr_enabled=False)
@@ -1032,8 +1063,8 @@ def test_window_controls_present():
 
     主人实测 "只需要最小化最大化和关闭, 不需要多余的全屏",
     全屏按钮 + F11 快捷键已移除。"""
-    from app.core.config import LLMConfig
-    from app.core.qt_compat import QToolButton
+    from app.core.configuration.config import LLMConfig
+    from app.core.qt.qt_compat import QToolButton
     cw = ChatWindow(LLMConfig(), CharacterConfig(name='test'),
                     'assets/sprites', asr_enabled=False)
     # 3 个按钮必须都存在
@@ -1065,7 +1096,7 @@ def test_chat_view_no_cmd_nav_subclass():
     但用 _NoCmdNavQTextBrowser 覆盖 doSetSource: 对 cmd: scheme 走
     no-op, 不让 QTextBrowser 用空文档替换 view。
     """
-    from app.core.config import LLMConfig
+    from app.core.configuration.config import LLMConfig
     from app.ui.chat_window import _NoCmdNavQTextBrowser
     cw = ChatWindow(LLMConfig(), CharacterConfig(name='test'),
                     'assets/sprites', asr_enabled=False)
@@ -1076,7 +1107,7 @@ def test_chat_view_no_cmd_nav_subclass():
         "把 view 替换成空文档 → 白屏"
     )
     # chat_view 必须是 QTextBrowser (subclass 关系, 走 IS-A 路径)
-    from app.core.qt_compat import QTextBrowser
+    from app.core.qt.qt_compat import QTextBrowser
     assert isinstance(cw.chat_view, QTextBrowser)
     # openLinks 必须保持 True (默认) —— 否则 v3 bug 重现
     assert cw.chat_view.openLinks() is True, (
@@ -1090,7 +1121,7 @@ def test_chat_view_no_cmd_nav_subclass():
         "anchorClicked 必须仍连接 _on_chat_anchor_clicked"
     )
     # 调 doSetSource 时 cmd: 应 no-op (不抛异常, 不替换 view)
-    from app.core.qt_compat import QUrl
+    from app.core.qt.qt_compat import QUrl
     qurl = QUrl("cmd:toggle_tools")
     cw.chat_view.doSetSource(qurl)  # 必须不抛, 必须 no-op
     # 调 doSetSource 时 http 也 no-op (走父类也走不到, 因 setOpenExternalLinks=False)
@@ -1162,7 +1193,7 @@ def test_v5_rebuild_chat_view_from_history_preserves_content():
     from PyQt5.QtCore import QUrl
     from app.ui.chat_window import ChatWindow
     from app.ui.chat_window.message import Message
-    from app.core.config import LLMConfig, CharacterConfig
+    from app.core.configuration.config import LLMConfig, CharacterConfig
     from app.modules.voice.character import Emotion
 
     cw = ChatWindow(LLMConfig(), CharacterConfig(name='测试'),
@@ -1334,7 +1365,7 @@ def test_v8_skills_deep_link():
     测试验证: 激活 + 找不到给提示。
     """
     from app.ui.chat_window import ChatWindow
-    from app.core.config import LLMConfig, CharacterConfig
+    from app.core.configuration.config import LLMConfig, CharacterConfig
 
     cw = ChatWindow(LLMConfig(), CharacterConfig(name='test'),
                     'assets/sprites', asr_enabled=False,
@@ -1368,7 +1399,7 @@ def test_v8_skills_deep_link():
 def test_v8_upload_and_media_buttons():
     """附件支持拖放；生成菜单展示可用能力并保留 API 配置入口。"""
     from app.ui.chat_window import ChatWindow
-    from app.core.config import LLMConfig, CharacterConfig
+    from app.core.configuration.config import LLMConfig, CharacterConfig
 
     cw = ChatWindow(LLMConfig(), CharacterConfig(name='test'),
                     'assets/sprites', asr_enabled=False)
@@ -1401,7 +1432,7 @@ def test_v8_markdown_image_inline():
     只放行 http/https/file scheme。这是上传图片走 markdown 渲染的关键。
     """
     from app.ui.chat_window import ChatWindow
-    from app.core.config import LLMConfig, CharacterConfig
+    from app.core.configuration.config import LLMConfig, CharacterConfig
 
     cw = ChatWindow(LLMConfig(), CharacterConfig(name='test'),
                     'assets/sprites', asr_enabled=False)
@@ -1431,7 +1462,7 @@ def test_v8_handle_uploaded_files_saves_and_renders():
     history + 渲染)。这是 QQ / 微信 / iMessage 同款姿势。
     """
     from app.ui.chat_window import ChatWindow
-    from app.core.config import LLMConfig, CharacterConfig
+    from app.core.configuration.config import LLMConfig, CharacterConfig
     from app.ui.chat_window.message import Message
     import tempfile
     from pathlib import Path
@@ -1440,11 +1471,11 @@ def test_v8_handle_uploaded_files_saves_and_renders():
                     'assets/sprites', asr_enabled=False)
 
     # 直接让 QPixmap 给我们造一个 1x1 PNG, 不要手撸字节
-    from app.core.qt_compat import QPixmap
+    from app.core.qt.qt_compat import QPixmap
     with tempfile.TemporaryDirectory() as td:
         tmp_path = Path(td) / "v8_sample.png"
         pix = QPixmap(1, 1)
-        from app.core.qt_compat import QColor
+        from app.core.qt.qt_compat import QColor
         pix.fill(QColor("#ff00ff"))  # 品红
         pix.save(str(tmp_path), "PNG")
 
@@ -1486,7 +1517,7 @@ def test_v9_inline_local_images_to_data_url():
     `data:image/...;base64,xxx`, QTextBrowser 自包含 base64 嵌图, 不会显示裸路径。
     """
     from app.ui.chat_window import ChatWindow
-    from app.core.config import LLMConfig, CharacterConfig
+    from app.core.configuration.config import LLMConfig, CharacterConfig
     import tempfile, base64 as _b64
     from pathlib import Path
 
@@ -1494,7 +1525,7 @@ def test_v9_inline_local_images_to_data_url():
                     'assets/sprites', asr_enabled=False)
 
     # 造一个真的 1x1 png 写盘
-    from app.core.qt_compat import QPixmap, QColor
+    from app.core.qt.qt_compat import QPixmap, QColor
     with tempfile.TemporaryDirectory() as td:
         png = Path(td) / "v9inline.png"
         pix = QPixmap(1, 1)
@@ -1542,7 +1573,7 @@ def test_v9_activate_skill_session_state():
     _active_skill_prompt 非空时, 应返回包含 [Active Skill] 头尾 + skill 文本。
     """
     from app.ui.chat_window import ChatWindow
-    from app.core.config import LLMConfig, CharacterConfig
+    from app.core.configuration.config import LLMConfig, CharacterConfig
 
     cw = ChatWindow(LLMConfig(), CharacterConfig(name='test'),
                     'assets/sprites', asr_enabled=False,
@@ -1585,7 +1616,7 @@ def test_v9_skills_list_marks_active():
     """/skills 列表里当前激活的 skill 后面要标 '← 当前激活', 没激活时给
     '激活方式' 提示, 让主人知道怎么用。"""
     from app.ui.chat_window import ChatWindow
-    from app.core.config import LLMConfig, CharacterConfig
+    from app.core.configuration.config import LLMConfig, CharacterConfig
 
     cw = ChatWindow(LLMConfig(), CharacterConfig(name='test'),
                     'assets/sprites', asr_enabled=False,
@@ -1621,7 +1652,7 @@ def test_v9_handle_command_skills_path_activates():
     """_handle_command 路径里 /skills/<name> 走激活, 不再 list 预览。
     系统消息里含「已激活 skill: <name>」或类似。"""
     from app.ui.chat_window import ChatWindow
-    from app.core.config import LLMConfig, CharacterConfig
+    from app.core.configuration.config import LLMConfig, CharacterConfig
 
     cw = ChatWindow(LLMConfig(), CharacterConfig(name='test'),
                     'assets/sprites', asr_enabled=False,
@@ -1646,7 +1677,7 @@ def test_v9_on_send_skills_prefix_in_chat():
     user message 发送」。这是 _on_send 路径, 不走 _handle_command。
     """
     from app.ui.chat_window import ChatWindow
-    from app.core.config import LLMConfig, CharacterConfig
+    from app.core.configuration.config import LLMConfig, CharacterConfig
     from app.ui.chat_window.message import Message
 
     cw = ChatWindow(LLMConfig(), CharacterConfig(name='test'),
@@ -1681,14 +1712,14 @@ def test_v10_pending_send_consumes_to_chat():
     把 pending + 当前 input 拼成 user message 渲染进 chat + 持久化 + 清空。
     """
     from app.ui.chat_window import ChatWindow
-    from app.core.config import LLMConfig, CharacterConfig
+    from app.core.configuration.config import LLMConfig, CharacterConfig
     import tempfile
     from pathlib import Path
 
     cw = ChatWindow(LLMConfig(), CharacterConfig(name='test'),
                     'assets/sprites', asr_enabled=False)
 
-    from app.core.qt_compat import QPixmap, QColor
+    from app.core.qt.qt_compat import QPixmap, QColor
     with tempfile.TemporaryDirectory() as td:
         png = Path(td) / "v10_send.png"
         pix = QPixmap(1, 1)
@@ -1726,14 +1757,14 @@ def test_v10_pending_send_consumes_to_chat():
 def test_v10_remove_pending_attachment():
     """主人点缩略图 → 剔除该 attachment, 缩略图消失。"""
     from app.ui.chat_window import ChatWindow
-    from app.core.config import LLMConfig, CharacterConfig
+    from app.core.configuration.config import LLMConfig, CharacterConfig
     import tempfile
     from pathlib import Path
 
     cw = ChatWindow(LLMConfig(), CharacterConfig(name='test'),
                     'assets/sprites', asr_enabled=False)
 
-    from app.core.qt_compat import QPixmap, QColor
+    from app.core.qt.qt_compat import QPixmap, QColor
     with tempfile.TemporaryDirectory() as td:
         a = Path(td) / "a.png"
         b = Path(td) / "b.png"
@@ -1772,7 +1803,7 @@ def test_v10_skills_completer_dynamic():
     主人输入 /skills/ 时 popup 列出所有 skill 名 (含 /skills/poem 等)。
     """
     from app.ui.chat_window import ChatWindow
-    from app.core.config import LLMConfig, CharacterConfig
+    from app.core.configuration.config import LLMConfig, CharacterConfig
 
     cw = ChatWindow(LLMConfig(), CharacterConfig(name='test'),
                     'assets/sprites', asr_enabled=False,
@@ -1827,7 +1858,7 @@ def test_v12_button_inserts_prefix():
     不再弹 QInputDialog (那是 v9-v11 的姿势)。
     """
     from app.ui.chat_window import ChatWindow
-    from app.core.config import LLMConfig, CharacterConfig
+    from app.core.configuration.config import LLMConfig, CharacterConfig
 
     cw = ChatWindow(LLMConfig(), CharacterConfig(name='test'),
                     'assets/sprites', asr_enabled=False)
@@ -1874,7 +1905,7 @@ def test_v12_image_command_runs_tool():
     tool fn 返回 URL 后, _render_message 把 markdown image 渲染进 chat_view。
     """
     from app.ui.chat_window import ChatWindow
-    from app.core.config import LLMConfig, CharacterConfig
+    from app.core.configuration.config import LLMConfig, CharacterConfig
     from app.agents.tools._core import ToolRegistry
 
     cw = ChatWindow(LLMConfig(), CharacterConfig(name='test'),
@@ -1962,7 +1993,7 @@ def test_v12_image_command_runs_tool():
 def test_v12_run_multimodal_no_tool_raises():
     """registry 有但缺 tool → _run_multimodal_action 给清晰接入指引。"""
     from app.ui.chat_window import ChatWindow
-    from app.core.config import LLMConfig, CharacterConfig
+    from app.core.configuration.config import LLMConfig, CharacterConfig
     from app.agents.tools._core import ToolRegistry
 
     cw = ChatWindow(LLMConfig(), CharacterConfig(name='test'),
@@ -1984,7 +2015,7 @@ def test_v12_run_multimodal_no_tool_raises():
 def test_v12_run_multimodal_no_registry_raises():
     """registry=None 时, _run_multimodal_action 报清晰错。"""
     from app.ui.chat_window import ChatWindow
-    from app.core.config import LLMConfig, CharacterConfig
+    from app.core.configuration.config import LLMConfig, CharacterConfig
 
     cw = ChatWindow(LLMConfig(), CharacterConfig(name='test'),
                     'assets/sprites', asr_enabled=False)
@@ -2005,7 +2036,7 @@ def test_v12_per_message_skill_only_affects_one_msg():
     - 下一条 user msg 不传 skill, msg.skill 应为 None, 不拼进 system_prompt
     """
     from app.ui.chat_window import ChatWindow
-    from app.core.config import LLMConfig, CharacterConfig
+    from app.core.configuration.config import LLMConfig, CharacterConfig
 
     cw = ChatWindow(LLMConfig(), CharacterConfig(name='test'),
                     'assets/sprites', asr_enabled=False,
@@ -2057,7 +2088,7 @@ def test_v12_kickoff_uses_msg_skill_not_session_skill():
     来对比验证。
     """
     from app.ui.chat_window import ChatWindow
-    from app.core.config import LLMConfig, CharacterConfig
+    from app.core.configuration.config import LLMConfig, CharacterConfig
     from app.ui.chat_window.message import Message
 
     cw = ChatWindow(LLMConfig(), CharacterConfig(name='test'),
@@ -2093,7 +2124,7 @@ def test_v12_kickoff_uses_msg_skill_not_session_skill():
     captured = {}
     real_client_init = None
     try:
-        from app.agents.llm_client import LLMClient
+        from app.agents.llm.llm_client import LLMClient
         real_client_init = LLMClient.__init__
         def _spy(self, cfg, system_prompt, *a, **kw):
             captured["system_prompt"] = system_prompt
@@ -2176,7 +2207,7 @@ def test_v12_no_api_command_in_handle_command():
 def test_v12_handle_command_supports_image_video_audio():
     """_handle_command 加 /image /video /audio 三个命令, 走 _run_multimodal_action。"""
     from app.ui.chat_window import ChatWindow
-    from app.core.config import LLMConfig, CharacterConfig
+    from app.core.configuration.config import LLMConfig, CharacterConfig
     from app.agents.tools._core import ToolRegistry
 
     cw = ChatWindow(LLMConfig(), CharacterConfig(name='test'),
@@ -2222,7 +2253,7 @@ def test_v12_multimodal_setup_config_injected_from_cfg_path():
     import tempfile
     from pathlib import Path
     from app.ui.chat_window import ChatWindow
-    from app.core.config import LLMConfig, CharacterConfig
+    from app.core.configuration.config import LLMConfig, CharacterConfig
     from app.agents.tools import _multimodal
 
     with tempfile.TemporaryDirectory() as td:
@@ -2263,7 +2294,7 @@ def test_v12_multimodal_setup_config_injected_from_cfg_path():
 def test_v12_image_command_missing_config_raises():
     """没 multimodal 段 / 没 api_key 时, _run_multimodal_action 报清晰错。"""
     from app.ui.chat_window import ChatWindow
-    from app.core.config import LLMConfig, CharacterConfig
+    from app.core.configuration.config import LLMConfig, CharacterConfig
     from app.agents.tools._core import ToolRegistry
 
     cw = ChatWindow(LLMConfig(), CharacterConfig(name='test'),
@@ -2410,7 +2441,7 @@ def test_v13_generate_image_uses_minimax_schema(monkeypatch):
     import io
     from contextlib import contextmanager
     import httpx
-    from app.core import public_http
+    from app.core.network import public_http
     from app.agents.tools import _multimodal
     captured = {}
     @contextmanager
@@ -2552,7 +2583,7 @@ def test_v14_download_to_uploads_http_downloads_via_public_stream(monkeypatch):
     """HTTP 产物通过公网校验下载，并保存为可重复读取的本地文件。"""
     from contextlib import contextmanager
     import httpx
-    from app.core import public_http
+    from app.core.network import public_http
     from app.agents.tools import _multimodal
     _multimodal.setup_config({})
     captured = {}
@@ -2582,7 +2613,7 @@ def test_v14_download_to_uploads_http_downloads_via_public_stream(monkeypatch):
 def test_v14_inline_local_images_missing_file_shows_placeholder():
     """渲染时 file:// 找不到文件 → 给「图片已丢失: <name>」提示, 不空白。"""
     from app.ui.chat_window import ChatWindow
-    from app.core.config import LLMConfig, CharacterConfig
+    from app.core.configuration.config import LLMConfig, CharacterConfig
 
     cw = ChatWindow(LLMConfig(), CharacterConfig(name='test'),
                     'assets/sprites', asr_enabled=False)
@@ -2607,8 +2638,8 @@ def test_v14_inline_local_images_resolves_assets_relative_path():
     """chat_window 渲染项目内相对路径 (assets/uploads/xxx.png) —
     按 chat_window._uploads_dir() 解析为绝对路径, 存在则 inline。"""
     from app.ui.chat_window import ChatWindow
-    from app.core.config import LLMConfig, CharacterConfig
-    from app.core.qt_compat import QPixmap, QColor
+    from app.core.configuration.config import LLMConfig, CharacterConfig
+    from app.core.qt.qt_compat import QPixmap, QColor
     import tempfile
 
     cw = ChatWindow(LLMConfig(), CharacterConfig(name='test'),
@@ -2913,7 +2944,7 @@ def test_v19_msg_html_empty_content_shows_placeholder():
     """assistant / user 空 content + 无 tools 时, _msg_html 返灰色占位提示。"""
     from app.ui.chat_window import ChatWindow
     from app.ui.chat_window.message import Message
-    from app.core.config import LLMConfig, CharacterConfig
+    from app.core.configuration.config import LLMConfig, CharacterConfig
     cw = ChatWindow(LLMConfig(), CharacterConfig(name="jingyu"),
                     "assets/sprites", asr_enabled=False)
 
@@ -3029,8 +3060,8 @@ def test_v20_render_markdown_image_thumb_and_click_to_zoom():
     """
     from app.ui.chat_window import ChatWindow
     from app.ui.chat_window.message import Message
-    from app.core.config import LLMConfig, CharacterConfig
-    from app.core.qt_compat import QPixmap, QColor
+    from app.core.configuration.config import LLMConfig, CharacterConfig
+    from app.core.qt.qt_compat import QPixmap, QColor
     import tempfile
     from pathlib import Path
 
@@ -3139,8 +3170,8 @@ def test_v20_anchor_clicked_img_open_routes_to_popup():
     不真弹 QDialog (PyQt5 modal 会卡测试), 用 mock 验证调用。
     """
     from app.ui.chat_window import ChatWindow
-    from app.core.config import LLMConfig, CharacterConfig
-    from app.core.qt_compat import QUrl
+    from app.core.configuration.config import LLMConfig, CharacterConfig
+    from app.core.qt.qt_compat import QUrl
 
     cw = ChatWindow(LLMConfig(), CharacterConfig(name="test"),
                     "assets/sprites", asr_enabled=False)
@@ -3245,7 +3276,7 @@ def test_v25_ast_guard_trace_decision_signature_has_favor():
     """_companion_log.trace_decision 函数签名必须有 favor 形参 (锁死)。"""
     import ast as _ast
     src_path = (Path(__file__).resolve().parent.parent
-                / "app" / "agents" / "_companion_log.py")
+                / "app" / "agents" / "memory" / "_companion_log.py")
     src = src_path.read_text(encoding="utf-8")
     tree = _ast.parse(src)
     for node in _ast.walk(tree):
@@ -3422,7 +3453,7 @@ def test_v27_companion_state_None_in_middleware_means_no_state():
     REJECT/REFUSE). 锁死这个差异, 主程序没注入 state 时 middleware 走
     fallback, 注入后走查表.
     """
-    from app.agents.hallucination_guard import RiskyToolConfirm
+    from app.agents.prompting.hallucination_guard import RiskyToolConfirm
     from app.modules.pet.state import PetState
     # 无 state: 返 None
     ctrl = RiskyToolConfirm()
@@ -3449,14 +3480,14 @@ def test_v28_langchain_agent_set_companion_state_propagates_to_confirm_ctrl():
     import sys
     # 用 mock 跑 (LangChainAgent 构造很重, 实际跑需要 LangChain 全套)
     from unittest.mock import MagicMock
-    from app.agents.langchain_agent import LangChainAgent
+    from app.agents.runtime.langchain_agent import LangChainAgent
 
     # 直接调 set_companion_state 方法 (不需要完整 agent 构造)
     # 我们 mock 一个 minimal LangChainAgent 实例
     agent = LangChainAgent.__new__(LangChainAgent)
     agent._companion_state = None
     # _confirm_ctrl 是真正的 RiskyToolConfirm 实例
-    from app.agents.hallucination_guard import RiskyToolConfirm
+    from app.agents.prompting.hallucination_guard import RiskyToolConfirm
     agent._confirm_ctrl = RiskyToolConfirm()
     # _companion_registry 需要 thread_id
     agent.thread_id = "test-thread-v28"
@@ -3498,7 +3529,7 @@ def test_v28_ast_guard_langchain_set_companion_state_propagates():
     """
     import ast as _ast
     src_path = (Path(__file__).resolve().parent.parent
-                / "app" / "agents" / "langchain_agent.py")
+                / "app" / "agents" / "runtime" / "langchain_agent.py")
     src = src_path.read_text(encoding="utf-8")
     tree = _ast.parse(src)
     for node in _ast.walk(tree):
@@ -3552,7 +3583,7 @@ def test_v30_strategy_guidance_directs_refuse_dangerous_tools_when_state_bad():
     状态文本合并成一份（build_state_strategy），并且收窄 ——
     只对高风险工具直接拒绝，**普通请求照常回答**。
     """
-    from app.agents.hallucination_guard import build_state_strategy, _RISKY_TOOLS
+    from app.agents.prompting.hallucination_guard import build_state_strategy, _RISKY_TOOLS
     from app.modules.pet.state import PetState
 
     # state=全 LOW: 必须有「直接拒绝」指令
@@ -3614,10 +3645,10 @@ def test_v31_state_strategy_moved_out_of_system_prompt():
     98.9% → 1.5%。状态策略走**每轮动态上下文** (user 消息)。
     """
     from app.modules.pet.state import PetState
-    from app.agents.hallucination_guard import (
+    from app.agents.prompting.hallucination_guard import (
         grounding_dynamic_prompt, build_state_strategy,
     )
-    from app.agents._companion_registry import set_state_for_thread, clear_all
+    from app.agents.memory._companion_registry import set_state_for_thread, clear_all
 
     clear_all()
     state = PetState()
@@ -3673,8 +3704,8 @@ def test_v31_state_strategy_moved_out_of_system_prompt():
 
 def test_v31_grounding_dynamic_prompt_does_not_override_when_state_none():
     """v31 边界: 没注入 state 时, prompt 不应追加 override (走默认)."""
-    from app.agents.hallucination_guard import grounding_dynamic_prompt
-    from app.agents._companion_registry import clear_all
+    from app.agents.prompting.hallucination_guard import grounding_dynamic_prompt
+    from app.agents.memory._companion_registry import clear_all
 
     clear_all()
 
@@ -3693,7 +3724,7 @@ def test_v31_grounding_dynamic_prompt_does_not_override_when_state_none():
 
 def test_v32_risky_prompt_fragment_no_longer_teaches_preemptive_ask():
     """_RISKY_PROMPT_FRAGMENT 不能教 LLM preemptive 问 '要执行 X 吗' / '要确认一下'。"""
-    from app.agents.hallucination_guard import _RISKY_PROMPT_FRAGMENT
+    from app.agents.prompting.hallucination_guard import _RISKY_PROMPT_FRAGMENT
     # 老的 '向主人复述参数并询问' 必须消失
     assert "向主人复述参数并询问" not in _RISKY_PROMPT_FRAGMENT, (
         "v32 regression: _RISKY_PROMPT_FRAGMENT 不能教 LLM "
@@ -3722,8 +3753,8 @@ def test_v32_state_bad_prompt_has_no_preemptive_ask_instruction():
     教学 (会教 LLM 在调工具前先问主人).
     """
     from app.modules.pet.state import PetState
-    from app.agents.hallucination_guard import grounding_dynamic_prompt
-    from app.agents._companion_registry import set_state_for_thread, clear_all
+    from app.agents.prompting.hallucination_guard import grounding_dynamic_prompt
+    from app.agents.memory._companion_registry import set_state_for_thread, clear_all
 
     clear_all()
     state = PetState()
@@ -3748,7 +3779,7 @@ def test_v32_state_bad_prompt_has_no_preemptive_ask_instruction():
     )
     assert "桌宠状态策略" not in sp
     # 状态策略文本本身也不许教 preemptive 问
-    from app.agents.hallucination_guard import build_state_strategy
+    from app.agents.prompting.hallucination_guard import build_state_strategy
     strategy = build_state_strategy(state)
     assert "向主人复述参数并询问" not in strategy
     assert "preemptive" not in strategy, (
@@ -3764,10 +3795,10 @@ def test_v33_state_bad_top_directive_in_prompt():
     文本由 build_state_strategy() 产出, 走**易变通道**（动态上下文）。
     """
     from app.modules.pet.state import PetState
-    from app.agents.hallucination_guard import (
+    from app.agents.prompting.hallucination_guard import (
         grounding_dynamic_prompt, build_state_strategy,
     )
-    from app.agents._companion_registry import set_state_for_thread, clear_all
+    from app.agents.memory._companion_registry import set_state_for_thread, clear_all
 
     clear_all()
     state = PetState()
@@ -3823,8 +3854,8 @@ def test_v33_langchain_agent_keeps_all_tools():
     """v33 撤销工具过滤: 工具全保留,
     让 LLM 看到 + prompt directive 强拒.
     """
-    from app.agents.langchain_agent import LangChainAgent
-    from app.agents.hallucination_guard import _RISKY_TOOLS
+    from app.agents.runtime.langchain_agent import LangChainAgent
+    from app.agents.prompting.hallucination_guard import _RISKY_TOOLS
 
     agent = LangChainAgent.__new__(LangChainAgent)
     agent._companion_state = None
@@ -3832,7 +3863,7 @@ def test_v33_langchain_agent_keeps_all_tools():
     # 这里只验证代码层面 _ensure_agent 不再含 _RISKY_TOOLS 过滤逻辑
     import ast as _ast
     src_path = (Path(__file__).resolve().parent.parent
-                / "app" / "agents" / "langchain_agent.py")
+                / "app" / "agents" / "runtime" / "langchain_agent.py")
     src = src_path.read_text(encoding="utf-8")
     tree = _ast.parse(src)
     for node in _ast.walk(tree):
@@ -3865,7 +3896,7 @@ def test_v34_post_llm_guard_refuses_preemptive_when_state_bad():
     v34 错改 response.content (ModelResponse 没这字段) 被 try/except
     吞掉, LLM 还是输出 preemptive 文案.
     """
-    from app.agents.hallucination_guard import PostLLMStateGuard
+    from app.agents.prompting.hallucination_guard import PostLLMStateGuard
     from app.modules.pet.state import PetState
     from langchain.agents.middleware.types import ModelResponse
     from langchain_core.messages import AIMessage
@@ -3909,7 +3940,7 @@ def test_v34_post_llm_guard_refuses_preemptive_when_state_bad():
 
 def test_v34_post_llm_guard_keeps_normal_when_state_good():
     """v34 边界: state 全 HIGH 时不拦截, 正常 confirm 流程不受影响."""
-    from app.agents.hallucination_guard import PostLLMStateGuard
+    from app.agents.prompting.hallucination_guard import PostLLMStateGuard
     from app.modules.pet.state import PetState
 
     guard = PostLLMStateGuard()
@@ -3932,7 +3963,7 @@ def test_v34_post_llm_guard_keeps_real_refusal_when_state_bad():
     """v34 边界: state 差 + LLM 真拒绝文案 ('我状态不好') → 不二次改写.
     避免 '我状态不好...让我先休息' 变成 '我状态不好...让我先休息 (替代)'
     这种重复文案."""
-    from app.agents.hallucination_guard import PostLLMStateGuard
+    from app.agents.prompting.hallucination_guard import PostLLMStateGuard
     from app.modules.pet.state import PetState
 
     guard = PostLLMStateGuard()
@@ -3952,7 +3983,7 @@ def test_v34_post_llm_guard_keeps_real_refusal_when_state_bad():
 
 def test_v34_post_llm_guard_no_state_passes_through():
     """v34 边界: state=None 时不拦截 (刚启动 / 没注入 state)."""
-    from app.agents.hallucination_guard import PostLLMStateGuard
+    from app.agents.prompting.hallucination_guard import PostLLMStateGuard
 
     guard = PostLLMStateGuard()
     assert guard._companion_state is None
@@ -3965,7 +3996,7 @@ def test_v34_post_llm_guard_no_state_passes_through():
 def test_v34_post_llm_guard_as_middleware_signature():
     """v34 集成: PostLLMStateGuard.as_middleware() 返回的中间件能直接
     加到 middlewares 列表 (wrap_model_call 兼容)."""
-    from app.agents.hallucination_guard import PostLLMStateGuard
+    from app.agents.prompting.hallucination_guard import PostLLMStateGuard
     from app.modules.pet.state import PetState
 
     guard = PostLLMStateGuard()
@@ -3994,7 +4025,7 @@ def test_v34_langchain_agent_wires_post_llm_guard():
     """
     import ast as _ast
     src_path = (Path(__file__).resolve().parent.parent
-                / "app" / "agents" / "langchain_agent.py")
+                / "app" / "agents" / "runtime" / "langchain_agent.py")
     src = src_path.read_text(encoding="utf-8")
     tree = _ast.parse(src)
     cls = None
@@ -4145,7 +4176,7 @@ def test_summary_entry_is_not_labelled_as_the_owner():
 
 
 def _cw_for_markdown():
-    from app.core.config import CharacterConfig, LLMConfig
+    from app.core.configuration.config import CharacterConfig, LLMConfig
     return ChatWindow(LLMConfig(), CharacterConfig(name="test"),
                       "assets/sprites")
 

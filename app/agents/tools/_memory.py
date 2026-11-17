@@ -1,6 +1,6 @@
 """长期记忆工具：remember_fact / recall_memory / forget_memory。
 
-后端**只有一个**：记忆 sidecar（独立进程，app/agents/memory_client.py 的 HTTP
+后端**只有一个**：记忆 sidecar（独立进程，app/agents/memory/memory_client.py 的 HTTP
 客户端）。进程内的老记忆库（SQLite + 向量索引）已经整体删掉了 ——
 以前那些「老 store 没有这个能力就退化成别的写法」的分支也一并不存在了。
 
@@ -15,7 +15,7 @@ from __future__ import annotations
 
 import logging
 
-from app.agents.memory_client import (
+from app.agents.memory.memory_client import (
     CATEGORY_TO_KIND as CATEGORY_TO_SIDECAR_KIND,
     DEFAULT_KIND,
     MemoryClient,

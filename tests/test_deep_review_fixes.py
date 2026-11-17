@@ -9,7 +9,7 @@ from contextlib import closing
 import httpx
 import pytest
 
-from app.core.settings_store import SettingsStore
+from app.core.configuration.settings_store import SettingsStore
 
 
 @pytest.mark.parametrize("contents", ["[]", "null", "42"])
@@ -26,8 +26,8 @@ def test_invalid_settings_preserved_and_backup_validated(tmp_path, contents):
 
 
 def test_settings_failure_rolls_back_memory_and_yaml(tmp_path, monkeypatch):
-    from app.core.pet_settings import SettingsService
-    from app.core import settings_store
+    from app.core.configuration.pet_settings import SettingsService
+    from app.core.configuration import settings_store
     path = tmp_path / "settings.json"
     config = tmp_path / "config.yaml"
     config.write_text("llm:\n  model: old\n")
@@ -118,7 +118,7 @@ def test_private_audio_address_rejected_before_network(monkeypatch):
 def test_fetch_stops_large_decompressed_stream(monkeypatch):
     from app.agents.tools import _webfetch
     from app.agents.tools._core import ToolRegistry
-    from app.core import public_http
+    from app.core.network import public_http
     monkeypatch.setattr(public_http.socket, "getaddrinfo", lambda *a, **k: [(2, 1, 6, "", ("8.8.8.8", 80))])
     seen = []
 
@@ -149,7 +149,7 @@ def test_http_cache_has_fixed_policy_cardinality():
 def test_run_summary_and_event_pages(tmp_path):
     from fastapi.testclient import TestClient
     from app.modules.console.dashboard import create_app
-    from app.agents.trace import TraceRecorder
+    from app.agents.runtime.trace import TraceRecorder
     path = tmp_path / "traces.db"
     recorder = TraceRecorder(path)
     rid = recorder.begin_run("paged")
@@ -166,7 +166,7 @@ def test_run_summary_and_event_pages(tmp_path):
 
 
 def test_local_services_deny_public_bind():
-    from app.core.local_http import validate_local_bind
+    from app.core.network.local_http import validate_local_bind
     from app.core.pet_control import PetControlServer
     with pytest.raises(ValueError):
         validate_local_bind("0.0.0.0")
@@ -213,7 +213,7 @@ def test_incomplete_local_body_times_out_and_rejects_transfer_encoding(tmp_path)
     import http.client
     import socket
     import threading
-    from app.core.local_http import LocalRequestHandler
+    from app.core.network.local_http import LocalRequestHandler
     from app.core.pet_control import PetControlServer
     previous = LocalRequestHandler.body_timeout
     LocalRequestHandler.body_timeout = 0.15
@@ -236,7 +236,7 @@ def test_incomplete_local_body_times_out_and_rejects_transfer_encoding(tmp_path)
 def test_bounded_server_releases_connection_slot():
     import socket
     import threading
-    from app.core.local_http import BoundedHTTPServer, LocalRequestHandler
+    from app.core.network.local_http import BoundedHTTPServer, LocalRequestHandler
 
     class Server(BoundedHTTPServer):
         max_connections = 1
@@ -267,7 +267,7 @@ def test_bounded_server_releases_connection_slot():
 
 def test_public_stream_revalidates_redirect_and_embedded_audio(monkeypatch):
     from scripts.rvc import audio_source
-    from app.core import public_http
+    from app.core.network import public_http
     monkeypatch.setattr(public_http.socket, "getaddrinfo", lambda *a, **k: [(2, 1, 6, "", ("8.8.8.8", 80))])
     requests = []
     response = {"redirect": True}
@@ -290,7 +290,7 @@ def test_public_stream_revalidates_redirect_and_embedded_audio(monkeypatch):
 
 def test_stats_disk_work_does_not_block_event_loop(tmp_path, monkeypatch):
     import asyncio
-    from app.agents.trace import TraceRecorder
+    from app.agents.runtime.trace import TraceRecorder
     from app.modules.console import dashboard
     monkeypatch.setattr(dashboard, "_project_root", lambda: tmp_path)
     app = dashboard.create_app(tmp_path / "trace.db")

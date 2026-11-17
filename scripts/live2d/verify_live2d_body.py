@@ -103,13 +103,13 @@ def main() -> int:
 
 
 def _run(model_dir: Path, out_dir: Path) -> int:
-    from app.core.webengine_env import configure_webengine_env  # noqa: PLC0415
+    from app.core.qt.webengine_env import configure_webengine_env  # noqa: PLC0415
 
     configure_webengine_env(trim="on")
     from PyQt5.QtCore import Qt, QTimer, QCoreApplication  # noqa: PLC0415
 
     QCoreApplication.setAttribute(Qt.AA_ShareOpenGLContexts, True)
-    from app.core.qt_compat import QApplication  # noqa: PLC0415
+    from app.core.qt.qt_compat import QApplication  # noqa: PLC0415
 
     app = QApplication([sys.argv[0]])
     from app.infra.rendering.live2d_renderer import Live2DRenderer  # noqa: PLC0415

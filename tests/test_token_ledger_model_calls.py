@@ -18,12 +18,12 @@ import json
 from pathlib import Path
 from unittest.mock import MagicMock
 
-from app.agents import token_ledger
-from app.agents.langchain_agent import (
+from app.agents.llm import token_ledger
+from app.agents.runtime.langchain_agent import (
     LangChainAgent,
     LangChainAgentConfig,
 )
-from app.agents.llm_client import LLMConfig
+from app.agents.llm.llm_client import LLMConfig
 from app.agents.tools import Tool, ToolRegistry
 
 
@@ -204,7 +204,7 @@ def test_plan_mode_records_one_row_per_model_call(monkeypatch, tmp_path):
 
 def test_tracker_reuses_index_within_one_model_call():
     """同一次模型调用（同一个 langgraph_step）-> 同一个 request_index。"""
-    from app.agents.langchain_agent import _ModelCallUsageTracker
+    from app.agents.runtime.langchain_agent import _ModelCallUsageTracker
 
     tracker = _ModelCallUsageTracker()
     first = tracker.request_index({"langgraph_step": 1, "langgraph_node": "model"})
@@ -216,7 +216,7 @@ def test_tracker_reuses_index_within_one_model_call():
 
 def test_tracker_without_metadata_allocates_per_usage_event():
     """拿不到 LangGraph 元数据 -> 退回「一次 usage 事件 = 一次模型调用」。"""
-    from app.agents.langchain_agent import _ModelCallUsageTracker
+    from app.agents.runtime.langchain_agent import _ModelCallUsageTracker
 
     tracker = _ModelCallUsageTracker()
     assert tracker.request_index({}) != tracker.request_index({})

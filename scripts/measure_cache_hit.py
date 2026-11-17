@@ -10,7 +10,7 @@ PLAN.md「已知遗留问题 1」：前缀缓存**命中时**能覆盖 99.5% 的
 
 这个脚本是「把原因量出来」的那把尺子：
 
-  * 走**生产请求路径**（app/agents/llm_client.py 的 LLMClient.chat_stream_events），
+  * 走**生产请求路径**（app/agents/llm/llm_client.py 的 LLMClient.chat_stream_events），
     请求形状与线上逐字节一致：system 段 +（可选）易变 user 段 + 主人原话，
     stream=True + stream_options.include_usage；
   * 每条请求记：prompt_tokens / cached_tokens（provider 原始 usage 里的
@@ -169,11 +169,11 @@ def build_tool_names() -> list[str]:
 
 def build_session_block_text() -> str:
     """生产会话块（SKILL + 【记忆规则】 + 【可用工具列表】）—— 线上 system 段里占大头的那部分。"""
-    from app.agents.brain_controller import MEMORY_RULE_BLOCK
-    from app.agents.prompt_layer import build_session_block, build_tool_list
+    from app.agents.runtime.brain_controller import MEMORY_RULE_BLOCK
+    from app.agents.prompting.prompt_layer import build_session_block, build_tool_list
     skill = ""
     try:
-        from app.agents.brain_controller import _get_skill_text
+        from app.agents.runtime.brain_controller import _get_skill_text
         skill = _get_skill_text(ROOT)
     except Exception:  # noqa: BLE001
         skill = ""
@@ -189,14 +189,14 @@ def build_system_prompt(cfg, mode: str = "production",
                        unique_tag: str = "") -> str:
     """造出 system prompt。
 
-    production：走生产拼装点（app.agents.llm_client._build_full_system_prompt）
+    production：走生产拼装点（app.agents.llm.llm_client._build_full_system_prompt）
       —— 人设 + style guide + 项目文档/skills + 防幻觉段 + 中文约束 + 长度策略
       + 说话方式 + 任务协议，全部逐字节固定。
     short：一段很短固定文本（用来测「前缀长度有没有门槛」）。
     """
     if mode == "short":
         return "你是一个桌面宠物助手，请用简短中文回答。"
-    from app.agents.prompt_layer import (
+    from app.agents.prompting.prompt_layer import (
         build_dynamic_block,
         build_system_prompt as assemble_system_prompt,
         build_tool_handbook,
@@ -217,7 +217,7 @@ def build_system_prompt(cfg, mode: str = "production",
         except Exception:  # noqa: BLE001
             handbook = ""
     # 共享层拼装点（app/agents/prompt_layer.build_system_prompt）——
-    # 与 app/agents/agent.py 的 assemble_system_prompt 走同一条路、同一批输入。
+    # 与 app/agents/runtime/agent.py 的 assemble_system_prompt 走同一条路、同一批输入。
     system = assemble_system_prompt(
         persona=persona,
         style_guide=load_style_guide(),
@@ -238,7 +238,7 @@ def build_system_prompt(cfg, mode: str = "production",
 
 def build_dynamic_context(query: str) -> str:
     """本轮易变上下文（时间戳那条独立 user 消息）—— 生产同一个函数。"""
-    from app.agents.llm_client import build_dynamic_context as _bdc
+    from app.agents.llm.llm_client import build_dynamic_context as _bdc
     return _bdc(state=None, now=None, query=query)
 
 
@@ -349,8 +349,8 @@ def format_table(records: list[dict], label: str = "") -> str:
 # --------------------------------------------------------------------------
 
 async def _run(args, cfg, records: list[dict], unique_tag: str = "") -> None:
-    from app.agents.llm_client import LLMClient
-    import app.agents.llm_client as llm_client
+    from app.agents.llm.llm_client import LLMClient
+    import app.agents.llm.llm_client as llm_client
 
     # 抓 provider 的**原始** usage（prompt_tokens_details.cached_tokens 等）——
     # 只在内存里，不打印 key，不落盘。
@@ -495,11 +495,11 @@ async def _run(args, cfg, records: list[dict], unique_tag: str = "") -> None:
 
 def main(argv=None) -> int:
     args = build_parser().parse_args(argv)
-    from app.core.config import load_config
+    from app.core.configuration.config import load_config
     cfg = load_config(ROOT / "config.yaml")
 
     # ⚠️ key 只从内存里用：不打印、不写日志、不落盘、不进 --json 输出。
-    from app.core.api_keys import is_placeholder_key
+    from app.core.configuration.api_keys import is_placeholder_key
     key = getattr(cfg.llm, "api_key", "") or ""
     if not key or is_placeholder_key(key):
         print("config.yaml 里没有可用的 llm.api_key —— 测量需要真 key。", file=sys.stderr)

@@ -14,13 +14,13 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))   # tests/fake_sidecar.
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
-from app.core.qt_compat import QApplication  # noqa: E402
+from app.core.qt.qt_compat import QApplication  # noqa: E402
 app = QApplication.instance() or QApplication(sys.argv)
 
-from app.agents.memory_client import (  # noqa: E402
+from app.agents.memory.memory_client import (  # noqa: E402
     CATEGORY_TO_KIND, MemoryClient, category_to_kind,
 )
-from app.core.config import CharacterConfig  # noqa: E402
+from app.core.configuration.config import CharacterConfig  # noqa: E402
 from app.ui.chat_window import ChatWindow  # noqa: E402
 from app.ui.memory_panel import MemoryDialog, CATEGORY_LABELS  # noqa: E402
 from fake_sidecar import install  # noqa: E402

@@ -1,0 +1,116 @@
+"""流式设置必须反映在真实聊天控件上，不能等 done 或 TTS 完成才出字。"""
+import asyncio
+from types import SimpleNamespace
+
+import pytest
+
+from app.core.configuration.config import CharacterConfig, LLMConfig
+from app.modules.chat.chat_store import ChatStore
+from app.ui.chat_window import ChatWindow, Message
+from app.ui.chat_window.worker import _AgentWorker, _StreamWorker
+
+
+@pytest.fixture
+def window(qapp, tmp_path, monkeypatch):
+    monkeypatch.setattr("app.ui.chat_window.ChatStore", lambda **kwargs: ChatStore(
+        data_file=tmp_path / "chat.db", legacy_json=None))
+    cw = ChatWindow(LLMConfig(stream=True), CharacterConfig(name="测试宠物"),
+                    "assets/sprites", asr_enabled=False)
+    cw.chat_view.clear()
+    cw.history = []
+    # 模拟语音已开启但音频一直没有准备好，文字仍应显示。
+    cw.tts = object()
+    cw._voice_auto_read_enabled = lambda: True
+    cw._tts_drain_sentences = lambda text: None
+    cw._reply_pacing_reset()
+    cw._streaming_raw = ""
+    cw._san_len = 0
+    cw._streaming_san = ""
+    cw._current_bot_msg = Message(role="assistant", content="")
+    cw._streaming_anchor_pos = cw._insert_placeholder(cw._current_bot_msg)
+    yield cw
+    cw._current_bot_msg = None
+    cw.close()
+    cw.deleteLater()
+    qapp.processEvents()
+
+
+@pytest.mark.parametrize("backend", ["standard", "lightweight", "plain"])
+def test_workers_display_partial_reply_before_done(window, backend, monkeypatch):
+    from app.ui.chat_window import reply_stream
+    clock = [1.0]
+    monkeypatch.setattr(reply_stream.time, "monotonic", lambda: clock[0])
+    snapshots = []
+    done = []
+    tokens = ["主人", "今天记得休息"]
+
+    class Standard:
+        def run_sync_streaming(self, messages, cancel_check, on_event):
+            for token in tokens:
+                on_event(("text", token))
+            on_event(("done", "".join(tokens)))
+
+    class Lightweight:
+        async def run(self, messages, cancel_check):
+            for token in tokens:
+                yield ("text", token)
+                await asyncio.sleep(0)
+            yield ("done", "".join(tokens))
+
+    class Plain:
+        async def chat_stream(self, messages, cancel_check):
+            for token in tokens:
+                yield token
+                await asyncio.sleep(0)
+
+        async def close(self):
+            pass
+
+    def receive(token):
+        clock[0] += 0.1
+        window._on_chunk(token)
+        assert not done
+        snapshots.append(window.chat_view.toPlainText())
+
+    worker = (_StreamWorker(Plain(), []) if backend == "plain" else
+              _AgentWorker(Standard() if backend == "standard" else Lightweight(), []))
+    worker.chunk.connect(receive)
+    worker.done.connect(done.append)
+    errors = []
+    worker.failed.connect(errors.append)
+    worker.run()
+    assert not errors
+    assert "主人" in snapshots[0] and tokens[1] not in snapshots[0]
+    assert "".join(tokens) in snapshots[-1]
+    assert done == ["".join(tokens)]
+
+
+def test_short_tail_flushes_without_another_network_chunk(window, monkeypatch):
+    from app.ui.chat_window import reply_stream
+    clock = [1.0]
+    monkeypatch.setattr(reply_stream.time, "monotonic", lambda: clock[0])
+    window._on_chunk("主人")
+    clock[0] += 0.01
+    window._on_chunk("早点休息")
+    clock[0] += 0.3
+    window._on_typing_tick()
+    assert "主人早点休息" in window.chat_view.toPlainText()
+
+
+def test_stream_switch_takes_effect_on_next_turn(window):
+    window.llm_cfg.stream = False
+    window._reply_pacing_reset()
+    window._on_chunk("主人早点休息")
+    window._on_typing_tick()
+    assert "主人早点休息" not in window.chat_view.toPlainText()
+    assert "主人早点休息" in window._streaming_html(finished=True)
+    window.llm_cfg.stream = True
+    window._reply_pacing_reset()
+    window.chat_view.clear()
+    window._current_bot_msg = Message(role="assistant", content="")
+    window._streaming_raw = ""
+    window._san_len = 0
+    window._streaming_san = ""
+    window._streaming_anchor_pos = window._insert_placeholder(window._current_bot_msg)
+    window._on_chunk("下一轮立即显示")
+    assert "下一轮立即显示" in window.chat_view.toPlainText()

@@ -18,7 +18,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))   # tests/fake_sidecar.
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
-from app.agents.memory_client import MEMORY_BLOCK_HEADER, MemoryClient  # noqa: E402
+from app.agents.memory.memory_client import MEMORY_BLOCK_HEADER, MemoryClient  # noqa: E402
 from app.agents.tools import ToolRegistry  # noqa: E402
 from app.agents.tools._memory import register as register_memory_tools  # noqa: E402
 from fake_sidecar import FakeSidecar, install  # noqa: E402
@@ -142,11 +142,11 @@ def test_tools_degrade_to_a_clear_message_when_the_sidecar_is_down():
 @pytest.fixture(scope="module")
 def brain(tmp_path_factory):
     """真 BrainController（临时 root；sidecar 用假 IO，不碰 data/）。"""
-    from app.core.qt_compat import QApplication
+    from app.core.qt.qt_compat import QApplication
     QApplication.instance() or QApplication(sys.argv[:1])
 
-    from app.agents.brain_controller import BrainController
-    from app.core.config import load_config
+    from app.agents.runtime.brain_controller import BrainController
+    from app.core.configuration.config import load_config
     from app.modules.pet.state_manager import StateManager
 
     tmp = tmp_path_factory.mktemp("brain_sidecar")

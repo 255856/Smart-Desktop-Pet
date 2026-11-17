@@ -8,7 +8,7 @@ from typing import Optional
 
 import numpy as np
 
-from app.core.qt_compat import QObject, Signal
+from app.core.qt.qt_compat import QObject, Signal
 
 log = logging.getLogger(__name__)
 

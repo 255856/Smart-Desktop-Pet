@@ -115,7 +115,7 @@ class TestChatWindowIntegration:
     """chat_window.__init__ 应在启动时把 llm.project_dirs 加进白名单。"""
 
     def test_llm_config_has_project_dirs_field(self):
-        from app.core.config import LLMConfig
+        from app.core.configuration.config import LLMConfig
         cfg = LLMConfig()
         # 字段若不存在,getattr 给默认值
         assert getattr(cfg, "project_dirs", []) == []
@@ -157,7 +157,7 @@ def test_chat_window_includes_cwd_in_extra_safe_roots():
     app = QApplication.instance() or QApplication(sys.argv)
 
     from pathlib import Path
-    from app.core.config import CharacterConfig, LLMConfig
+    from app.core.configuration.config import CharacterConfig, LLMConfig
     from app.ui.chat_window import ChatWindow
     from app.agents.tools import _filesearch
 

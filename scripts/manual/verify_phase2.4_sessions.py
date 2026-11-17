@@ -23,9 +23,9 @@ from pathlib import Path
 sys.path.insert(0, os.path.dirname(os.path.dirname(
     os.path.dirname(os.path.abspath(__file__)))))
 
-from app.agents.langchain_agent import LangChainAgent, LangChainAgentConfig
-from app.agents.llm_client import LLMConfig
-from app.agents.sessions import SessionStore
+from app.agents.runtime.langchain_agent import LangChainAgent, LangChainAgentConfig
+from app.agents.llm.llm_client import LLMConfig
+from app.agents.runtime.sessions import SessionStore
 from app.agents.tools import ToolRegistry
 
 

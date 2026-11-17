@@ -40,9 +40,9 @@ except Exception:  # noqa: BLE001
 
 
 # Chromium(WebEngine) 启动参数：GPU 加速 + 身份瘦身（少进程 / 少后台任务）。
-# 详见 app/core/webengine_env.py（与 scripts/measure_startup_cost.py 共用同一份，
+# 详见 app/core/qt/webengine_env.py（与 scripts/measure_startup_cost.py 共用同一份，
 # 否则测量的数据与真实运行不可比）。
-from .core.webengine_env import configure_webengine_env  # noqa: E402
+from .core.qt.webengine_env import configure_webengine_env  # noqa: E402
 
 configure_webengine_env()
 
@@ -52,14 +52,14 @@ except Exception:  # noqa: BLE001
     pass
 
 
-from .core.qt_compat import QApplication, QIcon, QTimer
-from .core.config import load_config
+from .core.qt.qt_compat import QApplication, QIcon, QTimer
+from .core.configuration.config import load_config
 from app.modules.voice.characters import apply_character, list_characters
 from .ui.pet_window import PetWindow
 from app.infra.rendering.motion import MotionController
 from app.modules.voice.voice import TTS
 from app.modules.pet.state_manager import StateManager
-from app.agents.brain_controller import BrainController
+from app.agents.runtime.brain_controller import BrainController
 from .ui.ui_controller import UIController
 
 log = logging.getLogger(__name__)
@@ -68,7 +68,7 @@ log = logging.getLogger(__name__)
 #  启动横幅
 
 
-from app.core.terminal import Banner as _Banner
+from app.core.platform.terminal import Banner as _Banner
 
 
 #  Ollama 自动检测
@@ -143,19 +143,19 @@ def _ensure_config(root: Path) -> None:
     cfg_path = root / "config.yaml"
     if cfg_path.is_file():
         return
-    src = root / "config.example.yaml"
+    src = root / "config/examples/config.example.yaml"
     if src.is_file():
         shutil.copy2(src, cfg_path)
         log.info("首次运行：已复制 config.yaml → %s", cfg_path)
         return
     meipass = _get_meipass()
     if meipass is not None:
-        src2 = meipass / "config.example.yaml"
+        src2 = meipass / "config/examples/config.example.yaml"
         if src2.is_file():
             shutil.copy2(src2, cfg_path)
             log.info("首次运行：已复制 config.yaml（来自打包资源） → %s", cfg_path)
             return
-    log.warning("config.example.yaml 不存在，将使用默认配置")
+    log.warning("config/examples/config.example.yaml 不存在，将使用默认配置")
 
 
 def _apply_settings_overrides(cfg, cfg_path: Path) -> None:
@@ -165,7 +165,7 @@ def _apply_settings_overrides(cfg, cfg_path: Path) -> None:
     cfg.yaml 没写或被注释，保持 settings.json 的值。
     """
     import yaml as _yaml
-    from app.core.settings_store import SettingsStore
+    from app.core.configuration.settings_store import SettingsStore
     try:
         _yaml_raw = {}
         if Path(cfg_path).is_file():
@@ -203,7 +203,7 @@ def _apply_settings_overrides(cfg, cfg_path: Path) -> None:
 def _build_tts(cfg, root: Path) -> TTS:
     # 启动时应用设置面板保存的 TTS 配置（settings.json 优先于 config.yaml）
     try:
-        from app.core.settings_store import SettingsStore
+        from app.core.configuration.settings_store import SettingsStore
         _store = SettingsStore(root / "settings.json")
         _e = _store.get("tts_engine", None)
         if _e:
@@ -230,7 +230,7 @@ def _build_tts(cfg, root: Path) -> TTS:
     except (OSError, ValueError, KeyError, TypeError) as e:
         log.debug("ignored: %s", e)
     tts_cache = root / "assets" / "tts_cache"
-    from app.core.config import add_local_voice_profiles
+    from app.core.configuration.config import add_local_voice_profiles
     add_local_voice_profiles(cfg.character, root)
     if not cfg.character.voice_service_enabled:
         tts = TTS(cache_dir=tts_cache)
@@ -260,7 +260,7 @@ def _build_tts(cfg, root: Path) -> TTS:
         # 方案 A：MiniMax 声音克隆（样本目录配置后启动时自动克隆，
         # 样本指纹未变则跳过；失败自动回退 edge-tts，不影响启动）
         from app.modules.voice import minimax_tts as _mm
-        from app.core.settings_store import SettingsStore as _Store
+        from app.core.configuration.settings_store import SettingsStore as _Store
         api_key = (getattr(cfg.character, "minimax_api_key", "")
                    or getattr(cfg.llm, "api_key", ""))
         voice_id = _mm.normalize_voice_id(
@@ -344,7 +344,7 @@ def start_demo_subprocess(root: Path, port: int = DEMO_PORT) -> int | None:
 
 def memory_sidecar_url() -> str:
     """记忆 sidecar 的地址（面板跟主进程读同一份口径）。"""
-    from app.agents.memory_client import default_base_url
+    from app.agents.memory.memory_client import default_base_url
     return default_base_url()
 
 
@@ -478,7 +478,7 @@ def open_in_browser(url: str) -> None:
 
 
 def open_dashboard_in_browser(port: int, page: str = "") -> None:
-    from app.core.dashboard_browser import reuse_dashboard
+    from app.core.qt.dashboard_browser import reuse_dashboard
     base_url = f"http://127.0.0.1:{port}"
     if not reuse_dashboard(base_url, page):
         open_in_browser(base_url + ("#" + page if page else ""))
@@ -539,11 +539,11 @@ class App:
             hint = (f"配置文件：{cfg_path}\n"
                     f"原因：{_config_error_summary(e)}\n\n"
                     f"怎么修：\n"
-                    f"  1) 对照 {root / 'config.example.yaml'} 检查格式"
+                    f"  1) 对照 {root / 'config/examples/config.example.yaml'} 检查格式"
                     f"（YAML 不能用 Tab 缩进，冒号后要有空格）\n"
                     f"  2) 想重新来过：删掉该文件后重启，会自动生成默认配置")
             log.error("配置加载失败 %s: %s", cfg_path, e)
-            # Banner 在非 tty（重定向 / CI / start_silent.vbs）下会自动静默，
+            # Banner 在非 tty（重定向 / CI / scripts/windows/start_silent.vbs）下会自动静默，
             # 但配置错误必须无条件让用户看到，所以直接 print。
             print(f"\n✗ 配置文件有问题，桌宠无法启动\n\n{hint}\n", file=sys.stderr)
             raise SystemExit(2) from e
@@ -697,7 +697,7 @@ class App:
         # 实测见过一个卡死的 infer.cli 占 4.2 GB 一直不退（它用的是 PATH 上另一个
         # 解释器，跑不了 RVC 依赖 → 永远挂着）。这类进程不该活过桌宠那一轮。
         try:
-            from app.core.orphan_cleanup import sweep_orphan_processes
+            from app.core.platform.orphan_cleanup import sweep_orphan_processes
             swept = sweep_orphan_processes()
             if swept:
                 banner.info("清理上一轮遗留的孤儿进程 %d 个" % len(swept))
@@ -945,6 +945,11 @@ _CRASH_LOG_MAX_BYTES = 256 * 1024
 #: 上一轮遗留文件做「就地脱敏」的上限；再大就只轮转不读，免得拖慢启动
 _CRASH_LOG_SANITIZE_MAX_BYTES = 4 * 1024 * 1024
 
+
+def _crash_log_path() -> Path:
+    """将原生崩溃转储与应用日志放在同一目录。"""
+    return _resolve_root() / "logs" / "crash.log"
+
 #: 密钥形态：本项目会出现 sk-xxx、Bearer 头、*_api_key=...、token/secret/password
 _SECRET_PATTERNS = (
     re.compile(r"(?i)bearer\s+[A-Za-z0-9._\-]{8,}"),
@@ -1119,7 +1124,7 @@ def _rotate_live_crash_log() -> None:
     """
     global _crash_log_fh
     try:
-        crash_path = _resolve_root() / "crash.log"
+        crash_path = _crash_log_path()
         if not crash_path.is_file() or crash_path.stat().st_size <= _CRASH_LOG_MAX_BYTES:
             return
         import faulthandler
@@ -1156,7 +1161,9 @@ def _crash_mark(stage: str) -> None:
             except (OSError, ValueError):
                 pass
         else:
-            with (_resolve_root() / "crash.log").open("a", encoding="utf-8") as f:
+            crash_path = _crash_log_path()
+            crash_path.parent.mkdir(parents=True, exist_ok=True)
+            with crash_path.open("a", encoding="utf-8") as f:
                 f.write(line + "\n")
                 f.flush()
     except (OSError, ValueError) as e:
@@ -1293,7 +1300,8 @@ def _crash_handler(exc_type, exc, tb) -> None:
     msg = "".join(traceback.format_exception(exc_type, exc, tb))
     _sys.stderr.write(msg)
     try:
-        crash_path = _resolve_root() / "crash.log"
+        crash_path = _crash_log_path()
+        crash_path.parent.mkdir(parents=True, exist_ok=True)
         _rotate_live_crash_log()
         with crash_path.open("a", encoding="utf-8") as f:
             f.write("\n" + "=" * 60 + "\n")
@@ -1321,7 +1329,8 @@ def _enable_crash_diagnostics() -> None:
     import threading
     import traceback
     try:
-        crash_path = _resolve_root() / "crash.log"
+        crash_path = _crash_log_path()
+        crash_path.parent.mkdir(parents=True, exist_ok=True)
         _sanitize_crash_log_inplace(crash_path)
         if _rotate_crash_log(crash_path):
             log.info("crash.log 超过 %d KB，已轮转为 crash.log.1",
@@ -1351,7 +1360,7 @@ def _enable_crash_diagnostics() -> None:
 def _reclaim_orphan_runs_early() -> None:
     """启动时回收上一个进程遗留的 running run（失败不影响启动）。"""
     try:
-        from app.agents.trace import TraceRecorder
+        from app.agents.runtime.trace import TraceRecorder
         t = TraceRecorder(app_root() / "data" / "traces.db")
         n = t.reclaim_orphan_runs()
         if n:
@@ -1361,7 +1370,7 @@ def _reclaim_orphan_runs_early() -> None:
 
 
 def main() -> int:
-    from .core.single_instance import SingleInstance
+    from .core.platform.single_instance import SingleInstance
     instance = SingleInstance(_resolve_root())
     if not instance.acquire():
         if instance.notify():
@@ -1458,8 +1467,8 @@ def _main_inner(instance=None) -> int:
 
     if core.cfg.app.open_chat_on_start:
         from .ui.chat_window import ChatWindow
-        from app.agents.trace import TraceRecorder
-        from app.agents.langchain_config import LangChainAgentConfig
+        from app.agents.runtime.trace import TraceRecorder
+        from app.agents.runtime.langchain_config import LangChainAgentConfig
         trace = TraceRecorder(core.root / "data" / "traces.db")
         # 上一个进程（被杀 / 崩溃 / 直接关电）可能留下 status=running 的行：
         # 启动时判死，否则控制台上会永远挂着「进行中」。正在跑的那条不受影响

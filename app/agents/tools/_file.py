@@ -578,7 +578,7 @@ def edit_file(path: str, old_string: str, new_string: str,
     if dry_run:
         return f"[dry_run] 不会写盘,只是预览 diff:\n{_make_diff(str(p), before, after)}"
     try:
-        from app.core.recovery import backup_file
+        from app.core.persistence.recovery import backup_file
         backup = backup_file(p)
         _atomic_write_text(p, after)
     except Exception as e:  # noqa: BLE001
@@ -663,7 +663,7 @@ def multi_edit(path: str, edits: list, dry_run: bool = False) -> str:
     if dry_run:
         return f"[dry_run] 不会写盘,只是预览 diff:\n{_make_diff(str(p), before, working)}"
     try:
-        from app.core.recovery import backup_file
+        from app.core.persistence.recovery import backup_file
         backup = backup_file(p)
         _atomic_write_text(p, working)
     except Exception as e:  # noqa: BLE001

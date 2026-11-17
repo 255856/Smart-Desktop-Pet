@@ -22,7 +22,7 @@ class Emotion(str, Enum):
 
 ## 标签解析
 
-模型回复末尾应保留 `[happy]` / `[shy]` / `[thinking]` / `[sad]` / `[surprised]` / `[angry]` / `[love]` 之一（见 `app/agents/llm_client.py: CHINESE_SYSTEM_SUFFIX`）。
+模型回复末尾应保留 `[happy]` / `[shy]` / `[thinking]` / `[sad]` / `[surprised]` / `[angry]` / `[love]` 之一（见 `app/agents/llm/llm_client.py: CHINESE_SYSTEM_SUFFIX`）。
 
 `parse_reply(text)` 走 3 层兜底：
 
@@ -67,7 +67,7 @@ emotions:
    - 其他 → `idle`（不切）
 3. 调 `self.animator.set_emotion(target)` 切 Live2D 表情
 
-`quantize` 走 `app/core/companion_config.yaml` 的阈值（low_below=33 / mid_below=67 + hysteresis）。
+`quantize` 走 `app/core/configuration/companion_config.yaml` 的阈值（low_below=33 / mid_below=67 + hysteresis）。
 
 状态差时桌宠表情是 sad，LLM 同时通过 `PostLLMStateGuard` 拒绝高危工具，主人口头说「帮我锁屏」 → 桌宠拒绝 + 表情是 sad，两路信号一致。详见 [innovation-2-companion-policy.md](innovation-2-companion-policy.md) 第 4 节。
 

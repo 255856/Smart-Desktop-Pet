@@ -47,7 +47,7 @@ class _FakeMouseEvent:
     """够用的假鼠标事件：mouseDoubleClickEvent 只用 button() / accept()。"""
 
     def __init__(self, button=None) -> None:
-        from app.core.qt_compat import Qt
+        from app.core.qt.qt_compat import Qt
         self._button = button if button is not None else Qt.MouseButton.LeftButton
         self.accepted = False
 
@@ -60,7 +60,7 @@ class _FakeMouseEvent:
 
 def _click(pet, part: str) -> None:
     """按真实路径点热区（命中检测 → on_click 回调）。"""
-    from app.core.qt_compat import QPoint
+    from app.core.qt.qt_compat import QPoint
     area = next(a for a in pet.touch_areas if a.name == part)
     sx = (area.locate[0] + area.size[0] / 2) * pet.SPRITE_SIZE.width()
     sy = (area.locate[1] + area.size[1] / 2) * pet.SPRITE_SIZE.height()
@@ -305,11 +305,11 @@ def test_trigger_poke_without_a_pet_says_so_instead_of_pretending():
 @pytest.fixture(scope="module")
 def brain(tmp_path_factory):
     """真 BrainController（临时 root；sidecar 用假 IO，不碰 data/）。"""
-    from app.core.qt_compat import QApplication
+    from app.core.qt.qt_compat import QApplication
     QApplication.instance() or QApplication(sys.argv[:1])
 
-    from app.agents.brain_controller import BrainController
-    from app.core.config import load_config
+    from app.agents.runtime.brain_controller import BrainController
+    from app.core.configuration.config import load_config
     from app.modules.pet.state_manager import StateManager
 
     tmp = tmp_path_factory.mktemp("pet_poke_brain")
@@ -338,7 +338,7 @@ def _reset_pat_counters(state) -> None:
 
 
 def test_the_pat_is_written_into_long_term_memory(brain):
-    from app.core.qt_compat import QObject, Signal
+    from app.core.qt.qt_compat import QObject, Signal
     from fake_sidecar import install
 
     class _FakePet(QObject):
@@ -365,7 +365,7 @@ def test_the_pat_is_written_into_long_term_memory(brain):
 
 def test_the_memory_card_is_updated_in_place_not_stacked(brain):
     """再拍一次 → 更新同一条（每天一条），不堆成一堆卡。"""
-    from app.core.qt_compat import QObject, Signal
+    from app.core.qt.qt_compat import QObject, Signal
     from fake_sidecar import install
 
     class _FakePet(QObject):

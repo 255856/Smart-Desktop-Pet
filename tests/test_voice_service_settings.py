@@ -5,9 +5,9 @@ from unittest.mock import Mock
 
 import pytest
 
-from app.core.config import CharacterConfig, Config, add_local_voice_profiles, load_config
-from app.core.pet_settings import SettingsService
-from app.core.settings_store import SettingsStore
+from app.core.configuration.config import CharacterConfig, Config, add_local_voice_profiles, load_config
+from app.core.configuration.pet_settings import SettingsService
+from app.core.configuration.settings_store import SettingsStore
 from app.modules.voice.service import voice_service_enabled
 
 
@@ -84,7 +84,7 @@ def test_disabled_service_blocks_mcp_and_automatic_recovery(tmp_path, monkeypatc
 
 
 def test_avatar_updates_real_chat_configuration_and_persists(qapp, tmp_path):
-    from app.core.qt_compat import QObject, QPixmap
+    from app.core.qt.qt_compat import QObject, QPixmap
     from app.ui.ui_controller import UIController
 
     image = tmp_path / "assets/avatars/presets/fish.png"
@@ -120,7 +120,7 @@ def test_service_shutdown_clears_queued_speech(tmp_path):
 
 def test_disabling_running_service_skips_rebuild_network_probe(qapp, tmp_path, monkeypatch):
     import httpx
-    from app.core.qt_compat import QObject
+    from app.core.qt.qt_compat import QObject
     from app.ui.ui_controller import UIController
     from app.modules.voice.voice import TTS
 

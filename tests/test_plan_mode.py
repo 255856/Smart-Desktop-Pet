@@ -17,11 +17,11 @@ import inspect
 
 import pytest
 
-from app.agents.langchain_agent import LangChainAgent
+from app.agents.runtime.langchain_agent import LangChainAgent
 
 
 def _make_agent(**kwargs):
-    from app.agents.llm_client import LLMConfig
+    from app.agents.llm.llm_client import LLMConfig
     from app.agents.tools import ToolRegistry
 
     defaults = dict(

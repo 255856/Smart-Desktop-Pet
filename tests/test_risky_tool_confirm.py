@@ -23,7 +23,7 @@ import pytest
 from langchain_core.messages import ToolMessage
 from langgraph.prebuilt.tool_node import ToolCallRequest
 
-from app.agents.hallucination_guard import (
+from app.agents.prompting.hallucination_guard import (
     _CONFIRM_KEY,
     _RISKY_TOOLS,
     RiskyToolConfirm,
@@ -335,7 +335,7 @@ class TestMiddlewareOnBlockedCallback:
 
 class TestBuildReturnsTuple:
     def test_returns_middlewares_and_controller(self):
-        from app.agents.hallucination_guard import build_hallucination_middlewares
+        from app.agents.prompting.hallucination_guard import build_hallucination_middlewares
         mws, ctrl = build_hallucination_middlewares()
         assert isinstance(mws, list)
         assert len(mws) == 3  # orphan_pruner + grounding + logger(confirm 拆出)
@@ -343,7 +343,7 @@ class TestBuildReturnsTuple:
 
     def test_fresh_build_returns_fresh_controller(self):
         """每次 build 都是新 controller —— 旧 ID 不污染新 session。"""
-        from app.agents.hallucination_guard import build_hallucination_middlewares
+        from app.agents.prompting.hallucination_guard import build_hallucination_middlewares
         _, ctrl1 = build_hallucination_middlewares()
         _, ctrl2 = build_hallucination_middlewares()
         ctrl1.confirm("call_abc")
@@ -358,8 +358,8 @@ class TestLangChainAgentConfirmAPI:
     在 _ensure_agent 跑之前也能用(UI 早订阅)。"""
 
     def _make_agent(self):
-        from app.agents.langchain_agent import LangChainAgent, LangChainAgentConfig
-        from app.agents.llm_client import LLMConfig
+        from app.agents.runtime.langchain_agent import LangChainAgent, LangChainAgentConfig
+        from app.agents.llm.llm_client import LLMConfig
         from app.agents.tools import ToolRegistry
 
         reg = ToolRegistry()

@@ -80,7 +80,7 @@ python scripts/verify_features.py
 
 ### Crash 日志
 
-未捕获异常会写到 `crash.log`（gitignore）。最近一次崩溃栈顶是 `app/infra/rendering/motion.py:308 _step_move` 时通常是运动模块，复制给开发者。
+未捕获异常会写到 `logs/crash.log`（gitignore）。最近一次崩溃栈顶是 `app/infra/rendering/motion.py:308 _step_move` 时通常是运动模块，复制给开发者。
 
 ### Trace 查看
 

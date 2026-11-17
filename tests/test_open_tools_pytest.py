@@ -10,7 +10,7 @@ sys.path.insert(0, str(ROOT))
 
 from app.agents.tools._system import register
 from app.agents.tools._core import ToolRegistry
-from app.core.app_registry import AppRegistry, _BUILTIN_MAP, _normalize_key
+from app.core.platform.app_registry import AppRegistry, _BUILTIN_MAP, _normalize_key
 
 
 @pytest.fixture
@@ -193,7 +193,7 @@ class TestOpenApp:
         with mock.patch("os.startfile") as msf, \
              mock.patch("subprocess.Popen") as mp, \
              mock.patch(
-                 "app.core.installed_apps.find_similar_apps", return_value=[]
+                 "app.core.platform.installed_apps.find_similar_apps", return_value=[]
              ):
             result = open_app_fn("暴雪娱乐官方客户端xyz")
         msf.assert_not_called()
@@ -223,13 +223,13 @@ class TestAppRegistryFuzzyMatch:
         自带的新版记事本），它确实和「notepad」名字相似。这是合理的相似度匹配，
         不是 bug——之前是「notepad++」未装时直接开 notepad.exe（用户没要求）。
         """
-        from app.core.installed_apps import InstalledApp
+        from app.core.platform.installed_apps import InstalledApp
         import unittest.mock as mock
 
         reg = AppRegistry()
         # mock find_similar_apps 返回空（模拟没装任何 notepad 相关应用）
         with mock.patch(
-            "app.core.installed_apps.find_similar_apps", return_value=[],
+            "app.core.platform.installed_apps.find_similar_apps", return_value=[],
         ):
             result = reg.resolve("notepad++")
         # 如果有匹配，必须不是 notepad.exe

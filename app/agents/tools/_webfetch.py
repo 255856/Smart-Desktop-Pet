@@ -8,7 +8,7 @@ import httpx
 
 from . import _http
 from ._core import ToolRegistry
-from app.core.public_http import public_stream, resolve_public_address as _resolve_public_address
+from app.core.network.public_http import public_stream, resolve_public_address as _resolve_public_address
 from ._decorator import tool
 
 log = logging.getLogger(__name__)

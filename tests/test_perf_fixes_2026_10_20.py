@@ -31,7 +31,7 @@ os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
 class TestSettingsStoreBatch:
     def test_set_many_writes_once(self, tmp_path):
-        from app.core.settings_store import SettingsStore
+        from app.core.configuration.settings_store import SettingsStore
         store = SettingsStore(tmp_path / "s.json")
         calls = []
         orig = SettingsStore._save
@@ -58,7 +58,7 @@ class TestSettingsStoreBatch:
         assert store.get("model_name") == "m"
 
     def test_set_many_persists_to_disk(self, tmp_path):
-        from app.core.settings_store import SettingsStore
+        from app.core.configuration.settings_store import SettingsStore
         p = tmp_path / "s.json"
         store = SettingsStore(p)
         store.set_many({"a": 1, "b": 2})
@@ -68,8 +68,8 @@ class TestSettingsStoreBatch:
     def test_model_config_write_is_debounced(self, tmp_path, qapp):
         """模型配置一次批量落盘，并同步控制台读取的设置缓存。"""
         import yaml
-        from app.core.settings_store import SettingsStore
-        from app.core.pet_settings import SettingsService
+        from app.core.configuration.settings_store import SettingsStore
+        from app.core.configuration.pet_settings import SettingsService
         store = SettingsStore(tmp_path / "s.json")
         cfg = tmp_path / "config.yaml"
         cfg.write_text(yaml.safe_dump({"llm": {"model": "old"}}),
@@ -177,7 +177,7 @@ class TestCompanionLogTailRead:
         return p
 
     def test_read_recent_returns_latest(self, tmp_path, monkeypatch):
-        from app.agents import _companion_log as cl
+        from app.agents.memory import _companion_log as cl
         monkeypatch.chdir(tmp_path)
         monkeypatch.setattr(cl, "_default_log_path", self._log_path_under_cwd)
         for i in range(300):
@@ -187,7 +187,7 @@ class TestCompanionLogTailRead:
         assert recs[0]["thread_id"] == "t299", "最新的一条要排在最前"
 
     def test_kind_filter(self, tmp_path, monkeypatch):
-        from app.agents import _companion_log as cl
+        from app.agents.memory import _companion_log as cl
         monkeypatch.chdir(tmp_path)
         monkeypatch.setattr(cl, "_default_log_path", self._log_path_under_cwd)
         for i in range(50):
@@ -200,7 +200,7 @@ class TestCompanionLogTailRead:
         assert all("decision" in r for r in decs)
 
     def test_rotation_keeps_file_bounded(self, tmp_path, monkeypatch):
-        from app.agents import _companion_log as cl
+        from app.agents.memory import _companion_log as cl
         monkeypatch.chdir(tmp_path)
         monkeypatch.setattr(cl, "_default_log_path", self._log_path_under_cwd)
         monkeypatch.setattr(cl, "_MAX_LOG_BYTES", 4096)
@@ -217,7 +217,7 @@ class TestCompanionLogTailRead:
 
 class TestTraceQueries:
     def _recorder(self, tmp_path):
-        from app.agents.trace import TraceRecorder
+        from app.agents.runtime.trace import TraceRecorder
         rec = TraceRecorder(tmp_path / "trace.db")
         for i in range(20):
             rid = rec.begin_run(f"goal{i}", "react")
@@ -262,7 +262,7 @@ class TestTraceQueries:
 class TestLowItems:
     def test_key_to_display_precomputed(self):
         """_key_to_display 走预计算表（不再每次跑正则）。"""
-        from app.core.app_registry import AppRegistry, _KEY_TO_DISPLAY
+        from app.core.platform.app_registry import AppRegistry, _KEY_TO_DISPLAY
         reg = AppRegistry()
         assert reg._key_to_display("chrome") == "chrome"
         assert reg._key_to_display("不存在的键") == "不存在的键"
@@ -271,7 +271,7 @@ class TestLowItems:
     def test_com_shell_is_thread_local(self):
         """COM 对象必须按线程缓存（跨线程用会 0xC0000005 崩）。"""
         import threading
-        from app.core import installed_apps as ia
+        from app.core.platform import installed_apps as ia
         ia._SHELL_LOCAL = threading.local()
         shells = {}
 

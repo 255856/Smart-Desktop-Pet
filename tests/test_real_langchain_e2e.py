@@ -16,7 +16,7 @@ pytestmark = pytest.mark.skipif(
 
 def _load_real_llm_config():
     """从 config.yaml 读真实 LLM 配置."""
-    from app.core.config import LLMConfig
+    from app.core.configuration.config import LLMConfig
     import yaml
 
     cfg_path = Path("config.yaml")
@@ -40,7 +40,7 @@ def _load_real_llm_config():
 @pytest.fixture
 def real_agent():
     """真实 LangChainAgent 实例 (跑主人 config.yaml 里的 API)."""
-    from app.agents.langchain_agent import LangChainAgent, LangChainAgentConfig
+    from app.agents.runtime.langchain_agent import LangChainAgent, LangChainAgentConfig
     from app.agents.tools import ToolRegistry
 
     llm_cfg = _load_real_llm_config()
@@ -65,11 +65,11 @@ def test_real_e2e_get_current_time_triggers_yaml_hooks(tmp_path, monkeypatch, re
     → trace_outcome 写盘 → 数值变化 (心情 +8, exp +20, 好感 +1).
     """
     from app.modules.pet.state import PetState
-    from app.agents._companion_log import read_recent
+    from app.agents.memory._companion_log import read_recent
 
     # 重定向 trace log 到 tmp (避免污染主人的真实 log)
     log_path = tmp_path / "trace.log"
-    import app.agents._companion_log as log_mod
+    import app.agents.memory._companion_log as log_mod
     monkeypatch.setattr(log_mod, "_default_log_path", lambda: log_path)
 
     # 注入 PetState (feeling=50 mood=50 sat=50 level=1, 起点)
@@ -122,7 +122,7 @@ def test_real_e2e_outcome_persists_to_disk(tmp_path, monkeypatch, real_agent):
 
     验证: SaveStore 立即写盘 (write_on_update=True), 下次 load 能读回新数值.
     """
-    from app.core.save import SaveStore
+    from app.core.persistence.save import SaveStore
     from app.modules.pet.state import PetState
 
     target = tmp_path / "data" / "pet_state.json"

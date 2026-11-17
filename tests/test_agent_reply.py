@@ -8,7 +8,7 @@ os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 # 项目根目录（按文件位置推导）
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from app.agents.agent import AgentLoop, _sanitize_reply  # noqa: E402
+from app.agents.runtime.agent import AgentLoop, _sanitize_reply  # noqa: E402
 
 NL = chr(10)
 
@@ -178,7 +178,7 @@ def test_empty_summary_after_tool_gets_ack():
     assert "QQ" in joined and "打开" in joined, joined
     assert "已打开 QQ" not in joined, "不应直接回显原始工具结果"
 
-from app.agents.agent import _format_verify_hint, _final_contradicts_tools
+from app.agents.runtime.agent import _format_verify_hint, _final_contradicts_tools
 
 
 def test_verify_hint_reports_tool_state():

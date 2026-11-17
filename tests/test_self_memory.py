@@ -21,7 +21,7 @@ ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
-from app.agents import self_memory  # noqa: E402
+from app.agents.memory import self_memory  # noqa: E402
 from app.agents.tools import _self as self_tool  # noqa: E402
 
 
@@ -196,7 +196,7 @@ def test_migration_imports_the_legacy_files_once(client, tmp_path, monkeypatch):
         def load_procedures():
             return [{"id": "p", "task": "查天气", "steps": ["a", "b"]}]
 
-    from app.agents import memory_partitions as mp
+    from app.agents.memory import memory_partitions as mp
     monkeypatch.setattr(mp, "load_identity", _FakePartitions.load_identity)
     monkeypatch.setattr(mp, "load_values", _FakePartitions.load_values)
     monkeypatch.setattr(mp, "load_procedures", _FakePartitions.load_procedures)

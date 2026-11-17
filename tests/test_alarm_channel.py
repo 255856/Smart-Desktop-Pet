@@ -60,7 +60,7 @@ def test_stop_all_silences_everything():
 # =============================================================================
 
 def test_alarm_window_is_always_on_top(qapp):
-    from app.core.qt_compat import Qt
+    from app.core.qt.qt_compat import Qt
     w = AlarmWindow("该起来活动啦", "⏰ 倒计时结束")
     try:
         flags = w.windowFlags()
@@ -231,7 +231,7 @@ def test_snooze_keeps_sound_preferences_and_distinguishes_confirmation(qapp):
 
 
 def test_long_alarm_keeps_literal_content_and_actions_visible(qapp):
-    from app.core.qt_compat import QLabel, QPushButton, QScrollArea, Qt
+    from app.core.qt.qt_compat import QLabel, QPushButton, QScrollArea, Qt
     text = "<b>完整提醒内容</b>\n" + "需要保留的长文本\n" * 60
     window = AlarmWindow()
     try:
@@ -265,7 +265,7 @@ def clean_hooks():
 
 def _wait_for(pred, timeout=5.0):
     """轮询等待；同时泵 Qt 事件循环，否则 QTimer 永远不会触发。"""
-    from app.core.qt_compat import QApplication
+    from app.core.qt.qt_compat import QApplication
     app = QApplication.instance()
     deadline = time.time() + timeout
     while time.time() < deadline:

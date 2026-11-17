@@ -106,8 +106,8 @@ def test_log_configuration_is_repeatable_and_preserves_exceptions(tmp_path):
 
 @pytest.fixture
 def chat(qapp, tmp_path, monkeypatch):
-    from app.core.config import CharacterConfig, LLMConfig
-    from app.core.qt_compat import QSettings
+    from app.core.configuration.config import CharacterConfig, LLMConfig
+    from app.core.qt.qt_compat import QSettings
     from app.ui.chat_window import ChatWindow, Message
     monkeypatch.chdir(tmp_path)
     QSettings.setDefaultFormat(QSettings.IniFormat)
@@ -129,7 +129,7 @@ def chat(qapp, tmp_path, monkeypatch):
 
 
 def test_tools_rebuild_keeps_reading_position_and_latest_button_works(chat, qapp):
-    from app.core.qt_compat import QUrl
+    from app.core.qt.qt_compat import QUrl
     bar = chat.chat_view.verticalScrollBar()
     bar.setValue(bar.maximum() // 2)
     before = bar.value()
@@ -147,7 +147,7 @@ def test_tools_rebuild_keeps_reading_position_and_latest_button_works(chat, qapp
 
 def test_actual_link_click_emits_once_and_never_navigates_to_top(chat, qapp):
     from PyQt5.QtTest import QTest
-    from app.core.qt_compat import Qt, QTextCursor
+    from app.core.qt.qt_compat import Qt, QTextCursor
     view = chat.chat_view
     bar = view.verticalScrollBar()
     cursor = view.document().find("已执行操作", view.document().characterCount()//2)
@@ -172,7 +172,7 @@ def test_actual_link_click_emits_once_and_never_navigates_to_top(chat, qapp):
 
 
 def test_collapsing_tools_at_bottom_stays_at_latest(chat, qapp):
-    from app.core.qt_compat import QUrl
+    from app.core.qt.qt_compat import QUrl
     bar = chat.chat_view.verticalScrollBar()
     for _ in range(2):
         bar.setValue(bar.maximum())
@@ -184,7 +184,7 @@ def test_collapsing_tools_at_bottom_stays_at_latest(chat, qapp):
 
 def test_popup_closes_on_outside_click(qapp):
     from PyQt5.QtTest import QTest
-    from app.core.qt_compat import Qt, QWidget, QPoint
+    from app.core.qt.qt_compat import Qt, QWidget, QPoint
     from app.ui.pet_panel import PetPanel
     from tests.test_ui_redesign import PanelPet
     pet, outside = PanelPet(), QWidget()

@@ -16,7 +16,7 @@ import pytest
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 
-from app.agents.agent import (  # noqa: E402
+from app.agents.runtime.agent import (  # noqa: E402
     AgentLoop, DANGEROUS_TOOLS, _ACTION_CLAIM_RE, _HONEST_FAIL_RE,
     _INTENT_TOOL_NAMES, _SUCCESS_CLAIM_WORDS, _claims_success,
     _claims_unbacked_action, _final_contradicts_tools,
@@ -361,7 +361,7 @@ def test_countdown_is_hard_blocked_under_alarm_intent():
     真正确定，必须硬拒并把原因讲清楚，模型下一轮才会改。
     """
     import asyncio
-    from app.agents.agent import _INTENT_BLOCKED_TOOLS
+    from app.agents.runtime.agent import _INTENT_BLOCKED_TOOLS
 
     assert "countdown" in _INTENT_BLOCKED_TOOLS["add_reminder"]
 
@@ -398,7 +398,7 @@ def test_countdown_is_hard_blocked_under_alarm_intent():
 def test_countdown_still_available_for_plain_timers():
     """纯计时不能被误伤：「番茄钟 / 计时 3 分钟」不命中闹钟意图，
     应走全量工具集，countdown 照常可用。"""
-    from app.agents.llm_client import detect_action_intent
+    from app.agents.llm.llm_client import detect_action_intent
     for q in ("煮面计时 3 分钟", "番茄钟 25 分钟", "倒数 60 秒"):
         assert detect_action_intent(q) is None, f"{q!r} 不该被判成闹钟意图"
     agent = AgentLoop(client=None, registry=ToolRegistry())

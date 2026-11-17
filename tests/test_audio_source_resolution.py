@@ -12,7 +12,7 @@ from scripts.rvc.rvc_fetch import download
 
 @pytest.fixture
 def source_site(monkeypatch):
-    from app.core import public_http
+    from app.core.network import public_http
     resolve = public_http.resolve_public_address
 
     def local_test_resolve(url):

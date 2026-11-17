@@ -17,11 +17,11 @@ ROOT = Path(__file__).resolve().parent.parent
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
-from app.core.config import (CharacterConfig, list_characters,
+from app.core.configuration.config import (CharacterConfig, list_characters,
                              load_character_entry, load_config,
                              switch_character)
-from app.agents.agent import AgentLoop, apply_persona_to_client
-from app.agents.llm_client import LLMClient, LLMConfig
+from app.agents.runtime.agent import AgentLoop, apply_persona_to_client
+from app.agents.llm.llm_client import LLMClient, LLMConfig
 
 
 # --------------------------------------------------------------------------
@@ -148,7 +148,7 @@ class TestSwitchChangesEverything:
 
     def test_standard_backend_sees_new_persona(self):
         """A2：standard 后端（LangChainAgent）换人设后 prompt 变了。"""
-        from app.agents.langchain_agent import LangChainAgent
+        from app.agents.runtime.langchain_agent import LangChainAgent
         from app.agents.tools import ToolRegistry
 
         agent = LangChainAgent(
@@ -167,7 +167,7 @@ class TestSwitchChangesEverything:
 
     def test_both_backends_produce_different_prompts_per_character(self, tmp_path):
         """A2：两个后端对同一个角色拼出来的 prompt 都跟着角色变。"""
-        from app.agents.langchain_agent import LangChainAgent
+        from app.agents.runtime.langchain_agent import LangChainAgent
         from app.agents.tools import ToolRegistry
 
         root = _make_project(tmp_path)

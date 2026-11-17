@@ -72,7 +72,7 @@ def _run_countdown_inner(cid: int, seconds: float, label: str,
     log.info("countdown #%d fired: %r", cid, text)
     # 桌宠这边先响了就把系统级兜底撤掉，否则到点会响两次
     try:
-        from app.core import win_alarm
+        from app.core.platform import win_alarm
         win_alarm.disarm_key(f"cd{cid}")
     except Exception:  # noqa: BLE001
         pass
@@ -216,7 +216,7 @@ def cancel_countdown(counter_id: int) -> str:
         return f"错误：未找到 id={cid} 的倒计时"
     # 撤掉系统级兜底，否则主人取消了、Windows 那边还会照响
     try:
-        from app.core import win_alarm
+        from app.core.platform import win_alarm
         win_alarm.disarm_key(f"cd{cid}")
     except Exception:  # noqa: BLE001
         pass
@@ -226,7 +226,7 @@ def cancel_countdown(counter_id: int) -> str:
 def _arm_backup(cid: int, fire_ts: float, text: str) -> str:
     """给倒计时注册一个 Windows 计划任务兜底，返回如实说明（不谎称装上了）。"""
     try:
-        from app.core import win_alarm
+        from app.core.platform import win_alarm
         if not win_alarm.is_available():
             return ""
         if win_alarm.arm(fire_ts, text, key=f"cd{cid}",

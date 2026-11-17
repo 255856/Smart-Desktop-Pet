@@ -8,12 +8,12 @@ import pytest
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 
-from app.core.installed_apps import (
+from app.core.platform.installed_apps import (
     InstalledAppsCache,
     _normalize_for_search,
     _scan_installed_apps,
 )
-from app.core.app_registry import AppRegistry, get_registry
+from app.core.platform.app_registry import AppRegistry, get_registry
 
 
 # ============================================================
@@ -79,7 +79,7 @@ class TestScanInstalledApps:
         之前按 path 去重只留一个名字，主人说「打开星穹铁道」时 LLM 在列表里
         看到的是「米哈游启动器」，就会答「没装」。
         """
-        from app.core import installed_apps as ia
+        from app.core.platform import installed_apps as ia
 
         shared = "E:/game/miHoYo Launcher/launcher.exe"
         apps = [
@@ -110,7 +110,7 @@ class TestScanInstalledApps:
 class TestCacheAndSimilarity:
     def _make_cache(self, apps_data: list[dict]) -> InstalledAppsCache:
         """造一个 cache 并注入 fake 数据。"""
-        from app.core.installed_apps import InstalledApp
+        from app.core.platform.installed_apps import InstalledApp
         cache = InstalledAppsCache()
         # 注入 mock apps
         cache._result.apps = [
@@ -205,7 +205,7 @@ class TestOpenAppSuggestions:
 
         # Mock find_similar_apps 返回空（让 _collect_suggestions 拿不到候选）
         with mock.patch(
-            "app.core.installed_apps.find_similar_apps", return_value=[],
+            "app.core.platform.installed_apps.find_similar_apps", return_value=[],
         ):
             result = reg.get("open_app").fn("暴雪娱乐公司客户端")
 
@@ -219,7 +219,7 @@ class TestOpenAppSuggestions:
         """open_app('不存在的应用名xyz') 找到已装应用扫描的候选。"""
         from app.agents.tools._core import ToolRegistry
         from app.agents.tools._system import register
-        from app.core.installed_apps import InstalledApp, find_similar_apps
+        from app.core.platform.installed_apps import InstalledApp, find_similar_apps
         import unittest.mock as mock
 
         reg = ToolRegistry()
@@ -239,7 +239,7 @@ class TestOpenAppSuggestions:
         # 只 mock find_similar_apps（避免真的去扫描系统）
         # 用一个绝对不在内置映射里、也不在 _BUILTIN_MAP 里模糊命中的名字
         with mock.patch(
-            "app.core.installed_apps.find_similar_apps", return_value=mock_apps,
+            "app.core.platform.installed_apps.find_similar_apps", return_value=mock_apps,
         ), mock.patch(
             "app.agents.tools._system.os.startfile",
         ) as mock_startfile:
@@ -284,7 +284,7 @@ class TestListInstalledAppsTool:
         """query 模式下按相似度返回。"""
         from app.agents.tools._core import ToolRegistry
         from app.agents.tools._system import register
-        from app.core.installed_apps import InstalledApp
+        from app.core.platform.installed_apps import InstalledApp
         import unittest.mock as mock
 
         reg = ToolRegistry()
@@ -299,7 +299,7 @@ class TestListInstalledAppsTool:
         cache._result.scanned_at = __import__("time").time()
 
         with mock.patch(
-            "app.core.installed_apps.get_installed_apps_cache", return_value=cache,
+            "app.core.platform.installed_apps.get_installed_apps_cache", return_value=cache,
         ):
             result = reg.get("list_installed_apps").fn("vscode")
 
@@ -313,7 +313,7 @@ class TestListInstalledAppsTool:
         """无 query 时列出所有（至少格式正确）。"""
         from app.agents.tools._core import ToolRegistry
         from app.agents.tools._system import register
-        from app.core.installed_apps import InstalledApp
+        from app.core.platform.installed_apps import InstalledApp
         import unittest.mock as mock
 
         reg = ToolRegistry()
@@ -327,7 +327,7 @@ class TestListInstalledAppsTool:
         cache._result.scanned_at = __import__("time").time()
 
         with mock.patch(
-            "app.core.installed_apps.get_installed_apps_cache", return_value=cache,
+            "app.core.platform.installed_apps.get_installed_apps_cache", return_value=cache,
         ):
             result = reg.get("list_installed_apps").fn("")
 
@@ -343,7 +343,7 @@ class TestListInstalledAppsTool:
         """
         from app.agents.tools._core import ToolRegistry
         from app.agents.tools._system import register
-        from app.core.installed_apps import InstalledApp
+        from app.core.platform.installed_apps import InstalledApp
         import unittest.mock as mock
 
         reg = ToolRegistry()
@@ -363,7 +363,7 @@ class TestListInstalledAppsTool:
         cache._result.scanned_at = time.time()
 
         with mock.patch(
-            "app.core.installed_apps.get_installed_apps_cache", return_value=cache,
+            "app.core.platform.installed_apps.get_installed_apps_cache", return_value=cache,
         ):
             result = reg.get("list_installed_apps").fn("", 3)
 
@@ -414,13 +414,13 @@ class TestRegistryFindSimilar:
 class TestRegistryResolveFallback:
     def test_falls_back_to_installed_apps(self):
         """内置没匹配但已装应用有 → resolve 返回已装路径（用真实路径）。"""
-        from app.core.installed_apps import InstalledApp, find_similar_apps
+        from app.core.platform.installed_apps import InstalledApp, find_similar_apps
         import unittest.mock as mock
 
         reg = AppRegistry()
         # 用真实存在的 notepad.exe 路径（保证 _resolve_from_installed_apps 的 is_file 检查通过）
         with mock.patch(
-            "app.core.installed_apps.find_similar_apps",
+            "app.core.platform.installed_apps.find_similar_apps",
             return_value=[
                 (InstalledApp(
                     name="Notepad",
@@ -440,7 +440,7 @@ class TestRegistryResolveFallback:
 
         reg = AppRegistry()
         with mock.patch(
-            "app.core.installed_apps.find_similar_apps", return_value=[],
+            "app.core.platform.installed_apps.find_similar_apps", return_value=[],
         ):
             result = reg.resolve("totallynonexistentapp")
 
@@ -473,7 +473,7 @@ class TestCacheTTL:
             return []
 
         monkeypatch.setattr(
-            "app.core.installed_apps._scan_installed_apps", fake_scan,
+            "app.core.platform.installed_apps._scan_installed_apps", fake_scan,
         )
 
         cache = InstalledAppsCache(ttl_seconds=300)
@@ -497,7 +497,7 @@ class TestCacheTTL:
             return []
 
         monkeypatch.setattr(
-            "app.core.installed_apps._scan_installed_apps", fake_scan,
+            "app.core.platform.installed_apps._scan_installed_apps", fake_scan,
         )
 
         cache = InstalledAppsCache(ttl_seconds=300)
@@ -518,7 +518,7 @@ class TestCacheTTL:
             return []
 
         monkeypatch.setattr(
-            "app.core.installed_apps._scan_installed_apps", fake_scan,
+            "app.core.platform.installed_apps._scan_installed_apps", fake_scan,
         )
 
         cache = InstalledAppsCache(ttl_seconds=300)
@@ -539,7 +539,7 @@ class TestCacheTTL:
             raise RuntimeError("模拟扫描失败")
 
         monkeypatch.setattr(
-            "app.core.installed_apps._scan_installed_apps", boom,
+            "app.core.platform.installed_apps._scan_installed_apps", boom,
         )
 
         cache = InstalledAppsCache(ttl_seconds=300)
@@ -562,7 +562,7 @@ class TestCacheTTL:
             raise RuntimeError("模拟扫描失败")
 
         monkeypatch.setattr(
-            "app.core.installed_apps._scan_installed_apps", boom,
+            "app.core.platform.installed_apps._scan_installed_apps", boom,
         )
 
         cache = InstalledAppsCache(ttl_seconds=300)
@@ -596,7 +596,7 @@ class TestOpenAppSingleScan:
             return []
 
         with mock.patch(
-            "app.core.installed_apps.find_similar_apps", side_effect=fake_find,
+            "app.core.platform.installed_apps.find_similar_apps", side_effect=fake_find,
         ):
             result = reg.get("open_app").fn("暴雪娱乐公司客户端")
 
@@ -607,7 +607,7 @@ class TestOpenAppSingleScan:
         """命中内置映射时完全不必扫系统。"""
         from app.agents.tools._core import ToolRegistry
         from app.agents.tools._system import register
-        from app.core.app_registry import AppRegistry
+        from app.core.platform.app_registry import AppRegistry
         import unittest.mock as mock
 
         fake_exe = tmp_path / "mytool.exe"
@@ -626,9 +626,9 @@ class TestOpenAppSingleScan:
             return []
 
         with mock.patch(
-            "app.core.app_registry.get_registry", return_value=app_reg,
+            "app.core.platform.app_registry.get_registry", return_value=app_reg,
         ), mock.patch(
-            "app.core.installed_apps.find_similar_apps", side_effect=fake_find,
+            "app.core.platform.installed_apps.find_similar_apps", side_effect=fake_find,
         ), mock.patch(
             "app.agents.tools._system.os.startfile",
         ) as mock_startfile:
@@ -640,7 +640,7 @@ class TestOpenAppSingleScan:
 
     def test_resolve_reuses_provided_candidates(self):
         """resolve 传入候选时不再自己调 find_similar_apps。"""
-        from app.core.installed_apps import InstalledApp
+        from app.core.platform.installed_apps import InstalledApp
         import unittest.mock as mock
 
         reg = AppRegistry()
@@ -652,7 +652,7 @@ class TestOpenAppSingleScan:
             ), 0.9),
         ]
         with mock.patch(
-            "app.core.installed_apps.find_similar_apps",
+            "app.core.platform.installed_apps.find_similar_apps",
             side_effect=AssertionError("不该再调 find_similar_apps"),
         ):
             result = reg.resolve(
@@ -666,7 +666,7 @@ class TestOpenAppSingleScan:
 
         reg = AppRegistry()
         with mock.patch(
-            "app.core.installed_apps.find_similar_apps",
+            "app.core.platform.installed_apps.find_similar_apps",
             side_effect=AssertionError("不该调 find_similar_apps"),
         ):
             assert reg.resolve(

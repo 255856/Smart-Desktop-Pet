@@ -18,10 +18,10 @@ __all__ = [
     "BLACK", "WHITE", "EMPTY", "SIZE", "DIFFICULTIES",
     "GOMOKU_BLACK", "GOMOKU_DIFFICULTIES",
     "GomokuGame", "GomokuAI", "evaluate_point", "analyze_move",
-    # 狼人杀（纯逻辑；多 Agent / 窗口在 app.modules.games.werewolf_director、app.ui.werewolf_window）
+    # 狼人杀（纯逻辑；多 Agent / 窗口在 app.modules.games.werewolf_director、app.ui.games.werewolf_window）
     "WerewolfGame", "WOLF", "SEER", "WITCH", "HUNTER", "VILLAGER",
     "CAMP_WOLF", "CAMP_GOOD", "ROLESET_9", "ROLE_LABEL",
-    # 中国象棋（纯逻辑；UI 在 app.ui.xiangqi_window）
+    # 中国象棋（纯逻辑；UI 在 app.ui.games.xiangqi_window）
     "XiangqiGame", "XiangqiAI", "Move",
     "RED", "COLS", "ROWS", "DIFF_DEPTH", "name_of",
 ]

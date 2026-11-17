@@ -120,7 +120,7 @@ def test_api_companion_persist_path_points_to_yaml_default(client):
     """persist_path 应指向 yaml persistence.file 配置的路径."""
     r = client.get("/api/companion")
     data = r.json()
-    from app.core.companion_config import companion_config
+    from app.core.configuration.companion_config import companion_config
     expected = companion_config.persistence.file
     if not Path(expected).is_absolute():
         expected = str(Path.cwd() / expected)

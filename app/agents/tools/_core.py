@@ -112,7 +112,7 @@ class ToolResult(dict):
       tool_error / level_locked / user_cancelled …），**不是中文短语** ——
       调用方按码分支，不猜关键词。
 
-    兼容旧调用方：app/agents/base.py 与部分老测试还按**字符串**用它
+    兼容旧调用方：app/agents/runtime/base.py 与部分老测试还按**字符串**用它
     （result[:4000] / "错误" in result / result == "ok"）。
     这里让 dict 子类保留字符串语义，边界外的文件不用改。
     """
@@ -359,7 +359,7 @@ def fit_tool_payload(contents: list[str]) -> tuple[list[str], bool]:
 #   · 卡死的工具 → 整轮对话跟着卡住，没有单工具超时。
 #
 # 下面这个薄适配器把工具函数包一层，让每次调用都走上面那套 helper
-# （超时 / 失败前缀 / 统一裁剪），与 ReAct 路径（app/agents/agent.py +
+# （超时 / 失败前缀 / 统一裁剪），与 ReAct 路径（app/agents/runtime/agent.py +
 # ToolRegistry.execute）语义一致。工具本体、schema、注册表都不动。
 
 
@@ -491,7 +491,7 @@ def _read_allowlist_yaml() -> Optional[dict]:
     所以这里直接读 yaml（默认表 + 用户覆盖表合并，语义与它一致）。
     """
     try:
-        from app.core import companion_config as cc
+        from app.core.configuration import companion_config as cc
     except Exception as e:  # noqa: BLE001
         log.debug("读工具白名单失败（companion_config 不可用）：%s", e)
         return None
@@ -829,7 +829,7 @@ class ToolRegistry:
         三道闸的顺序（任一不过都**不执行**工具）：
           白名单闸 —— 未登记的工具一律拒绝
           等级闸（tool_unlock）—— 等级不够就拒绝；
-          危险工具人工确认在 agent 层（app/agents/agent.py）。
+          危险工具人工确认在 agent 层（app/agents/runtime/agent.py）。
         """
         if tools_execution_disabled.get():
             return ToolResult("denied", "错误：规划模式禁止执行工具。", error_code="plan_mode")

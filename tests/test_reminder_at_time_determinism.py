@@ -29,7 +29,7 @@ import pytest
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 
-from app.core import win_alarm  # noqa: E402
+from app.core.platform import win_alarm  # noqa: E402
 from app.modules.reminders.service import ReminderStore  # noqa: E402
 from app.agents.tools import _reminder, _time  # noqa: E402
 from app.agents.tools._core import ToolRegistry  # noqa: E402

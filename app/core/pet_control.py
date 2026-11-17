@@ -20,9 +20,9 @@ import logging
 import threading
 import time
 from typing import Optional
-from urllib.parse import urlparse
+from urllib.parse import parse_qs, urlparse
 
-from app.core.local_http import (local_request_error, BoundedHTTPServer,
+from app.core.network.local_http import (local_request_error, BoundedHTTPServer,
                                  LocalRequestHandler, validate_local_bind)
 
 log = logging.getLogger(__name__)
@@ -57,6 +57,7 @@ def _endpoints():
         "GET /health": "桌宠进程是否活着",
         "GET /settings": "读所有设置项（密钥掩码）",
         "GET /schema": "设置项清单（标签 / 范围 / 选项）",
+        "GET /secret": "读某个密钥项的原值（主人点「小眼睛」时才用）",
         "POST /settings": "改设置 {changes: {key: value}}",
         "POST /action": "运行时动作 {action: ..., ...}（poke = 拍一拍桌宠）",
         "GET /appearance": "Live2D 外观分类（菜单组 + 当前激活项）",
@@ -70,6 +71,7 @@ class PetControlServer:
     handlers 由 UIController 注入：
       * ``get_settings``  → dict
       * ``get_schema``    → list
+      * ``get_secret``    → str（某个密钥项的原值，只认 secret 类）
       * ``update_settings``(changes) → dict
       * ``get_appearance`` → dict
       * ``list_avatars``  → list
@@ -136,6 +138,7 @@ class PetControlServer:
                 self.send_response(code)
                 self.send_header("content-type", "application/json; charset=utf-8")
                 self.send_header("content-length", str(len(body)))
+                self.send_header("Cache-Control", "no-store")
                 self.end_headers()
                 try:
                     self.wfile.write(body)
@@ -163,6 +166,11 @@ class PetControlServer:
                         self._json({"ok": True, "values": outer._call("get_settings")})
                     elif path == "/schema":
                         self._json({"ok": True, "schema": outer._call("get_schema")})
+                    elif path == "/secret":
+                        # 只在主人点「小眼睛」时才请求原值 —— 平时一律给掩码。
+                        key = parse_qs(urlparse(self.path).query).get("key", [""])[0]
+                        value = outer._call("get_secret", key) or ""
+                        self._json({"ok": True, "key": key, "value": str(value)})
                     elif path == "/appearance":
                         self._json({"ok": True, "appearance": outer._call("get_appearance")})
                     elif path == "/avatars":

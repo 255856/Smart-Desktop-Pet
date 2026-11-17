@@ -1,9 +1,9 @@
 """策略层 prompt 注入单元测试。"""
 from app.modules.pet.state import PetState
-from app.agents._companion_registry import (
+from app.agents.memory._companion_registry import (
     set_state_for_thread, get_state_for_thread, clear_state_for_thread, clear_all,
 )
-from app.agents.hallucination_guard import (
+from app.agents.prompting.hallucination_guard import (
     _strategy_guidance, build_state_strategy, grounding_dynamic_prompt,
 )
 
@@ -153,9 +153,9 @@ def test_prompt_empty_config_no_crash():
 
 def test_langchain_set_companion_state_register():
     """LangChainAgent.set_companion_state(PetState) → registry 按 thread_id 注册。"""
-    from app.agents.langchain_agent import LangChainAgent, LangChainAgentConfig
+    from app.agents.runtime.langchain_agent import LangChainAgent, LangChainAgentConfig
     from app.agents.tools import ToolRegistry
-    from app.core.config import LLMConfig
+    from app.core.configuration.config import LLMConfig
     # 测试 isolation: 用 unique thread_id
     test_id = "t-langchain-test"
     agent = LangChainAgent(

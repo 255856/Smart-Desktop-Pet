@@ -6,7 +6,7 @@ import logging
 import time
 from typing import Optional
 
-from app.core.qt_compat import (
+from app.core.qt.qt_compat import (
     QComboBox, QFrame, QGraphicsDropShadowEffect, QHBoxLayout, QLabel, QLineEdit,
     QColor, QObject, QEvent, QPushButton, QScrollArea, QSizePolicy, Qt,
     QToolButton, QVBoxLayout, QWidget, QDialog, Signal,
@@ -173,7 +173,7 @@ class MemoryDialog(QDialog):
         self.setMinimumHeight(380)
         # 无边框窗口补上 8 方向边缘缩放（记忆多了能拖行也能看）
         # 半透明窗口需要 freeze_translucent=False —— 否则缩放期间整块变黑
-        from app.ui.frameless import FramelessResizer
+        from app.ui.widgets.frameless import FramelessResizer
         self._resizer = FramelessResizer(self, freeze_translucent=False).attach()
         self._build_ui()
         self.refresh()

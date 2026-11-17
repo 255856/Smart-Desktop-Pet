@@ -63,7 +63,7 @@ def _qapp_ready() -> bool:
     连 except 的机会都没有。所以这一条是「创建顺序」的硬前置条件。
     """
     try:
-        from app.core.qt_compat import QApplication
+        from app.core.qt.qt_compat import QApplication
         return QApplication.instance() is not None
     except Exception as e:  # noqa: BLE001
         log.debug("查询 QApplication 失败: %s", e)

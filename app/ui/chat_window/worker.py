@@ -7,10 +7,10 @@ import threading
 
 import httpx
 
-from app.core.qt_compat import QThread, Signal
+from app.core.qt.qt_compat import QThread, Signal
 from app.core.errors import USER_FRIENDLY_NETWORK_ERROR
-from app.agents.llm_client import ChatMessage, LLMClient, LLMError
-from app.agents.agent import AgentLoop
+from app.agents.llm.llm_client import ChatMessage, LLMClient, LLMError
+from app.agents.runtime.agent import AgentLoop
 
 log = logging.getLogger(__name__)
 

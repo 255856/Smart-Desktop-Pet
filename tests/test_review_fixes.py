@@ -7,8 +7,8 @@ import pytest
 
 
 def make_agent(registry=None, **kwargs):
-    from app.agents.langchain_agent import LangChainAgent, LangChainAgentConfig
-    from app.core.config import LLMConfig
+    from app.agents.runtime.langchain_agent import LangChainAgent, LangChainAgentConfig
+    from app.core.configuration.config import LLMConfig
     from app.agents.tools import ToolRegistry
     return LangChainAgent(LLMConfig(), registry or ToolRegistry(),
                           cfg=LangChainAgentConfig(enable_checkpointer=False), **kwargs)
@@ -20,7 +20,7 @@ def test_feature_check_offline_has_no_runtime_initialization(monkeypatch, tmp_pa
     original = builtins.__import__
 
     def guarded(name, *args, **kwargs):
-        if name in {"app.main", "app.modules.pet.state_manager", "app.agents.brain_controller"}:
+        if name in {"app.main", "app.modules.pet.state_manager", "app.agents.runtime.brain_controller"}:
             raise AssertionError("offline check imported runtime: " + name)
         return original(name, *args, **kwargs)
 
@@ -97,8 +97,8 @@ def test_plan_execution_guard_survives_injected_graph():
 
 
 def test_task_factories_remain_owned_and_close_in_same_context(monkeypatch):
-    from app.agents.langchain_agent import LangChainAgent
-    from app.agents.request_budget import RequestBudget, current_request_budget
+    from app.agents.runtime.langchain_agent import LangChainAgent
+    from app.agents.runtime.request_budget import RequestBudget, current_request_budget
     from app.agents.tools import ToolRegistry, _subagent
     parents = [make_agent(ToolRegistry(), persona=name) for name in ("甲", "乙")]
     lifecycle, seen = [], []
@@ -130,7 +130,7 @@ def test_task_factories_remain_owned_and_close_in_same_context(monkeypatch):
 
 
 def test_task_rejects_exhausted_parent_budget():
-    from app.agents.request_budget import RequestBudget, current_request_budget
+    from app.agents.runtime.request_budget import RequestBudget, current_request_budget
     agent = make_agent()
     token = current_request_budget.set(RequestBudget(max_requests=0))
     try:
@@ -140,7 +140,7 @@ def test_task_rejects_exhausted_parent_budget():
 
 
 def test_shared_request_claim_is_atomic():
-    from app.agents.request_budget import RequestBudget, RequestBudgetExceeded
+    from app.agents.runtime.request_budget import RequestBudget, RequestBudgetExceeded
     budget = RequestBudget(max_requests=7)
 
     def claim(_):
@@ -157,7 +157,7 @@ def test_shared_request_claim_is_atomic():
 
 
 def test_persistent_timeout_waits_for_coroutine_cleanup():
-    from app.agents.langchain_agent import _PersistentLoop
+    from app.agents.runtime.langchain_agent import _PersistentLoop
     loop = _PersistentLoop()
     effects, closed = [], threading.Event()
 
@@ -180,7 +180,7 @@ def test_persistent_timeout_waits_for_coroutine_cleanup():
 
 
 def test_expired_qt_callback_is_never_executed(qapp):
-    from app.core.main_thread import MainThreadInvoker
+    from app.core.qt.main_thread import MainThreadInvoker
     invoker, effects, errors = MainThreadInvoker(), [], []
 
     def worker():
@@ -243,9 +243,9 @@ def test_think_state_resets_at_next_model_call_and_preserves_grounded_result():
 
 
 def test_reset_uses_same_defaults_as_initial_values(tmp_path):
-    from app.core.config import Config
-    from app.core.pet_settings import SettingsService, SETTING_SCHEMA
-    from app.core.settings_store import SettingsStore
+    from app.core.configuration.config import Config
+    from app.core.configuration.pet_settings import SettingsService, SETTING_SCHEMA
+    from app.core.configuration.settings_store import SettingsStore
     cfg = Config.model_construct()
     cfg.window.scale = 0.75
     cfg.character.tts_voice = "custom-voice"
@@ -266,7 +266,7 @@ def test_reset_uses_same_defaults_as_initial_values(tmp_path):
 
 def test_trace_stats_cache_invalidates_local_and_external_commits(tmp_path, monkeypatch):
     import sqlite3
-    from app.agents.trace import TraceRecorder
+    from app.agents.runtime.trace import TraceRecorder
     recorder = TraceRecorder(tmp_path / "trace.db")
     scans = []
     original = recorder._tool_distribution
@@ -295,7 +295,7 @@ def test_trace_stats_cache_invalidates_local_and_external_commits(tmp_path, monk
 
 
 def test_dashboard_tool_stats_respect_structured_status(tmp_path):
-    from app.agents.trace import TraceRecorder
+    from app.agents.runtime.trace import TraceRecorder
     from app.modules.console.dashboard import _trace_tool_stats
     recorder = TraceRecorder(tmp_path / "trace.db")
     try:
@@ -314,7 +314,7 @@ def test_dashboard_tool_stats_respect_structured_status(tmp_path):
 
 
 def test_standard_model_cancel_closes_stalled_handler():
-    from app.agents.request_budget import (RequestBudget, RequestBudgetExceeded,
+    from app.agents.runtime.request_budget import (RequestBudget, RequestBudgetExceeded,
         current_request_budget, current_request_cancel, model_budget_middleware)
     cancelled, closed = threading.Event(), []
 
@@ -340,7 +340,7 @@ def test_standard_model_cancel_closes_stalled_handler():
 
 
 def test_task_inherits_cancellation_override(monkeypatch):
-    from app.agents.langchain_agent import LangChainAgent
+    from app.agents.runtime.langchain_agent import LangChainAgent
     from app.agents.tools._subagent import current_subagent_factory
     stopped = threading.Event()
     parent = make_agent()
@@ -370,7 +370,7 @@ def test_task_inherits_cancellation_override(monkeypatch):
 
 
 def test_shared_registry_tasks_use_request_owner_when_parents_interleave(monkeypatch):
-    from app.agents.langchain_agent import LangChainAgent, convert_tools
+    from app.agents.runtime.langchain_agent import LangChainAgent, convert_tools
     from app.agents.tools import ToolRegistry, _subagent
     registry = ToolRegistry()
     _subagent.register(registry)
@@ -395,7 +395,7 @@ def test_shared_registry_tasks_use_request_owner_when_parents_interleave(monkeyp
 
 
 def test_timed_out_request_denies_new_tool_work_in_surviving_thread():
-    from app.agents.langchain_agent import _PersistentLoop
+    from app.agents.runtime.langchain_agent import _PersistentLoop
     from app.agents.tools import Tool, ToolRegistry
     registry = ToolRegistry()
     effects, results = [], []
@@ -425,7 +425,7 @@ def test_timed_out_request_denies_new_tool_work_in_surviving_thread():
 
 
 def test_task_tool_timeout_cancels_child_coroutine(monkeypatch):
-    from app.agents.langchain_agent import LangChainAgent
+    from app.agents.runtime.langchain_agent import LangChainAgent
     from app.agents.tools import ToolRegistry, _subagent
     from app.agents.tools._core import wrap_tool_fn
     registry = ToolRegistry()

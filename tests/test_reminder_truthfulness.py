@@ -20,7 +20,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from app.core import win_alarm
+from app.core.platform import win_alarm
 from app.agents.tools import _reminder
 
 

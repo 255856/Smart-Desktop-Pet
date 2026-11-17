@@ -31,7 +31,7 @@ if (ROOT / ".local-packages").is_dir():
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
-from app.agents.compaction import (  # noqa: E402
+from app.agents.runtime.compaction import (  # noqa: E402
     SUMMARY_MARKER,
     CompactionSettings,
     load_compaction_settings,
@@ -53,7 +53,7 @@ def _fresh_compaction_history(monkeypatch):
 
 def _make_window(**kwargs) -> ChatWindow:
     """一个最小聊天窗口（api_key 不是占位符 —— 否则压缩会直接退回丢最旧）。"""
-    from app.core.config import CharacterConfig
+    from app.core.configuration.config import CharacterConfig
 
     llm_cfg = type("L", (), {
         "model": "test", "api_key": "test-key-not-a-placeholder",
@@ -211,8 +211,8 @@ def test_a2_real_summariser_path_goes_through_llm_client(qapp, monkeypatch):
 
     覆盖「注入点之外的」那条路 —— 真上线时跑的就是它。
     """
-    from app.agents import llm_client as lc_mod
-    from app.agents import prompt_layer
+    from app.agents.llm import llm_client as lc_mod
+    from app.agents.prompting import prompt_layer
 
     calls: dict = {}
     unrelated_reads = []
@@ -239,7 +239,7 @@ def test_a2_real_summariser_path_goes_through_llm_client(qapp, monkeypatch):
     assert not unrelated_reads, "摘要不应读取主聊天的身份记忆或等待真实 sidecar"
     # 摘要请求是 user 消息（摘要内容不碰 system 串）
     assert calls["messages"][0].role == "user"
-    from app.agents.compaction import SUMMARY_PERSONA
+    from app.agents.runtime.compaction import SUMMARY_PERSONA
     assert calls['system_prompt'] == SUMMARY_PERSONA
     assert calls['max_tokens'] <= 1536
     assert calls['timeout'] == cw._compaction_settings.summary_timeout_s
@@ -339,7 +339,7 @@ def test_a3_turn_still_works_after_summariser_failure(qapp, monkeypatch, mode):
 
 
 def test_a3_summarise_history_never_raises():
-    """app/agents/compaction.py 的摘要函数：任何失败都只返回空串。"""
+    """app/agents/runtime/compaction.py 的摘要函数：任何失败都只返回空串。"""
     messages = [Message(role="user", content="你好")]
 
     class _Boom:
@@ -372,7 +372,7 @@ def test_a4_key_fact_still_recalled_after_30_turns_of_compaction(qapp):
       - sidecar 用 tests/fake_sidecar.py（进程内假实现）
       - 摘要器用注入的假实现
     """
-    from app.agents.memory_client import MemoryClient
+    from app.agents.memory.memory_client import MemoryClient
     from app.agents.tools import ToolRegistry
     from app.agents.tools import _memory as mem_tools
     from fake_sidecar import install
@@ -434,7 +434,7 @@ def test_a5_system_prompt_is_byte_identical_after_compaction(qapp, monkeypatch):
     # 真机上 system 串末尾会拼实时记忆块（sidecar 检索结果随时间变），
     # 且 prompt_layer 里带了**秒级**时间戳 —— 两次捕获只要跨一秒/换一次检索就假红。
     # 把这两处噪音钉死，断言才真的在测压缩。
-    import app.agents.prompt_layer as _pl
+    import app.agents.prompting.prompt_layer as _pl
 
     class _FrozenDT:
         @staticmethod
@@ -447,6 +447,9 @@ def test_a5_system_prompt_is_byte_identical_after_compaction(qapp, monkeypatch):
 
     monkeypatch.setattr(_pl, "datetime", _DTShim, raising=False)
     monkeypatch.setattr(_pl, "_memory_block_provider", None)
+    # 身份/价值记忆也来自可变的 sidecar；压缩前后若恰好有后台写入，
+    # system 会因这两块合法变化。此处只验证压缩本身不改 system。
+    monkeypatch.setattr(_pl, "_self_block_provider", None)
 
     cw = _make_window()
     cw._compaction_summariser = lambda messages: "一段摘要。"

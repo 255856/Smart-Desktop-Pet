@@ -48,7 +48,7 @@ def _no_win_alarm_backup(monkeypatch):
     win_alarm 本身由 tests/test_win_alarm.py 专门覆盖（那边要么把 _run mock
     掉，要么注册完立刻 disarm）。
     """
-    from app.core import win_alarm
+    from app.core.platform import win_alarm
     monkeypatch.setattr(win_alarm, "is_available", lambda: False)
 
 

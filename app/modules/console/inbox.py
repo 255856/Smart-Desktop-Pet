@@ -2,12 +2,13 @@
 from __future__ import annotations
 
 from pathlib import Path
+from typing import Optional
 
 from fastapi import HTTPException
 from fastapi.responses import Response
 
 from app.modules.notifications.repository import NotificationStore
-from app.core.ui_theme import css_variables
+from app.core.qt.ui_theme import css_variables
 
 
 def register_inbox_routes(app, *, data_dir: Path, project_root: Path, recorder, control, pet_status, character):
@@ -55,6 +56,35 @@ def register_inbox_routes(app, *, data_dir: Path, project_root: Path, recorder, 
     def inbox_counts():
         return {"ok": True, "counts": store.counts()}
 
+    @app.post("/api/inbox/bulk")
+    def bulk_handle(payload: Optional[dict] = None):
+        """收件箱：把待处理的消息一次处理完。
+
+        提醒类的顺带撤掉桌宠那边的闹钟 —— 否则消息处理了，闹钟还在响。
+        """
+        payload = payload or {}
+        action = str(payload.get("action") or "handle")
+        if action != "handle":
+            raise HTTPException(400, "只支持「全部处理」")
+        category = str(payload.get("category") or "all")
+        try:
+            archived = payload.get("archived", False)
+            if not isinstance(archived, bool):
+                raise ValueError("归档筛选无效")
+            items = store.handle_all(category=category,
+                                     status=str(payload.get("status") or "all"),
+                                     archived=archived)
+        except ValueError as exc:
+            raise HTTPException(400, str(exc)) from exc
+        for item in items:
+            if item.get("category") != "reminder":
+                continue
+            try:
+                control().action("dismiss_alarm", notification_id=item["id"])
+            except Exception:  # noqa: BLE001 - 桌宠没连上也要先把消息处理掉
+                pass
+        return {"ok": True, "handled": len(items), "counts": store.counts()}
+
     @app.post("/api/inbox/{nid}")
     def update(nid: str, payload: dict):
         if payload.get("action") == "snooze":
@@ -83,7 +113,7 @@ def register_inbox_routes(app, *, data_dir: Path, project_root: Path, recorder, 
         connected = bool(snapshot.get("ok"))
         from app.modules.appearance.service import resolve_avatar, avatar_revision
         if not snapshot.get("avatar"):
-            from app.core.config import load_config
+            from app.core.configuration.config import load_config
             try:
                 cfg = load_config(project_root / "config.yaml")
                 avatar = resolve_avatar(project_root, cfg.chat.bot_avatar_path)

@@ -9,7 +9,7 @@ import pytest
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 
-from app.agents.llm_client import detect_action_intent  # noqa: E402
+from app.agents.llm.llm_client import detect_action_intent  # noqa: E402
 
 # 必须判为闹钟意图的说法（含「闹钟」这个词的各种说法）
 ALARM_PHRASES = [

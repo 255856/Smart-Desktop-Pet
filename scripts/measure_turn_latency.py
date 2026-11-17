@@ -42,11 +42,11 @@ def main() -> int:
     from PyQt5.QtWidgets import QApplication
     _app = QApplication.instance() or QApplication([])
 
-    from app.core.config import load_config
-    from app.agents.brain_controller import BrainController
+    from app.core.configuration.config import load_config
+    from app.agents.runtime.brain_controller import BrainController
     from app.modules.pet.state import PetState
-    from app.agents.langchain_agent import LangChainAgent
-    from app.agents.prompt_layer import build_system_prompt, build_tool_handbook
+    from app.agents.runtime.langchain_agent import LangChainAgent
+    from app.agents.prompting.prompt_layer import build_system_prompt, build_tool_handbook
 
     cfg = load_config(str(ROOT / "config.yaml"))
     state = PetState()

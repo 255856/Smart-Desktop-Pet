@@ -14,7 +14,7 @@ from __future__ import annotations
 
 import logging
 
-from app.agents.self_memory import (
+from app.agents.memory.self_memory import (
     MAX_EDITS_PER_DAY, REGION_HEADERS, SELF_KINDS, VALUE_LEVEL_LABELS,
     VALUE_LEVELS, edits_today, invalidate_cache, make_key, record_edit,
 )

@@ -9,7 +9,7 @@ import re
 
 from typing import Optional
 
-from app.core.qt_compat import (
+from app.core.qt.qt_compat import (
     QBrush, QColor, QDialog, QFont, QFontMetrics, QFrame, QHBoxLayout, QLabel,
     QLayout, QPainter, QPen, QPushButton, QRect, QScrollArea, QSize, QSizePolicy,
     QToolTip, QVBoxLayout, QWidget, Qt, Signal, event_global_pos,
@@ -337,7 +337,7 @@ def build_tool_unlock_dialog(
     celebrate: {等级: 真实升级时的祝贺语}
     """
     from app.ui import ui_style
-    from app.ui.dialog_shell import FramelessDialog
+    from app.ui.widgets.dialog_shell import FramelessDialog
 
     # 跟聊天窗同一套外壳：无边框 + 圆角卡片 + 自绘标题栏 + 柔阴影
     dlg = FramelessDialog(

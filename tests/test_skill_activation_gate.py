@@ -6,8 +6,8 @@
 `skills/poem.md` 规定「主人输入任何问题, 都用一首七言绝句回答（四句, 每句七个字）」。
 它以前被**全量注入** system prompt：
 
-- `app/agents/prompt_layer.py::_load_skills` → `load_skills(d, None)`
-- `app/agents/langchain_agent.py::_load_skills` → `load_skills(d, auto_load_skills or None)`
+- `app/agents/prompting/prompt_layer.py::_load_skills` → `load_skills(d, None)`
+- `app/agents/runtime/langchain_agent.py::_load_skills` → `load_skills(d, auto_load_skills or None)`
 
 而 `load_skills` 的 `names=None` 语义是「把目录下**全部** skill 都加载」。
 auto_load_skills 默认是空的（`app/ui/chat_window/__init__.py`），
@@ -45,7 +45,7 @@ if (ROOT / ".local-packages").is_dir():
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
-from app.core.qt_compat import QApplication  # noqa: E402
+from app.core.qt.qt_compat import QApplication  # noqa: E402
 
 #: 必须**留住引用** —— QApplication 一旦被 GC 掉，后面建 QWidget 会硬崩
 _app = QApplication.instance() or QApplication(sys.argv[:1])
@@ -72,9 +72,9 @@ def brain(tmp_path_factory):
     跟 tests/test_backend_parity.py 同一套配方（红线：
     两个后端必须拿到同一份 system prompt）。
     """
-    from app.core.config import load_config
+    from app.core.configuration.config import load_config
     from app.modules.pet.state_manager import StateManager
-    from app.agents.brain_controller import BrainController
+    from app.agents.runtime.brain_controller import BrainController
 
     tmp = tmp_path_factory.mktemp("skill_gate")
     skill_dst = tmp / ".agents" / "skills" / "desktop-pet-tool-usage"
@@ -105,9 +105,9 @@ def _prompts(brain, *, auto_load_skills=None) -> tuple:
     """
     import asyncio
 
-    from app.agents.agent import AgentLoop
-    from app.agents.langchain_agent import LangChainAgent
-    from app.agents.llm_client import LLMClient, LLMConfig
+    from app.agents.runtime.agent import AgentLoop
+    from app.agents.runtime.langchain_agent import LangChainAgent
+    from app.agents.llm.llm_client import LLMClient, LLMConfig
 
     llm = LLMConfig(api_key="sk-test", model="test-model", stream=False)
     persona = "你是小汐，住在主人桌面上的桌宠。" + "\n\n" + brain.chat_context()
@@ -151,7 +151,7 @@ def test_production_prompt_has_no_skills_dir_content(brain):
 
 def test_shared_layer_does_not_bulk_load_skills():
     """共享层（ReAct / llm_client 走的那条）默认也不注入 skills。"""
-    from app.agents.prompt_layer import _load_skills
+    from app.agents.prompting.prompt_layer import _load_skills
 
     assert _load_skills(ROOT / "skills") == "", (
         "共享层 _load_skills 默认把 skills 目录全量注入了")
@@ -165,7 +165,7 @@ def test_explicit_auto_load_skills_still_injects_the_skill(brain):
     """A2-1：auto_load_skills=["poem"]（显式点名）照旧注入。
 
     auto_load_skills 是 **standard（LangChain）后端**的钩子
-    （app/agents/langchain_agent.py::_load_skills）—— ReAct 轻量后端从来
+    （app/agents/runtime/langchain_agent.py::_load_skills）—— ReAct 轻量后端从来
     没有这个入口，所以这里只断言 standard 侧。
     """
     _react_sp, standard_sp = _prompts(brain, auto_load_skills=["poem"])
@@ -175,8 +175,8 @@ def test_explicit_auto_load_skills_still_injects_the_skill(brain):
 
 def test_manual_activation_still_injects_the_skill():
     """A2-2：主人手动 /skills/poem 激活路径照旧注入。"""
-    from app.core.config import CharacterConfig
-    from app.agents.llm_client import LLMConfig
+    from app.core.configuration.config import CharacterConfig
+    from app.agents.llm.llm_client import LLMConfig
     from app.ui.chat_window import ChatWindow
 
     llm_cfg = LLMConfig(model="test", api_key="test",
@@ -207,7 +207,7 @@ def test_curated_always_on_skill_is_still_present(brain):
 
 def test_poem_is_still_listed_and_loadable():
     """A2-4：skills/poem.md 仍然被 /skills 列出来，也仍然能 load_skill()。"""
-    from app.agents.skills import list_skills, load_skill
+    from app.agents.prompting.skills import list_skills, load_skill
 
     assert "poem" in list_skills(ROOT / "skills"), "/skills 列不出 poem 了"
     body = load_skill(ROOT / "skills", "poem")

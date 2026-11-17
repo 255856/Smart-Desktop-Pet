@@ -5,7 +5,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from app.core.config import CharacterConfig
+from app.core.configuration.config import CharacterConfig
 from app.ui.chat_window import ChatWindow, Message
 from app.ui.chat_window.attachments import MAX_TEXT_BYTES, model_content, text_attachment
 
@@ -99,8 +99,8 @@ def test_hallucination_cleanup_also_embeds_uploaded_images(window):
 
 
 def test_image_turn_trace_goal_stays_text(window, monkeypatch, tmp_path):
-    from app.agents.llm_client import LLMConfig
-    from app.agents.trace import TraceRecorder
+    from app.agents.llm.llm_client import LLMConfig
+    from app.agents.runtime.trace import TraceRecorder
     from app.ui.chat_window import _StreamWorker
 
     path = window._uploads_dir() / 'image.png'

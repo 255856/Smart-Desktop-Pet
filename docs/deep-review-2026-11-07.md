@@ -51,7 +51,7 @@ if policy is not None and policy.from_yaml:
 **3. Host / Origin 校验不能充当身份认证**
 
 - [严重程度：中]
-- 问题所在行号：`app/core/local_http.py:18–37`；`app/core/pet_control.py:94`；`app/modules/console/dashboard.py:1243–1249、1842`。
+- 问题所在行号：`app/core/network/local_http.py:18–37`；`app/core/pet_control.py:94`；`app/modules/console/dashboard.py:1243–1249、1842`。
 - 问题描述：默认仅监听 loopback，且能够阻止通常的浏览器跨站请求；这一点已有测试覆盖。但原生 HTTP 客户端可以自行设置 Host 并不发送 Origin，直接读取或修改数据。测试请求未携带凭据，控制服务返回 200 并执行了写入。若用户通过 `--host 0.0.0.0` 等方式开放监听，这会扩大为远程未认证访问。若产品明确只信任同一 Windows 用户的所有本地进程，默认 loopback 场景属于信任边界限制，不能说成任意网页都能利用。
 - 修复建议：默认禁止非 loopback 绑定；需要开放监听时必须启用令牌或其他认证。控制服务、sidecar、Dashboard 使用一致的鉴权规则，浏览器通过启动器引导取得 HttpOnly 会话 Cookie，令牌不得写入查询参数或日志。服务端校验示例：
 
@@ -123,7 +123,7 @@ ok = not skipped and set(required_files) <= set(packed_names)
 **6. 设置保存失败被吞掉，内存与磁盘不一致**
 
 - [严重程度：高]
-- 问题所在行号：`app/core/settings_store.py:75–80、87–104`；`app/core/pet_settings.py:330–335`。
+- 问题所在行号：`app/core/configuration/settings_store.py:75–80、87–104`；`app/core/configuration/pet_settings.py:330–335`。
 - 问题描述：先改 `_data`，再保存；`_save()` 只记录失败，不抛出或返回错误，上层会继续应用设置并报告保存成功。模拟 `os.replace` 失败后，内存为 new，文件为 old。重启后设置回退，模型配置和语音开关等可能显示与实际行为不一致。模型配置还先写 config.yaml，再写 settings.json，跨文件一致性也须处理。
 - 修复建议：持久化失败必须向上传播，并回滚内存；模型配置优先明确唯一真值，避免两个文件各自保存同一组值。最小修复如下：
 
@@ -193,7 +193,7 @@ for message_id, metadata in pending_notifications:
 **9. 合法 JSON 的非对象根节点会使设置读取崩溃**
 
 - [严重程度：中]
-- 问题所在行号：`app/core/settings_store.py:36、85`。
+- 问题所在行号：`app/core/configuration/settings_store.py:36、85`。
 - 问题描述：JSON 解析成功就赋给 `_data`，没有检查对象类型。`[]`、`null`、`42` 都能通过加载，但第一次 `get()` 发生 AttributeError。此问题是数据结构校验缺失，不是 JSON 反序列化执行代码。
 - 修复建议：校验根节点，损坏时保留原文件、读取经过校验的备份或使用空对象，同时显示恢复提示。
 
@@ -314,7 +314,7 @@ _secrets.update(await run_in_threadpool(_secret_values, _root))
 **15. 运行列表无合法范围限制，并重复加载全部事件**
 
 - [严重程度：中]
-- 问题所在行号：`app/modules/console/dashboard.py:1275–1276`；`app/agents/trace.py:366–393`；`app/modules/console/static/dashboard.html:3598–3599、3929`。
+- 问题所在行号：`app/modules/console/dashboard.py:1275–1276`；`app/agents/runtime/trace.py:366–393`；`app/modules/console/static/dashboard.html:3598–3599、3929`。
 - 问题描述：`limit=-1` 在 SQLite 表示不限制，探针读取了全部测试记录。即使默认值正常，列表也会连带读取最近每条 run 的全部事件；前端每 5 秒重新请求 100 条，详细事件在详情接口又加载一次。现有代码已经消除了 SQL N+1，但查询和序列化体量仍然过大，负数还可能触发 SQL 参数数上限。
 - 修复建议：端点和 recorder 双层限界；列表默认只返回摘要，详情独立分页读取事件。变更返回契约时同步更新调用方和测试。
 
@@ -390,7 +390,7 @@ def read_body(self, length):
 **18. 核心模块过大，历史过程注释多于当前约束说明**
 
 - [严重程度：低]
-- 问题所在行号：`app/modules/console/dashboard.py:1168–1837`；`app/ui/chat_window/__init__.py:6540–6783`；`app/core/settings_store.py:93–98`。
+- 问题所在行号：`app/modules/console/dashboard.py:1168–1837`；`app/ui/chat_window/__init__.py:6540–6783`；`app/core/configuration/settings_store.py:93–98`。
 - 问题描述：AST 统计 `create_app()` 长达 670 行，聊天 Markdown 渲染函数 244 行，聊天窗口模块还有大量 UI、业务和持久化职责。部分注释重复描述旧实现、事故经过、版本阶段，增加维护噪音；例如 set_many 注释中的逐字符 API key 场景已难以帮助理解当前不变量。长函数本身不等于功能缺陷，但会提高安全规则遗漏、异常分支漏测和重复实现的概率。
 - 修复建议：按路由域、纯渲染和服务层拆分；注释保留输入、输出、锁和一致性约束，历史原因移入变更记录。保持既有 API 与外观，拆分时做契约回归。
 

@@ -161,7 +161,7 @@ class PetState:
 
     def quantize_favor(self, prev: str = "MID") -> str:
         """likability 离散化，阈值走 companion_config.quantize。"""
-        from app.core.companion_config import companion_config
+        from app.core.configuration.companion_config import companion_config
         cfg = companion_config.quantize
         return self._quantize_with_cfg(self.likability, hi=100.0, prev=prev, cfg=cfg)
 
@@ -203,7 +203,7 @@ class PetState:
         走 companion_config.leveling.{base, exp}。
         """
         # 延迟导入避免循环：companion_config 在 app.core，state 在 app.modules.pet
-        from app.core.companion_config import companion_config
+        from app.core.configuration.companion_config import companion_config
         cfg = companion_config
 
         # outcome_type → yaml 钩子字段（兼容旧字符串，新 yaml 字段名）
@@ -258,7 +258,7 @@ class PetState:
 
         # trace_outcome 写盘 (主人在 trace 页能直接看 Δ)
         try:
-            from app.agents._companion_log import trace_outcome
+            from app.agents.memory._companion_log import trace_outcome
             trace_outcome(
                 thread_id=getattr(self, "_owner_thread_id", None) or "default",
                 outcome=outcome_type,
@@ -295,7 +295,7 @@ class PetState:
 
         amount 是倍率（1.0 = 默认）。amount < 0 = 减扣。
         """
-        from app.core.companion_config import companion_config
+        from app.core.configuration.companion_config import companion_config
         cfg = companion_config
         hook = cfg.event_hooks.user_feed
         before = (round(self.strength_food, 3), round(self.feeling, 3))
@@ -313,7 +313,7 @@ class PetState:
 
         amount 是倍率 (1.0 = 默认 +3 心情 / +2 好感).
         """
-        from app.core.companion_config import companion_config
+        from app.core.configuration.companion_config import companion_config
         cfg = companion_config
         hook = cfg.event_hooks.user_interact
         before = (round(self.feeling, 3), round(self.likability, 3))
@@ -336,7 +336,19 @@ class PetState:
         for _k in ("store_strength", "store_strength_food", "store_strength_drink",
                    "money", "exp", "feed_like_count", "game_coin_count"):
             setattr(self, _k, max(0.0, float(getattr(self, _k))))
-        self.level = max(1, int(self.level))
+        # 等级上限跟 yaml 走 —— 工具解锁表最高就 max_level 级。
+        # 旧存档可能留着越界等级（老版本公式曾算出 Lv.30）：面板会显示
+        # 不存在的等级，「还差几级解锁」也会算错。钳回上限。
+        self.level = max(1, min(self.max_level(), int(self.level)))
+
+    @staticmethod
+    def max_level() -> int:
+        """等级上限（yaml leveling.max_level），读不到时兜底 10。"""
+        try:
+            from app.core.configuration.companion_config import companion_config
+            return max(1, int(companion_config.leveling.max_level))
+        except Exception:  # noqa: BLE001 - 配置读不到不该拖垮存档
+            return 10
 
     def level_up_need(self) -> int:
         """升级公式走 yaml leveling。
@@ -344,7 +356,7 @@ class PetState:
         exp_to_next(level) = base * (level ** exp)
         level_up_need 返回到下一级需要的 EXP 增量。
         """
-        from app.core.companion_config import companion_config
+        from app.core.configuration.companion_config import companion_config
         cfg = companion_config.leveling
         return int(cfg.base * (self.level ** cfg.exp))
 
@@ -357,7 +369,7 @@ class PetState:
 
         反解：满足 base * level^exp <= self.exp 的最大 level，钳到 [1, max_level]。
         """
-        from app.core.companion_config import companion_config
+        from app.core.configuration.companion_config import companion_config
         cfg = companion_config.leveling
         if self.exp <= 0:
             return 1

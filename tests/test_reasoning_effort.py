@@ -8,7 +8,7 @@ from __future__ import annotations
 
 import pytest
 
-from app.core.config import LLMConfig
+from app.core.configuration.config import LLMConfig
 
 
 class TestLLMConfig:
@@ -27,26 +27,26 @@ class TestLLMConfig:
 
 class TestLLMClientPayload:
     def test_payload_excludes_when_none(self):
-        from app.agents.llm_client import LLMClient, ChatMessage
+        from app.agents.llm.llm_client import LLMClient, ChatMessage
         client = LLMClient(LLMConfig(reasoning_effort=None), system_prompt="sys")
         payload = client._build_payload([ChatMessage(role="user", content="hi")])
         assert "reasoning_effort" not in payload
 
     def test_payload_includes_low(self):
-        from app.agents.llm_client import LLMClient, ChatMessage
+        from app.agents.llm.llm_client import LLMClient, ChatMessage
         client = LLMClient(LLMConfig(reasoning_effort="low"), system_prompt="sys")
         payload = client._build_payload([ChatMessage(role="user", content="hi")])
         assert payload.get("reasoning_effort") == "low"
 
     def test_payload_includes_high(self):
-        from app.agents.llm_client import LLMClient, ChatMessage
+        from app.agents.llm.llm_client import LLMClient, ChatMessage
         client = LLMClient(LLMConfig(reasoning_effort="high"), system_prompt="sys")
         payload = client._build_payload([ChatMessage(role="user", content="hi")])
         assert payload.get("reasoning_effort") == "high"
 
     def test_payload_includes_empty_string_treated_as_none(self):
         """空字符串也算 falsy,不传(避免给不支持的后端传空值)。"""
-        from app.agents.llm_client import LLMClient, ChatMessage
+        from app.agents.llm.llm_client import LLMClient, ChatMessage
         client = LLMClient(LLMConfig(reasoning_effort=""), system_prompt="sys")
         payload = client._build_payload([ChatMessage(role="user", content="hi")])
         assert "reasoning_effort" not in payload
@@ -55,7 +55,7 @@ class TestLLMClientPayload:
 class TestChatOpenAIKwarg:
     """LangChainAgent._build_model 把 reasoning_effort 传给 ChatOpenAI。"""
     def test_build_model_passes_effort(self):
-        from app.agents.langchain_agent import LangChainAgent, LangChainAgentConfig
+        from app.agents.runtime.langchain_agent import LangChainAgent, LangChainAgentConfig
         from app.agents.tools import ToolRegistry
 
         agent = LangChainAgent(
@@ -71,7 +71,7 @@ class TestChatOpenAIKwarg:
         assert getattr(model, "reasoning_effort", None) == "medium"
 
     def test_build_model_no_effort_when_none(self):
-        from app.agents.langchain_agent import LangChainAgent, LangChainAgentConfig
+        from app.agents.runtime.langchain_agent import LangChainAgent, LangChainAgentConfig
         from app.agents.tools import ToolRegistry
 
         agent = LangChainAgent(

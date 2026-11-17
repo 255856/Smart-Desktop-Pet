@@ -8,18 +8,18 @@ from pathlib import Path
 from typing import Tuple
 
 # 工具结果的成败判定**不在本模块自维护词表**：
-#   · 成败 / 取消 → 脑层的 _tool_result_state（app/agents/agent.py）——
+#   · 成败 / 取消 → 脑层的 _tool_result_state（app/agents/runtime/agent.py）——
 #     它读的是工具层那张唯一的判定表（classify_legacy_result + 用户取消标记），
 #     跟工具信封的 status 同一个出处，不会出现「脑层说失败、界面显示成功」。
 #   · 本模块只多认一种：桌宠拒绝（companion 策略的产物，工具层不认）。
 # 权威顺序：**信封 status 优先**——
 #   工具事件现在把信封的 status 一起送到界面
-#   （app/agents/agent.py 的 yield "tool", name, args, _result_text(env), status），
+#   （app/agents/runtime/agent.py 的 yield "tool", name, args, _result_text(env), status），
 #   界面直接用它渲染成败标记，不再从结果文本猜成败：
 #   失败文本没有「错误：」前缀会被显示成「完成」（谎报成功），
 #   成功文本里碰巧出现「错误：」会被显示成「失败」（谎报失败）。
 #   只有拿不到 status 的调用方（老路径 / 只有文本的折叠预览）才回退到文本判定。
-from app.agents.agent import _tool_result_state
+from app.agents.runtime.agent import _tool_result_state
 from app.agents.tools._core import _ERROR_PREFIXES
 
 
@@ -648,11 +648,11 @@ def _read_yaml_section(section: str) -> dict:
     """读 companion_config.yaml 的某一段（只读，不改）。
 
     走 yaml 原文：companion_config 的 dataclass 会丢掉没登记的字段
-    （跟 app/agents/compaction.py 读 context_compaction 段一个路子）。
+    （跟 app/agents/runtime/compaction.py 读 context_compaction 段一个路子）。
     加载顺序：用户覆盖表 > 仓库默认表。
     """
     try:
-        from app.core import companion_config as cc
+        from app.core.configuration import companion_config as cc
     except Exception:  # noqa: BLE001 —— 配置读不到不该影响聊天
         return {}
     try:

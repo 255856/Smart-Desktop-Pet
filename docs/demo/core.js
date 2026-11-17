@@ -19,6 +19,8 @@
 
   const STAT_MAX = 100;
   const LIKABILITY_MAX = 100;
+  // 等级上限 —— 对齐 companion_config.yaml 的 leveling.max_level
+  const MAX_LEVEL = 10;
 
   // —— 安全降级：浏览器里有 log/t/tts/localStorage，Node 里都没有 ——
   function _log(msg, level) {
@@ -200,7 +202,7 @@
                        "money", "exp", "feed_like_count", "game_coin_count"]) {
         s[k] = Math.max(0, Number(s[k]) || 0);
       }
-      s.level = Math.max(1, parseInt(s.level, 10) || 1);
+      s.level = Math.max(1, Math.min(MAX_LEVEL, parseInt(s.level, 10) || 1));
     }
     // —— 等级 / 经验（对齐 cal_level / level_up_need） ——
     calLevel() { return this.s.exp < 0 ? 1 : Math.floor(Math.sqrt(this.s.exp) / 10) + 1; }
@@ -382,5 +384,5 @@
     }
   }
 
-  return { PetState, CountdownStore, FOODS, clamp, makeIdFactory, STAT_MAX, LIKABILITY_MAX };
+  return { PetState, CountdownStore, FOODS, clamp, makeIdFactory, STAT_MAX, LIKABILITY_MAX, MAX_LEVEL };
 });

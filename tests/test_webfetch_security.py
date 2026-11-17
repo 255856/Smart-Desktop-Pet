@@ -4,7 +4,7 @@ import httpx
 import pytest
 
 from app.agents.tools import _webfetch
-from app.core import public_http
+from app.core.network import public_http
 from app.agents.tools._core import ToolRegistry
 
 

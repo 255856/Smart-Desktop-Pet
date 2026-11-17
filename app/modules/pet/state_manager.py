@@ -9,9 +9,9 @@ import logging
 import time
 from pathlib import Path
 
-from app.core.qt_compat import QObject, QTimer, Signal
+from app.core.qt.qt_compat import QObject, QTimer, Signal
 from app.modules.reminders.service import ReminderStore
-from app.core.save import SaveStore
+from app.core.persistence.save import SaveStore
 from app.modules.pet.state import PetState, is_night
 
 log = logging.getLogger(__name__)
@@ -71,7 +71,7 @@ class StateManager(QObject):
         self._last_tick_ts: float = 0.0   # 上次状态 tick 时间：按真实 dt 推进，支持降频
 
         # 时间驱动：每小时检查一次衰减 + 互动时间检查
-        from app.core.companion_config import companion_config
+        from app.core.configuration.companion_config import companion_config
         self._decay_timer = QTimer(self)
         self._decay_timer.setInterval(
             companion_config.time_decay.check_interval_seconds * 1000
@@ -141,7 +141,7 @@ class StateManager(QObject):
           - mood_no_interact_48h = -5
           - mood_low_satiety_extra_per_24h = -5
         """
-        from app.core.companion_config import companion_config
+        from app.core.configuration.companion_config import companion_config
         cfg = companion_config.time_decay
         now = time.time()
         if not self._last_decay_ts:

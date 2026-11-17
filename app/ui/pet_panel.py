@@ -3,7 +3,7 @@ from __future__ import annotations
 
 import logging
 
-from app.core.qt_compat import (
+from app.core.qt.qt_compat import (
     QApplication, QEvent, QComboBox, QFrame, QGridLayout, QGuiApplication, QHBoxLayout, QLabel, QPoint, QPushButton,
     QScrollArea, QSizePolicy, QTabWidget, Qt, QTimer, QVBoxLayout, QWidget,
     event_global_pos,

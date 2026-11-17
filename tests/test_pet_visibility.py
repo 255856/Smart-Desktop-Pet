@@ -1,5 +1,5 @@
 """精灵窗口显示、隐藏与计时器恢复的回归。"""
-from app.core.qt_compat import QPixmap, Qt
+from app.core.qt.qt_compat import QPixmap, Qt
 from app.ui.pet_window import PetWindow
 
 

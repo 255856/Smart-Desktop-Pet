@@ -1,6 +1,6 @@
 """Windows 快捷启动：仅注册『打开资源管理器 / 终端 / 记事本 / 控制面板 / 设置』，
 其余内置应用（计算器 / 任务管理器 / QQ / Chrome ...）走通用 open_app(app_name=...)，
-内置注册表（app/core/app_registry.py）会负责解析 + 启动。
+内置注册表（app/core/platform/app_registry.py）会负责解析 + 启动。
 避免重复工具让 LLM 在多个候选项里挑错。"""
 from __future__ import annotations
 

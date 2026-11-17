@@ -21,7 +21,7 @@ ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 from app.core.dependencies import enable_legacy_packages
 enable_legacy_packages(ROOT)
-from app.core.msvc_runtime import preload_system_msvc_runtime
+from app.core.platform.msvc_runtime import preload_system_msvc_runtime
 preload_system_msvc_runtime()
 
 results: list[tuple[str, str, str]] = []
@@ -39,7 +39,7 @@ def note(name: str, detail: str = "") -> None:
 
 def _sidecar_port() -> int:
     """sidecar 端口（跟客户端 / 监督者同一个口径）。"""
-    from app.agents.memory_client import default_port
+    from app.agents.memory.memory_client import default_port
     return default_port()
 
 
@@ -73,7 +73,7 @@ def _probe_memory_sidecar() -> tuple[str, str]:
     """
     import time as _time
 
-    from app.agents.memory_client import MemoryClient
+    from app.agents.memory.memory_client import MemoryClient
 
     client = MemoryClient(timeout=6.0, cooldown=0.0)
     # 主程序启动时会自己把 sidecar 拉起来（后台线程），而 sidecar 冷启动要先
@@ -134,8 +134,8 @@ def _check_gui():
     # 所有持久化入口指向临时目录，不启动控制器、ASR、TTS 或服务。
     from contextlib import ExitStack
     from unittest.mock import patch
-    from app.core import qt_compat as qt
-    from app.core.config import Config
+    from app.core.qt import qt_compat as qt
+    from app.core.configuration.config import Config
     from app.modules.chat.chat_store import ChatStore
     from app.agents.tools import ToolRegistry
 
@@ -206,12 +206,12 @@ def main(argv=None) -> int:
     check("MotionController 自走 + smartmove",
           "smartmove" in motion_src.lower() or "decide" in motion_src)
 
-    from app.agents.proactive import ProactiveBrain
+    from app.agents.runtime.proactive import ProactiveBrain
     check("ProactiveBrain 主动发言", "remark_ready" in dir(ProactiveBrain))
     check("  · [skip] 沉默支持", "[skip]" in inspect.getsource(ProactiveBrain))
 
     # 长期记忆：只有 sidecar 一份
-    from app.agents.memory_client import MemoryClient
+    from app.agents.memory.memory_client import MemoryClient
     client_src = inspect.getsource(MemoryClient)
     check("记忆 sidecar 客户端（MemoryClient）", True)
     check("  · 记忆块 system_block（易变通道）", "def system_block" in client_src)
@@ -239,7 +239,7 @@ def main(argv=None) -> int:
     print("\n[二] 智能体方向")
 
     # ---- 抗幻觉机制（强制调工具 + 跨步检测 + 重试）----
-    from app.agents.llm_client import (
+    from app.agents.llm.llm_client import (
         detect_action_intent, _is_tool_choice_unsupported,
     )
     check("意图识别 detect_action_intent", callable(detect_action_intent))
@@ -253,7 +253,7 @@ def main(argv=None) -> int:
 
     # LLMClient 必须有降级路径
     llc_src = inspect.getsource(
-        __import__('app.agents.llm_client', fromlist=['LLMClient']).LLMClient)
+        __import__('app.agents.llm.llm_client', fromlist=['LLMClient']).LLMClient)
     check("LLMClient 降级到 user-prompt 强制",
           "_stream_with_force_prompt" in llc_src
           and "_is_tool_choice_unsupported" in llc_src)
@@ -261,7 +261,7 @@ def main(argv=None) -> int:
           "tool_choice" in llc_src and "降级" in llc_src)
 
     # AgentLoop 必须有 force_tool_use + 强制重试
-    from app.agents.agent import AgentLoop as _AgentLoop
+    from app.agents.runtime.agent import AgentLoop as _AgentLoop
     al_src = inspect.getsource(_AgentLoop)
     check("AgentLoop 意图驱动 force_tool_use",
           "force_tool_use" in al_src and "detect_action_intent" in al_src)
@@ -276,7 +276,7 @@ def main(argv=None) -> int:
           "_on_meta" in cw_src and "force_retry" in cw_src)
 
     # AgentLoop 必须有 force_final 机制
-    from app.agents.agent import AgentLoop as _AL, MAX_CONSECUTIVE_TOOL_ONLY_TURNS
+    from app.agents.runtime.agent import AgentLoop as _AL, MAX_CONSECUTIVE_TOOL_ONLY_TURNS
     al_src = inspect.getsource(_AL)
     check("AgentLoop force_final（连续纯调工具 → 强制 final 阶段）",
           "force_final" in al_src and MAX_CONSECUTIVE_TOOL_ONLY_TURNS > 0)
@@ -286,7 +286,7 @@ def main(argv=None) -> int:
           or "tool_results" in al_src)
 
     # LLMClient 必须分离 reasoning_content 和 content
-    from app.agents.llm_client import _extract_text_chunk, _extract_reasoning_chunk
+    from app.agents.llm.llm_client import _extract_text_chunk, _extract_reasoning_chunk
     check("_extract_text_chunk 只返回 content（不含 reasoning）",
           _extract_text_chunk({"content": "hi", "reasoning_content": "r"}) == "hi")
     check("_extract_text_chunk reasoning 单独存在时返回空",
@@ -296,7 +296,7 @@ def main(argv=None) -> int:
           and _extract_reasoning_chunk({"reasoning": "r"}) == "r")
     # _do_stream_request 必须显式处理 reasoning_content 字段
     dsr_src = inspect.getsource(
-        __import__('app.agents.llm_client', fromlist=['LLMClient']).LLMClient)
+        __import__('app.agents.llm.llm_client', fromlist=['LLMClient']).LLMClient)
     check("_do_stream_request 区分 reasoning_content（不 yield 给 UI）",
           "reasoning_content" in dsr_src
           and "reasoning_chunk" in dsr_src
@@ -305,7 +305,7 @@ def main(argv=None) -> int:
           'yield ("text", clean)' in dsr_src)
     # chat_stream 也必须分离（用于无工具调用路径）
     cs_src = inspect.getsource(
-        __import__('app.agents.llm_client', fromlist=['LLMClient']).LLMClient)
+        __import__('app.agents.llm.llm_client', fromlist=['LLMClient']).LLMClient)
     check("chat_stream 跳过 reasoning_content 字段",
           "_extract_reasoning_chunk" in cs_src)
 
@@ -319,7 +319,7 @@ def main(argv=None) -> int:
     check("MCP filesystem_server（沙箱）",
           callable(is_in_allowed) and callable(run_server))
 
-    from app.agents.base import (
+    from app.agents.runtime.base import (
         BaseAgent, LifeAgent, ResearchAgent, CodeAgent,
         Orchestrator, make_dispatch_tool,
     )
@@ -328,7 +328,7 @@ def main(argv=None) -> int:
     check("Orchestrator 分派（rule / llm）", callable(Orchestrator))
     check("make_dispatch_tool", callable(make_dispatch_tool))
 
-    from app.agents.trace import TraceRecorder
+    from app.agents.runtime.trace import TraceRecorder
     trc_src = inspect.getsource(TraceRecorder)
     check("TraceRecorder", True)
     check("  · SQLite 落盘", "sqlite3" in trc_src)
@@ -406,8 +406,8 @@ def main(argv=None) -> int:
             if o and o["models"]:
                 print(f"  [LLM] 检测到 Ollama ({len(o['models'])} 个模型)")
                 try:
-                    from app.core.config import LLMConfig
-                    from app.agents.llm_client import LLMClient, ChatMessage
+                    from app.core.configuration.config import LLMConfig
+                    from app.agents.llm.llm_client import LLMClient, ChatMessage
                     pick = next((m for m in o["models"] if "r1" in m), o["models"][0])
                     cfg = LLMConfig(
                         base_url="http://127.0.0.1:11434/v1",

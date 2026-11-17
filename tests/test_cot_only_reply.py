@@ -25,13 +25,13 @@ from pathlib import Path
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from app.agents.agent import (AgentLoop, _COT_ONLY_RETRY_HINT,  # noqa: E402
+from app.agents.runtime.agent import (AgentLoop, _COT_ONLY_RETRY_HINT,  # noqa: E402
                              _COT_ONLY_RETRY_MAX_TOKENS,
                              _EMPTY_REPLY_FALLBACKS)
-from app.agents.llm_client import (LLMClient, is_cot_only_reply,  # noqa: E402
+from app.agents.llm.llm_client import (LLMClient, is_cot_only_reply,  # noqa: E402
                                   is_low_cjk_reply, load_output_budget,
                                   sanitize_text)
-from app.core.config import LLMConfig  # noqa: E402
+from app.core.configuration.config import LLMConfig  # noqa: E402
 
 # 一段典型的英文思维链（MiniMax-M3 的真实风格）
 COT = ("We need answer Chinese in persona, short but this is technical. "

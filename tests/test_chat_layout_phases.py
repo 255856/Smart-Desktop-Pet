@@ -8,11 +8,11 @@ ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 os.environ.setdefault('QT_QPA_PLATFORM', 'offscreen')
 
-from app.core.qt_compat import QApplication, QTextCursor
+from app.core.qt.qt_compat import QApplication, QTextCursor
 
 
 def _cw(tmp_path):
-    from app.core.config import CharacterConfig
+    from app.core.configuration.config import CharacterConfig
     from app.ui.chat_window import ChatWindow
     return ChatWindow(type('L', (), {'model': 't', 'api_key': 't'})(),
                       CharacterConfig(name='dfy', persona=''), 'assets/sprites',

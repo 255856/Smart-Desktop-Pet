@@ -1,6 +1,6 @@
 # config.yaml 全字段
 
-复制 `config.example.yaml` 为 `config.yaml` 后填 `llm.api_key` 即可启动。详细字段含义见下。
+复制 `config/examples/config.example.yaml` 为 `config.yaml` 后填 `llm.api_key` 即可启动。详细字段含义见下。
 
 ## multimodal（远程媒体生成）
 
@@ -113,7 +113,7 @@ multimodal:
 |------|------|------|
 | `backend` | `lightweight` | `lightweight`（手写 ReAct，零依赖）/ `standard`（LangChain，带创新点 2 决策耦合） |
 | `tools_enabled` | `true` | 允许模型调用工具 |
-| `memory_file` | `data/memory.json` | **已弃用**：长期记忆走后端 sidecar 进程（`app/agents/memory_client.py`，默认 `http://127.0.0.1:8788`，卡片落 `data/memory_sidecar/cards.json`），这个字段现在没人读 |
+| `memory_file` | `data/memory.json` | **已弃用**：长期记忆走后端 sidecar 进程（`app/agents/memory/memory_client.py`，默认 `http://127.0.0.1:8788`，卡片落 `data/memory_sidecar/cards.json`），这个字段现在没人读 |
 | `proactive_enabled` | `true` | 空闲主动搭话 |
 | `proactive_min_minutes` | `25` | 主动搭话随机间隔下限 |
 | `proactive_max_minutes` | `45` | 主动搭话随机间隔上限 |
@@ -139,7 +139,7 @@ multimodal:
 
 ## companion（创新点 2 决策表）
 
-不在 `config.yaml` 里，走独立 yaml `app/core/companion_config.yaml`：
+不在 `config.yaml` 里，走独立 yaml `app/core/configuration/companion_config.yaml`：
 
 | 段 | 作用 |
 |---|---|
@@ -187,4 +187,4 @@ multimodal:
 | `data/pet_state.json` | 桌宠状态存档（等级/金币/好感/心情/饱食） | 启动后自动 |
 | `data/live2d_scenes/<model>.json` | Live2D 18 场景配置覆盖 | 自定义后 |
 
-**备份整个项目** = `data/` + `settings.json` + `mcp_servers.yaml` + `app/core/companion_config.yaml`。
+**备份整个项目** = `data/` + `settings.json` + `mcp_servers.yaml` + `app/core/configuration/companion_config.yaml`。

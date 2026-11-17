@@ -4,7 +4,7 @@ import tempfile
 
 import pytest
 
-from app.agents.trace import TraceRecorder
+from app.agents.runtime.trace import TraceRecorder
 
 
 class TestTraceRecorder:
@@ -16,7 +16,7 @@ class TestTraceRecorder:
 
     def teardown_method(self):
         # TraceRecorder 现在复用一条长连接（WAL + synchronous=NORMAL，
-        # 见 app/agents/trace.py），Windows 上文件被打开时不能删，
+        # 见 app/agents/runtime/trace.py），Windows 上文件被打开时不能删，
         # 所以先 close() 再清文件。
         try:
             self.rec.close()

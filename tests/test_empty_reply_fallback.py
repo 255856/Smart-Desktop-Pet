@@ -16,7 +16,7 @@ os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 # 项目根目录（按文件位置推导）
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from app.agents.agent import (AgentLoop, _EMPTY_REPLY_FALLBACK,  # noqa: E402
+from app.agents.runtime.agent import (AgentLoop, _EMPTY_REPLY_FALLBACK,  # noqa: E402
                              _EMPTY_REPLY_FALLBACKS)
 
 

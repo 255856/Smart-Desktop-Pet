@@ -110,7 +110,7 @@ def test_build_default_tools_accepts_tavily_key():
 
 def test_env_var_tavily_key_used(monkeypatch):
     """brain_controller 装配工具时：os.environ['TAVILY_API_KEY'] 应被读取。"""
-    from app.agents import brain_controller as bc
+    from app.agents.runtime import brain_controller as bc
     # 不实际构造 BrainController（依赖太多），改为断言 os.environ 路径：
     monkeypatch.setenv("TAVILY_API_KEY", "tvly-env-key")
     import os

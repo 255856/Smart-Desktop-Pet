@@ -49,7 +49,7 @@ ROOT = Path(__file__).resolve().parent.parent
 
 # 实测流量**不写**用户的成本台账（data/token-usage.jsonl 是面板成本页的数据源）。
 # 把台账指向临时文件；调用方自己设了 DESKTOP_PET_TOKEN_LEDGER 就尊重它。
-# 见 app/agents/token_ledger.py 的 LEDGER_PATH_ENV。
+# 见 app/agents/llm/token_ledger.py 的 LEDGER_PATH_ENV。
 os.environ.setdefault(
     "DESKTOP_PET_TOKEN_LEDGER",
     str(Path(tempfile.gettempdir()) / "desktop-pet-measure-cot-ledger.jsonl"),
@@ -69,7 +69,7 @@ NUDGE_ANSWER_ONLY = (
     "这次直接用简体中文给出最终答复，最多 3 句，不要输出思考过程。）"
 )
 
-#: 重问时放在 assistant 位置的标记（跟 app/agents/agent.py 里的常量一致）
+#: 重问时放在 assistant 位置的标记（跟 app/agents/runtime/agent.py 里的常量一致）
 MARK = "（上一条回复只有思考过程，没有可见内容）"
 
 #: P4 用的提示：显式要求不输出思考过程。
@@ -116,7 +116,7 @@ def load_cases() -> list[dict]:
 
 
 # --------------------------------------------------------------------------
-# 生产 system prompt（唯一拼装点：app/agents/prompt_layer.py）
+# 生产 system prompt（唯一拼装点：app/agents/prompting/prompt_layer.py）
 # --------------------------------------------------------------------------
 
 def build_production_prompt(cfg) -> tuple[str, list | None, str]:
@@ -125,11 +125,11 @@ def build_production_prompt(cfg) -> tuple[str, list | None, str]:
     临时 root：记忆库 / 会话库 / 提醒库全在临时目录，data/ 下的真库不碰。
     """
     os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
-    from app.core.qt_compat import QApplication
+    from app.core.qt.qt_compat import QApplication
     QApplication.instance() or QApplication(sys.argv[:1])
 
-    from app.agents.brain_controller import BrainController
-    from app.agents.prompt_layer import (
+    from app.agents.runtime.brain_controller import BrainController
+    from app.agents.prompting.prompt_layer import (
         build_dynamic_block,
         build_system_prompt,
         build_tool_handbook,
@@ -194,7 +194,7 @@ def production_visible(raw: str) -> str:
 
     这是**主人真正看到的东西**。
     """
-    from app.agents.llm_client import sanitize_text
+    from app.agents.llm.llm_client import sanitize_text
     chunks = [sanitize_text(c, is_final=False) for c in _split_chunks(raw)]
     return sanitize_text("".join(chunks), is_final=True)
 
@@ -269,7 +269,7 @@ async def one_request(client, url: str, headers: dict, model: str,
     det = usage.get("completion_tokens_details") or {}
     # 修复用的判据（app/agents/llm_client.is_cot_only_reply）：
     # 原文里有 think 标签，且 think 块之外没有可见正文。
-    from app.agents.llm_client import is_cot_only_reply
+    from app.agents.llm.llm_client import is_cot_only_reply
     # MiniMax 有时把工具调用当正文吐（<invoke ...>），清洗管线会剥掉它 ——
     # 那不是「CoT 吃光预算」，要单独标出来。
     text_tool_call = ("<invoke" in raw) or ("tool_call" in raw)
@@ -308,8 +308,8 @@ def _budget_overrides(budget=None, abort=True):
     budget=int   -> 强制用这份预算（模拟「档位选小了」的事故现场）
     abort=False  -> 关掉早期止损（改动前的行为）
     """
-    import app.agents.agent as agent_mod
-    import app.agents.llm_client as lc_mod
+    import app.agents.runtime.agent as agent_mod
+    import app.agents.llm.llm_client as lc_mod
 
     orig_resolve = agent_mod.resolve_output_budget
     orig_load = lc_mod.load_output_budget
@@ -329,8 +329,8 @@ def _budget_overrides(budget=None, abort=True):
 async def _run_tier_case(lcfg, prod_prompt, turn_ctx, case, budget, abort,
                          tag: str, phase: str) -> dict:
     """跑一次真 AgentLoop（真 API），记录 token / 答案 / 重问。"""
-    from app.agents.agent import AgentLoop
-    from app.agents.llm_client import LLMClient
+    from app.agents.runtime.agent import AgentLoop
+    from app.agents.llm.llm_client import LLMClient
 
     class _NoTools:
         def names(self):
@@ -387,8 +387,8 @@ async def _run_tier_case(lcfg, prod_prompt, turn_ctx, case, budget, abort,
 
 async def run(args) -> int:
     import httpx
-    from app.core.api_keys import is_placeholder_key
-    from app.core.config import LLMConfig, load_config
+    from app.core.configuration.api_keys import is_placeholder_key
+    from app.core.configuration.config import LLMConfig, load_config
 
     cfg = load_config(args.config)
     llm = cfg.llm
@@ -536,9 +536,9 @@ async def run(args) -> int:
         # --- P8：端到端（真 AgentLoop + 真 API）：修复到底救没救回来 ---
         if "P8" in phases:
             print("\n== P8 端到端：真 AgentLoop 跑最容易出问题的长问题 ==")
-            from app.agents.agent import AgentLoop
-            from app.agents.llm_client import LLMClient
-            from app.core.config import LLMConfig
+            from app.agents.runtime.agent import AgentLoop
+            from app.agents.llm.llm_client import LLMClient
+            from app.core.configuration.config import LLMConfig
 
             class _NoTools:
                 def names(self):

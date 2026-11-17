@@ -1,7 +1,7 @@
 """chat_window / 命令自动补全。"""
 from __future__ import annotations
 
-from app.core.qt_compat import (
+from app.core.qt.qt_compat import (
     QListWidget, QObject, QPlainTextEdit, QPoint, QTextCursor, Qt,
 )
 

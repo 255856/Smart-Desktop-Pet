@@ -36,9 +36,9 @@ def child(run_dir, output):
     os.environ.pop("QT_QPA_PLATFORM", None)
     from app.core.dependencies import enable_legacy_packages
     enable_legacy_packages(ROOT)
-    from app.core.msvc_runtime import preload_system_msvc_runtime
+    from app.core.platform.msvc_runtime import preload_system_msvc_runtime
     preload_system_msvc_runtime()
-    from app.core.qt_compat import QApplication, QSettings, QTimer, QPushButton, QMenu, QObject, QEvent
+    from app.core.qt.qt_compat import QApplication, QSettings, QTimer, QPushButton, QMenu, QObject, QEvent
     from PyQt5.QtCore import qInstallMessageHandler
     def qt_message(kind, context, message):
         print("Qt:", message, flush=True)
@@ -46,7 +46,7 @@ def child(run_dir, output):
             import traceback
             traceback.print_stack(limit=6)
     qInstallMessageHandler(qt_message)
-    from app.core.config import CharacterConfig, LLMConfig, ChatConfig
+    from app.core.configuration.config import CharacterConfig, LLMConfig, ChatConfig
     from app.ui.chat_window import ChatWindow
     from app.ui.pet_window import PetWindow
     from app.ui.alarm_window import AlarmWindow
@@ -134,8 +134,8 @@ def child(run_dir, output):
                 if action == "theme":
                     theme.set_mode(command["value"])
                 elif action == "avatar":
-                    from app.core.qt_compat import QColor, QPixmap
-                    from app.core.config import Config
+                    from app.core.qt.qt_compat import QColor, QPixmap
+                    from app.core.configuration.config import Config
                     from app.ui.ui_controller import UIController
                     source = run_dir / "assets/avatars/presets" / (command["value"] + ".png")
                     source.parent.mkdir(parents=True, exist_ok=True)

@@ -74,15 +74,15 @@ def test_navigation_prefers_latest_active_page(client):
 
 def test_browser_launcher_opens_page_only_when_reuse_fails():
     from app.main import open_dashboard_in_browser
-    with patch('app.core.dashboard_browser.reuse_dashboard', return_value=True), patch('app.main.open_in_browser') as opened:
+    with patch('app.core.qt.dashboard_browser.reuse_dashboard', return_value=True), patch('app.main.open_in_browser') as opened:
         open_dashboard_in_browser(8766, 'inbox')
         opened.assert_not_called()
-    with patch('app.core.dashboard_browser.reuse_dashboard', return_value=False), patch('app.main.open_in_browser') as opened:
+    with patch('app.core.qt.dashboard_browser.reuse_dashboard', return_value=False), patch('app.main.open_in_browser') as opened:
         open_dashboard_in_browser(8766, 'memory')
         opened.assert_called_once_with('http://127.0.0.1:8766#memory')
 
 
 def test_browser_reuse_returns_false_when_service_is_unavailable():
-    from app.core.dashboard_browser import reuse_dashboard
+    from app.core.qt.dashboard_browser import reuse_dashboard
     with patch('urllib.request.urlopen', side_effect=OSError('offline')):
         assert not reuse_dashboard('http://127.0.0.1:8766', 'today')

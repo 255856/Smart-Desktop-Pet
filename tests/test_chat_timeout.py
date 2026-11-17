@@ -11,7 +11,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from app.core.config import ChatConfig, Config, load_config
+from app.core.configuration.config import ChatConfig, Config, load_config
 
 
 # ---------- ChatConfig 默认值 ----------
@@ -72,7 +72,7 @@ class _DummyAsyncClient:
 
 def test_llm_client_uses_explicit_request_timeout(monkeypatch):
     """传入 request_timeout_s 时,httpx.AsyncClient 拿到的是它（覆盖 cfg.timeout）。"""
-    import app.agents.llm_client as llm_mod
+    import app.agents.llm.llm_client as llm_mod
 
     monkeypatch.setattr(llm_mod.httpx, "AsyncClient", _DummyAsyncClient)
     _DummyAsyncClient.instances.clear()
@@ -92,7 +92,7 @@ def test_llm_client_uses_explicit_request_timeout(monkeypatch):
 
 def test_llm_client_falls_back_to_cfg_timeout(monkeypatch):
     """不传 request_timeout_s 时,httpx.AsyncClient 用 cfg.timeout。"""
-    import app.agents.llm_client as llm_mod
+    import app.agents.llm.llm_client as llm_mod
 
     monkeypatch.setattr(llm_mod.httpx, "AsyncClient", _DummyAsyncClient)
     _DummyAsyncClient.instances.clear()
@@ -108,7 +108,7 @@ def test_llm_client_falls_back_to_cfg_timeout(monkeypatch):
 
 def _make_brain(chat_cfg=None):
     """构造 ProactiveBrain 但不走 _fire（避开 timer + memory.recent 的副作用）。"""
-    from app.agents.proactive import ProactiveBrain
+    from app.agents.runtime.proactive import ProactiveBrain
 
     class FakeMemory:
         def short_term(self): return []
@@ -138,7 +138,7 @@ def test_proactive_brain_chat_cfg_none_means_none():
 
 def test_chat_once_worker_init_saves_request_timeout(monkeypatch):
     """_ChatOnceWorker(__init__) 真的把 request_timeout_s 存到 self 上,后续传给 LLMClient。"""
-    from app.agents.proactive import _ChatOnceWorker
+    from app.agents.runtime.proactive import _ChatOnceWorker
 
     # 不调 start() / run(),只测 __init__ 存住字段
     worker = _ChatOnceWorker(
@@ -170,7 +170,7 @@ def test_werewolf_director_chat_cfg_none_means_none():
 
 def test_werewolf_window_passes_chat_cfg_through(qapp):
     """WerewolfWindow 持有 chat_cfg,构造时存住（不直接传给 director,仅在 _start 里用）。"""
-    from app.ui.werewolf_window import WerewolfWindow
+    from app.ui.games.werewolf_window import WerewolfWindow
     ww = WerewolfWindow(llm_cfg=SimpleNamespace(api_key="x"),
                         chat_cfg=ChatConfig(request_timeout_s=5))
     assert ww.chat_cfg is not None

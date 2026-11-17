@@ -296,7 +296,7 @@ def test_updated_file_is_used_without_restart(tmp_path, api):
 
 
 def test_public_media_download_and_partial_cleanup(monkeypatch, tmp_path):
-    from app.core import public_http
+    from app.core.network import public_http
 
     @contextmanager
     def stream(url, **kwargs):
@@ -327,7 +327,7 @@ def test_api_authentication_is_not_forwarded_on_redirect():
 
 
 def test_media_menu_refreshes_and_opens_config_page(tmp_path, monkeypatch, qapp):
-    from app.core.config import CharacterConfig, LLMConfig
+    from app.core.configuration.config import CharacterConfig, LLMConfig
     from app.agents.tools._core import ToolRegistry
     from app.ui.chat_window import ChatWindow
 

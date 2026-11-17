@@ -1,7 +1,7 @@
 import json
 import time
 
-from app.core.qt_compat import QApplication, QUrl
+from app.core.qt.qt_compat import QApplication, QUrl
 from app.agents.tools import ToolRegistry, Tool
 from tests.test_voice_job_recovery_ui import _cw, _patch_voice_out, _write_job, _job
 

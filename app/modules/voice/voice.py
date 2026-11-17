@@ -633,7 +633,7 @@ _VOICE_SETTINGS_CACHE: dict = {}
 
 def _voice_settings_merged() -> dict:
     """合并读默认表 + 用户覆盖表（和工具白名单同一套读法）。"""
-    from app.core import companion_config as cc
+    from app.core.configuration import companion_config as cc
     base = cc._read_yaml(cc._default_yaml_path()) or {}
     user = cc._read_yaml(cc._user_yaml_path()) or {}
     return cc._merge(base, user)
@@ -642,12 +642,12 @@ def _voice_settings_merged() -> dict:
 def load_voice_settings(*, force: bool = False) -> dict:
     """读 companion_config.yaml 的 voice 段。
 
-    - 默认表 app/core/companion_config.yaml，用户覆盖表 data/companion_config.yaml
+    - 默认表 app/core/configuration/companion_config.yaml，用户覆盖表 data/companion_config.yaml
     - 按两个文件的 mtime 缓存：主人改完 yaml **自动生效**，不用重启桌宠
     - 读不到 / 没这一段 → 返回 {}（调用方按「默认关闭」处理）
     """
     try:
-        from app.core import companion_config as cc
+        from app.core.configuration import companion_config as cc
         paths = [cc._default_yaml_path(), cc._user_yaml_path()]
         key = tuple(
             (str(p), p.stat().st_mtime_ns) if p.is_file() else (str(p), 0)

@@ -152,7 +152,7 @@ class _StubState:
 
 def _make_proactive(**overrides):
     """绕过真实 LLM 配置构造一个最小 ProactiveBrain。"""
-    from app.agents.proactive import ProactiveBrain
+    from app.agents.runtime.proactive import ProactiveBrain
 
     fake_llm = mock.MagicMock()
     fake_llm.model = "test-model"
@@ -240,7 +240,7 @@ def test_apply_meeting_auto_mute_minutes_clamps_to_min_1():
 
 def _build_fire_context(brain):
     """模拟 ProactiveBrain._fire 里的 context_base + _prepare 闭包。"""
-    from app.agents.llm_client import ChatMessage
+    from app.agents.llm.llm_client import ChatMessage
     # 直接调 _prepare 用的 inner 闭包不容易拿到, 但可以借用 _fire 内部的
     # context_base 重新造一个最小输入, 然后单独验证 _read_idle_minutes
     # 和 _is_in_meeting 两条短路。
@@ -254,7 +254,7 @@ def test_prepare_skips_when_idle_exceeds_threshold():
     这里直接验证短路逻辑：直接构造一个会被 _read_idle_minutes 拦截的
     brain 实例, 在 _ChatOnceWorker.run() 上发出来 done("") 信号。
     """
-    from app.agents.proactive import _ChatOnceWorker
+    from app.agents.runtime.proactive import _ChatOnceWorker
 
     brain = _make_proactive(idle_skip_minutes=30)
 
@@ -292,7 +292,7 @@ def test_prepare_skips_when_idle_exceeds_threshold():
 
 def test_prepare_skips_and_mutes_when_in_meeting():
     """会议窗口 → 跳过本轮 + 调 set_tts_mute_until_threadsafe。"""
-    from app.agents.proactive import _ChatOnceWorker
+    from app.agents.runtime.proactive import _ChatOnceWorker
     import app.agents.tools._tts_mute as mute_mod
 
     brain = _make_proactive(meeting_auto_mute_minutes=45)
@@ -330,8 +330,8 @@ def test_prepare_skips_and_mutes_when_in_meeting():
 
 def test_prepare_runs_normally_when_not_idle_no_meeting():
     """既不空闲也不开会 → _prepare 不短路, _ChatOnceWorker 应该正常驱动 LLM。"""
-    from app.agents.proactive import _ChatOnceWorker
-    import app.agents.llm_client as llm_mod
+    from app.agents.runtime.proactive import _ChatOnceWorker
+    import app.agents.llm.llm_client as llm_mod
 
     brain = _make_proactive()
 
@@ -481,7 +481,7 @@ def test_read_screen_excerpt_returns_none_when_ocr_returns_error():
 
 def test_read_screen_excerpt_truncates_to_max_chars():
     """OCR 文本截到 _OCR_MAX_CHARS 字符 (200)。"""
-    from app.agents import proactive as p_mod
+    from app.agents.runtime import proactive as p_mod
     brain = _make_proactive()
     long_text = "一二三四五六七八九十" * 50  # 500 字
     with mock.patch(
@@ -512,8 +512,8 @@ def test_read_screen_excerpt_handles_ocr_exception():
 
 def test_prepare_injects_screen_excerpt_when_conditions_met():
     """窗口是 VSCode + 距上次 OCR > 5min + AW 不可达（空上下文）→ 注入 OCR 文字。"""
-    from app.agents.proactive import _ChatOnceWorker
-    import app.agents.llm_client as llm_mod
+    from app.agents.runtime.proactive import _ChatOnceWorker
+    import app.agents.llm.llm_client as llm_mod
 
     brain = _make_proactive()
     # 让 _should_run_ocr_now 一定为 True
@@ -560,7 +560,7 @@ def test_prepare_injects_screen_excerpt_when_conditions_met():
             + (f"\n[screen_excerpt]: {context_extras.get('screen_excerpt', '')}"
                if context_extras.get('screen_excerpt') else "")
         )
-        from app.agents.llm_client import ChatMessage
+        from app.agents.llm.llm_client import ChatMessage
         return system, [ChatMessage(role="user", content="dummy")]
 
     done_signal = threading.Event()

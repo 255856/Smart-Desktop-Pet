@@ -16,9 +16,9 @@ import pytest
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 
-from app.agents import brain_controller as bc  # noqa: E402
-from app.agents.brain_controller import MemorySidecarSupervisor  # noqa: E402
-from app.agents.memory_client import MemoryClient  # noqa: E402
+from app.agents.runtime import brain_controller as bc  # noqa: E402
+from app.agents.runtime.brain_controller import MemorySidecarSupervisor  # noqa: E402
+from app.agents.memory.memory_client import MemoryClient  # noqa: E402
 
 
 class Clock:
@@ -147,7 +147,7 @@ def test_reuse_notice_is_logged_once_not_on_every_heartbeat(tmp_path, caplog):
     spawn = Spawner()
     sup = _supervisor(tmp_path, port, spawn)
 
-    with caplog.at_level(logging.DEBUG, logger="app.agents.brain_controller"):
+    with caplog.at_level(logging.DEBUG, logger="app.agents.runtime.brain_controller"):
         for _ in range(5):
             assert sup.tick() is True
 
@@ -375,7 +375,7 @@ def test_real_spawn_uses_python_dash_m_sidecar_and_writes_a_log(tmp_path, monkey
                                "--port", "8788"]
     assert Path(recorded["kwargs"]["cwd"]) == tmp_path
     assert recorded["kwargs"]["stderr"] == subprocess.STDOUT
-    log_dir = tmp_path / "data" / "logs"
+    log_dir = tmp_path / "logs"
     assert log_dir.is_dir(), "日志目录要自己建出来"
     assert sup.log_path is not None and sup.log_path.parent == log_dir
     assert recorded["kwargs"]["creationflags"] == getattr(subprocess, "CREATE_NO_WINDOW", 0)
@@ -400,7 +400,7 @@ def test_status_exposes_running_cards_error_for_the_panel(tmp_path):
 
 def test_default_owner_notice_reuses_the_owner_notice_channel(monkeypatch):
     """降级提醒走**已有**那条通道（气泡 say hook → 系统通知），不另发明一个。"""
-    from app.core import owner_notice
+    from app.core.qt import owner_notice
 
     seen = []
     monkeypatch.setattr(owner_notice, "notify_owner_degraded",

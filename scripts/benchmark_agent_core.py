@@ -25,13 +25,13 @@ from unittest.mock import patch
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 from app.core.dependencies import enable_legacy_packages
-from app.core.msvc_runtime import preload_system_msvc_runtime
+from app.core.platform.msvc_runtime import preload_system_msvc_runtime
 
 enable_legacy_packages(Path(__file__).resolve().parents[1])
 preload_system_msvc_runtime()
-from app.agents.agent import AgentLoop
-from app.agents.langchain_agent import LangChainAgent, convert_tools
-from app.agents.llm_client import LLMClient, LLMConfig, inject_dynamic_context
+from app.agents.runtime.agent import AgentLoop
+from app.agents.runtime.langchain_agent import LangChainAgent, convert_tools
+from app.agents.llm.llm_client import LLMClient, LLMConfig, inject_dynamic_context
 from app.agents.tools import Tool, ToolRegistry
 from jsonschema import Draft7Validator
 
@@ -76,7 +76,7 @@ def validation():
 
 
 def streaming():
-    from app.core.qt_compat import QApplication, QLabel
+    from app.core.qt.qt_compat import QApplication, QLabel
     from app.ui.chat_window import ChatWindow
     from app.ui.pet_window import PetWindow
     qt_app = QApplication.instance() or QApplication(["benchmark"])
@@ -198,7 +198,7 @@ async def react():
 
 
 async def retries():
-    import app.agents.llm_client as lc
+    import app.agents.llm.llm_client as lc
     rows = []
     for ignored in (False, True):
         client = LLMClient.__new__(LLMClient)
@@ -259,7 +259,7 @@ async def checkpoints(tmp):
                 start = time.perf_counter()
                 state = await graph.ainvoke({"messages": payload}, config)
                 samples.append((time.perf_counter() - start) * 1000)
-                from app.agents.checkpoint_maintenance import retain_checkpoints
+                from app.agents.runtime.checkpoint_maintenance import retain_checkpoints
                 await retain_checkpoints(saver, "bench")
                 assert len(state["messages"]) == len(history(chars)) + 2
                 if index in (9, 19, 29):
@@ -352,7 +352,7 @@ async def first_text_latency():
 
 
 def sanitizer_profile():
-    from app.agents.llm_client import sanitize_text
+    from app.agents.llm.llm_client import sanitize_text
     text = ("这是一段用于测量流式更新的中文说明，包含空格 和标点。" * 700)[:8192]
     profile = cProfile.Profile()
     profile.enable()
@@ -367,8 +367,8 @@ def sanitizer_profile():
 
 
 def dynamic_context():
-    from app.agents.prompt_layer import DYNAMIC_CONTEXT_HEADER
-    with patch("app.agents.llm_client.build_dynamic_context",
+    from app.agents.prompting.prompt_layer import DYNAMIC_CONTEXT_HEADER
+    with patch("app.agents.llm.llm_client.build_dynamic_context",
                return_value=DYNAMIC_CONTEXT_HEADER + "合成内容") as build:
         first = inject_dynamic_context([dict(role="user", content="合成问题")])
         assert inject_dynamic_context(first) == first
@@ -391,8 +391,8 @@ def main():
     with tempfile.TemporaryDirectory(prefix="desktop-pet-agent-bench-") as directory:
         tmp = Path(directory)
         os.environ["DESKTOP_PET_TOKEN_LEDGER"] = str(tmp / "usage.jsonl")
-        with patch("app.agents.prompt_layer.get_memory_block", return_value=""), patch(
-                "app.agents.llm_client._TOOL_CHOICE_CACHE", tmp / "denylist.json"), patch(
+        with patch("app.agents.prompting.prompt_layer.get_memory_block", return_value=""), patch(
+                "app.agents.llm.llm_client._TOOL_CHOICE_CACHE", tmp / "denylist.json"), patch(
                 "app.agents.tools._unlock.compute_unlocked",
                 return_value={"calculate", "open_app", "bench_bounded"}):
             result = (json.loads(options.reuse_streaming.read_text(encoding="utf-8"))

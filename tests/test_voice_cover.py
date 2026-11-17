@@ -57,7 +57,7 @@ def _real_cfg() -> dict:
     except Exception:  # noqa: BLE001
         pass
     try:
-        from app.core import companion_config as cc
+        from app.core.configuration import companion_config as cc
         raw = cc._read_yaml(cc._default_yaml_path()) or {}
         voice = raw.get("voice") or {}
         if isinstance(voice, dict):

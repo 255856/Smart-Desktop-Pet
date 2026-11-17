@@ -19,13 +19,13 @@ import httpx
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 
-from app.core.qt_compat import QApplication  # noqa: E402
+from app.core.qt.qt_compat import QApplication  # noqa: E402
 _app = QApplication.instance() or QApplication(sys.argv)
 
 import pytest  # noqa: E402
 
-from app.agents.llm_client import LLMClient, LLMConfig  # noqa: E402
-from app.core.config import CharacterConfig  # noqa: E402
+from app.agents.llm.llm_client import LLMClient, LLMConfig  # noqa: E402
+from app.core.configuration.config import CharacterConfig  # noqa: E402
 
 
 @pytest.fixture(autouse=True)
@@ -91,7 +91,7 @@ def _stub_llm_client(monkeypatch):
 
 
 def _use_tmp_ledger(monkeypatch, tmp_path):
-    from app.agents import token_ledger
+    from app.agents.llm import token_ledger
     path = tmp_path / "token-usage.jsonl"
     monkeypatch.setattr(token_ledger, "_SINGLETON",
                         token_ledger.TokenLedger(path))
@@ -182,7 +182,7 @@ def test_stream_worker_emits_usage_meta_signal(tmp_path, monkeypatch):
     client._client = httpx.AsyncClient(transport=httpx.MockTransport(_handler))
 
     worker = _StreamWorker(client, [__import__(
-        "app.agents.llm_client", fromlist=["ChatMessage"]).ChatMessage(
+        "app.agents.llm.llm_client", fromlist=["ChatMessage"]).ChatMessage(
             role="user", content="你好")])
     metas, dones, fails = [], [], []
     worker.meta.connect(lambda kind, payload: metas.append((kind, payload)))

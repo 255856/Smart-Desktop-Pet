@@ -2,7 +2,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from app.core.qt_compat import QApplication, QPoint, QPushButton, QSettings, Qt, Signal, QWidget
+from app.core.qt.qt_compat import QApplication, QPoint, QPushButton, QSettings, Qt, Signal, QWidget
 
 
 @pytest.fixture
@@ -96,7 +96,7 @@ def test_pet_panel_routes_model_actions_and_stays_on_screen(qapp):
 
 
 def test_pet_panel_foods_are_direct_actions_with_category_and_price(qapp):
-    from app.core.qt_compat import QComboBox
+    from app.core.qt.qt_compat import QComboBox
     from app.modules.pet.works import Item, ItemStore
     from app.ui.pet_panel import PetPanel
     pet = PanelPet()
@@ -127,7 +127,7 @@ def test_pet_panel_foods_are_direct_actions_with_category_and_price(qapp):
 
 
 def test_theme_switch_updates_existing_and_new_widgets_without_losing_source(qapp):
-    from app.core.ui_theme import DARK, LIGHT
+    from app.core.qt.ui_theme import DARK, LIGHT
     from app.ui.theme_manager import install_theme
     widget = QWidget()
     widget.setStyleSheet(f'QWidget{{background:{LIGHT["card"]};color:{LIGHT["text"]};}}')
@@ -154,7 +154,7 @@ def test_theme_switch_updates_existing_and_new_widgets_without_losing_source(qap
 
 
 def test_chat_narrow_layout_primary_action_and_searchable_history(qapp, tmp_path, monkeypatch):
-    from app.core.config import CharacterConfig, LLMConfig
+    from app.core.configuration.config import CharacterConfig, LLMConfig
     from app.ui.chat_window import ChatWindow
     monkeypatch.chdir(tmp_path)
     QSettings.setDefaultFormat(QSettings.IniFormat)
@@ -192,8 +192,8 @@ def test_chat_narrow_layout_primary_action_and_searchable_history(qapp, tmp_path
         qapp.processEvents()
 
 def test_chat_theme_recolors_existing_text_without_changing_offsets(qapp):
-    from app.core.qt_compat import QTextBrowser, QTextCursor
-    from app.core.ui_theme import DARK, LIGHT
+    from app.core.qt.qt_compat import QTextBrowser, QTextCursor
+    from app.core.qt.ui_theme import DARK, LIGHT
     from app.ui.theme_manager import install_theme
     install_theme("light")
     view = QTextBrowser()

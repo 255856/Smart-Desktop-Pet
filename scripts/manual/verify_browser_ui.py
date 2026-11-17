@@ -22,13 +22,13 @@ sys.path.insert(0, str(ROOT / 'tests'))
 def verify(output: Path):
     import uvicorn
     from playwright.sync_api import sync_playwright
-    from app.agents.trace import TraceRecorder
-    from app.agents.token_ledger import TokenLedger
-    from app.core.companion_config import companion_config
+    from app.agents.runtime.trace import TraceRecorder
+    from app.agents.llm.token_ledger import TokenLedger
+    from app.core.configuration.companion_config import companion_config
     from app.modules.mail.content import parse_message
     from app.modules.notifications.repository import NotificationStore
-    from app.core.pet_settings import SettingsService
-    from app.core.settings_store import SettingsStore
+    from app.core.configuration.pet_settings import SettingsService
+    from app.core.configuration.settings_store import SettingsStore
     from app.modules.console import dashboard
     from fake_sidecar import FakeSidecar
     from test_mail import mail_bytes
@@ -127,10 +127,10 @@ def verify(output: Path):
              patch.object(dashboard, '_pet_control', lambda *a, **k: Control()), \
              patch.object(dashboard, '_voice_payload', lambda **k: {'tts': {'up': True}, 'rvc': {'weight_ok': True, 'python_ok': True}}), \
              patch('app.modules.mail.service.MailService.sync', lambda self: None), \
-             patch('app.core.companion_config.companion_config', replace(
+             patch('app.core.configuration.companion_config.companion_config', replace(
                  companion_config, persistence=replace(companion_config.persistence, file=str(root / 'pet_state.json')),
                  trace=replace(companion_config.trace, log_file=str(root / 'companion_log.txt')))), \
-             patch('app.agents.memory_client._urllib_http', sidecar.handle), \
+             patch('app.agents.memory.memory_client._urllib_http', sidecar.handle), \
              patch.dict(os.environ, {'DESKTOP_PET_TOKEN_LEDGER': str(root / 'usage.jsonl')}):
             app = dashboard.create_app(root / 'traces.db')
             listener = socket.socket()
@@ -382,8 +382,8 @@ def verify(output: Path):
                         page.evaluate('scrollTo(0,0)')
                         page.screenshot(path=output / (view + '-dark.png'), full_page=True)
                     checks.append('12 个页面 × 4 种宽度无横向溢出、浅深主题')
-                    from app.core.dashboard_browser import reuse_dashboard
-                    with patch('app.core.dashboard_browser.focus_dashboard'):
+                    from app.core.qt.dashboard_browser import reuse_dashboard
+                    with patch('app.core.qt.dashboard_browser.focus_dashboard'):
                         for view in ['settings', 'inbox', 'memory', 'today', 'inbox']:
                             result = []
                             request = threading.Thread(target=lambda: result.append(reuse_dashboard(f'http://127.0.0.1:{port}', view)))
@@ -400,7 +400,7 @@ def verify(output: Path):
                     assert not reuse_dashboard(f'http://127.0.0.1:{port}', 'inbox')
                     from app.main import open_dashboard_in_browser
                     opened = []
-                    with patch('app.main.open_in_browser', opened.append), patch('app.core.dashboard_browser.focus_dashboard'):
+                    with patch('app.main.open_in_browser', opened.append), patch('app.core.qt.dashboard_browser.focus_dashboard'):
                         open_dashboard_in_browser(port, 'inbox')
                         assert opened == [f'http://127.0.0.1:{port}#inbox']
                         reopened = context.new_page()

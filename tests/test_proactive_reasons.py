@@ -24,7 +24,7 @@ sys.path.insert(0, str(ROOT))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
-from app.core.qt_compat import QApplication  # noqa: E402
+from app.core.qt.qt_compat import QApplication  # noqa: E402
 
 
 @pytest.fixture(scope="module", autouse=True)
@@ -34,7 +34,7 @@ def _app():
 
 def _brain(**kw):
     """造一个真 ProactiveBrain（不调模型、不连 sidecar）。"""
-    from app.agents.proactive import ProactiveBrain
+    from app.agents.runtime.proactive import ProactiveBrain
     llm = type("L", (), {"api_key": "sk-test", "model": "test"})()
     return ProactiveBrain(llm_cfg=llm, persona="我是小汐。", state=None,
                           memory=None, char_name="小汐", **kw)

@@ -5,7 +5,7 @@ from __future__ import annotations
 import logging
 from typing import Optional
 
-from app.core.qt_compat import (
+from app.core.qt.qt_compat import (
     QCheckBox, QComboBox, QFrame, QGraphicsDropShadowEffect, QGridLayout,
     QGroupBox, QHBoxLayout, QLabel, QLineEdit, QColor, QObject, QEvent,
     QPushButton, QScrollArea, QSpinBox, Qt, QToolButton, QVBoxLayout,

@@ -26,9 +26,9 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 import yaml
 
-from app.agents.agent import AgentLoop
-from app.agents.llm_client import LLMClient, detect_action_intent
-from app.core.config import LLMConfig
+from app.agents.runtime.agent import AgentLoop
+from app.agents.llm.llm_client import LLMClient, detect_action_intent
+from app.core.configuration.config import LLMConfig
 from app.modules.chat.chat_store import ChatStore
 from app.modules.reminders.service import ReminderStore
 from app.agents.tools import build_default_tools

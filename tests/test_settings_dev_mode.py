@@ -16,7 +16,7 @@ sys.path.insert(0, str(ROOT))
 # ── 开发者模式开关 ─────────────────────────────────────────────────────────
 def test_developer_mode_is_a_setting():
     """开发者模式是一个设置项（控制台能勾）。"""
-    from app.core.pet_settings import SETTING_SCHEMA
+    from app.core.configuration.pet_settings import SETTING_SCHEMA
     spec = SETTING_SCHEMA.get("developer_mode")
     assert spec is not None, "开发者模式不在设置项清单里"
     assert spec["type"] == "bool"
@@ -25,8 +25,8 @@ def test_developer_mode_is_a_setting():
 
 def test_developer_mode_persists(tmp_path):
     """勾了要能保持（重启别又关掉）。"""
-    from app.core.pet_settings import SettingsService
-    from app.core.settings_store import SettingsStore
+    from app.core.configuration.pet_settings import SettingsService
+    from app.core.configuration.settings_store import SettingsStore
     store = SettingsStore(tmp_path / "settings.json")
     svc = SettingsService(store)
     svc.update({"developer_mode": True})
@@ -35,8 +35,8 @@ def test_developer_mode_persists(tmp_path):
 
 def test_developer_mode_change_is_applied(tmp_path):
     """改了设置 → 主程序要知道（开发者模式是主程序的运行时状态）。"""
-    from app.core.pet_settings import SettingsService
-    from app.core.settings_store import SettingsStore
+    from app.core.configuration.pet_settings import SettingsService
+    from app.core.configuration.settings_store import SettingsStore
     store = SettingsStore(tmp_path / "settings.json")
     svc = SettingsService(store)
     applied = []

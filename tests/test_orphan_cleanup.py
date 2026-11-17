@@ -4,7 +4,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from app.core import orphan_cleanup as cleanup
+from app.core.platform import orphan_cleanup as cleanup
 
 
 @pytest.fixture

@@ -6,7 +6,7 @@
 实测故障（A3 / E1 / C1重跑 / D1 四次）：发出消息后 150~202 秒**一个字都没有**，
 进程空闲，界面上只有一个不会动的三点。成因：
   · standard 后端走 LangChainAgent 自带的 ChatOpenAI，它的 timeout 只约束
-    **单次读**（app/agents/langchain_agent.py），不是整轮预算；
+    **单次读**（app/agents/runtime/langchain_agent.py），不是整轮预算；
   · chat.request_timeout_s（默认 20）只给了轻量后端的 LLMClient。
 → standard 路径**没有任何「一轮最多等多久」**。
 
@@ -29,10 +29,10 @@ import pytest
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 
-from app.core.qt_compat import QApplication
+from app.core.qt.qt_compat import QApplication
 app = QApplication.instance() or QApplication(sys.argv)
 
-from app.core.config import CharacterConfig
+from app.core.configuration.config import CharacterConfig
 from app.ui.chat_window import (
     ChatWindow, Message,
     _turn_budget_seconds,

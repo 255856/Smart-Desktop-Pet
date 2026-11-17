@@ -505,6 +505,16 @@
   .set-row input[type=text]:focus,.set-row input[type=password]:focus,.set-row input[type=number]:focus,
   .set-row select:focus{outline:none;border-color:var(--accent);box-shadow:0 0 0 3px var(--accent-bg);}
   .set-row input[type=range]{width:130px;accent-color:var(--accent);}
+  /* 密钥字段：输入框 + 小眼睛（默认藏着，点了才显示原值） */
+  .secret-field{display:inline-flex;align-items:center;gap:6px;}
+  .secret-field input{flex:1;min-width:120px;}
+  .secret-eye{display:inline-flex;align-items:center;justify-content:center;
+    width:28px;height:28px;padding:0;border:1px solid var(--border);border-radius:8px;
+    background:var(--surface);color:var(--faint);cursor:pointer;transition:.15s;}
+  .secret-eye:hover{border-color:var(--accent-lt);color:var(--accent-d);}
+  .secret-eye.on{border-color:var(--accent);color:var(--accent-d);background:var(--accent-bg);}
+  .cfg-row .secret-field{flex:1;justify-content:flex-end;}
+  .cfg-row .secret-field input{flex:1;max-width:320px;}
   .set-row .num{font-family:Consolas,monospace;font-size:12px;color:var(--text);
     min-width:52px;text-align:right;font-variant-numeric:tabular-nums;}
   .set-chips{display:flex;flex-wrap:wrap;gap:7px;}
@@ -757,6 +767,7 @@
         <select id="inboxStatus" aria-label="筛选消息状态"><option value="all">所有状态</option><option value="unread">未读</option><option value="pending">待处理</option></select>
         <label><input type="checkbox" id="inboxArchived"> 已归档</label>
         <button type="button" class="btn" id="inboxRefresh">刷新</button>
+        <button type="button" class="btn" id="inboxHandleAll">全部处理</button>
       </div><div id="inboxList" class="inbox-list" aria-label="消息列表"></div><div id="inboxPager"></div></div>
       <article class="inbox-detail" id="inboxDetail"><div class="inbox-empty">选择一条消息，查看详情</div></article>
     </div>
@@ -886,7 +897,7 @@
     <div id="voiceModelCards" class="voice-profile-grid"></div>
     <div class="surface-split surface-space voice-workspace">
       <section class="panel surface-card"><div class="surface-head"><h2>朗读偏好</h2><span class="surface-symbol" data-icon="voice"></span></div><div class="voice-preview"><label for="voicePreviewText" class="hint">先听一小句</label><div class="surface-input-action"><input class="search" id="voicePreviewText" maxlength="200" value="今天也一起度过吧。" aria-label="试听文本"><button type="button" class="btn" id="voicePreviewButton">试听当前音色</button></div></div><div id="voiceSettingsGroups"></div><div class="surface-actions"><span class="hint">修改后保存，应用到桌宠朗读。</span><button type="button" class="btn primary" id="voiceSettingsSave">保存朗读设置</button></div></section>
-      <section class="panel surface-card"><div class="surface-head"><h2>合成任务</h2><span class="today-pill" id="voiceJobCount">正在读取</span></div><div id="voiceJobs"></div><div class="surface-note">合成可以在后台继续，完成后会留一条通知。</div><button type="button" class="btn ghost" data-go="inbox">查看任务消息 <span data-icon="arrow-right"></span></button></section>
+      <section class="panel surface-card"><div class="surface-head"><h2>合成任务</h2><span class="today-pill" id="voiceJobCount">正在读取</span></div><div id="voiceJobs"></div><div id="voiceJobsPager"></div><div class="surface-note">合成可以在后台继续，完成后会留一条通知。</div><button type="button" class="btn ghost" data-go="inbox">查看任务消息 <span data-icon="arrow-right"></span></button></section>
     </div>
     <details class="surface-details surface-space"><summary>服务、参考音频与唱歌设置 <span id="voiceTag" class="today-pill"></span></summary><div id="voiceErr"></div><div class="grid3" id="voiceKpis"></div><h3>服务与脚本</h3><div id="voiceServices"></div><h3>本机音色模型</h3><div class="tbl-wrap"><table class="tbl" id="voiceModels"></table></div><div id="voiceModelsPager"></div><h3>情绪参考库</h3><div id="voiceEmotions"></div></details>
   </div>
@@ -2557,11 +2568,11 @@ function renderTools(inv, recon){
   const al=(inv&&inv.allowlist)||null;
   if(!al){
     $("#toolAllowlist").innerHTML='<div class="hint warn">'+icon("alert")
-      +' 读不到执行期白名单（app/core/companion_config.yaml 的 tool_allowlist 段）。</div>';
+      +' 读不到执行期白名单（app/core/configuration/companion_config.yaml 的 tool_allowlist 段）。</div>';
   }else{
     const blocked=al.blocked||[], dead=al.dead_entries||[], deadP=al.dead_prefixes||[];
     let html='<div class="hint">'+(al.available
-      ? ('来源：app/core/companion_config.yaml 的 tool_allowlist 段 · 精确名 '
+      ? ('来源：app/core/configuration/companion_config.yaml 的 tool_allowlist 段 · 精确名 '
          +fmtNum(al.exact_count)+' 个 · 前缀桶 '
          +((al.prefixes||[]).map(function(p){return esc(p);}).join("、")||"（无）"))
       : esc(al.note||"（白名单不可用）"))+'</div>';
@@ -2663,6 +2674,54 @@ function _rowGateReason(item){
   return "";
 }
 
+/* 密钥字段：默认藏起来，旁边一个「小眼睛」按钮点了才显示原值。
+   原值按需去后端取 —— 平时接口只给掩码，明文不进页面。 */
+function secretFieldHtml(opts){
+  const o=opts||{};
+  const attrs=['type="password"','data-secret="true"','id="'+esc(o.id)+'"','value="'+esc(o.value||"")+'"',
+    'placeholder="'+esc(o.placeholder||"")+'"','autocomplete="off"'];
+  if(o.dataSet)attrs.push('data-set="'+esc(o.dataSet)+'"');
+  if(o.disabled)attrs.push("disabled");
+  return '<span class="secret-field"><input '+attrs.join(" ")+'>'
+    +'<button type="button" class="secret-eye" data-secret-eye="'+esc(o.id)+'"'
+    +' data-secret-source="'+esc(o.source||"settings")+'"'
+    +(o.section?' data-secret-section="'+esc(o.section)+'"':"")
+    +(o.field?' data-secret-field="'+esc(o.field)+'"':"")
+    +' aria-label="显示密钥" title="显示 / 隐藏密钥">'+icon("eye",15)+'</button></span>';
+}
+async function toggleSecretEye(btn){
+  const input=document.getElementById(btn.dataset.secretEye);
+  if(!input)return;
+  if(input.type==="text"){                 // 已经摊开了 → 收回去
+    input.type="password";
+    btn.classList.remove("on");
+    btn.setAttribute("aria-label","显示密钥");
+    return;
+  }
+  btn.disabled=true;
+  try{
+    let value=input.value;
+    if(!value){
+      const source=btn.dataset.secretSource;
+      const url=source==="config"
+        ? "/api/config/secret?section="+encodeURIComponent(btn.dataset.secretSection||"")
+          +"&field="+encodeURIComponent(btn.dataset.secretField||"")
+        : "/api/settings/secret?key="+encodeURIComponent(input.dataset.set||"");
+      const data=await api(url);
+      if(!data.ok)throw new Error(data.error||"读取失败");
+      value=data.value||"";
+      if(!input.isConnected||input.value)return;
+      input.dataset.secretOriginal=value;
+    }
+    input.value=value;
+    input.type="text";
+    btn.classList.add("on");
+    btn.setAttribute("aria-label","隐藏密钥");
+    if(!value)companionToast("这一项还没配置密钥");
+  }catch(e){companionToast("没能读取密钥："+e.message);}
+  finally{btn.disabled=false;}
+}
+
 function _setRowControl(item, value, gate){
   const id="set_"+item.key;
   const dis=gate?' disabled':'';
@@ -2677,8 +2736,8 @@ function _setRowControl(item, value, gate){
       '<span class="num" id="'+id+'_n">'+esc(value)+'</span></span>';
   }
   if(item.type==="secret"){
-    return '<input type="password" id="'+id+'" data-set="'+esc(item.key)+'"'+
-      ' placeholder="留空保留当前值" value="'+esc(SETTINGS.draft[item.key]||"")+'"'+dis+'>';
+    return secretFieldHtml({id:id,dataSet:item.key,value:SETTINGS.draft[item.key]||"",
+      placeholder:"留空保留当前值",source:"settings",disabled:!!gate});
   }
   if(item.options&&item.options.length){
     return '<select id="'+id+'" data-set="'+esc(item.key)+'"'+dis+'>'+
@@ -2982,7 +3041,7 @@ function captureSettingsDraft(el){
   const key=el.dataset.set;
   const value=el.type==="checkbox"?el.checked:el.type==="range"||el.type==="number"?Number(el.value):el.value;
   const old=SETTINGS.values[key];
-  if(String(value)===String(old)||(el.type==="password"&&!value))delete SETTINGS.draft[key];
+  if(String(value)===String(old)||(el.dataset.secret&&(!value||value===el.dataset.secretOriginal)))delete SETTINGS.draft[key];
   else SETTINGS.draft[key]=value;
   updateSettingsDirtyCount();
 }
@@ -3136,10 +3195,12 @@ function renderConfigEdit(e){
   const box=$("#configEdit");
   if(!box)return;
   if(!e){ box.innerHTML='<div class="hint warn">配置读取失败。</div>'; return; }
-  function field(id,label,type,val,opts){
+  function field(id,label,type,val,opts,secret){
     if(type==="bool") return '<label class="cfg-row"><span>'+esc(label)+'</span><span class="switch"><input type="checkbox" id="'+id+'"'+(val?" checked":"")+'></span></label>';
     if(type==="select") return '<label class="cfg-row"><span>'+esc(label)+'</span><select id="'+id+'">'+opts.map(function(o){return '<option value="'+esc(o)+'"'+(String(val)===String(o)?" selected":"")+'>'+esc(o)+'</option>';}).join("")+'</select></label>';
-    if(type==="secret") return '<label class="cfg-row"><span>'+esc(label)+'</span><input type="password" id="'+id+'" placeholder="留空 = 不改"></label>';
+    if(type==="secret") return '<label class="cfg-row"><span>'+esc(label)+'</span>'
+      +secretFieldHtml({id:id,placeholder:"留空 = 不改",source:"config",
+        section:(secret||{}).section,field:(secret||{}).field})+'</label>';
     if(type==="number") return '<label class="cfg-row"><span>'+esc(label)+'</span><input type="number" id="'+id+'" value="'+esc(val)+'" min="0" step="1"></label>';
     return '<label class="cfg-row"><span>'+esc(label)+'</span><input type="text" id="'+id+'" value="'+esc(val)+'"></label>';
   }
@@ -3156,7 +3217,7 @@ function renderConfigEdit(e){
       +field("cfg_mm_enabled","启用媒体生成","bool",!!mm.enabled)
       +field("cfg_mm_provider","接口协议","select",mm.provider||"auto",["auto","minimax","openai"])
       +field("cfg_mm_base_url","API 地址（留空共享聊天配置）","text",mm.base_url||"")
-      +field("cfg_mm_api_key","多模态 API Key","secret","")
+      +field("cfg_mm_api_key","多模态 API Key","secret","",null,{section:"multimodal",field:"api_key"})
       +'<div class="hint" style="grid-column:1/-1;">仅调用远程 API，无需 ComfyUI 或本地生成模型。协议 auto 按域名识别。当前密钥：'+esc(keySources[mm.api_key_source]||"未配置")+(mk.configured?"（已配置）":"")+'；留空保留。MiniMax 订阅 Key 与多模态权限请按套餐核对。</div>'
       +'<div class="hint" style="grid-column:1/-1;">当前 API 地址：'+esc(mm.effective_base_url||"未配置")+' · 此处配置保存后，下次生成生效。</div>'
       +field("cfg_mm_image_model","图像模型（如 image-01）","text",mm.image_model||"")
@@ -3170,7 +3231,7 @@ function renderConfigEdit(e){
     '<div class="sub-head">智能中枢</div>'
       +field("cfg_brain_backend","Agent 后端","select",(e.brain&&e.brain.backend)||"lightweight",["lightweight","standard"])
       +field("cfg_brain_tools_enabled","允许工具调用","bool",!!(e.brain&&e.brain.tools_enabled))
-      +field("cfg_brain_tavily","Tavily API Key","secret",(tk.configured?"已配置":""))
+      +field("cfg_brain_tavily","Tavily API Key","secret",(tk.configured?"已配置":""),null,{section:"brain",field:"tavily_key"})
       +'<div class="hint" style="grid-column:1/-1;">当前：'+(tk.configured?("已配置（"+esc(tk.length||0)+" 字符）"):"未配置")+' · 留空 = 不改</div>',
     '<div class="sub-head">语音输入（ASR）</div>'
       +field("cfg_asr_enabled","启用 ASR","bool",!!(e.asr&&e.asr.enabled))
@@ -3198,7 +3259,7 @@ function renderConfigEdit(e){
 async function saveConfigEdit(){
   const msg=$("#cfgSaveMsg");
   if(msg){ msg.textContent="保存中…"; msg.className="hint"; }
-  function gv(id){const el=$("#"+id);return el?el.value.trim():"";}
+  function gv(id){const el=$("#"+id);if(!el)return "";const value=el.value.trim();return el.dataset.secret&&value===el.dataset.secretOriginal?"":value;}
   function gb(id){const el=$("#"+id);return !!el&&el.checked;}
   const payload={
     reminder:{enabled:gb("cfg_reminder_enabled")},
@@ -3263,15 +3324,24 @@ function renderState(st){
     $("#stateUnlock").innerHTML='<div class="hint">连接桌宠后查看当前解锁进度。</div>';
     return;
   }
-  $("#stateLevel").textContent=st.level==null?"状态尚未生成":"Lv."+st.level;
+  $("#stateLevel").textContent=st.level==null?"状态尚未生成":"Lv."+st.level+(st.max_level?" / "+st.max_level:"");
+  // 六项状态都摆出来（原来只显示心情/饱食/好感，主人看不到体力、饮水、健康）
+  const meters=[
+    ["体力",st.strength,"#7aa66f"],
+    ["饱食",st.strength_food,"#c59861"],
+    ["饮水",st.strength_drink,"#6f9fc0"],
+    ["心情",st.feeling,"var(--accent)"],
+    ["健康",st.health,"#c47a7a"],
+    ["好感",st.likability,"#608c81"],
+  ];
   $("#stateBars").innerHTML='<div class="state-metrics"><div><b>'+esc(st.exp??"—")+'</b><small>成长经验</small></div><div><b>'+esc(st.money??"—")+'</b><small>金币</small></div></div>'
-    + [["心情",st.feeling,"var(--accent)"],["饱食",st.strength_food,"#c59861"],["好感",st.likability,"#608c81"]].map(([label,value,color])=>value==null?'<div class="hint">'+label+'暂不可用</div>':todayMeter(label,value,color)).join("");
+    + meters.map(([label,value,color])=>value==null?'<div class="hint">'+label+'暂不可用</div>':todayMeter(label,value,color)).join("");
 
   const up=st.unlock_progress||{};
   $("#stateUnlock").innerHTML=
       '<div class="state-unlock-count">'+esc(up.unlocked_tools??"—")+' <small>/ '+esc(up.total_tools??"—")+' 个能力</small></div>'
     + todayMeter("解锁进度",Number(up.percent||0),"var(--accent)")
-    + '<div class="hint">当前等级 '+esc(up.level||1)+' · 已解锁 '+esc(up.unlocked_tools||0)+' / '+esc(up.total_tools||0)+' 个工具</div>';
+    + '<div class="hint">当前等级 '+esc(up.level||1)+(st.max_level?" / "+esc(st.max_level):"")+' · 已解锁 '+esc(up.unlocked_tools||0)+' / '+esc(up.total_tools||0)+' 个工具</div>';
 }
 
 /* ------------------------------------------------------------------
@@ -3633,6 +3703,7 @@ const PG_RENDER={
   costTurns:()=>{if(state.cost)renderCost(state.cost[0],state.cost[1],state.cost[2]);},
   healthFiles:()=>{if(state.health)renderHealth(state.health);},
   voiceModels:()=>{if(state.voice)renderVoice(state.voice);},
+  voiceJobs:()=>renderVoiceJobs(),
 };
 
 /* ------------------------------------------------------------------
@@ -3761,6 +3832,14 @@ $("#liveBox").onclick=function(){
 $("#maintSwitch").addEventListener("change",function(e){
   state.maintOn=!!e.target.checked;
   $$(".maintenance-controls .danger-btn").forEach(function(b){b.disabled=!state.maintOn;});
+});
+
+/* 密钥「小眼睛」：默认藏着，点了才显示原值 */
+document.addEventListener("click",function(e){
+  const btn=e.target.closest?e.target.closest("[data-secret-eye]"):null;
+  if(!btn)return;
+  e.preventDefault();
+  toggleSecretEye(btn);
 });
 
 /* 设置 Tab：保存 / 重读 / 恢复默认 / 滑块实时数值 */

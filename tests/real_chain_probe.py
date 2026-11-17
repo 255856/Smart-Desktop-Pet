@@ -34,7 +34,7 @@ def main() -> int:
         print("chat_context FAIL:", repr(e))
     # 记忆块按 query 召回
     try:
-        from app.agents.prompt_layer import get_memory_block
+        from app.agents.prompting.prompt_layer import get_memory_block
         blk = get_memory_block("主人叫什么名字")
         print("memory_block len=%d head=%r" % (len(blk or ""), (blk or "")[:120]))
     except Exception as e:  # noqa: BLE001

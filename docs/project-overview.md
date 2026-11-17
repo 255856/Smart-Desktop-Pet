@@ -209,7 +209,7 @@ flowchart TD
 #### 架构
 
 ```
-app/agents/memory_client.py          ← 大脑侧客户端
+app/agents/memory/memory_client.py          ← 大脑侧客户端
         │ HTTP
         ▼
 memory_sidecar/server.py  (:8788)   ← 独立进程，标准库 http.server
@@ -283,7 +283,7 @@ flowchart LR
 - **量化**：四轴（饱食/心情/等级/好感）离散为 LOW/MID/HIGH，带 hysteresis 防抖（LOW→MID 需涨到 40，HIGH→MID 需跌到 60）
 - **规则表**：`RULES_TABLE` 实际 40 条（11 + 20 + 9），分布 ALLOW 19 / CONFIRM 14 / REJECT 4 / REFUSE 3
 - **工具风险五档**：SAFE / LOW / MEDIUM / HIGH / IRREVERSIBLE
-- **数值参数化**：`app/core/companion_config.yaml` 承载全部范围、量化阈值、升级公式（`100 × level^1.5`）、时间衰减与事件钩子，代码里不 hardcode
+- **数值参数化**：`app/core/configuration/companion_config.yaml` 承载全部范围、量化阈值、升级公式（`100 × level^1.5`）、时间衰减与事件钩子，代码里不 hardcode
 - **闭环**：任务成功/失败、主人采纳/拒绝、喂食互动都会回写状态，形成正反馈
 
 ### 4.5 工具系统（77 个）
@@ -467,7 +467,7 @@ python -m venv .venv
 # Windows PowerShell: .venv\Scripts\Activate.ps1
 # macOS/Linux: source .venv/bin/activate
 python -m pip install -r requirements.txt
-cp config.example.yaml config.yaml     # Windows: copy config.example.yaml config.yaml
+cp config/examples/config.example.yaml config.yaml     # Windows: copy config/examples/config.example.yaml config.yaml
 # 编辑 config.yaml 填入 llm.api_key
 python main.py
 ```
@@ -524,7 +524,7 @@ Windows 用户也可以直接双击 `start.bat`（会优先使用 `.venv`；再�
 
 | 文件 | 用途 |
 |------|------|
-| `app/core/companion_config.yaml` | 养成数值：范围、量化阈值、升级公式、时间衰减、事件钩子、好感规则 |
+| `app/core/configuration/companion_config.yaml` | 养成数值：范围、量化阈值、升级公式、时间衰减、事件钩子、好感规则 |
 | `data/companion_config.yaml` | 上者的本地覆盖（不进版本库） |
 | `mcp_servers.yaml` | MCP server 清单与暴露策略 |
 

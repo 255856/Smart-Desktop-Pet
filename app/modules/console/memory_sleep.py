@@ -197,7 +197,7 @@ class MemorySleepService:
 
     # -- 计划 / 执行 -----------------------------------------------------
     def _client(self):
-        from app.agents.memory_client import MemoryClient
+        from app.agents.memory.memory_client import MemoryClient
         return MemoryClient(self._sidecar_url or "", timeout=10.0)
 
     def plan(self) -> dict:
@@ -307,12 +307,12 @@ class MemorySleepService:
         return out
 
     def _llm_config(self):
-        from app.core.config import load_config
+        from app.core.configuration.config import load_config
         root = self._root or app_root()
         return load_config(root / "config.yaml").llm
 
     def _chat(self, prompt: str) -> str:
-        from app.agents.llm_client import ChatMessage, LLMClient
+        from app.agents.llm.llm_client import ChatMessage, LLMClient
         cfg = self._llm_config()
         client = LLMClient(cfg, SUMMARY_SYSTEM, request_timeout_s=90)
         return _run_coroutine(

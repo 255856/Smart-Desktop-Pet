@@ -4,8 +4,8 @@ from __future__ import annotations
 import re
 import sys
 
-from app.core.qt_compat import QApplication, QColor, QEvent, QObject, QTextCursor, QTimer, QWidget
-from app.core.ui_theme import DARK, LIGHT
+from app.core.qt.qt_compat import QApplication, QColor, QEvent, QObject, QTextCursor, QTimer, QWidget
+from app.core.qt.ui_theme import DARK, LIGHT
 
 
 class ThemeManager(QObject):
