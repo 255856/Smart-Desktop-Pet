@@ -9,6 +9,10 @@ from app.core.qt.ui_theme import DARK, LIGHT
 
 
 class ThemeManager(QObject):
+    _HEX_RE = re.compile(r"#[0-9a-fA-F]{6}\b|#[0-9a-fA-F]{3}\b")
+    _RGBA_RE = re.compile(
+        r"rgba\(\s*(\d{1,3})\s*,\s*(\d{1,3})\s*,\s*(\d{1,3})\s*,\s*([0-9.]+)\s*\)")
+
     def __init__(self, app):
         super().__init__(app)
         self.app = app
@@ -46,8 +50,19 @@ class ThemeManager(QObject):
         mapping.update({"#ffffff": DARK["card"], "#fff": DARK["bg"],
                         "#2c2c38": DARK["text"], "#e9d6db": DARK["accent-bg"],
                         "#8e8e93": DARK["sub"]})
-        return re.sub(r"#[0-9a-fA-F]{6}\b|#[0-9a-fA-F]{3}\b",
-                      lambda m: mapping.get(m[0].lower(), m[0]), stylesheet)
+
+        def _rgba(match):
+            r, g, b, alpha = match.groups()
+            source = "#%02x%02x%02x" % (int(r), int(g), int(b))
+            target = mapping.get(source)
+            if not target:
+                return match[0]
+            t = target.lstrip("#")
+            return "rgba(%d,%d,%d,%s)" % (int(t[0:2], 16), int(t[2:4], 16),
+                                          int(t[4:6], 16), alpha)
+
+        out = self._RGBA_RE.sub(_rgba, stylesheet)
+        return self._HEX_RE.sub(lambda m: mapping.get(m[0].lower(), m[0]), out)
 
     def _update_widget(self, widget):
         if self._applying:

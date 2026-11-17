@@ -12,6 +12,15 @@ LIGHT = {
     "red": "#B34248", "red-bg": "#F9E8E6",
     "amber": "#986218", "amber-bg": "#F8EEDC",
     "blue": "#526C85", "blue-bg": "#EAF0F5",
+    # 输入与对话框（原来散在各个窗口里，深色下不跟随）
+    "input-bg": "#FFFFFF", "input-focus-bg": "#FEFEFF",
+    "field-border": "#E3DCD4",
+    "dialog-surface": "#FFFFFF", "dialog-text": "#4A4A5E", "dialog-sub": "#716A65",
+    # 桌宠气泡
+    "bubble-bg": "#FFFFFF", "bubble-text": "#302E2D", "bubble-border": "#E4DDD5",
+    # 半透明浮层与状态条
+    "overlay": "#3A2E6E", "veil": "#3A2E6E", "veil-text": "#FFFFFF",
+    "meter-track": "#FFFFFF",
 }
 
 DARK = {
@@ -25,6 +34,12 @@ DARK = {
     "red": "#F29C9E", "red-bg": "#492D2D",
     "amber": "#E4BA79", "amber-bg": "#453823",
     "blue": "#A0BCD6", "blue-bg": "#2C3744",
+    "input-bg": "#24211F", "input-focus-bg": "#35302D",
+    "field-border": "#4A423C",
+    "dialog-surface": "#2A2725", "dialog-text": "#EDE7E0", "dialog-sub": "#BEB1A6",
+    "bubble-bg": "#2A2725", "bubble-text": "#EDE7E0", "bubble-border": "#47403B",
+    "overlay": "#1B1A19", "veil": "#1B1A19", "veil-text": "#EDE7E0",
+    "meter-track": "#35302D",
 }
 
 
