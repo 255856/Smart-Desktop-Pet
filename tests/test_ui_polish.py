@@ -1,10 +1,24 @@
 """界面美化与体验收口的回归（令牌表、深色映射、各窗口收口）。"""
-import re
-from pathlib import Path
 
-import pytest
+# 本轮补齐的 13 个新令牌
+NEW_TOKENS = (
+    "input-bg", "input-focus-bg", "field-border",
+    "dialog-surface", "dialog-text", "dialog-sub",
+    "bubble-bg", "bubble-text", "bubble-border",
+    "overlay", "veil", "veil-text", "meter-track",
+)
 
-ROOT = Path(__file__).resolve().parent.parent
+# 桌宠气泡与状态栏里既有的 rgba（app/ui/pet_window.py）：
+# 这些色值在 LIGHT 里不是唯一令牌，深色下必须逐字不变，
+# 否则气泡会变成深底深字。
+EXISTING_RGBA = (
+    "background-color: rgba(255,255,255,242);",
+    "background-color: rgba(58,46,110,160);",
+    "border: 1px solid rgba(255,255,255,45);",
+    "background: rgba(255,255,255,26);",
+    "color: rgba(255,255,255,190);",
+    "background-color: rgba(255,255,255,200);",
+)
 
 
 def test_light_and_dark_token_tables_have_same_keys():
@@ -12,23 +26,94 @@ def test_light_and_dark_token_tables_have_same_keys():
     assert set(LIGHT) == set(DARK), LIGHT.keys() ^ DARK.keys()
 
 
-def test_theme_translate_maps_new_tokens_and_rgba(qapp):
+def test_theme_translate_resolves_every_new_token_by_name(qapp):
+    """13 个新令牌都要能按名字解析到本主题的色值。
+
+    按色值反查只能 1:1，#FFFFFF 这类被多个令牌复用的色值反查不出是哪个，
+    所以深色下必须走令牌名解析（@bubble-bg 这种）。
+    """
     from app.core.qt.ui_theme import DARK, LIGHT
     from app.ui.theme_manager import install_theme
 
-    # 用共享的 ThemeManager（install_theme），不要自己 new 一个：
-    # ThemeManager 会往 QApplication 装事件过滤器并起 30s 定时器，
-    # 额外一个管理器会把后续用例里的窗口样式表又改回深色（跨用例污染）。
+    manager = install_theme("dark")
+    try:
+        for key in NEW_TOKENS:
+            assert manager.translate("color: @%s;" % key) == "color: %s;" % DARK[key], key
+        manager.set_mode("light")
+        for key in NEW_TOKENS:
+            assert manager.translate("color: @%s;" % key) == "color: %s;" % LIGHT[key], key
+    finally:
+        install_theme("light")
+
+
+def test_theme_translate_keeps_unknown_token_placeholder(qapp):
+    """令牌名不存在时占位符原样保留，不能替换掉。"""
+    from app.ui.theme_manager import install_theme
+
+    manager = install_theme("dark")
+    try:
+        assert manager.translate("color: @not-a-real-token;") == "color: @not-a-real-token;"
+    finally:
+        install_theme("light")
+
+
+def test_theme_translate_only_replaces_rgba_on_unique_token_hit(qapp):
+    """rgba 只在色值唯一命中一个令牌时才换色，换完 alpha 保留。"""
+    from app.core.qt.ui_theme import DARK
+    from app.ui.theme_manager import install_theme
+
+    manager = install_theme("dark")
+    try:
+        # #ffffff 对应 5 个令牌（气泡底/对话框底/遮罩文字/…），说不清是哪个语义，不换
+        assert manager.translate("background: rgba(255,255,255,242);") == \
+               "background: rgba(255,255,255,242);"
+        # #fefeff 只对应 input-focus-bg，换成它的深色值，alpha 原样保留
+        dark = DARK["input-focus-bg"]
+        assert manager.translate("background: rgba(254,254,255,128);") == \
+               "background: rgba(%d,%d,%d,128);" % (
+                   int(dark[1:3], 16), int(dark[3:5], 16), int(dark[5:7], 16))
+    finally:
+        install_theme("light")
+
+
+def test_theme_translate_keeps_existing_rgba_styles_untouched(qapp):
+    """既有的 rgba 样式在深色下逐字不变（桌宠气泡/状态栏不能被改色）。"""
+    from app.ui.theme_manager import install_theme
+
+    manager = install_theme("dark")
+    try:
+        for style in EXISTING_RGBA:
+            assert manager.translate(style) == style, style
+    finally:
+        install_theme("light")
+
+
+def test_theme_translate_keeps_legacy_hex_mapping(qapp):
+    """旧的十六进制反查保持原样：#ffffff → DARK card 等。"""
+    from app.core.qt.ui_theme import DARK
+    from app.ui.theme_manager import install_theme
+
+    manager = install_theme("dark")
+    try:
+        assert manager.translate("background: #ffffff;") == "background: %s;" % DARK["card"]
+        assert manager.translate("background: #fff;") == "background: %s;" % DARK["bg"]
+        assert manager.translate("color: #2c2c38;") == "color: %s;" % DARK["text"]
+    finally:
+        install_theme("light")
+
+
+def test_theme_translate_maps_new_tokens_and_rgba(qapp):
+    """令牌色值的十六进制反查照旧，rgba 不命中唯一令牌时不换色。"""
+    from app.core.qt.ui_theme import DARK, LIGHT
+    from app.ui.theme_manager import install_theme
+
     manager = install_theme("dark")
     try:
         css = (f"color: {LIGHT['bubble-bg']}; "
                f"background: {LIGHT['input-focus-bg']}; "
                "background: rgba(255,255,255,242);")
-        out = manager.translate(css)
-        assert DARK["bubble-bg"] in out
-        assert DARK["input-focus-bg"] in out
-        # rgba 的 rgb 命中令牌时也要换成深色对应色，alpha 保留
-        assert f"rgba({int(DARK['bubble-bg'][1:3], 16)},{int(DARK['bubble-bg'][3:5], 16)}," \
-               f"{int(DARK['bubble-bg'][5:7], 16)},242)" in out
+        assert manager.translate(css) == (
+            "color: %s; background: %s; background: rgba(255,255,255,242);"
+            % (DARK["card"], DARK["input-focus-bg"]))
     finally:
         install_theme("light")

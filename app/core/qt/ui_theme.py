@@ -18,7 +18,7 @@ LIGHT = {
     "dialog-surface": "#FFFFFF", "dialog-text": "#4A4A5E", "dialog-sub": "#716A65",
     # 桌宠气泡
     "bubble-bg": "#FFFFFF", "bubble-text": "#302E2D", "bubble-border": "#E4DDD5",
-    # 半透明浮层与状态条
+    # 半透明浮层与状态条（overlay 与 veil 目前同色：两处语义不同，用的是同一个紫）
     "overlay": "#3A2E6E", "veil": "#3A2E6E", "veil-text": "#FFFFFF",
     "meter-track": "#FFFFFF",
 }
@@ -38,6 +38,7 @@ DARK = {
     "field-border": "#4A423C",
     "dialog-surface": "#2A2725", "dialog-text": "#EDE7E0", "dialog-sub": "#BEB1A6",
     "bubble-bg": "#2A2725", "bubble-text": "#EDE7E0", "bubble-border": "#47403B",
+    # overlay 与 veil 与浅色表同色同义
     "overlay": "#1B1A19", "veil": "#1B1A19", "veil-text": "#EDE7E0",
     "meter-track": "#35302D",
 }

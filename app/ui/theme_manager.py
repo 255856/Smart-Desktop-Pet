@@ -8,10 +8,57 @@ from app.core.qt.qt_compat import QApplication, QColor, QEvent, QObject, QTextCu
 from app.core.qt.ui_theme import DARK, LIGHT
 
 
+def _value_index() -> dict:
+    """色值（小写）-> 使用该色值的令牌名列表。
+
+    反查色值必须先知道命中几个：同一个色值可能对应语义完全不同的令牌
+    （#FFFFFF 同时是气泡底、对话框底和遮罩文字），只有唯一命中才能确定换哪个色。
+    """
+    index: dict = {}
+    for key, value in LIGHT.items():
+        index.setdefault(value.lower(), []).append(key)
+    return index
+
+
+# 色值 -> 令牌名列表（令牌表是静态的，算一次就够）
+_VALUE_INDEX = _value_index()
+
+
+def _rgba_with_alpha(color: str, alpha: str) -> str:
+    """把令牌色值换成 rgba 字符串，alpha 用样式里给的那个。
+
+    令牌色值可能是 3 位（#abc）、6 位（#abcdef）或 8 位（#abcdef12，自带 alpha）。
+    3 位要展开成 6 位；8 位自带的 alpha 要乘上去，不能默默丢掉。
+    认不出的色值返回空串由调用方原样保留 —— 这里绝不抛异常，
+    translate() 一旦抛异常会把整个主题系统带崩。
+    """
+    text = color.lstrip("#")
+    if len(text) == 3:
+        text = "".join(ch * 2 for ch in text)
+    try:
+        if len(text) == 6:
+            rgb, token_alpha = text, 1.0
+        elif len(text) == 8:
+            rgb, token_alpha = text[:6], int(text[6:8], 16) / 255.0
+        else:
+            return ""
+        if token_alpha != 1.0:
+            alpha = ("%.3f" % (float(alpha) * token_alpha)).rstrip("0").rstrip(".")
+        return "rgba(%d,%d,%d,%s)" % (int(rgb[0:2], 16), int(rgb[2:4], 16),
+                                     int(rgb[4:6], 16), alpha)
+    except ValueError:
+        return ""
+
+
 class ThemeManager(QObject):
+    # 十六进制色值：既有的深色反查用
     _HEX_RE = re.compile(r"#[0-9a-fA-F]{6}\b|#[0-9a-fA-F]{3}\b")
+    # 半透明色：只认逗号式小写 rgba(r,g,b,a)，alpha 是数字（0-255 与 0.0-1.0 都认）。
+    # 其它写法（RGB(...)、rgba(255 255 255 / 50%)）不匹配，原样保留。
     _RGBA_RE = re.compile(
         r"rgba\(\s*(\d{1,3})\s*,\s*(\d{1,3})\s*,\s*(\d{1,3})\s*,\s*([0-9.]+)\s*\)")
+    # 令牌占位符：@bubble-bg
+    _TOKEN_RE = re.compile(r"@([A-Za-z0-9_-]+)")
 
     def __init__(self, app):
         super().__init__(app)
@@ -42,9 +89,17 @@ class ThemeManager(QObject):
         if self.mode == "system" and self.dark != self._system_dark():
             self.set_mode("system")
 
+    def _token_color(self, match):
+        """把 @令牌名 换成本主题的色值；令牌不存在就原样保留。"""
+        tokens = DARK if self.dark else LIGHT
+        return tokens.get(match.group(1), match[0])
+
     def translate(self, stylesheet):
+        # 令牌占位符先解析：浅色模式也要解析（QSS 没有变量，只能在这里换成实色）。
+        # 解析出来的色值不会被下面的反查再改一次：两张表里没有相同的色值。
+        out = self._TOKEN_RE.sub(self._token_color, stylesheet)
         if not self.dark:
-            return stylesheet
+            return out
         mapping = {value.lower(): DARK[key] for key, value in LIGHT.items()}
         mapping[LIGHT["text"].lower()] = DARK["text"]
         mapping.update({"#ffffff": DARK["card"], "#fff": DARK["bg"],
@@ -54,14 +109,14 @@ class ThemeManager(QObject):
         def _rgba(match):
             r, g, b, alpha = match.groups()
             source = "#%02x%02x%02x" % (int(r), int(g), int(b))
-            target = mapping.get(source)
-            if not target:
+            names = _VALUE_INDEX.get(source, ())
+            if len(names) != 1:
+                # 命中 0 个或多个令牌都不换色：多个令牌同色时说不清是哪个语义，
+                # 换了会把气泡底改成遮罩底这种串色（既有 rgba 样式必须逐字不变）。
                 return match[0]
-            t = target.lstrip("#")
-            return "rgba(%d,%d,%d,%s)" % (int(t[0:2], 16), int(t[2:4], 16),
-                                          int(t[4:6], 16), alpha)
+            return _rgba_with_alpha(DARK[names[0]], alpha) or match[0]
 
-        out = self._RGBA_RE.sub(_rgba, stylesheet)
+        out = self._RGBA_RE.sub(_rgba, out)
         return self._HEX_RE.sub(lambda m: mapping.get(m[0].lower(), m[0]), out)
 
     def _update_widget(self, widget):
