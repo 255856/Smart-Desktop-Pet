@@ -37,13 +37,26 @@ def _current_anim_ms(player) -> int:
     return anim.frames[idx].duration_ms
 
 
-def bubble_geometry(window_width: int, label_width: int, padding: int = 24) -> tuple[int, int]:
+# 气泡左右留白：宽度上限 = 窗宽 - 留白（定位与纯函数共用同一份真源）
+BUBBLE_PADDING = 24
+# 极窄窗时的兜底下限；仍受「不超过窗宽」约束
+BUBBLE_MIN_WIDTH = 80
+
+
+def bubble_max_width(window_width: int, padding: int = BUBBLE_PADDING) -> int:
+    """气泡允许的最大宽度：不超过桌宠窗宽（极窄窗也不越界）。"""
+    width = int(window_width)
+    return max(1, min(width, max(BUBBLE_MIN_WIDTH, width - int(padding))))
+
+
+def bubble_geometry(window_width: int, label_width: int, padding: int = BUBBLE_PADDING) -> tuple[int, int]:
     """气泡在桌宠窗内的宽度与左边距。
 
     气泡是桌宠窗的子控件（窗体 setFixedSize），比窗宽的部分会被父窗裁掉，
-    长台词就只剩中间一条。这里把宽度夹到窗宽以内，并保证左边距非负。
+    长台词就只剩中间一条。这里把宽度夹到窗宽以内（极窄窗也不越界），
+    并保证左边距非负。
     """
-    max_width = max(80, int(window_width) - padding)
+    max_width = bubble_max_width(window_width, padding)
     width = min(int(label_width), max_width)
     return width, max(0, (int(window_width) - width) // 2)
 
@@ -438,12 +451,15 @@ class PetWindow(QWidget):
 
     def _place_bubble(self) -> None:
         """把气泡 + 尖角一起居中定位在窗口顶部（宽度夹在窗内，不被裁）。"""
-        max_width = max(80, self._window_size.width() - 24)
+        max_width = bubble_max_width(self._window_size.width())
         self._bubble_label.setMaximumWidth(max_width)
         self._bubble_label.setWordWrap(True)
         self._bubble_label.adjustSize()
         bw, bx = bubble_geometry(self._window_size.width(), self._bubble_label.width())
         self._bubble_label.move(bx, 10)
+        # 尖角是带 pixmap 的 QLabel：首次显示前 width() 还是 QLabel 默认的 100，
+        # 不先 adjustSize 就会按 100 算居中，尖角比气泡中心左偏 41.5px。
+        self._bubble_tail.adjustSize()
         tw = self._bubble_tail.width()
         self._bubble_tail.move(bx + (bw - tw) // 2,
                                10 + self._bubble_label.height() - 4)

@@ -143,12 +143,22 @@ def pet_window(qapp, tmp_path):
     yield pet
     unregister_poke_handler(pet._emit_pat_from_console)
     pet.close()
+    pet.deleteLater()   # 别在进程里留下隐藏的顶层 QWidget
+
+
+def test_bubble_geometry_never_exceeds_narrow_window():
+    """极窄窗时上限也不能超过窗宽本身（否则照样被裁）。"""
+    from app.ui.pet_window import bubble_geometry
+
+    width, x = bubble_geometry(60, 200)
+    assert width <= 60, "极窄窗也不能越界"
+    assert x >= 0, "左边距不能是负数"
 
 
 def test_bubble_stays_inside_pet_window(pet_window):
     """气泡是桌宠窗的子控件，比窗宽的部分会被父窗裁掉。
 
-    40 个中文字的气泡原本宽 477px，桌宠窗只有 400px，长台词只剩中间一条。
+    38 个中文字的气泡原本宽 477px，桌宠窗只有 400px，长台词只剩中间一条。
     """
     pet = pet_window
     win_w = pet._window_size.width()
@@ -156,7 +166,7 @@ def test_bubble_stays_inside_pet_window(pet_window):
     pet.show_bubble("短")
     short_h = pet._bubble_label.height()
 
-    pet.show_bubble("这是一段用来测试气泡限宽换行的中文台词" * 2)   # 40 字
+    pet.show_bubble("这是一段用来测试气泡限宽换行的中文台词" * 2)   # 19 字 × 2 = 38 字
     geo = pet._bubble_label.geometry()
     assert geo.left() >= 0, "气泡左边被切掉了"
     assert geo.right() < win_w, "气泡比桌宠窗还宽，会被裁掉"
@@ -173,3 +183,19 @@ def test_streaming_bubble_stays_inside_pet_window(pet_window):
     geo = pet._bubble_label.geometry()
     assert geo.left() >= 0, "气泡左边被切掉了"
     assert geo.right() < win_w, "流式气泡比桌宠窗还宽，会被裁掉"
+
+
+def test_bubble_tail_is_centered_under_bubble(pet_window):
+    """尖角要居中贴在气泡底边。
+
+    尖角是带 pixmap 的 QLabel：首次显示前 width() 还是 QLabel 默认的 100，
+    按它居中会让尖角比气泡中心左偏 41.5px（截图里尖角落在气泡底边左侧 1/3 处）。
+    """
+    pet = pet_window
+    pet.show_bubble("这是一段用来测试气泡限宽换行的中文台词" * 2)
+    bubble = pet._bubble_label.geometry()
+    tail = pet._bubble_tail.geometry()
+    bubble_center = bubble.left() + bubble.width() / 2
+    tail_center = tail.left() + tail.width() / 2
+    assert abs(bubble_center - tail_center) <= 2, (
+        "尖角没居中在气泡底边：气泡中心 %.1f，尖角中心 %.1f" % (bubble_center, tail_center))

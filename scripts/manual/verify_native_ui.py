@@ -12,6 +12,11 @@ import time
 
 ROOT = Path(__file__).resolve().parents[2]
 
+# 长台词气泡：验证桌宠窗内的限宽换行。
+# 气泡几何只有原生平台才能量准（offscreen 的字体度量与真实桌面不同）。
+LONG_BUBBLE_TEXT = ("这是一段用来验证桌宠气泡限宽换行的长台词，"
+                    "需要完整显示在桌宠窗里面，不能被窗体裁掉，否则就只剩中间一条了。")
+
 
 def write_json(path, value):
     pending = path.with_suffix(".tmp")
@@ -124,6 +129,17 @@ def child(run_dir, output):
         return {"hwnd": int(top.winId()), "pos": [pos.x(), pos.y()],
                 "size": [top.width(), top.height()], "enabled": widget.isEnabled()}
 
+    def bubble_state():
+        """气泡与尖角的几何（原生平台下核对是否越界、尖角是否居中）。"""
+        if not pet._bubble_label.isVisible():
+            return None
+        label = pet._bubble_label.geometry()
+        tail = pet._bubble_tail.geometry()
+        return {
+            "label": [label.x(), label.y(), label.width(), label.height()],
+            "tail": [tail.x(), tail.y(), tail.width(), tail.height()],
+        }
+
     def update():
         command_path = run_dir / "command.json"
         if command_path.exists():
@@ -157,6 +173,10 @@ def child(run_dir, output):
                     alarm.show_alarm("仅本机测试：休息一下，喝点水。", "界面验收", sound=False)
                 elif action == "panel-edge":
                     pet._show_pet_panel(app.primaryScreen().availableGeometry().bottomRight())
+                elif action == "bubble":
+                    pet.show_bubble(command["value"], duration_ms=30000)
+                elif action == "bubble-hide":
+                    pet._hide_bubble()
                 elif action == "capture":
                     for name, window in (("chat", chat), ("pet", pet), ("alarm", alarm), ("panel", getattr(pet, "_companion_panel", None))):
                         if window and window.isVisible():
@@ -209,6 +229,7 @@ def child(run_dir, output):
             "avatar_color": chat.avatar_label.pixmap().toImage().pixelColor(22, 22).name(),
             "voice_service": chat.char_cfg.voice_service_enabled,
             "mic_enabled": chat.mic_btn.isEnabled(),
+            "bubble": bubble_state(),
         })
     timer = QTimer()
     timer.timeout.connect(update)
@@ -357,6 +378,17 @@ def drive(output):
                 command("resize", [760, 640])
                 command("capture", "light-wide")
                 report.append("窄窗、浅深主题往返、编辑内容保留、原生窗口截图")
+                command("bubble", LONG_BUBBLE_TEXT)
+                command("capture", "bubble-long")
+                bubble = state()["bubble"]
+                label, tail = bubble["label"], bubble["tail"]
+                pet_width = state()["controls"]["pet"]["size"][0]
+                assert label[0] >= 0, "气泡左边被切掉了"
+                assert label[0] + label[2] <= pet_width, "气泡比桌宠窗还宽，会被裁掉"
+                center_gap = abs((label[0] + label[2] / 2) - (tail[0] + tail[2] / 2))
+                assert center_gap <= 2, "尖角没居中在气泡底边：偏移 %.1fpx" % center_gap
+                command("bubble-hide")
+                report.append("长台词气泡在桌宠窗内换行完整显示，尖角居中（偏移 %.1fpx）" % center_gap)
                 start = position("chat.title")
                 mouse.press(coords=start)
                 try:
