@@ -23,7 +23,13 @@
 |---|---|---|
 | 令牌表 | `app/core/qt/ui_theme.py` | `LIGHT` / `DARK` 两套语义色（现有 28 项，本轮补齐缺失项） |
 | Web | `app/core/qt/ui_theme.py::css_variables()` | 生成 `/static/theme.css`，控制台 CSS 变量由此而来 |
-| Qt | `app/ui/ui_style.py` + `app/ui/theme_manager.py` | QSS 模板引用令牌值；`translate()` 在深色模式做 LIGHT→DARK 映射 |
+| Qt | `app/ui/ui_style.py` + `app/ui/theme_manager.py` | QSS 里写令牌名 `@bubble-bg`，`translate()` 按当前主题解析成 LIGHT/DARK 的色值 |
+
+Qt 侧的引用方式是**按令牌名**而不是按色值反查：多个令牌的浅色值相同
+（如 `input-bg` / `dialog-surface` / `bubble-bg` 都是 `#FFFFFF`），若把色值写死进 QSS
+再按色值反查，深色主题下会取到别的令牌的色值（实测 13 个新令牌有 3 个取错，
+还会把桌宠气泡改成深底深字）。所以 QSS 写 `@token`，由 `translate()` 按名字解析；
+旧的十六进制反查只作为遗留样式的兼容路径保留。
 
 三条硬规则（改代码时按这个判）：
 
