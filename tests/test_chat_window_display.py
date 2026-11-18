@@ -338,11 +338,18 @@ def test_new_rules_exist_in_both_themes():
             assert rule in css, f"{rule} 不在某一套主题里"
 
 
-def test_legacy_bubble_stylesheet_stays_in_sync():
-    """旧气泡样式表也补上了同一批规则（两套样式不许漂移）。"""
-    for rule in ("div.tools .tool-row.failed", "div.tools .tool-note",
-                 "div.msg-notice"):
-        assert rule in _us.CHAT_BUBBLE_CSS
+def test_legacy_bubble_stylesheet_is_gone_and_rules_live_on():
+    """旧气泡样式表是死代码，已经删掉；规则只留在活着的那一套里。
+
+    原来的守卫是「两套样式不许漂移」；死代码删掉之后两边合并成一套，
+    漂移无从谈起，但规则本身不能跟着一起丢 —— 所以改成：
+    旧样式表没了 + 规则还在两套主题的活样式表里。
+    """
+    assert not hasattr(_us, "CHAT_BUBBLE_CSS"), "旧气泡样式表是死代码，应该删掉"
+    for css in (_us.CHAT_MD_CSS, _us.CHAT_MD_CSS_DARK):
+        for rule in ("div.tools .tool-row.failed", "div.tools .tool-note",
+                     "div.msg-notice"):
+            assert rule in css, f"{rule} 不在某一套主题里"
 
 
 # ---------------------------------------------------------------------------

@@ -7,7 +7,7 @@ from app.core.qt.qt_compat import (
     QFrame, QHBoxLayout, QLabel, QObject, QPushButton, QTimer, QVBoxLayout,
     QScrollArea, QWidget, Qt, Signal,
 )
-from app.ui.ui_style import ACCENT, ACCENT_BG, ACCENT_DK, BORDER, CARD, FONT, TEXT, TEXT_SUB
+from app.ui.ui_style import FONT
 from app.modules.voice.alarm_sound import AlarmSound
 
 log = logging.getLogger(__name__)
@@ -23,8 +23,8 @@ AUTO_CLOSE_MS = 5 * 60 * 1000
 
 _QSS = f"""
 QWidget#alarmRoot {{
-    background: {CARD};
-    border: 2px solid {ACCENT};
+    background: @card;
+    border: 2px solid @accent;
     border-radius: 16px;
 }}
 QLabel#alarmIcon {{ font-size: 46px; background: transparent; }}
@@ -32,38 +32,38 @@ QLabel#alarmTitle {{
     font-family: {FONT};
     font-size: 20px;
     font-weight: 600;
-    color: {TEXT};
+    color: @text;
     background: transparent;
 }}
 QLabel#alarmText {{
     font-family: {FONT};
     font-size: 14px;
-    color: {TEXT_SUB};
+    color: @sub;
     background: transparent;
 }}
-QFrame#alarmSep {{ background: {BORDER}; border: none; }}
+QFrame#alarmSep {{ background: @card-border; border: none; }}
 QPushButton#alarmPrimary {{
     font-family: {FONT};
     font-size: 14px;
     font-weight: 600;
-    color: #ffffff;
-    background: {ACCENT};
+    color: @bg;
+    background: @accent;
     border: none;
     border-radius: 9px;
     padding: 9px 22px;
 }}
-QPushButton#alarmPrimary:hover {{ background: {ACCENT_DK}; }}
-QPushButton#alarmPrimary:pressed {{ background: {ACCENT_DK}; }}
+QPushButton#alarmPrimary:hover {{ background: @accent-d; }}
+QPushButton#alarmPrimary:pressed {{ background: @accent-d; }}
 QPushButton#alarmGhost {{
     font-family: {FONT};
     font-size: 13px;
-    color: {TEXT_SUB};
-    background: {ACCENT_BG};
+    color: @sub;
+    background: @accent-bg;
     border: none;
     border-radius: 9px;
     padding: 9px 18px;
 }}
-QPushButton#alarmGhost:hover {{ color: {TEXT}; }}
+QPushButton#alarmGhost:hover {{ color: @text; }}
 """
 
 

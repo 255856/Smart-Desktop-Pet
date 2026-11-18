@@ -346,7 +346,12 @@ def test_game_windows_keep_full_size_on_large_screen(monkeypatch, qapp):
         # 走法面板下限跟着棋盘高度走：棋盘 404 时面板下限是 404（不是写死的 420），
         # 实际渲染 417px，比改前少 3px，这是有意取舍（面板不该把窗口撑得比棋盘高）
         assert xiangqi.history_lbl.minimumHeight() == 404
-        assert xiangqi.history_lbl.height() == 417
+        # 渲染高度 = 窗口剩下的空间，具体像素跟本机字体有关（作者机器上是 417，
+        # 换台机器就不一样）。这里守住的是它要护的那条：面板的高度由棋盘高度
+        # 决定，而不是反过来把窗口撑高 —— 所以高度贴着下限（余量留给标题与
+        # 内边距），不写死像素。
+        assert 404 <= xiangqi.history_lbl.height() <= 404 + 60, (
+            "走法面板的高度离棋盘高度太远：%s" % xiangqi.history_lbl.height())
 
         assert werewolf.height() == 920, "大屏上狼人杀窗口不该变矮"
         assert werewolf.feed.height() == 330, "大屏上发言区应保持满高"
@@ -1928,6 +1933,236 @@ def test_recording_button_state_is_distinguishable():
         text_ratio = _contrast_ratio(table["bg"], table["red"])
         assert text_ratio >= 4.5, (
             f"录音态文字 {table['bg']} 压底色 {table['red']} 只有 {text_ratio:.2f}:1")
+
+
+# ---------------------------------------------------------------------------
+# Task 15：ui_style.py 的 QSS 全量令牌化
+# ---------------------------------------------------------------------------
+
+#: 令牌化之后 ui_style 不该再导出的颜色常量
+UI_STYLE_DEAD_CONSTANTS = (
+    "ACCENT", "ACCENT_LT", "ACCENT_DK", "ACCENT_BG", "TEXT", "TEXT_SUB",
+    "CARD", "CARD_GRAD", "BORDER", "DANGER",
+)
+
+#: 深色档有 8 个色值跟浅色档撞了（两表色值集合不许重叠），
+#: 各加了 1~2 个色阶：肉眼无差，但深色聊天正文不再是逐字一致。
+CHAT_DARK_TWEAKED = {
+    "chat-border-summary": "#4a4a5e",
+    "chat-border-file-edit-block": "#b45309",
+    "chat-border-file-edit-row": "#b45309",
+    "chat-text-file-edit-head": "#fbbf24",
+    "chat-text-terminal-head": "#94a3b8",
+    "chat-text-terminal-out": "#cbd5e1",
+    "chat-fg-terminal": "#e2e8f0",
+    "chat-text-mark-cancel": "#9ca3af",
+}
+
+#: 令牌化之前聊天正文浅色样式表的 sha256（改名不改值 → 必须逐字不变）
+CHAT_LIGHT_CSS_SHA = "e19aacf7fc4eb8a7a35b6e0f3d44d3a2f3321b5da7478919822c201af7817649"
+
+#: 令牌化之前深色调色板（去掉那 8 个微调过的键）的 sha256
+CHAT_DARK_PALETTE_SHA = "7e6c7587dc7e9b522f6c4f6470b99aaea24988c9d62c5b35a4dc98bfb2093858"
+
+#: 用户气泡内联样式里的三个色值（chat_window/__init__.py）：
+#: 切主题时靠 chat_color_map 按色值重新着色
+LOWER_BUBBLE_BG = "#f2e4e7"
+LOWER_BUBBLE_BORDER = "#e4ddd5"
+LOWER_TEXT = "#302e2d"
+
+
+def _ui_style_source() -> str:
+    """ui_style.py 源码（剥掉 data-URI 图片，那不是颜色）。"""
+    src = (ROOT / "app/ui/ui_style.py").read_text("utf-8")
+    return re.sub(r'url\("[^"]*"\)', "url()", src)
+
+
+def test_ui_style_has_no_hex_color_values():
+    """ui_style.py 里不该再有 hex 色值：颜色只认令牌表。"""
+    hits = re.findall(r"#[0-9a-fA-F]{6}\b", _ui_style_source())
+    assert not hits, f"ui_style.py 里还留着 hex 色值：{sorted(set(hits))}"
+
+
+def test_ui_style_has_no_color_constant_placeholders():
+    """{ACCENT} 这种常量回填也要清掉。"""
+    src = (ROOT / "app/ui/ui_style.py").read_text("utf-8")
+    for name in UI_STYLE_DEAD_CONSTANTS:
+        assert not re.search(r"\{%s\}" % name, src), f"还有 {{{name}}} 占位"
+
+
+def test_ui_style_no_longer_exports_color_constants():
+    """颜色只走令牌名，ui_style 不再导出颜色常量。"""
+    from app.ui import ui_style
+
+    for name in UI_STYLE_DEAD_CONSTANTS:
+        assert not hasattr(ui_style, name), f"ui_style 还导出颜色常量 {name}"
+
+
+def test_chat_bubble_css_dead_code_is_gone():
+    """CHAT_BUBBLE_CSS 是死代码（全仓无引用），一个块就占 99 个 hex。"""
+    src = (ROOT / "app/ui/ui_style.py").read_text("utf-8")
+    assert "CHAT_BUBBLE_CSS" not in src, "死代码还没删"
+    chat_src = (ROOT / "app/ui/chat_window/__init__.py").read_text("utf-8")
+    assert "CHAT_BUBBLE_CSS" not in chat_src, "失效的「保留作历史兼容」注释还在"
+
+
+def test_token_tables_keep_both_invariants_after_chat_palette_move():
+    """聊天调色板搬进令牌表之后：两表同键、色值集合不重叠。"""
+    from app.core.qt.ui_theme import DARK, LIGHT
+
+    assert set(LIGHT) == set(DARK), LIGHT.keys() ^ DARK.keys()
+    light_values = {value.lower() for value in LIGHT.values()}
+    dark_values = {value.lower() for value in DARK.values()}
+    overlap = sorted(light_values & dark_values)
+    assert not overlap, f"两张表的色值集合重叠了：{overlap}"
+
+
+def test_chat_md_palette_comes_from_token_table():
+    """聊天正文调色板从令牌表取（改名不改值 → 外观零变化）。"""
+    from app.core.qt.ui_theme import DARK, LIGHT
+    from app.ui import ui_style
+
+    for key, value in ui_style._CHAT_MD_LIGHT.items():
+        token = "chat-" + key.replace("_", "-")
+        assert token in LIGHT, f"令牌表里缺 {token}"
+        assert LIGHT[token] == value, f"{token} 的浅色值变了"
+    for key, value in ui_style._CHAT_MD_DARK.items():
+        token = "chat-" + key.replace("_", "-")
+        assert DARK[token] == value, f"{token} 的深色值变了"
+
+
+def test_chat_md_light_css_is_byte_identical():
+    """聊天正文浅色样式表必须逐字不变（改名不改值 → 外观零变化）。"""
+    import hashlib
+
+    from app.ui import ui_style
+
+    digest = hashlib.sha256(ui_style.chat_md_css("light").encode()).hexdigest()
+    assert digest == CHAT_LIGHT_CSS_SHA, "浅色聊天正文样式表变了"
+
+
+def test_chat_md_dark_palette_only_tweaks_eight_colors():
+    """深色调色板只有那 8 个撞色的值动过，且只差 1~2 个色阶。"""
+    import hashlib
+
+    from app.core.qt.ui_theme import DARK
+    from app.ui import ui_style
+
+    palette = ui_style._CHAT_MD_DARK
+    body = "\n".join("%s=%s" % (key, palette[key])
+                      for key in sorted(palette)
+                      if "chat-" + key.replace("_", "-") not in CHAT_DARK_TWEAKED)
+    assert hashlib.sha256(body.encode()).hexdigest() == CHAT_DARK_PALETTE_SHA, \
+        "深色调色板除了那 8 个值之外还有别的变了"
+
+    for token, old in CHAT_DARK_TWEAKED.items():
+        new = DARK[token]
+        for part in range(3):
+            assert abs(int(old[1 + part * 2:3 + part * 2], 16)
+                       - int(new[1 + part * 2:3 + part * 2], 16)) <= 2, \
+                f"{token} 的深色值改得太多了：{old} → {new}"
+
+
+def test_chat_md_keeps_dollar_token_mechanism():
+    """$token + safe_substitute 机制保留（@token 是 CSS 变量语法，QSS 不认）。"""
+    from app.ui import ui_style
+
+    template = ui_style._CHAT_MD_TEMPLATE.template
+    assert "$bg_page" in template
+    assert "@bg_page" not in template
+
+
+def test_chat_color_map_still_maps_bubble_colors():
+    """chat_color_map 还要能把已排版消息重新着色。"""
+    from app.core.qt.ui_theme import DARK, LIGHT
+    from app.ui import ui_style
+
+    mapping = ui_style.chat_color_map("light", "dark")
+    assert mapping[LOWER_BUBBLE_BG].lower() == DARK["accent-bg"].lower()
+    assert mapping[LOWER_BUBBLE_BORDER].lower() == DARK["card-border"].lower()
+    assert mapping[LOWER_TEXT].lower() == DARK["text"].lower()
+    reverse = ui_style.chat_color_map("dark", "light")
+    assert reverse[DARK["accent-bg"].lower()].lower() == LIGHT["accent-bg"].lower()
+
+
+def test_ui_style_qss_blocks_use_token_names():
+    """剩下的 QSS 块只能写令牌名，不能写死色值。"""
+    from app.ui import ui_style
+
+    for name in ("WINDOW_CARD_QSS", "TITLEBAR_QSS", "_SPINBOX_ARROWS_QSS",
+                 "MESSAGE_BOX_QSS", "COMMON_QSS", "DIALOG_QSS", "CHAT_QSS",
+                 "UNLOCK_QSS", "MENU_QSS"):
+        qss = getattr(ui_style, name)
+        assert not re.search(r"#[0-9a-fA-F]{3,8}\b", qss), f"{name} 里还写死了色值"
+        assert "@" in qss, f"{name} 里没有令牌名"
+
+
+def test_semantic_palette_colors_are_not_hijacked_by_dark_mode(qapp):
+    """聊天调色板进了令牌表，但不能把记忆分类色这类语义色板一起带走。
+
+    记忆分类色是刻意保留的（深色下仍是浅底标签），
+    不该因为跟某个 chat-* 令牌同值就被悄悄换成深色。
+    """
+    from app.ui.theme_manager import install_theme
+
+    manager = install_theme("dark")
+    try:
+        for color in ("#fef3c7", "#b45309", "#a5f3fc", "#475569"):
+            assert manager.translate("background:%s;" % color) == \
+                "background:%s;" % color, f"语义色板 {color} 被深色主题改掉了"
+    finally:
+        install_theme("light")
+
+
+def test_public_qss_blocks_resolve_to_valid_qss(qapp):
+    """公共皮肤块里的 @令牌 必须能被主题管理器解析成实色。
+
+    没解析的 @令牌 不是合法 QSS：Qt 的样式表解析器遇到它会报错，
+    整张样式表作废（标题栏的 font-size 规则就跟着丢了）。
+    """
+    from app.ui import ui_style
+    from app.ui.theme_manager import install_theme
+
+    manager = install_theme("light")
+    try:
+        for name in ("WINDOW_CARD_QSS", "TITLEBAR_QSS", "_SPINBOX_ARROWS_QSS",
+                     "MESSAGE_BOX_QSS", "COMMON_QSS", "DIALOG_QSS", "CHAT_QSS",
+                     "UNLOCK_QSS", "MENU_QSS"):
+            resolved = manager.translate(getattr(ui_style, name))
+            assert "@" not in resolved, f"{name} 里有没解析的 @令牌"
+    finally:
+        install_theme("light")
+
+
+def test_ui_modules_still_import():
+    """删掉颜色常量之后，各个窗口模块还得能 import。
+
+    常量回填的漏网之鱼（有人 from app.ui.ui_style import ACCENT）只有 import 时才炸，
+    这条用例把它挡在测试里，不用等到人工验收才发现。
+    """
+    import importlib
+
+    for name in ("app.ui.alarm_window", "app.ui.pet_panel", "app.ui.memory_panel",
+                 "app.ui.ui_style", "app.ui.theme_manager",
+                 "app.ui.live2d_scene_dialog", "app.ui.widgets.dialog_shell",
+                 "app.ui.widgets.file_dialog", "app.ui.chat_window.history_dialog"):
+        importlib.import_module(name)
+
+
+def test_mood_colors_follow_theme(qapp):
+    """桌宠心情色走令牌：深色下要够亮才看得出心情。"""
+    from app.core.qt.ui_theme import DARK, LIGHT
+    from app.ui.chat_window.rendering import _mood_color
+    from app.ui.theme_manager import install_theme
+
+    assert _mood_color("mood-high") == LIGHT["mood-high"]
+    try:
+        install_theme("dark")
+        assert _mood_color("mood-high") == DARK["mood-high"]
+        ratio = _contrast_ratio(DARK["mood-high"], DARK["card"])
+        assert ratio >= 4.5, f"深色下心情色只有 {ratio:.2f}:1"
+    finally:
+        install_theme("light")
 
 
 

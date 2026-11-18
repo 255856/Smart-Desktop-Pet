@@ -1379,7 +1379,7 @@ class ChatWindow(QWidget, VoiceJobActions, ToolRendering, ReplyStream, ChatVoice
         chat_font.setFamily("Microsoft YaHei, PingFang SC, Segoe UI, sans-serif")
         chat_font.setPointSize(10)
         self.chat_view.setFont(chat_font)
-        # 线性流 markdown 样式表;旧 CHAT_BUBBLE_CSS 保留作历史兼容
+        # 线性流 markdown 样式表（配色走令牌表，chat_md_css 按当前主题取）
         self.chat_view.document().setDefaultStyleSheet(ui_style.CHAT_MD_CSS)
         # 加右侧工具详情面板(默认收起), QSplitter 支持用户拖宽 / 关闭
         self._tools_panel = _NoCmdNavQTextBrowser()

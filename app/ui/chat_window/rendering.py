@@ -8,13 +8,20 @@ from typing import Optional
 from app.core.qt.qt_compat import QApplication, QTextCursor, QTimer
 from app.agents.runtime.compaction import SUMMARY_MARKER
 from app.modules.chat.stickers import STICKER_TOOL_NAME, resolve_sticker_artifact, sticker_data_url
-from app.ui import ui_style
 from .message import Message
 from .utils import (_VOICE_KIND, _format_time_short, _html_escape, _img_open_key,
                     _tool_status, _unpack_tool, _voice_play_key, resolve_voice_artifact,
                     voice_bar_count, voice_play_icon_data_url, voice_waveform_bars)
 
 log = logging.getLogger(__name__)
+
+
+def _mood_color(token: str) -> str:
+    """桌宠心情色按当前主题取（色值只认 app/core/qt/ui_theme.py 的令牌表）。"""
+    from app.core.qt.ui_theme import current_token
+
+    return current_token(token, QApplication.instance())
+
 
 _UI_TOOL_DONE_TEXT = "好的，已经帮主人搞定啦~"
 
@@ -299,10 +306,13 @@ class MessageRendering:
     def _msg_mood_to_border(self) -> str:
         """把桌宠当前 mood 量化 → 心情色 token (signature 元素).
 
-        state 为 None / quantize 失败 → MOOD_NONE (暖灰)
-        mood HIGH → 樱粉 (热情)
-        mood MID  → 蜜桃 (温和)
-        mood LOW  → 雾蓝 (低落)
+        state 为 None / quantize 失败 → mood-none (暖灰)
+        mood HIGH → mood-high (樱粉, 热情)
+        mood MID  → mood-mid (蜜桃, 温和)
+        mood LOW  → mood-low (雾蓝, 低落)
+
+        心情色是语义色板，但也要跟主题走：深色下旧色太暗（压深底只有 2.4:1），
+        取深色档的亮一档才看得见（7.1:1）。
 
         配合 CHAT_MD_CSS 的 .msg-assistant border-left + 内联 style 覆盖,
         主人看到桌宠心情直接呈现在聊天气泡左边, 不需要专门看状态栏.
@@ -310,16 +320,16 @@ class MessageRendering:
         try:
             state = self._attached_state
             if state is None:
-                return ui_style.MOOD_NONE
+                return _mood_color("mood-none")
             q = state.quantize()
             mood = q.get("mood", "MID")
             if mood == "HIGH":
-                return ui_style.MOOD_HIGH
+                return _mood_color("mood-high")
             if mood == "LOW":
-                return ui_style.MOOD_LOW
-            return ui_style.MOOD_MID
+                return _mood_color("mood-low")
+            return _mood_color("mood-mid")
         except Exception:  # noqa: BLE001
-            return ui_style.MOOD_NONE
+            return _mood_color("mood-none")
 
     def _msg_html(self, msg: Message, *, streaming_meta: Optional[str] = None) -> str:
         """按已完成的 Message 渲染成 HTML 字符串 (MiniMax Code 风格线性流)。
@@ -446,14 +456,14 @@ class MessageRendering:
         )
         role_class = "msg-user" if is_user else "msg-assistant"
         # signature 元素 — 桌宠消息左边 3px 心情色带
-        # _msg_mood_to_border(quantize → mood HIGH/MID/LOW) 映射到 MOOD_HIGH/MID/LOW
-        # 没量化数据时 (state=None) 走 MOOD_NONE (暖灰)
+        # _msg_mood_to_border(quantize → mood HIGH/MID/LOW) 映射到 mood-high/mid/low
+        # 没量化数据时 (state=None) 走 mood-none (暖灰)
         msg_style = ""
         if not is_user:
             try:
                 border_color = self._msg_mood_to_border()
             except Exception:  # noqa: BLE001
-                border_color = ui_style.MOOD_NONE
+                border_color = _mood_color("mood-none")
             msg_style = f' style="border-left:3px solid {border_color};"'
         # **对齐写进内联样式**（QQ 那样：主人的在右、她的在左，名字跟气泡同侧）。
         # Qt 富文本对「继承来的块对齐」最不可靠 —— 上一条主人消息是右对齐时，

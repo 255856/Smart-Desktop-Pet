@@ -59,6 +59,11 @@ class ThemeManager(QObject):
         r"rgba\(\s*(\d{1,3})\s*,\s*(\d{1,3})\s*,\s*(\d{1,3})\s*,\s*([0-9.]+)\s*\)")
     # 令牌占位符：@bubble-bg
     _TOKEN_RE = re.compile(r"@([A-Za-z0-9_-]+)")
+    # 十六进制反查只认界面 chrome 令牌：chat-* / mood-* 是语义色板
+    # （聊天调色板与桌宠心情色），它们按名字解析，不参与反查 ——
+    # 否则同一个色值在两处出现时说不清是哪个语义，深色下会把
+    # 「记忆分类色」这类刻意保留的语义色板悄悄换成聊天调色板的颜色。
+    _REVERSE_LOOKUP_SKIP = ("chat-", "mood-")
 
     def __init__(self, app):
         super().__init__(app)
@@ -102,10 +107,11 @@ class ThemeManager(QObject):
         out = self._TOKEN_RE.sub(self._token_color, stylesheet)
         if not self.dark:
             return out
-        mapping = {value.lower(): DARK[key] for key, value in LIGHT.items()}
+        mapping = {value.lower(): DARK[key] for key, value in LIGHT.items()
+                   if not key.startswith(self._REVERSE_LOOKUP_SKIP)}
         mapping[LIGHT["text"].lower()] = DARK["text"]
         mapping.update({"#ffffff": DARK["card"], "#fff": DARK["bg"],
-                        "#2c2c38": DARK["text"], "#e9d6db": DARK["accent-bg"],
+                        "#2c2c38": DARK["text"], "#e9d6db": DARK["accent-bg-d"],
                         "#8e8e93": DARK["sub"]})
 
         def _rgba(match):

@@ -51,9 +51,58 @@ LIGHT = {
     # 实测 4.23 / 4.99 / 3.84 / 4.24。
     "meter-strength": "#64C896", "meter-food": "#D8C566",
     "meter-drink": "#6AB4E8", "meter-feeling": "#EDA57E",
-    # （原来的 meter-track 删了：状态栏的轨道是「白 10% 压在面板上」的玻璃槽，
-    #   两个主题同色才像玻璃；做成不透明令牌在深色下会变成一块死板的灰砖，
-    #   而且它压面板只有 1.33:1，几乎看不见。）
+    # 按下态的强调底色（比 accent-bg 再深一档，给按钮一点按压反馈）
+    "accent-bg-d": "#E9D6DB",
+    # 半透明浮层（提示气泡）的描边：浮层本体走 overlay，描边要跟着它
+    "overlay-border": "#4A4370",
+    # 危险按钮的按下档（比 danger-d 再深一档）
+    "danger-d2": "#853036",
+    # 桌宠心情色（语义色板）：樱粉 / 蜜桃 / 雾蓝 / 无数据暖灰。
+    # 用来把桌宠的心情直接画成聊天气泡左边那道色带。
+    "mood-high": "#9D4C63",
+    "mood-mid": "#FFB88A",
+    "mood-low": "#B8C5D6",
+    "mood-none": "#D8D2C8",
+    # 聊天正文调色板（chat-* 前缀）：原来是一份独立的两张 dict，
+    # 搬进令牌表之后颜色只有一个真源。色值原样搬过来 —— 聊天消息外观零变化。
+    #   bg-*     各种底色（页面 / 用户 / 引用 / 代码 / 终端 / 文件改动 / 计划卡）
+    #   border-* 各种描边（分隔线 / 引用 / 终端 / 摘要 / 文件改动 / 语音条）
+    #   text-*   各种文字（正文 / 标题 / 弱化 / 工具行 / 终端 / 摘要 / 三点动画）
+    #   accent   桌宠消息左侧色带；fg-terminal / voice-* 是终端与语音条专用
+    "chat-bg-page": "#FFFEFB", "chat-bg-user": "#F2E4E7",
+    "chat-bg-panel": "#EFEAE3", "chat-bg-soft": "#F6F3EE",
+    "chat-bg-quote": "#F4EFE9", "chat-bg-code-inline": "#F2E4E7",
+    "chat-bg-row-alt": "#F6F3EE", "chat-bg-file-edit": "#fef3c7",
+    "chat-bg-plan": "#F4EFE9", "chat-bg-voice": "#f5f3ef",
+    "chat-voice-btn-bg": "#ffffff", "chat-voice-bar": "#b9b3c9",
+    "chat-bg-terminal": "#0f172a",
+    "chat-border-line": "#EBE5DE", "chat-border-soft": "#E4DDD5",
+    "chat-border-panel": "#D8CEC4", "chat-border-terminal": "#1e293b",
+    "chat-border-quote": "#C792A2", "chat-border-summary": "#cbd5e1",
+    "chat-border-file-edit-block": "#f59e0b", "chat-border-file-edit-row": "#fbbf24",
+    "chat-border-plan": "#D8CEC4", "chat-border-voice": "#e4ded3",
+    "chat-accent": "#9D4C63",
+    "chat-text-body": "#302E2D", "chat-text-msg": "#302E2D",
+    "chat-text-strong": "#302E2D", "chat-text-italic": "#374151",
+    "chat-text-sub": "#716A65", "chat-text-muted": "#80756E",
+    "chat-text-label": "#9D4C63", "chat-text-accent": "#9D4C63",
+    "chat-text-h2": "#302E2D", "chat-text-h3": "#302E2D",
+    "chat-text-quiet": "#475569", "chat-text-tool-name": "#0f172a",
+    "chat-text-th": "#1f2937", "chat-text-think-head": "#64748b",
+    "chat-text-think-pre": "#374151", "chat-text-terminal-head": "#94a3b8",
+    "chat-text-terminal-cmd": "#a5f3fc", "chat-text-terminal-out": "#cbd5e1",
+    "chat-text-exec-head": "#0891b2", "chat-text-exec-ok": "#16a34a",
+    "chat-text-exec-fail": "#dc2626", "chat-fg-terminal": "#e2e8f0",
+    "chat-text-file-edit": "#78350f", "chat-text-file-edit-head": "#b45309",
+    "chat-text-file-edit-size": "#92400e", "chat-text-system": "#64748b",
+    "chat-text-summary-who": "#7c8aa0", "chat-text-summary-ts": "#94a3b8",
+    "chat-text-summary-body": "#64748b", "chat-text-dot": "#cbd5e1",
+    "chat-text-dot-mid": "#dfa6b6", "chat-text-dot-active": "#9D4C63",
+    "chat-text-preview": "#9ca3af", "chat-text-mark-ok": "#16a34a",
+    "chat-text-mark-fail": "#dc2626", "chat-text-mark-cancel": "#9ca3af",
+    "chat-text-mark-rejected": "#a45b2e", "chat-text-row-ok": "#15803d",
+    "chat-text-row-fail": "#b91c1c", "chat-text-plan-head": "#9D4C63",
+    "chat-text-plan-body": "#302E2D",
 }
 
 DARK = {
@@ -87,6 +136,52 @@ DARK = {
     # 实测 7.43 / 8.41 / 6.59 / 6.76
     "meter-strength": "#7AD6A8", "meter-food": "#E4D07A",
     "meter-drink": "#7CC0F0", "meter-feeling": "#F0AC84",
+    # 按下态的强调底色 / 浮层描边 / 危险按钮按下档（深色档）
+    "accent-bg-d": "#3B2831",
+    "overlay-border": "#5A514B",
+    "danger-d2": "#D98A8C",
+    # 桌宠心情色（语义色板，深色档要够亮才看得出心情）
+    "mood-high": "#E89FB2",
+    "mood-mid": "#FFC79E",
+    "mood-low": "#C3D0E0",
+    "mood-none": "#C8C2BA",
+    # 聊天正文调色板（chat-* 前缀）：值与浅色档一一对应，
+    # 有 8 个值跟浅色档撞了（见报告：两表色值集合不许重叠），
+    # 这里各加 1~2 个色阶，肉眼无差。
+    "chat-bg-page": "#2A2725", "chat-bg-user": "#493139",
+    "chat-bg-panel": "#24211F", "chat-bg-soft": "#211F1E",
+    "chat-bg-quote": "#35302D", "chat-bg-code-inline": "#493139",
+    "chat-bg-row-alt": "#262130", "chat-bg-file-edit": "#3a2f18",
+    "chat-bg-plan": "#262036", "chat-bg-voice": "#2a2533",
+    "chat-voice-btn-bg": "#332c42", "chat-voice-bar": "#5a5a78",
+    "chat-bg-terminal": "#0b1220",
+    "chat-border-line": "#3E3732", "chat-border-soft": "#47403B",
+    "chat-border-panel": "#62564D", "chat-border-terminal": "#1f2a3d",
+    "chat-border-quote": "#4b4683", "chat-border-summary": "#4B4B5F",
+    "chat-border-file-edit-block": "#B4540A", "chat-border-file-edit-row": "#B4540A",
+    "chat-border-plan": "#4a3f66", "chat-border-voice": "#3d3750",
+    "chat-accent": "#E2A4B5",
+    "chat-text-body": "#EDE7E0", "chat-text-msg": "#EDE7E0",
+    "chat-text-strong": "#FAF4ED", "chat-text-italic": "#d7d1e6",
+    "chat-text-sub": "#BEB1A6", "chat-text-muted": "#B0A196",
+    "chat-text-label": "#E2A4B5", "chat-text-accent": "#E2A4B5",
+    "chat-text-h2": "#EDE7E0", "chat-text-h3": "#EDE7E0",
+    "chat-text-quiet": "#c3bcd6", "chat-text-tool-name": "#f1eef8",
+    "chat-text-th": "#ece8f6", "chat-text-think-head": "#a49bba",
+    "chat-text-think-pre": "#d7d1e6", "chat-text-terminal-head": "#95A4B9",
+    "chat-text-terminal-cmd": "#7dd3fc", "chat-text-terminal-out": "#CCD6E2",
+    "chat-text-exec-head": "#7dd3fc", "chat-text-exec-ok": "#4ade80",
+    "chat-text-exec-fail": "#f87171", "chat-fg-terminal": "#E3E9F1",
+    "chat-text-file-edit": "#fcd34d", "chat-text-file-edit-head": "#FCBF25",
+    "chat-text-file-edit-size": "#d9a441", "chat-text-system": "#a9a1bb",
+    "chat-text-summary-who": "#9fb0c4", "chat-text-summary-ts": "#8d97a8",
+    "chat-text-summary-body": "#a6aec0", "chat-text-dot": "#4a4358",
+    "chat-text-dot-mid": "#8a7c92", "chat-text-dot-active": "#f0a8bd",
+    "chat-text-preview": "#9a92ab", "chat-text-mark-ok": "#4ade80",
+    "chat-text-mark-fail": "#f87171", "chat-text-mark-cancel": "#9DA4B0",
+    "chat-text-mark-rejected": "#e0a06a", "chat-text-row-ok": "#4ade80",
+    "chat-text-row-fail": "#f87171", "chat-text-plan-head": "#E2A4B5",
+    "chat-text-plan-body": "#e2ddf0",
 }
 
 
