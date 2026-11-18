@@ -7,6 +7,7 @@ import threading
 from concurrent.futures import ThreadPoolExecutor
 import uuid
 import logging
+import time
 
 from app.agents.runtime.events import AgentEvent, RunContext
 from app.agents.runtime.request_budget import RequestBudget
@@ -22,6 +23,8 @@ class _Run:
     cancel: threading.Event = field(default_factory=threading.Event)
     events: list[AgentEvent] = field(default_factory=list)
     text: str = ""
+    size: int = 0
+    observed_at: float = field(default_factory=time.monotonic)
 
 
 class ChatRuntimeService:
@@ -34,9 +37,10 @@ class ChatRuntimeService:
         self._runs: OrderedDict[str, _Run] = OrderedDict()
         self._requests = {}
         self._active_threads = set()
-        self._history = {}
+        self._history = OrderedDict()
         self._max_active = max_active
         self._closed = False
+        self._proactive = {"seq": 0, "text": ""}
         self._executor = ThreadPoolExecutor(max_workers=max_active, thread_name_prefix="chat-runtime")
 
     def _start(self, thread_id, request_id, *, origin="user", context=None):
@@ -48,6 +52,8 @@ class ChatRuntimeService:
                 if self._requests[key] not in self._runs:
                     raise RuntimeError("该请求已过期，请查询历史；不会重复执行")
                 return self._runs[self._requests[key]], False
+            if len(self._requests) >= 4096:
+                raise RuntimeError("本次启动的请求数已达上限，请重启桌宠后继续")
             if thread_id in self._active_threads or len(self._active_threads) >= self._max_active:
                 raise RuntimeError("当前会话正在回复，请稍后再试")
             rid = uuid.uuid4().hex
@@ -80,28 +86,45 @@ class ChatRuntimeService:
 
     def _drive(self, record, agent, messages, on_event, cancel_check=None, plan=False):
         def cancelled():
-            return record.cancel.is_set() or bool(cancel_check and cancel_check())
+            stale = (record.context.thread_id.startswith("web:")
+                     and time.monotonic() - record.observed_at > 30)
+            return record.cancel.is_set() or stale or bool(cancel_check and cancel_check())
 
         def emit(event):
             with self._lock:
+                if record.status != "running":
+                    return
+                if event.kind not in ("error", "completed") and (
+                        record.size + len(str(event.payload)) > 2_000_000
+                        or len(record.events) >= 8190):
+                    record.cancel.set()
+                    raise RuntimeError("本轮输出已达到上限")
                 payload = {**event.payload, "seq": len(record.events) + 1}
                 event = AgentEvent(event.kind, event.run_id, payload)
                 record.events.append(event)
+                record.size += len(str(payload))
                 if event.kind == "text":
                     record.text += str(payload.get("text", ""))
-                if len(record.text) > 2_000_000 or len(record.events) > 8192:
-                    record.cancel.set()
-                    raise RuntimeError("本轮输出已达到上限")
                 if event.kind == "completed":
                     record.text = str(payload.get("text", record.text))
                     record.status = str(payload.get("status", "unknown"))
-            on_event(event)
+            try:
+                on_event(event)
+            except Exception:
+                log.exception("聊天事件接收方失败")
             if event.kind in ("tool", "completed"):
-                self._trace(record, event)
+                try:
+                    self._trace(record, event)
+                except Exception:
+                    log.exception("聊天追踪写入失败")
 
         try:
             agent.run_sync_streaming(messages, context=record.context,
                                      cancel_check=cancelled, on_event=emit, plan=plan)
+            if record.status == "running":
+                emit(AgentEvent("completed", record.context.run_id,
+                                {"status": "cancelled" if cancelled() else "unknown",
+                                 "text": record.text}))
         except Exception as exc:
             if record.status == "running":
                 status = "cancelled" if cancelled() else "provider_error"
@@ -122,7 +145,10 @@ class ChatRuntimeService:
             except Exception:
                 log.exception("请求资源关闭失败")
 
-    def submit(self, thread_id: str, text: str, *, request_id: str, on_event) -> str:
+    def submit(self, thread_id: str, text: str, *, request_id: str, on_event=lambda event: None) -> str:
+        for value, limit in ((thread_id, 128), (request_id, 128), (text, 16000)):
+            if not isinstance(value, str) or not value.strip() or len(value) > limit:
+                raise ValueError("会话、请求标识或消息长度无效")
         if not self.agent_factory:
             raise RuntimeError("桌宠聊天服务尚未连接")
         record, fresh = self._start(thread_id, request_id)
@@ -136,12 +162,20 @@ class ChatRuntimeService:
                     self._drive(record, agent, messages, on_event)
                     with self._lock:
                         self._history[thread_id] = (messages + [{"role": "assistant", "content": record.text}])[-40:]
+                        self._history.move_to_end(thread_id)
+                        while len(self._history) > 128:
+                            self._history.popitem(last=False)
                 except Exception as exc:
                     with self._lock:
                         record.status = "provider_error"
+                        record.events.extend([
+                            AgentEvent("error", record.context.run_id,
+                                       {"message": str(exc), "seq": 1}),
+                            AgentEvent("completed", record.context.run_id,
+                                       {"status": "provider_error", "seq": 2})])
                         self._active_threads.discard(thread_id)
-                    on_event(AgentEvent("error", record.context.run_id, {"message": str(exc)}))
-                    on_event(AgentEvent("completed", record.context.run_id, {"status": "provider_error"}))
+                    for event in tuple(record.events):
+                        on_event(event)
             self._executor.submit(work)
         else:
             for event in tuple(record.events):
@@ -151,6 +185,11 @@ class ChatRuntimeService:
     def cancel(self, run_id: str):
         with self._lock:
             self._runs[run_id].cancel.set()
+
+    def is_cancelled(self, run_id):
+        with self._lock:
+            record = self._runs.get(run_id)
+            return self._closed or record is None or record.cancel.is_set()
 
     @staticmethod
     def _trace(record, event):
@@ -173,12 +212,29 @@ class ChatRuntimeService:
                     "tool_seconds": budget.tool_seconds, "tool_limit_seconds": budget.tool_budget_seconds,
                     "subtasks": budget.subtasks, "max_subtasks": budget.max_subtasks})
 
-    def get_run(self, run_id: str) -> dict:
+    def get_run(self, run_id: str, after_seq: int = 0) -> dict:
         with self._lock:
             run = self._runs[run_id]
+            run.observed_at = time.monotonic()
+            if after_seq < 0 or after_seq > len(run.events):
+                raise ValueError("事件游标无效")
             return {"run_id": run_id, "thread_id": run.context.thread_id,
                     "status": run.status, "text": run.text,
-                    "events": [asdict(e) for e in run.events]}
+                    "events": [asdict(e) for e in run.events[after_seq:after_seq + 128]],
+                    "has_more": len(run.events) > after_seq + 128}
+
+    def get_state(self) -> dict:
+        snapshot = self.snapshot_provider() if self.snapshot_provider else None
+        with self._lock:
+            return {**(asdict(snapshot) if snapshot else {}), "proactive": dict(self._proactive)}
+
+    def publish_proactive(self, text):
+        with self._lock:
+            self._proactive = {"seq": self._proactive["seq"] + 1, "text": str(text)[:4000]}
+
+    def is_active(self):
+        with self._lock:
+            return bool(self._active_threads)
 
     def close(self):
         with self._lock:

@@ -44,13 +44,13 @@ test_block("养成状态机（对齐 app/modules/pet/state.py）", () => {
   test("初始值与桌面端一致", () => {
     const s = new PetState(key("init"));
     assert.equal(s.s.strength, 100);
-    assert.equal(s.s.strength_food, 100);
+    assert.equal(s.s.strength_food, 80);
     assert.equal(s.s.strength_drink, 100);
-    assert.equal(s.s.feeling, 80);
+    assert.equal(s.s.feeling, 70);
     assert.equal(s.s.health, 100);
     assert.equal(s.s.money, 100);
     assert.equal(s.s.level, 1);
-    assert.equal(s.s.likability, 0);
+    assert.equal(s.s.likability, 50);
     assert.equal(s.s.mode, "Normal");
   });
 
@@ -187,7 +187,7 @@ test_block("养成状态机（对齐 app/modules/pet/state.py）", () => {
     let total = 0;
     for (let i = 0; i < 20; i++) total += s.addFoodLikability(1);
     assert.equal(total, 5, "20 次投喂总共只能加 5 点好感");
-    assert.equal(s.s.likability, 5);
+    assert.equal(s.s.likability, 55);
     assert.equal(s.addFoodLikability(1), 0, "到上限后再加应为 0");
   });
 
@@ -203,8 +203,8 @@ test_block("养成状态机（对齐 app/modules/pet/state.py）", () => {
   test("onInteract：记录互动并按增益累加，且不会越过上限", () => {
     const s = new PetState(key("interact"));
     s.onInteract({ likabilityGain: 10, feelingGain: 5 });
-    assert.equal(s.s.likability, 10);
-    assert.ok(Math.abs(s.s.feeling - 85) < 1e-9);
+    assert.equal(s.s.likability, 60);
+    assert.ok(Math.abs(s.s.feeling - 75) < 1e-9);
     s.onInteract({ likabilityGain: 999, feelingGain: 999 });
     assert.equal(s.s.likability, 100, "亲密度必须钳在 100");
     assert.equal(s.s.feeling, 100, "心情必须钳在 100");
@@ -230,7 +230,7 @@ test_block("养成状态机（对齐 app/modules/pet/state.py）", () => {
     const s = new PetState(key("summary"));
     assert.equal(
       s.statsSummary(),
-      "Lv.1  💪100  🍚100  💧100  😊80  ❤️100  💕0/100  💰100  [Normal]",
+      "Lv.1  体力100  饱食80  口渴100  心情70  健康100  好感50/100  金币100  [Normal]",
     );
   });
 

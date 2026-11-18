@@ -252,12 +252,10 @@ class Live2DDemo {
       const motions = (model.internalModel && model.internalModel.settings.motions) || {};
       this._refreshControls();
       hideLoader();
-      const llmTag = window.llm.hasKey() ? ` · ${window.llm.cfg.model}` : window.t("mock_tag");
+      const llmTag = window.localChat.local ? " · 本机 LangChain" : window.t("mock_tag");
       setStatus(window.t("status_ready", { expr: exprs.length, mot: Object.keys(motions).length, tools: ToolRegistry.names().length, tag: llmTag }), "#55efc4");
       log(`模型加载完成：${exprs.length} 表情 / ${Object.keys(motions).length} 组动作`, "ok");
-      if (window.llm.hasKey()) {
-        log(`LLM 已配置：${window.llm.status()}`, "ok");
-      } else {
+      if (window.localChat.local) log("联网聊天由本机桌宠执行，危险操作请在桌面确认", "ok"); else {
         log(`未配置 LLM API，桌宠用 mock 回复（点 LLM 按钮填 key 启用真模型）`, "ok");
       }
       if (window.startIdleBehavior) window.startIdleBehavior();
@@ -838,279 +836,6 @@ window.trace = new TraceDashboard();
 // ============================================================
 // 8. LLM 桥接（OpenAI 兼容 API；支持填 key + 切 base_url）
 // ============================================================
-class LLMBridge {
-  constructor() {
-    this.cfg = this._loadCfg();
-  }
-  _loadCfg() {
-    try {
-      return JSON.parse(localStorage.getItem("llm_cfg") || "{}");
-    } catch { return {}; }
-  }
-  _saveCfg() {
-    try { localStorage.setItem("llm_cfg", JSON.stringify(this.cfg)); }
-    catch (e) { log(`API 配置保存失败（本地存储不可用），本次仅在当前页面生效：${e.message || e}`, "err"); }
-  }
-  setConfig({ baseUrl, apiKey, model, systemPrompt }) {
-    this.cfg = {
-      baseUrl: (baseUrl || this.cfg.baseUrl || "https://api.openai.com/v1").replace(/\/+$/, ""),
-      apiKey: apiKey || this.cfg.apiKey || "",
-      model: model || this.cfg.model || "gpt-4o-mini",
-      systemPrompt: systemPrompt || this.cfg.systemPrompt || window.t("llm_default_sys"),
-    };
-    this._saveCfg();
-  }
-  hasKey() { return !!(this.cfg.apiKey && this.cfg.apiKey.length > 10); }
-  status() { return this.hasKey() ? `${this.cfg.model} @ ${this.cfg.baseUrl}` : window.t("llm_unconfigured"); }
-
-  // OpenAI 兼容 /chat/completions（流式）
-  async chatStream(messages, onDelta, onDone, onError) {
-    if (!this.hasKey()) {
-      onError && onError(new Error(window.t("err_no_key")));
-      return;
-    }
-    try {
-      const controller = new AbortController();
-      const abortTimer = setTimeout(() => controller.abort(), 60000);
-      const resp = await fetch(`${this.cfg.baseUrl}/chat/completions`, {
-        method: "POST",
-        signal: controller.signal,
-        headers: {
-          "Content-Type": "application/json",
-          "Authorization": `Bearer ${this.cfg.apiKey}`,
-        },
-        body: JSON.stringify({
-          model: this.cfg.model,
-          messages: [{ role: "system", content: this.cfg.systemPrompt }, ...messages],
-          stream: true,
-          temperature: 0.8,
-          max_tokens: 200,
-        }),
-      });
-      if (!resp.ok) {
-        const errText = await resp.text().catch(() => "");
-        throw new Error(`HTTP ${resp.status}: ${errText.slice(0, 200)}`);
-      }
-      const reader = resp.body.getReader();
-      const decoder = new TextDecoder("utf-8");
-      let fullText = "";
-      let buf = "";
-      let rawBuf = "";          // 未清洗的原始缓冲（用于 finalize）
-      let inThink = false;       // 是否在 <think>...</think> 内
-      const THINK_OPEN_RE = /<think>/gi;
-      const THINK_CLOSE_RE = /<\/think>/gi;
-      while (true) {
-        const { done, value } = await reader.read();
-        if (done) break;
-        const chunk = decoder.decode(value, { stream: true });
-        buf += chunk;
-        rawBuf += chunk;
-        const lines = buf.split("\n");
-        buf = lines.pop() || "";
-        for (const line of lines) {
-          const t = line.trim();
-          if (!t || !t.startsWith("data:")) continue;
-          const payload = t.slice(5).trim();
-          if (payload === "[DONE]") continue;
-          try {
-            const obj = JSON.parse(payload);
-            const choice = obj.choices?.[0] || {};
-            const delta = choice.delta || {};
-            // 1) reasoning_content / reasoning 字段（DeepSeek-r1 / Ollama qwen-thinking）
-            const reasoningChunk = delta.reasoning_content || delta.reasoning || "";
-            // 2) content 字段里可能夹杂 <think>...</think>
-            let contentChunk = delta.content || "";
-            if (contentChunk) {
-              // 维护 inThink 状态（流式 chunk 可能被切断在 <think> 中间）
-              let cleaned = contentChunk;
-              // 处理跨 chunk 的 <think>...</think>
-              if (inThink) {
-                const closeIdx = cleaned.search(/<\/think>/i);
-                if (closeIdx >= 0) {
-                  cleaned = cleaned.slice(closeIdx + cleaned.match(/<\/think>/i)[0].length);
-                  inThink = false;
-                } else {
-                  cleaned = "";
-                }
-              }
-              // 剩余 chunk 里出现新的 <think> → 切到丢弃模式
-              const openMatch = cleaned.match(/<think>/gi);
-              if (openMatch) {
-                let dropFrom = -1;
-                for (const m of cleaned.matchAll(/<think>/gi)) {
-                  dropFrom = m.index;
-                  break;
-                }
-                if (dropFrom >= 0) {
-                  cleaned = cleaned.slice(0, dropFrom);
-                  inThink = true;
-                }
-              }
-              contentChunk = cleaned;
-            }
-            // 合并到 rawBuf 供最终清洗
-            if (contentChunk || reasoningChunk) {
-              fullText += contentChunk;
-              // 仅把"真正显示"的内容传给 onDelta（reasoning 一律不显示）
-              if (contentChunk) onDelta && onDelta(contentChunk, fullText);
-            }
-          } catch (e) {}
-        }
-      }
-      // 最终全量清洗（流式 chunk 不剥的多余空白 + 表情标签）
-      fullText = sanitizeLLMText(fullText, true);
-      clearTimeout(abortTimer);
-      onDone && onDone(fullText);
-    } catch (e) {
-      onError && onError(e.name === "AbortError" ? new Error("请求超时（60s）") : e);
-    }
-  }
-
-  // OpenAI 兼容 Function Calling 多轮循环（对齐桌面版 AgentLoop 的 ReAct 模式）：
-  // 流式读取 → delta 累积 tool_calls → 命中工具则执行并回填 tool 消息进入下一轮；
-  // 纯文本回复即最终答案。最多 6 轮，防止无限循环。
-  async chatWithTools(messages, tools, hooks = {}) {
-    if (!this.hasKey()) throw new Error(window.t("err_no_key"));
-    const maxRounds = 6;
-    const convo = messages.slice();
-    const systemContent = [this.cfg.systemPrompt, hooks.systemExtra].filter(Boolean).join("\n\n");
-    for (let round = 1; round <= maxRounds; round++) {
-      // 60s 超时兜底：provider 挂住时不让打字动画无限转
-      const controller = new AbortController();
-      const abortTimer = setTimeout(() => controller.abort(), 60000);
-      let content, toolCalls;
-      try {
-        const resp = await fetch(`${this.cfg.baseUrl}/chat/completions`, {
-          method: "POST",
-          signal: controller.signal,
-          headers: {
-            "Content-Type": "application/json",
-            "Authorization": `Bearer ${this.cfg.apiKey}`,
-          },
-          body: JSON.stringify({
-            model: this.cfg.model,
-            messages: [{ role: "system", content: systemContent }, ...convo],
-            tools, tool_choice: "auto",
-            stream: true, temperature: 0.8, max_tokens: 800,
-          }),
-        });
-        if (!resp.ok) {
-          const errText = await resp.text().catch(() => "");
-          const e = new Error(`HTTP ${resp.status}: ${errText.slice(0, 200)}`);
-          // 服务商不支持 tools 参数时标记，让上层降级为普通对话
-          e.noTools = resp.status === 400 || resp.status === 404 || resp.status === 422 || /tools?|function/i.test(errText);
-          throw e;
-        }
-        ({ content, toolCalls } = await this._readStream(resp, (delta, full) => {
-          hooks.onDelta && hooks.onDelta(delta, full);
-        }));
-      } catch (e) {
-        if (e.name === "AbortError") throw new Error("请求超时（60s）");
-        throw e;
-      } finally {
-        clearTimeout(abortTimer);
-      }
-      if (toolCalls.length > 0) {
-        convo.push({
-          role: "assistant",
-          content: content || null,
-          tool_calls: toolCalls.map(tc => ({
-            id: tc.id || `call_${round}_${tc.name}`,
-            type: "function",
-            function: { name: tc.name, arguments: tc.args || "{}" },
-          })),
-        });
-        for (const tc of toolCalls) {
-          let parsed = {};
-          try { parsed = JSON.parse(tc.args || "{}"); } catch (e) {}
-          hooks.onToolCall && hooks.onToolCall(tc.name, parsed);
-          let result;
-          try { result = await window.tools.call(tc.name, parsed); }
-          catch (err) { result = `error: ${err.message || err}`; }
-          hooks.onToolResult && hooks.onToolResult(tc.name, result);
-          convo.push({ role: "tool", tool_call_id: tc.id || `call_${round}_${tc.name}`, content: String(result).slice(0, 4000) });
-        }
-        hooks.onRoundEnd && hooks.onRoundEnd(round);
-        continue;
-      }
-      return content || "";
-    }
-    return "";
-  }
-
-  // 读 SSE 流：累积 content 文本 + 按 index 拼装分片到达的 tool_calls
-  async _readStream(resp, onDelta) {
-    const reader = resp.body.getReader();
-    const decoder = new TextDecoder("utf-8");
-    let buf = "", content = "";
-    const toolCalls = [];
-    while (true) {
-      const { done, value } = await reader.read();
-      if (done) break;
-      buf += decoder.decode(value, { stream: true });
-      const lines = buf.split("\n");
-      buf = lines.pop() || "";
-      for (const line of lines) {
-        const t = line.trim();
-        if (!t || !t.startsWith("data:")) continue;
-        const payload = t.slice(5).trim();
-        if (payload === "[DONE]") continue;
-        try {
-          const obj = JSON.parse(payload);
-          const delta = obj.choices?.[0]?.delta || {};
-          if (delta.content) {
-            content += delta.content;
-            onDelta && onDelta(delta.content, content);
-          }
-          if (Array.isArray(delta.tool_calls)) {
-            for (const tc of delta.tool_calls) {
-              const idx = tc.index || 0;
-              if (!toolCalls[idx]) toolCalls[idx] = { id: "", name: "", args: "" };
-              if (tc.id) toolCalls[idx].id = tc.id;
-              // name：每个 chunk 完整发（OpenAI 规范），但 MiniMax/Groq/Fireworks
-              // 等 provider 会每 chunk 都重发完整 name —— 用 `+=` 会拼成
-              // "add_reminderadd_reminder"，工具名找不到。
-              // 用首次赋值 + 守卫避免重复；与 app/brain/llm_client.py 行为一致。
-              if (tc.function && tc.function.name && !toolCalls[idx].name) {
-                toolCalls[idx].name = tc.function.name;
-              }
-              // arguments：JSON 字符串按字符分片，必须 += 拼接
-              if (tc.function && tc.function.arguments) toolCalls[idx].args += tc.function.arguments;
-            }
-          }
-        } catch (e) {}
-      }
-    }
-    return { content, toolCalls: toolCalls.filter(Boolean) };
-  }
-}
-
-// LLM 输出清洗：剥离 <think>...</think> 残留、情绪标签、emoji、多余空白
-function sanitizeLLMText(text, isFinal = true) {
-  if (!text) return text;
-  // 1) 残留 <think>...</think>（流式 chunk 边界可能漏掉）
-  text = text.replace(/<think>[\s\S]*?<\/think>/gi, "");
-  text = text.replace(/<think>[\s\S]*$/gi, "");   // 未闭合的起始标签
-  text = text.replace(/<\/think>/gi, "");         // 孤立闭合标签
-  // 2) 情绪标签（最终回复不允许出现）
-  if (isFinal) {
-    text = text.replace(/\[\s*(?:happy|sad|angry|surprised|sleepy|neutral|neutral2|talk|joy|smile|laugh|shy|confuse|shock|worry|anger|disgust|love|fun|bored|excited|thinking|greeting|thinking1|thinking2|thinking3|thinking4)\s*[,\s\]]/gi, " ");
-    // 3) emoji + 装饰符号
-    text = text.replace(/[\u{1F300}-\u{1FAFF}\u{2600}-\u{27BF}\u{1F000}-\u{1F2FF}]/gu, "");
-    text = text.replace(/[✨★☆♥♡♪♫]/g, "");
-    // 4) 多余空白
-    text = text.replace(/[ \t]+/g, " ").replace(/\n[ \t]+/g, "\n").replace(/\n{3,}/g, "\n\n");
-    text = text.trim();
-    // 5) 整段中文占比 < 15% → 视为英文 CoT 漏入正文，整体丢弃
-    if (text) {
-      const cjk = [...text].filter(ch => /[\u4e00-\u9fff\u3040-\u30ff]/.test(ch)).length;
-      if (cjk / text.length < 0.15) text = "";
-    }
-  }
-  return text;
-}
-window.llm = new LLMBridge();
-
 // ============================================================
 // 9. 主动搭话（用 LLM API 生成，mock 兜底）
 // ============================================================
@@ -1143,7 +868,7 @@ class ProactiveBrain {
   }
   async _fire() {
     this._schedule();
-    if (!settings.proactive) return;   // 偏好开关：关闭后静默不搭话
+    if (window.localChat.local || !settings.proactive) return;   // 偏好开关：关闭后静默不搭话
     const timeCtx = window.t(this._getTimeKey());
     const memorySample = window.memory.recent(3).map(m => m.content);
 
@@ -1166,32 +891,6 @@ class ProactiveBrain {
       this._show(remark);
     };
 
-    // 真实 LLM（有 API key 时）
-    if (window.llm.hasKey()) {
-      try {
-        const messages = [{
-          role: "user",
-          content: window.t("pa_llm", { t: timeCtx, mem: memorySample.length ? window.t("pa_llm_mem", { m: memorySample.join("；") }) : "" })
-        }];
-        const text = await new Promise((resolve, reject) => {
-          window.llm.chatStream(
-            messages,
-            () => {},  // 流式增量暂不处理
-            (full) => resolve(full),
-            (err) => reject(err)
-          );
-        });
-        const remark = text.trim();
-        if (!remark || this.lastRemarks.includes(remark)) return fallback();
-        this.lastRemarks.push(remark);
-        if (this.lastRemarks.length > 3) this.lastRemarks.shift();
-        window.trace.add("proactive", remark);
-        return this._show(remark);
-      } catch (e) {
-        log(`LLM 调用失败：${e.message}（用 mock 兜底）`, "err");
-        return fallback();
-      }
-    }
     fallback();
   }
 
@@ -1361,6 +1060,7 @@ const ToolRegistry = {
   names() { return [...this.defs.keys()]; },
   schemas() { return [...this.defs.values()].map(d => d.schema); },
   async call(name, args) {
+    if (window.localChat.local) throw new Error("联网模式请通过聊天让本机桌宠执行，模拟工具已停用");
     const d = this.defs.get(name);
     if (!d) throw new Error(`unknown tool: ${name}`);
     return await d.fn(args || {});
@@ -1923,7 +1623,7 @@ ToolRegistry.register("play_animation", {
 // 数值逻辑全部在 core.js（纯逻辑、零依赖、可被 node --test 直接跑）。
 // 这里只做浏览器胶水：tick 循环 + DOM 同步。
 window.countdowns = new CountdownStore();
-window.countdowns.startTicking(1000);
+if (!window.localChat.local) window.countdowns.startTicking(1000);
 window.petState = new PetState();
 
 PetState.prototype.start = function () {
@@ -1931,6 +1631,7 @@ PetState.prototype.start = function () {
   const self = this;
   this._lastTick = Date.now();
   this._tickTimer = setInterval(() => {
+    if (window.localChat.local) { if (!self._lastMirror || Date.now() - self._lastMirror > 5000) { self._lastMirror = Date.now(); mirrorBackendState(); } return; }
     const now = Date.now();
     const dt = (now - self._lastTick) / 1000;
     self._lastTick = now;
@@ -1953,15 +1654,16 @@ PetState.prototype._paint = function () {
 window.petState.start();
 window.petState._paint();
 // tick 写盘已节流到 10s 一次，关页/切后台时补一次，避免丢掉最后的衰减量
-window.addEventListener("pagehide", () => window.petState._save());
+window.addEventListener("pagehide", () => !window.localChat.local && window.petState._save());
 document.addEventListener("visibilitychange", () => {
-  if (document.visibilityState === "hidden") window.petState._save();
+  if (document.visibilityState === "hidden") !window.localChat.local && window.petState._save();
 });
 
 
 // —— 互动入口：原来的 pet_affection 计数已并入 likability，这里保持 API 兼容 ——
 function getAffection() { return Math.round(window.petState.s.likability); }
 function addAffection(n = 1) {
+  if (window.localChat.local) return getAffection();
   window.petState.onInteract({ likabilityGain: n, feelingGain: n * 0.5 });
   window.petState._paint();
   return getAffection();
@@ -2069,17 +1771,6 @@ function spawnHearts(x, y, count = 5) {
 // ============================================================
 // 10. Agent 流程：LLM Function Calling（ReAct） + 无 key 正则路由
 // ============================================================
-const TOOL_GUIDE = [
-  "你可以调用工具完成任务，规则：",
-  "1) 需要实时信息（时间/日期/天气/搜索/记忆/提醒）时先调用工具，拿到结果后再回答；",
-  "2) 计算类问题用 calculate，单位换算用 convert_units；",
-  "3) 让你打开网页用 open_website，复制文本用 clipboard_copy，系统通知用 send_notification；",
-  "4) 让你记住事情用 remember_fact，查记忆用 recall_memory；",
-  "5) 适当时可用 change_pet_emotion / play_animation 表达情绪；",
-  "6) 不需要工具就直接回答；不要向用户暴露工具名和 JSON。",
-  "回答用用户的语言，口语化、简短（60 字以内），像真人在聊天。",
-].join("\n");
-
 // LLM 输出中的情绪标签（[happy] 等）→ 移出正文并应用到模型表情
 const EMOTION_TAGS = "happy|sad|angry|surprised|sleepy|neutral|talk|joy|smile|laugh|shy|confuse|shock|worry|anger|disgust|love|fun|bored|excited|thinking|greeting";
 function extractEmotion(raw) {
@@ -2108,119 +1799,72 @@ async function handleUserInput(text) {
 }
 
 async function _handleUserInput(text) {
-  if (!text || !window.demo.ready) {
-    if (!window.demo.ready) toast(window.t("not_ready"), "err");
-    return;
-  }
-  appendChatBubble("user", text);
+  const txt = String(text || "").trim();
+  if (!txt) return;
+  appendChatBubble("user", txt);
   window.trace.clear();
-  window.trace.add("user", text);
-  addAffection(1);
-  const txt = text.trim();
-
-  // ---------- 本地确定性意图优先 ----------
-  // 时间 / 提醒 / 天气 / 记忆 / 计算 / 开网站 / 宠物动作 这几类意图浏览器本地就能
-  // 100% 正确执行，不该交给模型 —— 快捷指令 chips 走的正是它们。原先这段只在
-  // 「无 LLM key」时才跑，一旦接入 API，6 个快捷语句就全被丢给模型，模型不一定
-  // 发出对应工具调用，表现为「点了没反应 / 执行不对」。
-  if (await handleMockIntent(txt, true) !== false) return;
-
-  // 无 key：走 mock 对话兜底，保持零配置可玩
-  if (!window.llm.hasKey()) return handleMockIntent(txt);
-
-  // ---------- LLM Function Calling（ReAct 多轮工具调用） ----------
-  window.trace.add("llm_call", `agent("${txt.slice(0, 30)}${txt.length > 30 ? "…" : ""}")`);
-  const memoryCtx = window.memory.recent(3).map(m => m.content).join("；");
-  const messages = [
-    ...(memoryCtx ? [{ role: "system", content: window.t("memory_ctx", { m: memoryCtx }) }] : []),
-    ...window.chatHistory.forLLM(10).slice(0, -1),  // 末条刚 add 过（= 本条用户消息），去重
-    { role: "user", content: txt },
-  ];
-
-  // 流式展示气泡
-  const streamBubble = showTyping();
-  let streamStarted = false;
-
-  const finalize = (raw) => {
-    hideTyping();
-    const { emotion, text: noTag } = extractEmotion(raw);
-    const cleaned = sanitizeLLMText(noTag, true) || window.t("model_empty");
-    if (emotion) { try { applyEmotion(emotion); } catch (e) {} }
-    window.trace.add("llm_response", cleaned);
-    appendChatBubble("assistant", cleaned);
-    window.tts.speak(cleaned);
-  };
-
+  window.trace.add("user", txt);
+  if (!window.localChat.local) {
+    addAffection(1);
+    return handleMockIntent(txt);
+  }
+  const bubble = showTyping();
+  const cancel = document.getElementById("chat-cancel");
+  cancel.hidden = false;
+  let full = "", status = "unknown";
   try {
-    const content = await window.llm.chatWithTools(messages, ToolRegistry.schemas(), {
-      systemExtra: TOOL_GUIDE,
-      onDelta: (delta, full) => {
-        if (!streamStarted && streamBubble) { streamBubble.classList.remove("typing"); streamBubble.textContent = ""; streamStarted = true; }
-        if (streamBubble) {
-          streamBubble.textContent = sanitizeLLMText(full, false);
-          chatEl.scrollTop = chatEl.scrollHeight;
-        }
-      },
-      onToolCall: (name, args) => window.trace.add("tool_call", `${name}(${toolTraceArgs(args)})`),
-      onToolResult: (name, result) => window.trace.add("tool_result", `${name} → ${String(result).slice(0, 70)}`),
-      onRoundEnd: () => {
-        // 工具轮展示的中间文本清空，为最终回复腾位
-        if (streamBubble) {
-          while (streamBubble.firstChild) streamBubble.removeChild(streamBubble.firstChild);
-          streamBubble.classList.add("typing");
-          for (let i = 0; i < 3; i++) { const d = document.createElement("span"); d.className = "dot"; streamBubble.appendChild(d); }
-        }
-        streamStarted = false;
-      },
+    await window.localChat.chat(txt, event => {
+      const p = event.payload || {};
+      if (event.kind === "text") {
+        full += p.text || "";
+        if (bubble) { bubble.classList.remove("typing"); bubble.textContent = sanitizeLLMText(full, false); }
+        chatEl.scrollTop = chatEl.scrollHeight;
+      } else if (event.kind === "confirmation") {
+        window.trace.add("confirmation", "等待桌面确认：" + (p.tool_name || ""));
+        if (!full && bubble) bubble.textContent = "请在桌宠聊天窗口确认此操作";
+      } else if (event.kind === "tool") {
+        window.trace.add("tool_result", `${p.tool_name || ""} · ${p.status || "unknown"} · ${String(p.content || "").slice(0, 160)}`);
+      } else if (event.kind === "error") {
+        window.trace.add("error", p.message || "执行异常");
+      } else if (event.kind === "completed") {
+        status = p.status || "unknown";
+        full = p.text || full;
+      }
     });
-    finalize(content);
-  } catch (err) {
-    if (err.noTools) {
-      // 服务商不支持 tools 参数 → 降级为普通流式对话
-      log(`服务商不支持 Function Calling，降级为普通对话（${String(err.message).slice(0, 60)}）`, "err");
-      hideTyping();
-      await plainChatStream(messages, txt);
-      return;
-    }
     hideTyping();
-    const bubble = _makeMsg("assistant");
-    bubble.bubble.textContent = window.t("err_prefix") + err.message;
-    _stamp(bubble.bubble);
-    chatEl.appendChild(bubble.wrap);
-    chatEl.scrollTop = chatEl.scrollHeight;
-    window.trace.add("error", err.message);
-    log(`LLM 调用失败：${err.message}`, "err");
+    const reply = sanitizeLLMText(extractEmotion(full).text, true);
+    if (reply) appendChatBubble("assistant", reply);
+    window.trace.add("completed", status);
+    if (!["chat", "success"].includes(status)) appendChatBubble("assistant", `本轮状态：${status}。详情见执行记录。`);
+    await mirrorBackendState();
+  } catch (error) {
+    hideTyping();
+    if (full) appendChatBubble("assistant", sanitizeLLMText(full, true));
+    appendChatBubble("assistant", error.name === "AbortError" ? "已停止，已执行的操作不会回滚。" : error.message);
+  } finally {
+    cancel.hidden = true;
   }
 }
 
-// 普通流式对话（无 tools 参数的降级路径）
-async function plainChatStream(messages) {
-  const bubble = showTyping();
+// 本地入口只镜像服务端状态；断连也不会切回模拟执行。
+async function mirrorBackendState() {
+  if (!window.localChat.local) return;
   try {
-    await window.llm.chatStream(
-      messages,
-      (delta, full) => {
-        if (bubble) { bubble.classList.remove("typing"); bubble.textContent = sanitizeLLMText(full, false); chatEl.scrollTop = chatEl.scrollHeight; }
-      },
-      (full) => {
-        hideTyping();
-        const reply = (sanitizeLLMText(full, true) || window.t("model_empty")).trim();
-        window.trace.add("llm_response", reply);
-        appendChatBubble("assistant", reply);
-        window.tts.speak(reply);
-      },
-      (err) => {
-        hideTyping();
-        const b = _makeMsg("assistant");
-        b.bubble.textContent = window.t("err_prefix") + err.message;
-        _stamp(b.bubble);
-        chatEl.appendChild(b.wrap);
-        log(`LLM 调用失败：${err.message}`, "err");
-      }
-    );
-  } catch (e) {
-    hideTyping();
-    log(`LLM 异常：${e.message}`, "err");
+    const state = await window.localChat.state();
+    const remark = state.proactive;
+    if (remark && window.localChat.remarkSeq !== undefined && remark.seq > window.localChat.remarkSeq && !window._chatBusy) {
+      appendChatBubble("proactive", remark.text);
+    }
+    if (remark) window.localChat.remarkSeq = remark.seq;
+    window.petState.s.feeling = state.mood;
+    window.petState.s.strength_food = state.satiety;
+    window.petState.s.likability = state.favor;
+    window.petState.s.level = state.level;
+    window.petState.s.exp = state.exp;
+    document.getElementById("pet-state-bar").textContent = `本机状态 v${state.version} · 心情 ${state.mood.toFixed(1)} · 饱食 ${state.satiety.toFixed(1)} · 好感 ${state.favor.toFixed(1)} · Lv${state.level}`;
+    document.getElementById("affection").textContent = `♡ ${Math.round(state.favor)}`;
+  } catch (error) {
+    document.getElementById("pet-state-bar").textContent = error.message;
   }
 }
 
@@ -2928,32 +2572,23 @@ if (tavilyBtn) {
   });
 }
 
-// LLM API 配置（OpenAI 兼容，单个表单弹窗）
+// Pages 只导航到本机，同源本地页面才能连接桌宠。
 const llmBtn = document.getElementById("llm-btn");
-if (llmBtn) {
-  llmBtn.addEventListener("click", async () => {
-    const cur = window.llm.cfg;
-    const vals = await UI.form({
-      title: window.t("llm_title"),
-      fields: [
-        { name: "baseUrl", label: window.t("llm_base_url"), value: cur.baseUrl || "https://api.openai.com/v1" },
-        { name: "apiKey", label: window.t("llm_api_key"), value: cur.apiKey || "", type: "password", required: true },
-        { name: "model", label: window.t("llm_model"), value: cur.model || "gpt-4o-mini" },
-        { name: "systemPrompt", label: window.t("llm_sysprompt"), textarea: true, value: cur.systemPrompt || window.t("llm_default_sys") }
-      ]
-    });
-    if (!vals) return;
-    if (!vals.apiKey) { log(window.t("llm_need_key"), "err"); return; }
-    window.llm.setConfig({
-      baseUrl: vals.baseUrl || "https://api.openai.com/v1",
-      apiKey: vals.apiKey,
-      model: vals.model || "gpt-4o-mini",
-      systemPrompt: vals.systemPrompt || window.t("llm_default_sys")
-    });
-    log(`LLM 已配置：${window.llm.status()}`, "ok");
-    log(window.t("llm_configured_log"), "ok");
-  });
-}
+if (llmBtn) llmBtn.addEventListener("click", async () => {
+  if (window.localChat.local) { await mirrorBackendState(); return; }
+  const values = await UI.form({title: "连接本机桌宠", fields: [
+    {name: "url", label: "本地控制台地址", value: "http://127.0.0.1:8766/demo/"}
+  ]});
+  if (!values) return;
+  try {
+    const url = new URL(values.url);
+    if (url.protocol !== "http:" || !["127.0.0.1", "localhost", "[::1]"].includes(url.hostname) || url.username || url.password) throw new Error("请填写本机 HTTP 地址");
+    url.pathname = "/demo/"; url.search = ""; url.hash = "";
+    location.assign(url.href);
+  } catch (error) { toast(error.message, "err"); }
+});
+document.getElementById("chat-cancel").addEventListener("click", () => window.localChat.cancel());
+window.addEventListener("pagehide", () => window.localChat.cancel());
 
 // 记忆面板（每条可单独遗忘）
 const memBtn = document.getElementById("mem-btn");
@@ -3148,7 +2783,7 @@ if (window.I18N) {
       const m = window.demo.model;
       const exprs = (m.internalModel && m.internalModel.settings.expressions) || [];
       const motions = (m.internalModel && m.internalModel.settings.motions) || {};
-      const tag = window.llm.hasKey() ? ` · ${window.llm.cfg.model}` : window.t("mock_tag");
+      const tag = window.localChat.local ? " · 本机 LangChain" : window.t("mock_tag");
       setStatus(window.t("status_ready", { expr: exprs.length, mot: Object.keys(motions).length, tools: ToolRegistry.names().length, tag }), "#55efc4");
     }
   });

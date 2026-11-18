@@ -62,6 +62,10 @@ def _endpoints():
         "POST /action": "运行时动作 {action: ..., ...}（poke = 拍一拍桌宠）",
         "GET /appearance": "Live2D 外观分类（菜单组 + 当前激活项）",
         "GET /avatars": "可用头像列表",
+        "POST /chat/submit": "提交本地聊天消息",
+        "GET /chat/run": "查询已有聊天请求的新事件",
+        "POST /chat/cancel": "取消已有聊天请求",
+        "GET /chat/state": "读取桌宠状态快照",
     }
 
 
@@ -175,11 +179,20 @@ class PetControlServer:
                         self._json({"ok": True, "appearance": outer._call("get_appearance")})
                     elif path == "/avatars":
                         self._json({"ok": True, "avatars": outer._call("list_avatars")})
+                    elif path == "/chat/state":
+                        self._json({"ok": True, "state": outer._chat_call("chat_state")})
+                    elif path == "/chat/run":
+                        query = parse_qs(urlparse(self.path).query)
+                        result = outer._chat_call("chat_run", query.get("run_id", [""])[0],
+                                                  int(query.get("after_seq", ["0"])[0]))
+                        self._json({"ok": True, **result})
                     elif path == "/":
                         self._json({"ok": True, "service": "desktop-pet-control",
                                     "endpoints": _endpoints()})
                     else:
                         self._json({"ok": False, "error": "not found: %s" % path}, 404)
+                except (ValueError, KeyError) as e:
+                    self._json({"ok": False, "error": str(e)}, 400)
                 except Exception as e:  # noqa: BLE001
                     self._json({"ok": False, "error": "%s: %s" % (type(e).__name__, e)}, 500)
 
@@ -202,6 +215,19 @@ class PetControlServer:
                         result = outer._call("update_settings", changes)
                         self._json(result if isinstance(result, dict)
                                    else {"ok": bool(result)})
+                    elif path == "/chat/submit":
+                        if set(payload) != {"thread_id", "request_id", "text"}:
+                            raise ValueError("聊天只接受会话标识、请求标识和消息")
+                        # 网页会话与桌面会话隔离；客户端不能选择桌面 checkpoint。
+                        thread_id = payload["thread_id"]
+                        if not isinstance(thread_id, str) or len(thread_id) > 100:
+                            raise ValueError("会话标识无效")
+                        rid = outer._chat_call("chat_submit", "web:" + thread_id,
+                                               payload["text"], payload["request_id"])
+                        self._json({"ok": True, "run_id": rid})
+                    elif path == "/chat/cancel":
+                        outer._chat_call("chat_cancel", str(payload.get("run_id", "")))
+                        self._json({"ok": True})
                     elif path == "/action":
                         action = str(payload.get("action") or "")
                         params = payload.get("params")
@@ -219,6 +245,8 @@ class PetControlServer:
                                    else {"ok": bool(result)})
                     else:
                         self._json({"ok": False, "error": "not found: %s" % path}, 404)
+                except (ValueError, KeyError) as e:
+                    self._json({"ok": False, "error": str(e)}, 400)
                 except Exception as e:  # noqa: BLE001
                     self._json({"ok": False, "error": "%s: %s" % (type(e).__name__, e)}, 500)
 
@@ -229,6 +257,11 @@ class PetControlServer:
         if fn is None:
             return None
         return fn(*args)
+
+    def _chat_call(self, name, *args):
+        if name not in self.handlers:
+            raise RuntimeError("桌宠聊天服务尚未连接")
+        return self.handlers[name](*args)
 
 
 # ── 「拍一拍」核心 ───────────────────────────────────────────────────────

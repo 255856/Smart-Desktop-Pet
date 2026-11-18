@@ -150,10 +150,10 @@
     constructor(key) {
       this.key = key || "desktop_pet_state";
       this.s = {
-        strength: 100, strength_food: 100, strength_drink: 100,
-        feeling: 80, health: 100,
+        strength: 100, strength_food: 80, strength_drink: 100,
+        feeling: 70, health: 100,
         store_strength: 0, store_strength_food: 0, store_strength_drink: 0,
-        money: 100, exp: 0, level: 1, likability: 0, mode: "Normal",
+        money: 100, exp: 0, level: 1, likability: 50, mode: "Normal",
         decay_strength: 0.007, decay_strength_food: 0.007, decay_strength_drink: 0.007,
         decay_feeling: 0.007,
         regen_strength: 0.0035, regen_strength_food: 0.0035, regen_strength_drink: 0.0035,

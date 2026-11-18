@@ -1,5 +1,13 @@
 """危险工具确认弹窗 (_confirm_dangerous_tool) 单元测试。"""
-import pytest
+import time
+
+def wait_for(app, condition):
+    deadline = time.monotonic() + 3
+    while not condition() and time.monotonic() < deadline:
+        app.processEvents()
+        time.sleep(.005)
+    assert condition()
+
 
 from app.ui.chat_window import _DANGEROUS_LABELS
 
@@ -45,154 +53,43 @@ class TestConfirmDangerousTool:
 
 
 
-# -------------------- Bug 7 旁路回归 --------------------
 
-class TestConfirmBypassRegression:
-    """_confirm_dangerous_tool 不再因 name not in DANGEROUS_TOOLS 而静默 return True。
-
-    修复:删除旁路。无论 RiskyToolConfirm 拦住时 tool 名字在不在 DANGEROUS_TOOLS,
-    都进弹窗路径。
-    """
-
-    def test_legacy_bypass_removed_from_source(self):
-        """用 AST 解析源码,确认 _confirm_dangerous_tool 函数体内不再有
-        `if name not in DANGEROUS_TOOLS: return True` 这种旁路分支。
-        注释里提到也是注释 —— 只看实际代码。
-        """
-        import ast
-        from pathlib import Path
-        src = Path("app/ui/chat_window/__init__.py").read_text(encoding="utf-8")
-        tree = ast.parse(src)
-
-        def in_confirm_body(node):
-            """只看 _confirm_dangerous_tool 函数体里的代码,排除已删除分支。"""
-            return (isinstance(node, ast.FunctionDef)
-                    and node.name == "_confirm_dangerous_tool")
-
-        for node in ast.walk(tree):
-            if not in_confirm_body(node):
-                continue
-            for sub in ast.walk(node):
-                if isinstance(sub, ast.If):
-                    # 检查 `if name not in DANGEROUS_TOOLS` 这种比较表达式
-                    test = sub.test
-                    if (isinstance(test, ast.Compare)
-                            and isinstance(test.left, ast.Name)
-                            and test.left.id == "name"):
-                        # 比较右操作数包含 DANGEROUS_TOOLS
-                        for comp in test.comparators:
-                            if (isinstance(comp, ast.Name)
-                                    and comp.id == "DANGEROUS_TOOLS"):
-                                pytest.fail(
-                                    "_confirm_dangerous_tool 不该再有 "
-                                    "`if name not in DANGEROUS_TOOLS` 这种"
-                                    "旁路分支 —— 已被 Bug 7 回归修复"
-                                )
-
-    def test_risky_tool_not_in_dangerous_tools_diff_is_nonempty(self):
-        """存在至少一个『在 _RISKY_TOOLS 但不在 DANGEROUS_TOOLS』的工具。
-        这是 Bug 7 旁路能触发的前提条件;一旦两边一致了,这个测试就 obsolete。
-        """
-        from app.agents.tools._risk import DANGEROUS_TOOLS
-        from app.agents.prompting.hallucination_guard import _RISKY_TOOLS
-
-        diff = _RISKY_TOOLS - DANGEROUS_TOOLS
-        assert diff, (
-            "要求 _RISKY_TOOLS 跟 DANGEROUS_TOOLS 不一致 —— "
-            "send_email 在 _RISKY_TOOLS 但不在 DANGEROUS_TOOLS 之类。"
-            "如果列表已统一,这个测试可以删,但仍建议保留 audit 防回潮。"
-        )
+def test_confirmation_runs_on_qt_thread_and_requires_actual_answer(qapp, monkeypatch, tmp_path):
+    import threading
+    from app.ui.chat_window import ChatWindow
+    from app.core.configuration.config import CharacterConfig, LLMConfig
+    from app.core.qt.qt_compat import QThread
+    window = ChatWindow(LLMConfig(api_key="fake"), CharacterConfig(), cwd=str(tmp_path))
+    seen, answer = [], []
+    def dialog(name, args, done):
+        seen.append((QThread.currentThread() == window.thread(), name))
+        done(False)
+    monkeypatch.setattr(window, "_show_confirm_box", dialog)
+    worker = threading.Thread(target=lambda: answer.append(window._confirm_dangerous_tool("medium_tool", "{}")))
+    worker.start()
+    wait_for(qapp, lambda: bool(answer))
+    worker.join(1)
+    assert seen == [(True,"medium_tool")]
+    assert answer == [False]
+    window.deleteLater()
 
 
-class TestConfirmCrossThreadDispatch:
-    """_confirm_dangerous_tool 必须用 QMetaObject.invokeMethod + Qt.QueuedConnection (避免跨线程 QTimer.singleShot 静默丢)。"""
-
-    def test_confirm_uses_invokemethod_not_single_shot(self):
-        """_confirm_dangerous_tool 里不能再用 QTimer.singleShot(0, lambda ...) 跨线程投递。
-
-        但允许 singleShot(0, self._xxx) 这种主线程兜底调用(例如 _close_confirm_box)。
-        """
-        import ast
-        from pathlib import Path
-        src = Path("app/ui/chat_window/__init__.py").read_text(encoding="utf-8")
-        tree = ast.parse(src)
-        target = None
-        for node in ast.walk(tree):
-            if isinstance(node, ast.FunctionDef) and node.name == "_confirm_dangerous_tool":
-                target = node
-                break
-        assert target is not None
-        # 找 singleShot(0, <lambda>) 或 singleShot(<int>, <lambda>) 调用
-        # 模式:second arg 是 Lambda,意味着 cross-thread 投递
-        for sub in ast.walk(target):
-            if (isinstance(sub, ast.Call)
-                    and isinstance(sub.func, ast.Attribute)
-                    and sub.func.attr == "singleShot"
-                    and len(sub.args) >= 2
-                    and isinstance(sub.args[1], ast.Lambda)):
-                pytest.fail(
-                    "_confirm_dangerous_tool 不能再用 QTimer.singleShot(N, lambda ...) —— "
-                    "child thread 调用会被 PyQt5 静默丢,弹窗永远不出现。"
-                    "改用 QMetaObject.invokeMethod + Qt.QueuedConnection。"
-                )
-
-    def test_confirm_uses_invokemethod_invokeMethod_call(self):
-        """反向守卫:必须存在 QMetaObject.invokeMethod 调用,目标方法是
-        _invoke_confirm_dispatch_slot。"""
-        import ast
-        from pathlib import Path
-        src = Path("app/ui/chat_window/__init__.py").read_text(encoding="utf-8")
-        tree = ast.parse(src)
-        # 找 _confirm_dangerous_tool 函数
-        target = None
-        for node in ast.walk(tree):
-            if isinstance(node, ast.FunctionDef) and node.name == "_confirm_dangerous_tool":
-                target = node
-                break
-        assert target is not None
-        # 必须有 QMetaObject.invokeMethod 调用
-        found_invoke = False
-        for sub in ast.walk(target):
-            if (isinstance(sub, ast.Call)
-                    and isinstance(sub.func, ast.Attribute)
-                    and sub.func.attr == "invokeMethod"):
-                found_invoke = True
-                # 第二个位置参数应该是字符串 literal "_invoke_confirm_dispatch_slot"
-                if len(sub.args) >= 2 and isinstance(sub.args[1], ast.Constant):
-                    assert sub.args[1].value in ("_invoke_confirm_dispatch_slot", "_close_confirm_box"), (
-                        f"invokeMethod 目标方法必须是 '_invoke_confirm_dispatch_slot',"
-                        f"实际 {sub.args[1].value!r}"
-                    )
-        assert found_invoke, (
-            "_confirm_dangerous_tool 必须用 QMetaObject.invokeMethod 跨线程投递弹窗任务"
-        )
-
-    def test_dispatch_slot_decorated_with_pyqtSlot(self):
-        """_invoke_confirm_dispatch_slot 必须用 @pyqtSlot 装饰,否则 QMetaObject.invokeMethod
-        找不到该方法(QMetaObject::invokeMethod: No such method)。"""
-        import ast
-        from pathlib import Path
-        src = Path("app/ui/chat_window/__init__.py").read_text(encoding="utf-8")
-        tree = ast.parse(src)
-        target = None
-        for node in ast.walk(tree):
-            if isinstance(node, ast.FunctionDef) and node.name == "_invoke_confirm_dispatch_slot":
-                target = node
-                break
-        assert target is not None, "_invoke_confirm_dispatch_slot 必须存在"
-        # 检查装饰器
-        deco_names = []
-        for deco in target.decorator_list:
-            if isinstance(deco, ast.Name):
-                deco_names.append(deco.id)
-            elif isinstance(deco, ast.Attribute):
-                deco_names.append(deco.attr)
-            elif isinstance(deco, ast.Call) and isinstance(deco.func, ast.Name):
-                deco_names.append(deco.func.id)
-            elif isinstance(deco, ast.Call) and isinstance(deco.func, ast.Attribute):
-                deco_names.append(deco.func.attr)
-        assert any("pyqtSlot" in n for n in deco_names), (
-            f"_invoke_confirm_dispatch_slot 必须有 @pyqtSlot 装饰,"
-            f"否则 QMetaObject.invokeMethod 找不到它。"
-            f"实际装饰器: {deco_names}"
-        )
+def test_cancelled_confirmation_does_not_approve_or_leave_pending(qapp, monkeypatch, tmp_path):
+    import threading
+    from app.ui.chat_window import ChatWindow
+    from app.core.configuration.config import CharacterConfig, LLMConfig
+    window = ChatWindow(LLMConfig(api_key="fake"), CharacterConfig(), cwd=str(tmp_path))
+    cancel, shown, answer = threading.Event(), [], []
+    monkeypatch.setattr(window, "_show_confirm_box", lambda *args: shown.append(True))
+    worker = threading.Thread(target=lambda: answer.append(window._confirm_dangerous_tool(
+        "send_email", "{}", cancel_check=cancel.is_set)))
+    worker.start()
+    wait_for(qapp, lambda: bool(shown))
+    assert window._confirm_dangerous_tool("send_email", "{}") is None
+    cancel.set()
+    wait_for(qapp, lambda: bool(answer))
+    worker.join(1)
+    assert answer == [None]
+    assert not window._confirm_in_progress
+    qapp.processEvents()
+    window.deleteLater()

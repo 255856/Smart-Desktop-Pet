@@ -1312,6 +1312,12 @@ def create_app(trace_db: str | Path,
     # 桌宠进程的控制端口：设置 Tab 靠它实时驱动运行中的桌宠。
     _control_url = str(pet_control_url or "")
 
+    from app.modules.console.chat import register_chat_routes
+    register_chat_routes(app, lambda: _pet_control(_control_url, timeout=2))
+    from fastapi.staticfiles import StaticFiles
+    if (_root / "docs" / "demo").is_dir():
+        app.mount("/demo", StaticFiles(directory=_root / "docs" / "demo", html=True), name="demo")
+
     from app.modules.console.inbox import register_inbox_routes
     _mail_service = register_inbox_routes(
         app, data_dir=_data_dir, project_root=_root, recorder=_recorder,

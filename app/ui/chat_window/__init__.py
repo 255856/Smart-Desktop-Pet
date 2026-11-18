@@ -2942,7 +2942,16 @@ class ChatWindow(QWidget, VoiceJobActions, ToolRendering, ReplyStream, ChatVoice
         if not ok:
             log.debug("ASR 模型预热失败：%s", error)
 
-    def _confirm_dangerous_tool(self, name: str, args_json: str) -> Optional[bool]:
+    def _confirm_dangerous_tool(self, name: str, args_json: str, *, cancel_check=None) -> Optional[bool]:
+        lock = self.__dict__.setdefault("_confirm_lock", threading.Lock())
+        if not lock.acquire(blocking=False):
+            return None
+        try:
+            return self._wait_for_confirmation(name, args_json, cancel_check=cancel_check)
+        finally:
+            lock.release()
+
+    def _wait_for_confirmation(self, name: str, args_json: str, *, cancel_check=None) -> Optional[bool]:
         """危险工具执行前的 UI 确认弹窗。
 
         返回：
@@ -2991,9 +3000,8 @@ class ChatWindow(QWidget, VoiceJobActions, ToolRendering, ReplyStream, ChatVoice
 
         # 跨线程投递用 QMetaObject.invokeMethod + Qt.QueuedConnection
         # (PyQt5 5.x 的 QTimer.singleShot 在 child thread 上静默失败)
-        self._pending_confirm_dispatch = lambda: self._show_confirm_box(
-            name, args_pretty, _on_result,
-        )
+        self._pending_confirm_dispatch = lambda: None if result_event.is_set() else self._show_confirm_box(
+            name, args_pretty, _on_result)
         from PyQt5.QtCore import QMetaObject
         from app.core.qt.qt_compat import Qt as _Qt
         QMetaObject.invokeMethod(
@@ -3002,7 +3010,12 @@ class ChatWindow(QWidget, VoiceJobActions, ToolRendering, ReplyStream, ChatVoice
             _Qt.QueuedConnection,
         )
         # 子线程阻塞等主线程弹完弹窗（60s 超时防卡死）
-        if not result_event.wait(timeout=_CONFIRM_TIMEOUT_S):
+        deadline = time.monotonic() + _CONFIRM_TIMEOUT_S
+        while not result_event.wait(timeout=0.1):
+            if time.monotonic() >= deadline or (cancel_check and cancel_check()):
+                break
+        if not result_event.is_set():
+            result_event.set()
             # 超时：把还留在屏幕上的弹窗关掉,避免留一个僵尸模态框
             log.warning("危险工具确认超时（%ds），拒绝执行并关闭弹窗",
                         int(_CONFIRM_TIMEOUT_S))
@@ -3427,7 +3440,11 @@ class ChatWindow(QWidget, VoiceJobActions, ToolRendering, ReplyStream, ChatVoice
             extra_docs_paths=self._extra_docs_paths or None, level_getter=self.level_provider)
         def confirm(call_id, name, args):
             import json
-            return self._confirm_dangerous_tool(name, json.dumps(args, ensure_ascii=False))
+            from app.agents.runtime.events import current_run_context
+            context = current_run_context.get()
+            return self._confirm_dangerous_tool(name, json.dumps(args, ensure_ascii=False),
+                cancel_check=lambda: bool(getattr(self, "_user_stopped", False))
+                or bool(context and self.runtime_service.is_cancelled(context.run_id)))
         agent.on_confirm_needed(confirm)
         if self._state_provider:
             agent.set_companion_state(self._state_provider())

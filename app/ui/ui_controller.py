@@ -80,6 +80,7 @@ class UIController(QObject):
         self.pet = pet
         self.tts = tts
         self.brain = brain
+        self.runtime_service.agent_factory = self._create_web_agent
         self.motion = motion
         from app.modules.notifications.repository import NotificationStore
         self.notifications = NotificationStore(root / "data" / "notifications.db")
@@ -178,10 +179,30 @@ class UIController(QObject):
                 list_avatars=lambda: self._main_call(self._control_avatars),
                 do_action=lambda action, params: self._main_call(
                     self._control_action, action, params),
+                chat_submit=lambda thread, text, request: self.runtime_service.submit(
+                    thread, text, request_id=request),
+                chat_run=self.runtime_service.get_run,
+                chat_cancel=self.runtime_service.cancel,
+                chat_state=self.runtime_service.get_state,
             )
             self.control_server.start()
         except Exception:  # noqa: BLE001
             log.exception("桌宠控制服务启动失败")
+
+    def _create_web_agent(self, thread_id):
+        # 工厂仍由应用主线程读取角色与配置，模型工作在服务线程执行。
+        agent = self._main_call(lambda: self.brain.create_agent(thread_id=thread_id))
+        def confirm(call_id, name, args):
+            from app.agents.runtime.events import current_run_context
+            context = current_run_context.get()
+            def window():
+                self._show_chat_window()
+                return self._chat_window
+            cw = self._main_call(window)
+            return cw._confirm_dangerous_tool(name, json.dumps(args, ensure_ascii=False),
+                cancel_check=lambda: context is None or self.runtime_service.is_cancelled(context.run_id))
+        agent.on_confirm_needed(confirm)
+        return agent
 
     def _update_settings(self, changes: dict) -> dict:
         """改设置：落盘在当前线程，应用回主线程（碰 Qt 的活儿）。"""
@@ -715,6 +736,7 @@ class UIController(QObject):
         """主动发言回调。"""
         log.info("主动发言：%s", text)
         self.pet.show_bubble(text)
+        self.runtime_service.publish_proactive(text)
         if self.cfg.character.tts_enabled:
             self.tts.speak(text)
 
@@ -725,8 +747,10 @@ class UIController(QObject):
 
     def _proactive_environment(self):
         cw = getattr(self, "_chat_window", None)
+        service = _attr(self, "runtime_service")
         return {"dnd": bool(self._setting("notification_quiet", False)),
-                "chatting": bool(cw and getattr(cw, "_generating", False)),
+                "chatting": bool((cw and getattr(cw, "_generating", False))
+                                 or (service and service.is_active())),
                 "focus": bool(getattr(self, "_focus_active", False))}
 
     def _on_chat_reply_ready(self, text: str, emotion, tts_enabled: bool) -> None:

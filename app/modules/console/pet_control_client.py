@@ -85,3 +85,16 @@ class PetControlClient:
     def avatars(self) -> dict:
         """可选头像列表。"""
         return self._call("GET", "/avatars")
+
+    def submit_chat(self, payload: dict) -> dict:
+        return self._call("POST", "/chat/submit", payload)
+
+    def chat_run(self, run_id: str, after_seq: int = 0) -> dict:
+        return self._call("GET", "/chat/run?" + urllib.parse.urlencode(
+            {"run_id": run_id, "after_seq": after_seq}))
+
+    def cancel_chat(self, run_id: str) -> dict:
+        return self._call("POST", "/chat/cancel", {"run_id": run_id})
+
+    def chat_state(self) -> dict:
+        return self._call("GET", "/chat/state")

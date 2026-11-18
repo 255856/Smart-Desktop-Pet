@@ -57,6 +57,7 @@ jobs:
           # index.html 会 <script src="core.js"> 引用；漏 cp 会让线上页面
           # 找不到脚本卡在「初始化」界面。
           cp main/docs/demo/core.js _demo/
+          cp main/docs/demo/local-chat.js _demo/
 
           # 渲染库（必须，否则线上无法加载 Live2D）
           # pixi-live2d-display（cubism4.min.js）最容易被漏掉：漏了线上就只能退回

@@ -750,7 +750,7 @@
               <h4 data-i18n="g_model">服务密钥</h4>
               <div class="fp-row">
                 <button id="tavily-btn" data-i18n="tavily_key">Tavily Key（搜索）</button>
-                <button id="llm-btn" data-i18n="llm_key">LLM Key（真实对话）</button>
+                <button id="llm-btn" data-i18n="llm_key">连接本机桌宠</button>
               </div>
             </div>
             <div class="fp-group">
@@ -779,6 +779,7 @@
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 11.5a8.38 8.38 0 0 1-.9 3.8 8.5 8.5 0 0 1-7.6 4.7 8.38 8.38 0 0 1-3.8-.9L3 21l1.9-5.7a8.38 8.38 0 0 1-.9-3.8 8.5 8.5 0 0 1 4.7-7.6 8.38 8.38 0 0 1 3.8-.9h.5a8.48 8.48 0 0 1 8 8v.5z"/></svg>
         </button>
         <input id="chat-input" type="text" placeholder="和桌宠聊天：搜索、记住、提醒、换装…" data-i18n-ph="chat_placeholder" />
+        <button id="chat-cancel" hidden type="button" aria-label="停止回复">停止</button>
         <button id="chat-btn" title="发送" aria-label="发送" data-i18n-title="send" data-i18n-aria="send">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="22" y1="2" x2="11" y2="13"/><polygon points="22 2 15 22 11 13 2 9 22 2"/></svg>
         </button>
@@ -857,7 +858,7 @@
       clear_chat_confirm: "确定清空全部对话历史？",
       g_model: "服务密钥",
       tavily_key: "Tavily Key（搜索）",
-      llm_key: "LLM Key",
+      llm_key: "连接本机桌宠",
       g_prefs: "偏好与工具",
       proactive_on: "主动搭话",
       tools_btn: "工具清单",
@@ -945,18 +946,9 @@
       pa4mem: "对了，{x}，后续怎么样了？",
       pa5: "{t}安，要不要听一首歌？",
       pa6: "主人，我在呢，有事随时叫我。",
-      pa_llm: "现在是{t}。{mem}请用 1 句话（≤30 字）主动搭话主人，像真人在微信里突然冒出来。",
-      pa_llm_mem: "最近记忆：{m}。",
-      memory_ctx: "主人最近记忆：{m}",
 
       tavily_prompt: "输入 Tavily API key（留空用 mock）：",
       tavily_set: "已设置", tavily_cleared: "已清空",
-      llm_base_url: "Base URL (OpenAI 兼容)：",
-      llm_api_key: "API Key：",
-      llm_model: "模型名（如 gpt-4o-mini / deepseek-chat / qwen-turbo）：",
-      llm_sysprompt: "System Prompt（回车用默认）：",
-      llm_default_sys: "你是桌宠「小白」，性格温柔黏人。回复 1-2 句话（30 字以内），像真人对主人说话。",
-      llm_unconfigured: "未配置",
 
       voice_reco: " ·推荐", voice_male: " 男", voice_female: " 女",
       unit_sec: "秒", unit_min: "分钟", unit_hour: "小时",
@@ -967,9 +959,6 @@
       modal_save: "保存",
       modal_empty: "暂无内容",
       tavily_title: "Tavily 搜索密钥",
-      llm_title: "LLM 对话配置",
-      llm_configured_log: "已切换为真实 LLM 回复（停用 mock）",
-      llm_need_key: "请填写 API Key，否则继续使用 mock 回复",
       forget_title: "遗忘记忆",
       forget_keyword: "关键词",
       remind_title: "新建提醒",
@@ -1033,7 +1022,7 @@
       clear_chat_confirm: "Clear the whole conversation history?",
       g_model: "API Keys",
       tavily_key: "Tavily Key (Search)",
-      llm_key: "LLM Key (Live Chat)",
+      llm_key: "Connect local pet",
       g_prefs: "Preferences & Tools",
       proactive_on: "Proactive chat",
       tools_btn: "Tool list",
@@ -1121,18 +1110,9 @@
       pa4mem: "Oh, about {x}, how did it turn out?",
       pa5: "Good {t}, want to listen to a song?",
       pa6: "I'm here, just call me if you need anything.",
-      pa_llm: "It's {t}. {mem}Proactively message the owner in ONE sentence (≤30 words), like a real person texting out of the blue.",
-      pa_llm_mem: "Recent memories: {m}. ",
-      memory_ctx: "Recent memories: {m}",
 
       tavily_prompt: "Enter Tavily API key (blank for mock):",
       tavily_set: "set", tavily_cleared: "cleared",
-      llm_base_url: "Base URL (OpenAI-compatible):",
-      llm_api_key: "API Key:",
-      llm_model: "Model name (e.g. gpt-4o-mini / deepseek-chat):",
-      llm_sysprompt: "System Prompt (Enter for default):",
-      llm_default_sys: "You are the desktop pet “Xiaobai”, gentle and clingy. Reply in 1-2 sentences (under 30 words), like a real person chatting with their owner.",
-      llm_unconfigured: "Not configured",
 
       voice_reco: " ·pick", voice_male: " M", voice_female: " F",
       unit_sec: "sec", unit_min: "min", unit_hour: "hour",
@@ -1143,9 +1123,6 @@
       modal_save: "Save",
       modal_empty: "Nothing here yet",
       tavily_title: "Tavily Search Key",
-      llm_title: "LLM Chat Settings",
-      llm_configured_log: "Switched to real LLM replies (mock off)",
-      llm_need_key: "Please enter an API Key, otherwise mock replies continue",
       forget_title: "Forget Memory",
       forget_keyword: "Keyword",
       remind_title: "New Reminder",
@@ -1326,5 +1303,6 @@
 <script src="custom-models.js"></script>
 <!-- 核心逻辑（养成状态机 / 倒计时）：纯逻辑、零浏览器依赖，可在 Node 里直接单测 -->
 <script src="core.js"></script>
+<script src="local-chat.js"></script>
 <script src="live2d-demo.js"></script>
 </body></html>
