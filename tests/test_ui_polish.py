@@ -7,12 +7,13 @@ import pytest
 
 ROOT = Path(__file__).resolve().parent.parent
 
-# 本轮补齐的 13 个新令牌
+# 本轮补齐的新令牌（veil 与 meter-track 后来删了，理由见 ui_theme.py 的注释）
 NEW_TOKENS = (
     "input-bg", "input-focus-bg", "field-border",
     "dialog-surface", "dialog-text", "dialog-sub",
     "bubble-bg", "bubble-text", "bubble-border",
-    "overlay", "veil", "veil-text", "meter-track",
+    "overlay", "veil-text",
+    "meter-strength", "meter-food", "meter-drink", "meter-feeling",
 )
 
 # 桌宠气泡与状态栏里既有的 rgba（app/ui/pet_window.py）：
@@ -20,7 +21,8 @@ NEW_TOKENS = (
 # 否则气泡会变成深底深字。
 EXISTING_RGBA = (
     "background-color: rgba(255,255,255,242);",
-    "background-color: rgba(58,46,110,160);",
+    # rgba(58,46,110,160) 不在这儿了：删掉同值的 veil 之后它在浅色表里
+    # 唯一命中 overlay，深色下会被换成 rgba(27,26,25,160)（半透明保留、跟随主题）。
     "border: 1px solid rgba(255,255,255,45);",
     "background: rgba(255,255,255,26);",
     "color: rgba(255,255,255,190);",
@@ -1509,6 +1511,167 @@ def test_console_amber_tag_uses_readable_amber():
         ratio = _contrast_ratio(table["amber-d"], table["amber-bg"])
         assert ratio >= 4.5, (
             f"琥珀标签 {table['amber-d']} 压 {table['amber-bg']} 只有 {ratio:.2f}:1")
+
+# ---------------------------------------------------------------------------
+# Task 11：桌宠气泡 / 状态栏 / 快捷输入框令牌化
+# ---------------------------------------------------------------------------
+
+
+def _composite_white(base: str, alpha: float) -> str:
+    """白色按 alpha 压在底色上（状态栏的玻璃轨道就是这么来的）。"""
+    text = base.lstrip("#")
+    out = []
+    for index in (0, 2, 4):
+        value = int(text[index:index + 2], 16)
+        out.append(round(alpha * 255 + (1 - alpha) * value))
+    return "#%02X%02X%02X" % tuple(out)
+
+
+def test_token_tables_drop_veil_and_keep_overlay_unique():
+    """veil 跟 overlay 同值，会让 rgba 反查命中两个令牌 → 深色下不跟随主题。
+
+    删掉 veil 之后 overlay 成为 #3A2E6E 的唯一命中，
+    状态栏面板的 rgba(58,46,110,160) 才能在深色下换成近黑半透明。
+    """
+    from app.core.qt.ui_theme import DARK, LIGHT
+
+    assert "veil" not in LIGHT and "veil" not in DARK, "veil 令牌要删掉"
+    assert "veil-text" in LIGHT and "veil-text" in DARK, \
+        "veil-text 是半透明面板上的文字色，要留着"
+    light_values = [value.lower() for value in LIGHT.values()]
+    assert light_values.count(LIGHT["overlay"].lower()) == 1, \
+        "overlay 的色值在浅色表里必须唯一，否则 rgba 反查不换色"
+
+
+def test_status_bar_panel_rgba_follows_theme_in_dark(qapp):
+    """状态栏面板的 rgba 在深色下要换成近黑半透明。
+
+    删掉同值的 veil 之后，rgba(58,46,110,160) 在浅色表里唯一命中 overlay，
+    深色下才会换成 rgba(27,26,25,160)：半透明观感保留、颜色跟随主题。
+    """
+    from app.core.qt.ui_theme import DARK
+    from app.ui.theme_manager import install_theme
+
+    manager = install_theme("dark")
+    try:
+        overlay = DARK["overlay"]
+        assert manager.translate("background-color: rgba(58,46,110,160);") == (
+            "background-color: rgba(%d,%d,%d,160);" % (
+                int(overlay[1:3], 16), int(overlay[3:5], 16), int(overlay[5:7], 16)))
+    finally:
+        install_theme("light")
+
+
+def test_meter_tokens_exist_in_both_themes_and_do_not_overlap():
+    """四条状态条颜色两个主题都要有，色值不能跟别的令牌重叠。"""
+    from app.core.qt.ui_theme import DARK, LIGHT
+
+    names = ("meter-strength", "meter-food", "meter-drink", "meter-feeling")
+    for table in (LIGHT, DARK):
+        counts = {}
+        for value in table.values():
+            counts[value.lower()] = counts.get(value.lower(), 0) + 1
+        for name in names:
+            assert name in table, f"缺令牌 {name}"
+            assert counts[table[name].lower()] == 1, \
+                f"{name} 的色值在表里不唯一（rgba 反查会失效）"
+    light_values = {value.lower() for value in LIGHT.values()}
+    dark_values = {value.lower() for value in DARK.values()}
+    assert not (light_values & dark_values), "两张表的色值不能重叠"
+
+
+def test_meter_colors_are_visible_on_the_status_bar_track():
+    """四条状态色压在状态栏轨道上都要 ≥ 3:1（不然深浅两主题下都看不清）。"""
+    from app.core.qt.ui_theme import DARK, LIGHT
+
+    names = ("meter-strength", "meter-food", "meter-drink", "meter-feeling")
+    for table in (LIGHT, DARK):
+        track = _composite_white(table["overlay"], 26 / 255)
+        for name in names:
+            ratio = _contrast_ratio(table[name], track)
+            assert ratio >= 3.0, f"{name} {table[name]} 压轨道 {track} 只有 {ratio:.2f}:1"
+
+
+def test_pet_bubble_uses_theme_tokens():
+    """桌宠气泡不能写死颜色：深色下要跟着主题变。"""
+    src = (ROOT / "app/ui/pet_window.py").read_text("utf-8")
+    for color in ("#28283c", "#e4dff5", "QColor(70, 60, 140, 50)"):
+        assert color not in src, f"桌宠气泡还写着死色 {color}"
+    for token in ("@bubble-bg", "@bubble-text", "@bubble-border"):
+        assert token in src, f"气泡 QSS 缺令牌 {token}"
+
+
+def test_pet_status_bar_uses_tokens():
+    """状态栏文字与四条状态色都要跟主题走。"""
+    src = (ROOT / "app/ui/pet_window.py").read_text("utf-8")
+    assert "@veil-text" in src, "状态栏文字要跟主题走"
+    for token in ("@meter-strength", "@meter-food", "@meter-drink", "@meter-feeling"):
+        assert token in src, f"状态条缺令牌 {token}"
+
+
+def test_status_bar_rows_show_numeric_values(pet_window):
+    """状态栏每行末尾要有数值，光有色条看不出体力剩多少。"""
+    from app.modules.pet.state import PetState
+
+    pet = pet_window
+    state = PetState(strength=42.0, strength_food=77.0,
+                     strength_drink=13.0, feeling=58.0)
+    pet.attach_state(state)
+    # 状态栏是懒建的：显示的那一刻才要把当前数值刷出来
+    pet.toggle_status_bar(True)
+
+    values = getattr(pet, "_status_values", {})
+    assert set(values) == {"strength", "food", "drink", "feeling"}, \
+        "状态栏四行都要有数值标签"
+    assert values["strength"].text() == "42"
+    assert values["food"].text() == "77"
+    assert values["drink"].text() == "13"
+    assert values["feeling"].text() == "58"
+
+
+def test_quick_chat_input_uses_tokens():
+    """快捷输入框底色与字色都要跟主题走。"""
+    src = (ROOT / "app/ui/pet_window.py").read_text("utf-8")
+    assert "@input-bg" in src, "快捷输入框底色要跟主题走"
+    assert "color: @text" in src, \
+        "快捷输入框要显式写字色（深色下不能继承浅色字压半透明白底）"
+
+
+def test_bubble_paint_path_falls_back_when_token_is_missing(monkeypatch, pet_window):
+    """令牌取不到时要回退，不能让异常冒进 Qt 事件循环（会直接干掉窗口）。"""
+    from app.core.qt import ui_theme
+
+    def _boom(*args, **kwargs):
+        raise KeyError("未知界面令牌：bubble-bg")
+
+    monkeypatch.setattr(ui_theme, "current_token", _boom)
+    pet = pet_window
+    pet.show_bubble("令牌取不到也不能崩")
+    assert pet._bubble_label.text() == "令牌取不到也不能崩"
+
+
+def test_avatar_char_contrast_meets_readability():
+    """头像圆圈里的字（@bg）压头像底色，两个主题都要 ≥ 4.5:1。"""
+    from app.core.qt.ui_theme import DARK, LIGHT
+
+    for table in (LIGHT, DARK):
+        for key in ("accent", "accent-d", "blue"):
+            ratio = _contrast_ratio(table["bg"], table[key])
+            assert ratio >= 4.5, (
+                f"{key} {table[key]} 压 @bg 只有 {ratio:.2f}:1")
+
+
+def test_avatar_gradient_uses_readable_pair():
+    """bot 头像渐变要用 accent → accent-d。
+
+    原来的 accent-lt → accent 渐变，浅端 accent-lt 压 @bg 只有 2.35:1，
+    圆圈里的字看不清。
+    """
+    src = (ROOT / "app/ui/chat_window/__init__.py").read_text("utf-8")
+    assert '_theme_color("accent-lt")' not in src, \
+        "头像渐变起点不能是 accent-lt（@bg 压它浅色只有 2.35:1）"
+    assert '_theme_color("accent-d")' in src, "头像渐变要用 accent → accent-d"
+
 
 
 

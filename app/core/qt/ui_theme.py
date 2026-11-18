@@ -43,9 +43,17 @@ LIGHT = {
     "dialog-surface": "#FFFFFF", "dialog-text": "#4A4A5E", "dialog-sub": "#716A65",
     # 桌宠气泡
     "bubble-bg": "#FFFFFF", "bubble-text": "#302E2D", "bubble-border": "#E4DDD5",
-    # 半透明浮层与状态条（overlay 与 veil 目前同色：两处语义不同，用的是同一个紫）
-    "overlay": "#3A2E6E", "veil": "#3A2E6E", "veil-text": "#FFFFFF",
-    "meter-track": "#FFFFFF",
+    # 半透明浮层与状态条：面板本体走 overlay，面板上的文字走 veil-text。
+    # （原来还有一个同值的 veil：色值重复会让 rgba 反查命中两个令牌、
+    #   按规则不换色，状态栏在深色下就不跟随主题了，所以删掉。）
+    "overlay": "#3A2E6E", "veil-text": "#FFFFFF",
+    # 桌宠状态条的四条进度色：压在轨道（白 10% 压面板 ≈ #4E437D）上都要 ≥ 3:1，
+    # 实测 4.23 / 4.99 / 3.84 / 4.24。
+    "meter-strength": "#64C896", "meter-food": "#D8C566",
+    "meter-drink": "#6AB4E8", "meter-feeling": "#EDA57E",
+    # （原来的 meter-track 删了：状态栏的轨道是「白 10% 压在面板上」的玻璃槽，
+    #   两个主题同色才像玻璃；做成不透明令牌在深色下会变成一块死板的灰砖，
+    #   而且它压面板只有 1.33:1，几乎看不见。）
 }
 
 DARK = {
@@ -73,9 +81,12 @@ DARK = {
     "field-border": "#4A423C",
     "dialog-surface": "#2A2725", "dialog-text": "#EDE7E0", "dialog-sub": "#BEB1A6",
     "bubble-bg": "#2A2725", "bubble-text": "#EDE7E0", "bubble-border": "#47403B",
-    # overlay 与 veil 与浅色表同色同义
-    "overlay": "#1B1A19", "veil": "#1B1A19", "veil-text": "#EDE7E0",
-    "meter-track": "#35302D",
+    # overlay 与浅色表同义：半透明浮层 / 状态条面板的本色
+    "overlay": "#1B1A19", "veil-text": "#EDE7E0",
+    # 状态条四色（深色档）：压在轨道（白 10% 压面板 ≈ #323130）上
+    # 实测 7.43 / 8.41 / 6.59 / 6.76
+    "meter-strength": "#7AD6A8", "meter-food": "#E4D07A",
+    "meter-drink": "#7CC0F0", "meter-feeling": "#F0AC84",
 }
 
 

@@ -85,6 +85,9 @@ def child(run_dir, output):
     sprites = run_dir / "sprites"
     sprites.mkdir()
     pet = PetWindow(sprites, fallback_image=fallback, scale=.35, always_on_top=False)
+    from app.modules.pet.state import PetState
+    pet.attach_state(PetState(strength=62.0, strength_food=78.0,
+                               strength_drink=35.0, feeling=48.0))
     pet.pet_name_fn = lambda: "界面验收"
     pet.companion_snapshot_fn = lambda: {"pet": {"level": 2, "money": 100, "feeling": 80, "strength_food": 75}}
     pet.notification_summary_fn = lambda: {"counts": {"unread": 1}, "items": [{"title": "本地测试提醒"}]}
@@ -449,6 +452,21 @@ def drive(output):
                 assert center_gap <= 2, "尖角没居中在气泡底边：偏移 %.1fpx" % center_gap
                 command("bubble-hide")
                 report.append("长台词气泡在桌宠窗内换行完整显示，尖角居中（偏移 %.1fpx）" % center_gap)
+                # 气泡与状态栏的浅深两套（桌宠窗自身截图）
+                command("theme", "dark")
+                command("bubble", LONG_BUBBLE_TEXT)
+                command("capture", "bubble-long-dark")
+                command("bubble-hide")
+                command("status-bar", True)
+                command("capture", "status-dark")
+                command("theme", "light")
+                command("bubble", LONG_BUBBLE_TEXT)
+                command("capture", "bubble-long-light")
+                command("bubble-hide")
+                command("status-bar", True)
+                command("capture", "status-light")
+                command("status-bar", False)
+                report.append("桌宠气泡与状态栏浅深两套截图")
                 start = position("chat.title")
                 mouse.press(coords=start)
                 try:

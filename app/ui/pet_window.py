@@ -25,6 +25,27 @@ from app.ui.widgets.pixmap_utils import clear_pixmap_cache
 
 log = logging.getLogger(__name__)
 
+# 令牌取不到时的兜底色（浅色主题的值）。
+# 气泡尖角与阴影是在绘制路径上取色的：令牌名写错或表里缺了这一项，
+# KeyError 冒进 Qt 事件循环会直接把窗口干掉 —— 宁可丑一点也不能崩。
+_BUBBLE_BG_FALLBACK = "#FFFFFF"
+_BUBBLE_BORDER_FALLBACK = "#E4DDD5"
+_OVERLAY_FALLBACK = "#3A2E6E"
+
+
+def _token_color(name: str, fallback: str) -> str:
+    """取当前主题的令牌色值；取不到就回退到 fallback。
+
+    令牌解析只在 QSS 里是自动的，QPainter 直接画色值 —— 这里要自己取实色。
+    """
+    try:
+        from app.core.qt import ui_theme
+        from app.core.qt.qt_compat import QApplication
+        return ui_theme.current_token(name, QApplication.instance())
+    except Exception:  # noqa: BLE001
+        log.warning("取界面令牌 %s 失败，回退到 %s", name, fallback)
+        return fallback
+
 
 def _current_anim_ms(player) -> int:
     """取当前 player 动画的 frame 时长（用于右键菜单标当前帧率）。"""
@@ -250,34 +271,21 @@ class PetWindow(QWidget):
         # 气泡 label
         self._bubble_label = QLabel(self)
         self._bubble_label.setStyleSheet(
-            "QLabel { background-color: rgba(255,255,255,242); color: #28283c; "
-            "border: 1px solid #e4dff5; "
+            "QLabel { background-color: @bubble-bg; color: @bubble-text; "
+            "border: 1px solid @bubble-border; "
             "border-radius: 12px; padding: 6px 12px; font-weight: bold; "
             "font-family: 'Microsoft YaHei', sans-serif; font-size: 11px; }")
         self._bubble_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
         self._bubble_shadow = QGraphicsDropShadowEffect(self._bubble_label)
         self._bubble_shadow.setBlurRadius(18)
         self._bubble_shadow.setOffset(0, 3)
-        self._bubble_shadow.setColor(QColor(70, 60, 140, 50))
+        self._bubble_shadow.setColor(self._bubble_shadow_color())
         self._bubble_label.setGraphicsEffect(self._bubble_shadow)
         self._bubble_label.hide()
 
         # 气泡尖角（小三角，与气泡同色，贴合气泡底部）
         self._bubble_tail = QLabel(self)
-        _tail = QPixmap(18, 12)
-        _tail.fill(Qt.GlobalColor.transparent)
-        _tp = QPainter(_tail)
-        _tp.setRenderHint(QPainter.RenderHint.Antialiasing)
-        _tp.setPen(Qt.PenStyle.NoPen)
-        _tp.setBrush(QColor(255, 255, 255, 242))
-        _path = QPainterPath()
-        _path.moveTo(2, 1)
-        _path.lineTo(16, 1)
-        _path.lineTo(9, 11)
-        _path.closeSubpath()
-        _tp.drawPath(_path)
-        _tp.end()
-        self._bubble_tail.setPixmap(_tail)
+        self._bubble_tail.setPixmap(self._make_tail_pixmap())
         self._bubble_tail.hide()
 
         # 气泡
@@ -295,6 +303,7 @@ class PetWindow(QWidget):
 
         self._status_bar: Optional[QWidget] = None
         self._status_bars: dict[str, QProgressBar] = {}
+        self._status_values: dict[str, QLabel] = {}   # 每行末尾的数值标签
         self._attached_state = None
         self._status_visible = False
 
@@ -537,10 +546,13 @@ class PetWindow(QWidget):
             self._hide_bubble()     # 无内容，立即隐藏并停止定时器
 
     def _build_status_bar(self) -> None:
-        """构建状态栏：4 行，每行文字+进度条，左下角显示。"""
+        """构建状态栏：4 行，每行文字+进度条+数值，左下角显示。"""
         if self._status_bar is not None:
             return
         self._status_bar = QWidget(self)
+        # 面板底色写死 rgba(58,46,110,160) 不是漏改：它在令牌表里唯一命中 overlay，
+        # 主题切换时会被换成深色下的 rgba(27,26,25,160) —— 半透明保留、颜色跟主题。
+        # 边框与轨道是玻璃高光 / 玻璃槽，两个主题同色才像玻璃，所以保持字面量。
         self._status_bar.setStyleSheet(
             "QWidget { background-color: rgba(58,46,110,160); border: 1px solid "
             "rgba(255,255,255,45); border-radius: 10px; }")
@@ -552,12 +564,12 @@ class PetWindow(QWidget):
             "QProgressBar {{ background: rgba(255,255,255,26); border: none; "
             "border-radius: 3px; height: 6px; }}"
             "QProgressBar::chunk {{ border-radius: 3px; background: {color}; }}")
-        label_style = "color: rgba(255,255,255,190); font-size: 10px; font-family: 'Microsoft YaHei', sans-serif;"
+        label_style = "color: @veil-text; font-size: 10px; font-family: 'Microsoft YaHei', sans-serif;"
         rows = [
-            ("体力", "strength", "rgba(100,200,150,160)"),
-            ("饱食", "food",     "rgba(200,180,80,160)"),
-            ("口渴", "drink",    "rgba(80,160,220,160)"),
-            ("心情", "feeling",  "rgba(200,120,80,160)"),
+            ("体力", "strength", "@meter-strength"),
+            ("饱食", "food",     "@meter-food"),
+            ("口渴", "drink",    "@meter-drink"),
+            ("心情", "feeling",  "@meter-feeling"),
         ]
         for text, key, color in rows:
             row = QHBoxLayout()
@@ -572,8 +584,16 @@ class PetWindow(QWidget):
             bar.setStyleSheet(bar_style.format(color=color))
             bar.setFixedHeight(6)
             self._status_bars[key] = bar
+            # 行末数值：只有色条看不出体力还剩多少
+            value = QLabel("0")
+            value.setStyleSheet(label_style)
+            value.setFixedWidth(34)
+            value.setAlignment(
+                Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
+            self._status_values[key] = value
             row.addWidget(lbl)
             row.addWidget(bar, 1)
+            row.addWidget(value)
             layout.addLayout(row)
 
         # 左下角
@@ -592,6 +612,9 @@ class PetWindow(QWidget):
             bh = self._status_bar.height()
             self._status_bar.move(2, self._window_size.height() - bh - 2)
             self._status_bar.show()
+            # 显示时补一次刷新：状态栏是懒建的，之前挂着的时候进度条还没更新过，
+            # 直接显示会是一排初始值。
+            self._refresh_status_bar()
         else:
             self._status_bar.hide()
         self.status_bar_toggled.emit(visible)
@@ -625,6 +648,14 @@ class PetWindow(QWidget):
         self._status_bars["food"].setValue(int(s.strength_food))
         self._status_bars["drink"].setValue(int(s.strength_drink))
         self._status_bars["feeling"].setValue(int(s.feeling))
+        # 行末数值：只有色条看不出还剩多少
+        for key, value in (("strength", int(s.strength)),
+                           ("food", int(s.strength_food)),
+                           ("drink", int(s.strength_drink)),
+                           ("feeling", int(s.feeling))):
+            label = self._status_values.get(key)
+            if label is not None:
+                label.setText(str(value))
         # 状态量化 → Live2D 表情
         try:
             q = s.quantize()
@@ -666,7 +697,9 @@ class PetWindow(QWidget):
         self._chat_input = QLineEdit(self)
         self._chat_input.setPlaceholderText("输入消息...")
         self._chat_input.setStyleSheet(
-            "QLineEdit { background-color: rgba(255,255,255,200); border: 1px solid ""rgba(0,0,0,50); border-radius: 4px; padding: 4px 8px; font-size: 11px; }")
+            "QLineEdit { background-color: @input-bg; color: @text; "
+            "border: 1px solid @field-border; border-radius: 4px; "
+            "padding: 4px 8px; font-size: 11px; }")
         self._chat_input.returnPressed.connect(self._on_chat_input_sent)
         # 定位到窗口底部
         self._chat_input.setFixedHeight(28)
@@ -819,6 +852,50 @@ class PetWindow(QWidget):
             resume()
         self._resume_timers()
         super().showEvent(evt)
+
+    def changeEvent(self, evt) -> None:
+        """主题切换：重画气泡尖角与阴影。
+
+        尖角是手绘的 QPixmap、阴影是 QGraphicsDropShadowEffect 的颜色，
+        两者都不走 QSS —— 主题管理器换不掉，不重画就会留着旧主题的颜色。
+        应用换调色板时所有控件都会收到 PaletteChange，这里就是那个钩子。
+        """
+        super().changeEvent(evt)
+        if evt.type() == QEvent.PaletteChange:
+            self._refresh_bubble_theme()
+
+    def _bubble_shadow_color(self) -> QColor:
+        """气泡阴影色：跟主题的浮层色走（alpha 50，原来的写死紫就是这个意思）。"""
+        color = QColor(_token_color("overlay", _OVERLAY_FALLBACK))
+        color.setAlpha(50)
+        return color
+
+    @staticmethod
+    def _make_tail_pixmap() -> QPixmap:
+        """画气泡尖角。QPixmap 不走 QSS，只能取当前主题的实色。"""
+        tail = QPixmap(18, 12)
+        tail.fill(Qt.GlobalColor.transparent)
+        painter = QPainter(tail)
+        painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+        painter.setPen(Qt.PenStyle.NoPen)
+        painter.setBrush(QColor(_token_color("bubble-bg", _BUBBLE_BG_FALLBACK)))
+        path = QPainterPath()
+        path.moveTo(2, 1)
+        path.lineTo(16, 1)
+        path.lineTo(9, 11)
+        path.closeSubpath()
+        painter.drawPath(path)
+        painter.end()
+        return tail
+
+    def _refresh_bubble_theme(self) -> None:
+        """按当前主题重画尖角与阴影（QSS 那部分由主题管理器负责）。"""
+        tail = getattr(self, "_bubble_tail", None)
+        shadow = getattr(self, "_bubble_shadow", None)
+        if tail is None or shadow is None:
+            return
+        shadow.setColor(self._bubble_shadow_color())
+        tail.setPixmap(self._make_tail_pixmap())
 
     def _suspend_timers(self) -> None:
         """隐藏时暂停所有常驻定时器（mask / look / sticker / frame / bubble）。"""

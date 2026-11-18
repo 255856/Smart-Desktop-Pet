@@ -910,9 +910,12 @@ class ChatWindow(QWidget, VoiceJobActions, ToolRendering, ReplyStream, ChatVoice
         if not src.isNull():
             self._draw_avatar_from_pixmap(p, src, size)
         else:
+            # 渐变用 accent → accent-d：圆圈里的字是 @bg，
+            # @bg 压 accent-lt 浅色只有 2.35:1（压 accent 是 5.20:1），
+            # 起点用 accent-lt 会看不清字。
             grad = QLinearGradient(0, 0, size, size)
-            grad.setColorAt(0.0, QColor(_theme_color("accent-lt")))
-            grad.setColorAt(1.0, QColor(_theme_color("accent")))
+            grad.setColorAt(0.0, QColor(_theme_color("accent")))
+            grad.setColorAt(1.0, QColor(_theme_color("accent-d")))
             p.setBrush(grad)
             p.drawEllipse(0, 0, size, size)
             self._draw_avatar_char(p, (self.char_cfg.name or "宠")[:1], size)
@@ -941,12 +944,14 @@ class ChatWindow(QWidget, VoiceJobActions, ToolRendering, ReplyStream, ChatVoice
                 self._draw_avatar_from_pixmap(p, src, size)
             else:
                 grad = QLinearGradient(0, 0, size, size)
-                grad.setColorAt(0.0, QColor(_theme_color("accent-lt")))
-                grad.setColorAt(1.0, QColor(_theme_color("accent")))
+                grad.setColorAt(0.0, QColor(_theme_color("accent")))
+                grad.setColorAt(1.0, QColor(_theme_color("accent-d")))
                 p.setBrush(grad)
                 p.drawEllipse(0, 0, size, size)
                 self._draw_avatar_char(p, (self.char_cfg.name or "宠")[:1], size)
         else:
+            # 「我」的头像用纯色 @blue，不恢复成渐变：
+            # 渐变的浅端压 @bg 只有 2.35:1，纯色 @blue 是浅 4.94:1 / 深 8.33:1。
             p.setBrush(QColor(_theme_color("blue")))
             p.drawEllipse(0, 0, size, size)
             self._draw_avatar_char(p, "我", size)
