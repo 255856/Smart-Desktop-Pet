@@ -178,13 +178,6 @@ def identity_block(client=None) -> str:
     for it in items:
         lines.append("- " + it["text"])
     return "\n".join(lines)
-    return []
-    if not items:
-        return ""
-    lines = [REGION_HEADERS["identity"]]
-    for it in items:
-        lines.append("- " + it["text"])
-    return "\n".join(lines)
 
 
 def value_block(client=None) -> str:

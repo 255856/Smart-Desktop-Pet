@@ -28,6 +28,18 @@ WINDOW_SHADOW_COLOR_G = 46
 WINDOW_SHADOW_COLOR_B = 45
 WINDOW_SHADOW_ALPHA   = 36
 
+SCROLLBAR_QSS = """
+QScrollBar:vertical {
+    background: transparent; width: 6px; margin: 2px;
+}
+QScrollBar::handle:vertical {
+    background: @border; border-radius: 3px; min-height: 30px;
+}
+QScrollBar::handle:vertical:hover { background: @accent-lt; }
+QScrollBar::add-line:vertical, QScrollBar::sub-line:vertical { height: 0; }
+QScrollBar:horizontal { height: 0; }
+"""
+
 
 #  无边框窗口卡片容器（透明窗口内部的白色圆角卡片）
 WINDOW_CARD_QSS = """
@@ -233,15 +245,7 @@ QTabBar::tab {{
 QTabBar::tab:selected {{ background: @accent; color: @bg; }}
 QTabBar::tab:hover:!selected {{ background: @accent-bg; color: @accent-d; }}
 
-QScrollBar:vertical {{
-    background: transparent; width: 6px; margin: 2px;
-}}
-QScrollBar::handle:vertical {{
-    background: @border; border-radius: 3px; min-height: 30px;
-}}
-QScrollBar::handle:vertical:hover {{ background: @accent-lt; }}
-QScrollBar::add-line:vertical, QScrollBar::sub-line:vertical {{ height: 0; }}
-QScrollBar:horizontal {{ height: 0; }}
+{SCROLLBAR_QSS}
 
 {COMMON_QSS}
 """
@@ -344,15 +348,7 @@ QPushButton#ghost_btn:focus {{ border-color: @accent; }}
 QToolButton#ghost_btn:focus {{ border-color: @accent; }}
 
 /* 滚动条 */
-QScrollBar:vertical {{
-    background: transparent; width: 6px; margin: 2px;
-}}
-QScrollBar::handle:vertical {{
-    background: @border; border-radius: 3px; min-height: 30px;
-}}
-QScrollBar::handle:vertical:hover {{ background: @accent-lt; }}
-QScrollBar::add-line:vertical, QScrollBar::sub-line:vertical {{ height: 0; }}
-QScrollBar:horizontal {{ height: 0; }}
+{SCROLLBAR_QSS}
 
 {COMMON_QSS}
 """
@@ -478,32 +474,13 @@ td.bubble{line-height:1.7;font-size:11pt;}
 .typing-label{color:$text_quiet;font-size:9.5pt;margin-right:6px;vertical-align:middle;}"""
 )
 
-#: 聊天正文调色板的键（令牌表里的名字 = chat- 前缀 + 连字符形式）
-_CHAT_MD_KEYS = (
-    "bg_page", "bg_user", "bg_panel", "bg_soft", "bg_quote", "bg_code_inline",
-    "bg_row_alt", "bg_file_edit", "bg_plan", "bg_voice", "voice_btn_bg",
-    "voice_bar", "bg_terminal", "border_line", "border_soft", "border_panel",
-    "border_terminal", "border_quote", "border_summary", "border_file_edit_block",
-    "border_file_edit_row", "border_plan", "border_voice", "accent",
-    "text_body", "text_msg", "text_strong", "text_italic", "text_sub",
-    "text_muted", "text_label", "text_accent", "text_h2", "text_h3",
-    "text_quiet", "text_tool_name", "text_th", "text_think_head",
-    "text_think_pre", "text_terminal_head", "text_terminal_cmd",
-    "text_terminal_out", "text_exec_head", "text_exec_ok", "text_exec_fail",
-    "fg_terminal", "text_file_edit", "text_file_edit_head", "text_file_edit_size",
-    "text_system", "text_summary_who", "text_summary_ts", "text_summary_body",
-    "text_dot", "text_dot_mid", "text_dot_active", "text_preview",
-    "text_mark_ok", "text_mark_fail", "text_mark_cancel", "text_mark_rejected",
-    "text_row_ok", "text_row_fail", "text_plan_head", "text_plan_body",
-)
-
-
 def _chat_palette(table: dict) -> dict:
     """从令牌表取聊天正文调色板（$token 机制的取值来源）。
 
     色值原样搬进令牌表 → 聊天消息外观零变化；这里只是换了个取值的家。
     """
-    return {key: table["chat-" + key.replace("_", "-")] for key in _CHAT_MD_KEYS}
+    return {key[5:].replace("-", "_"): value for key, value in table.items()
+            if key.startswith("chat-")}
 
 
 #: 亮色主题配色（默认）

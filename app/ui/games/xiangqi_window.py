@@ -202,7 +202,9 @@ class XiangqiBoardWidget(QWidget):
         self.game = game
         # 格子边长与外缘留白（与五子棋接近但稍宽，让棋子有呼吸感）；
         # 格子按屏幕可用高度算，矮屏上缩小，窗口才装得下
-        self.cell = fit.fit_cell(fit.available_height(), chrome=240, cell_max=40, cell_min=28)
+        # 380 包含外缘、标题、操作区和原生字体的行高；更矮时由滚动区兜底。
+        self.cell = fit.fit_cell(fit.available_height(), chrome=380, cell_max=40,
+                                 cell_min=28, spans=ROWS - 1)
         self.margin_x = 28          # 左右多留些以放九宫外的车
         self.margin_y = 22            # 上下留出楚河汉字位置
         board_w = (COLS - 1) * self.cell + 2 * self.margin_x
@@ -589,7 +591,7 @@ class XiangqiWindow(QDialog):
         cl = QVBoxLayout(card)
         cl.setContentsMargins(0, 0, 0, 12)
         cl.setSpacing(0)
-        root.addWidget(card)
+        fit.add_game_card(root, card)
 
         # 标题栏
         header = QFrame(card)

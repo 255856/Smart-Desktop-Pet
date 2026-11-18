@@ -7,16 +7,33 @@
 from __future__ import annotations
 
 
-def fit_cell(available_height: int, chrome: int, cell_max: int = 28, cell_min: int = 20) -> int:
+def fit_cell(available_height: int, chrome: int, cell_max: int = 28, cell_min: int = 20,
+             *, spans: int = 15) -> int:
     """按可用高度算棋盘格子像素，夹在 [cell_min, cell_max]。"""
     room = int(available_height) - int(chrome)
-    cell = room // 15 if room > 0 else cell_min
+    cell = room // max(1, int(spans)) if room > 0 else cell_min
     return max(cell_min, min(cell_max, cell))
 
 
 def fit_window_height(available_height: int, preferred: int, minimum: int = 240) -> int:
-    """窗口高度不超过可用高度，也不低于 minimum。"""
-    return max(minimum, min(int(preferred), int(available_height)))
+    """优先满足可用高度；屏幕够高时保留 minimum 下限。"""
+    return min(max(1, int(available_height)), max(minimum, int(preferred)))
+
+
+def add_game_card(layout, card) -> None:
+    """原生字体/DPI 使内容超过预算时允许滚动，避免布局反向撑大窗口。"""
+    from app.core.qt.qt_compat import QFrame, QScrollArea, Qt
+    from app.ui.ui_style import SCROLLBAR_QSS
+
+    scroll = QScrollArea()
+    scroll.setFrameShape(QFrame.NoFrame)
+    scroll.setWidgetResizable(True)
+    scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
+    scroll.setStyleSheet("QScrollArea { background: transparent; border: none; }"
+                        + SCROLLBAR_QSS)
+    scroll.viewport().setAutoFillBackground(False)
+    scroll.setWidget(card)
+    layout.addWidget(scroll)
 
 
 def available_height(default: int = 900) -> int:

@@ -669,39 +669,10 @@ class ChatWindow(QWidget, VoiceJobActions, ToolRendering, ReplyStream, ChatVoice
             # 注入到 ToolRegistry.execute 解锁闸,避免 LangChain 后端漏拦
             from app.agents.tools._core import set_tool_filter_level_provider
             set_tool_filter_level_provider(level_provider)
-        # 工具注册表：非 None 时走 Agent 循环（能调工具），否则纯聊天
-        self.registry = registry
-        # 每次发消息前调用，返回追加到 system prompt 的动态上下文
-        # （当前时间 / 桌宠状态 / 长期记忆）
-        self.context_provider = context_provider
-        # Agent Trace recorder（None = 不记录）
-        self.trace = trace_recorder
-        # Agent 后端选择："lightweight"（手写 ReAct） 或 "standard"（LangChain 1.0+）
-        self.backend = backend
-        self.langchain_cfg = langchain_cfg or LangChainAgentConfig()
-        self._trace_run_id: Optional[str] = None
-        # 这一轮自己发起的语音合成 job id（只用它判断「这一轮」是否还在等合成）
-        self._run_voice_jobs: set = set()
-        # 已收尾、但还在等后台合成的 run：rid -> 还在等它的 job id 集合。
-        # 合成结果回来时按这张表**逐条**收尾 —— 绝不靠 _trace_run_id：
-        # 它下一轮就被改写，靠它收尾会收错人，被收的那条就永远「进行中」。
-        self._deferred_run_jobs: dict = {}
-        # 这一轮是不是主人主动叫停的（决定 trace 记 cancelled 还是 success）
-        self._user_stopped: bool = False
-        self.history: list[Message] = []
-        self._MAX_HISTORY = 50  # 最多保留 50 条对话（超出则丢弃最早的）
-        # 送给 LLM 的上下文字符预算,覆盖最近十来个来回
-        self._CTX_CHAR_BUDGET = 24000
-        self._worker: Optional[_StreamWorker] = None
-        self._generating = False
-        self._mic_busy = False
         # 流式清洗的节流步长（字符）：每累积这么多字才重算一次整段清洗。
         # 32 字 ≈ 3~4 个 token ≈ 每秒 10 次更新，肉眼无感，
         # 但把 sanitize_text 的调用次数降到 1/5（总开销 O(n²) 的常数因子大降）。
         self._SAN_STEP = 32
-        # 共享历史桶 —— 一只桌宠一份记忆, 三个人设读写同一段历史
-        self.chat_store = ChatStore(character_name=SHARED_BUCKET)  # 聊天历史持久化
-
         # 语音识别（ASR）：按住说话 → 松开识别 → 自动发送
         self.asr: Optional[SpeechRecognizer] = None
         self._init_asr()
@@ -919,42 +890,6 @@ class ChatWindow(QWidget, VoiceJobActions, ToolRendering, ReplyStream, ChatVoice
             p.setBrush(grad)
             p.drawEllipse(0, 0, size, size)
             self._draw_avatar_char(p, (self.char_cfg.name or "宠")[:1], size)
-        p.end()
-        return pm
-        pm = QPixmap(size, size)
-        pm.fill(Qt.GlobalColor.transparent)
-        p = QPainter(pm)
-        p.setRenderHint(QPainter.RenderHint.Antialiasing)
-        p.setPen(Qt.PenStyle.NoPen)
-
-        # 优先用用户自定义头像
-        custom = self._load_custom_avatar_pixmap(role)
-        if custom is not None and not custom.isNull():
-            self._draw_avatar_from_pixmap(p, custom, size)
-            p.end()
-            return pm
-
-        if role == "bot":
-            # 聊天窗桌宠头像统一使用 assets/icon.ico；缺失时回退角色首帧
-            icon = app_root() / "assets" / "icon.ico"
-            src = QPixmap(str(icon)) if icon.is_file() else QPixmap()
-            if src.isNull() and self._avatar_path:
-                src = QPixmap(str(self._avatar_path))
-            if not src.isNull():
-                self._draw_avatar_from_pixmap(p, src, size)
-            else:
-                grad = QLinearGradient(0, 0, size, size)
-                grad.setColorAt(0.0, QColor(_theme_color("accent")))
-                grad.setColorAt(1.0, QColor(_theme_color("accent-d")))
-                p.setBrush(grad)
-                p.drawEllipse(0, 0, size, size)
-                self._draw_avatar_char(p, (self.char_cfg.name or "宠")[:1], size)
-        else:
-            # 「我」的头像用纯色 @blue，不恢复成渐变：
-            # 渐变的浅端压 @bg 只有 2.35:1，纯色 @blue 是浅 4.94:1 / 深 8.33:1。
-            p.setBrush(QColor(_theme_color("blue")))
-            p.drawEllipse(0, 0, size, size)
-            self._draw_avatar_char(p, "我", size)
         p.end()
         return pm
 

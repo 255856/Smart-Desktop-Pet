@@ -320,7 +320,7 @@ class GomokuWindow(QDialog):
         cl = QVBoxLayout(card)
         cl.setContentsMargins(0, 0, 0, 12)
         cl.setSpacing(0)
-        root.addWidget(card)
+        fit.add_game_card(root, card)
 
         # 标题栏
         header = QFrame(card)

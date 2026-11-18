@@ -6,6 +6,10 @@ from pathlib import Path
 
 import pytest
 
+# 部分旧测试在收集阶段就创建 QApplication；必须在它们导入前选好后端，
+# 不能等 qapp fixture 才设置。原生布局验证使用显式指定 windows 的独立进程。
+os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+
 ROOT = Path(__file__).resolve().parent.parent
 # 将项目根目录添加到 sys.path，使 `from app.xxx import ...` 可用
 sys.path.insert(0, str(ROOT))

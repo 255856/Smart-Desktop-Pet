@@ -222,7 +222,7 @@ class WerewolfWindow(QDialog):
         cl = QVBoxLayout(card)
         cl.setContentsMargins(0, 0, 0, 12)
         cl.setSpacing(0)
-        root.addWidget(card)
+        fit.add_game_card(root, card)
 
         # 标题栏
         header = QFrame(card)
@@ -321,11 +321,8 @@ class WerewolfWindow(QDialog):
         body.addWidget(self.action_box)
 
         self.resize(680, fit.fit_window_height(fit.available_height(), 920))
-        # 最小尺寸：保证操作区（固定 86px）不会被挤出窗口。
-        # 布局真实下限是 646×587（座位框自然高 67px），这里放宽到 560×520：
-        # 620 在 1366×768@125%（可用 614）上装不下，520 时底部按钮仍在窗内；
-        # 代价是拖到 587 以下时座位框被压扁（67px 压成 44px），座位文字会裁掉。
-        self.setMinimumSize(560, 520)
+        # 通常保留 520 的操作高度；更矮的屏幕允许缩窗，完整内容由滚动区承载。
+        self.setMinimumSize(560, fit.fit_window_height(fit.available_height(), 520))
 
     def _make_seat(self, seat: int) -> QFrame:
         f = QFrame()

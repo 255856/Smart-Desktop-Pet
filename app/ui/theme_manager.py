@@ -22,6 +22,15 @@ def _value_index() -> dict:
 
 # 色值 -> 令牌名列表（令牌表是静态的，算一次就够）
 _VALUE_INDEX = _value_index()
+_SEMANTIC_PREFIXES = ("chat-", "mood-")
+
+# 遗留色值只建立一次索引；新样式按令牌名解析，不靠颜色反猜语义。
+_LEGACY_HEX_MAP = {value.lower(): DARK[key] for key, value in LIGHT.items()
+                   if not key.startswith(_SEMANTIC_PREFIXES)}
+_LEGACY_HEX_MAP[LIGHT["text"].lower()] = DARK["text"]
+_LEGACY_HEX_MAP.update({"#ffffff": DARK["card"], "#fff": DARK["bg"],
+                        "#2c2c38": DARK["text"], "#e9d6db": DARK["accent-bg-d"],
+                        "#8e8e93": DARK["sub"]})
 
 
 def _rgba_with_alpha(color: str, alpha: str) -> str:
@@ -59,11 +68,6 @@ class ThemeManager(QObject):
         r"rgba\(\s*(\d{1,3})\s*,\s*(\d{1,3})\s*,\s*(\d{1,3})\s*,\s*([0-9.]+)\s*\)")
     # 令牌占位符：@bubble-bg
     _TOKEN_RE = re.compile(r"@([A-Za-z0-9_-]+)")
-    # 十六进制反查只认界面 chrome 令牌：chat-* / mood-* 是语义色板
-    # （聊天调色板与桌宠心情色），它们按名字解析，不参与反查 ——
-    # 否则同一个色值在两处出现时说不清是哪个语义，深色下会把
-    # 「记忆分类色」这类刻意保留的语义色板悄悄换成聊天调色板的颜色。
-    _REVERSE_LOOKUP_SKIP = ("chat-", "mood-")
 
     def __init__(self, app):
         super().__init__(app)
@@ -102,30 +106,24 @@ class ThemeManager(QObject):
             return match[0]
 
     def translate(self, stylesheet):
-        # 令牌占位符先解析：浅色模式也要解析（QSS 没有变量，只能在这里换成实色）。
-        # 解析出来的色值不会被下面的反查再改一次：两张表里没有相同的色值。
-        out = self._TOKEN_RE.sub(self._token_color, stylesheet)
+        # 先处理原文里的遗留色值，最后解析令牌。这样令牌的目标色不会再被
+        # 反查改一次，两张表无需为了避开转换碰撞而刻意错开 RGB 值。
         if not self.dark:
-            return out
-        mapping = {value.lower(): DARK[key] for key, value in LIGHT.items()
-                   if not key.startswith(self._REVERSE_LOOKUP_SKIP)}
-        mapping[LIGHT["text"].lower()] = DARK["text"]
-        mapping.update({"#ffffff": DARK["card"], "#fff": DARK["bg"],
-                        "#2c2c38": DARK["text"], "#e9d6db": DARK["accent-bg-d"],
-                        "#8e8e93": DARK["sub"]})
+            return self._TOKEN_RE.sub(self._token_color, stylesheet)
 
         def _rgba(match):
             r, g, b, alpha = match.groups()
             source = "#%02x%02x%02x" % (int(r), int(g), int(b))
             names = _VALUE_INDEX.get(source, ())
-            if len(names) != 1:
+            if len(names) != 1 or names[0].startswith(_SEMANTIC_PREFIXES):
                 # 命中 0 个或多个令牌都不换色：多个令牌同色时说不清是哪个语义，
                 # 换了会把气泡底改成遮罩底这种串色（既有 rgba 样式必须逐字不变）。
                 return match[0]
             return _rgba_with_alpha(DARK[names[0]], alpha) or match[0]
 
-        out = self._RGBA_RE.sub(_rgba, out)
-        return self._HEX_RE.sub(lambda m: mapping.get(m[0].lower(), m[0]), out)
+        out = self._RGBA_RE.sub(_rgba, stylesheet)
+        out = self._HEX_RE.sub(lambda m: _LEGACY_HEX_MAP.get(m[0].lower(), m[0]), out)
+        return self._TOKEN_RE.sub(self._token_color, out)
 
     def _update_widget(self, widget):
         if self._applying:

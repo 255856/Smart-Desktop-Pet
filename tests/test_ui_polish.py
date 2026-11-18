@@ -375,8 +375,13 @@ def test_game_windows_fit_in_short_screen(monkeypatch, qapp):
     from app.ui.games.werewolf_window import WerewolfWindow
 
     def _bottom_inside(win, wid):
-        """控件底边是否还在窗口内（换算成窗口坐标）"""
-        return wid.mapTo(win, wid.rect().bottomLeft()).y() <= win.height()
+        """原生字体超出预算时，可滚动到完整操作区，仍然能点击。"""
+        scroll = win.layout().itemAt(0).widget()
+        scroll.ensureWidgetVisible(wid, 0, 0)
+        qapp.processEvents()
+        viewport = scroll.viewport()
+        return (wid.mapTo(viewport, wid.rect().topLeft()).y() >= 0
+                and wid.mapTo(viewport, wid.rect().bottomLeft()).y() < viewport.height())
 
     made = []
     try:
@@ -1032,21 +1037,12 @@ def test_confirm_dialog_hover_changes_background_not_border():
     assert "border:1px solid" not in button_qss, "危险按钮又加了描边（会让内容位移）"
 
 
-def test_role_accent_token_is_unique_and_disjoint():
-    """角色标签色必须是新令牌：表内唯一、两表不重叠。
-
-    表内唯一：同一个色值被两个令牌共用时，深色反查会取错令牌。
-    两表不重叠：令牌解析先于十六进制反查，重叠的色值会被二次改写。
-    """
+def test_role_accent_token_exists_in_both_themes():
+    """角色标签通过同名令牌取色，两个主题都必须提供。"""
     from app.core.qt.ui_theme import DARK, LIGHT
 
     assert "role-accent" in LIGHT, "浅色表缺 role-accent"
     assert "role-accent" in DARK, "深色表缺 role-accent"
-    for table in (LIGHT, DARK):
-        values = [v.lower() for v in table.values()]
-        assert values.count(table["role-accent"].lower()) == 1, "role-accent 与别的令牌同值"
-    assert not ({v.lower() for v in LIGHT.values()}
-                & {v.lower() for v in DARK.values()}), "两张表的色值集合重叠了"
 
 
 def test_werewolf_role_label_meets_contrast(qapp):
@@ -2006,15 +2002,19 @@ def test_chat_bubble_css_dead_code_is_gone():
     assert "CHAT_BUBBLE_CSS" not in chat_src, "失效的「保留作历史兼容」注释还在"
 
 
-def test_token_tables_keep_both_invariants_after_chat_palette_move():
-    """聊天调色板搬进令牌表之后：两表同键、色值集合不重叠。"""
+def test_all_token_names_resolve_to_their_theme_values(qapp):
+    """按令牌名取色的结果必须准确，无需强迫两张表的 RGB 集合不相交。"""
     from app.core.qt.ui_theme import DARK, LIGHT
+    from app.ui.theme_manager import install_theme
 
     assert set(LIGHT) == set(DARK), LIGHT.keys() ^ DARK.keys()
-    light_values = {value.lower() for value in LIGHT.values()}
-    dark_values = {value.lower() for value in DARK.values()}
-    overlap = sorted(light_values & dark_values)
-    assert not overlap, f"两张表的色值集合重叠了：{overlap}"
+    try:
+        for mode, table in (("light", LIGHT), ("dark", DARK)):
+            manager = install_theme(mode)
+            for key, value in table.items():
+                assert manager.translate(f"color: @{key};") == f"color: {value};"
+    finally:
+        install_theme("light")
 
 
 def test_chat_md_palette_comes_from_token_table():
