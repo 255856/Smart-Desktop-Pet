@@ -1744,6 +1744,41 @@ def test_tray_visibility_actions_are_mutually_exclusive(qapp, pet_window):
     finally:
         tray.tray.hide()
 
+# ---------------------------------------------------------------------------
+# Task 13：聊天用户气泡自适应宽度
+# ---------------------------------------------------------------------------
+
+
+def test_user_bubble_is_not_fixed_85_percent_width():
+    """用户气泡不该是 85% 固定宽的整条色带（只写一个「好」字也占半屏）。"""
+    src = (ROOT / "app/ui/chat_window/rendering.py").read_text("utf-8")
+    assert 'width="85%"' not in src, "用户气泡不该是 85% 固定宽的整条色带"
+
+
+def test_bubble_style_bot_constant_is_gone():
+    """_BUBBLE_STYLE_BOT 全仓没人用，是死常量。"""
+    src = (ROOT / "app/ui/chat_window/__init__.py").read_text("utf-8")
+    assert "_BUBBLE_STYLE_BOT" not in src, "没人用的气泡样式常量要删掉"
+
+
+def test_rendered_user_bubble_has_no_percentage_width(qapp):
+    """渲染出来的用户气泡不许再带百分比宽度。"""
+    from app.ui.chat_window.message import Message
+    from app.ui.chat_window.rendering import MessageRendering
+
+    class _Stub(MessageRendering):
+        _BUBBLE_STYLE_USER = (
+            "background:#F2E4E7;border:1px solid #E4DDD5;padding:10px 14px;"
+            "color:#302E2D;font-size:11pt;line-height:1.7;")
+
+        def _render_markdown(self, text, width=0, image_map=None):
+            return "<p>%s</p>" % text
+
+    html = _Stub()._msg_html(Message(role="user", content="好", ts=0))
+    assert "<table align=\"right\"" in html, "用户气泡要靠右"
+    assert not re.search(r'width="[0-9.]+%"', html), \
+        f"渲染出来的气泡还带百分比宽度：{html[:200]}"
+
 
 
 

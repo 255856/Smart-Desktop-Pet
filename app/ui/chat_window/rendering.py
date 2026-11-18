@@ -471,8 +471,10 @@ class MessageRendering:
             manager = getattr(app, "_pet_theme_manager", None) if app else None
             if manager is not None:
                 bubble_style = manager.translate(bubble_style)
+            # 用户气泡跟着内容宽度走：不写死百分比宽度，
+            # 只写一个「好」字时气泡也只包住那一个字，不再拖一条半屏宽的色带。
             content_html = (
-                '<table align="right" width="85%" cellspacing="0" cellpadding="0"><tr>'
+                '<table align="right" cellspacing="0" cellpadding="0"><tr>'
                 f'<td style="{bubble_style}">{content_html}</td></tr></table>')
         return (
             f'<div class="msg {role_class}"{msg_style}>'

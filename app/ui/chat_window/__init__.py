@@ -4781,9 +4781,6 @@ class ChatWindow(QWidget, VoiceJobActions, ToolRendering, ReplyStream, ChatVoice
     _BUBBLE_STYLE_USER = (
         "background:#F2E4E7;border:1px solid #E4DDD5;padding:10px 14px;"
         "color:#302E2D;font-size:11pt;line-height:1.7;")
-    _BUBBLE_STYLE_BOT = (
-        "background:#FFFEFB;border:1px solid #E4DDD5;padding:10px 14px;"
-        "color:#302E2D;font-size:11pt;line-height:1.7;")
 
     # -------------------- 窗口位置持久化 --------------------
 

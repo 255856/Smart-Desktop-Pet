@@ -108,6 +108,9 @@ def child(run_dir, output):
                       chat_cfg=ChatConfig(request_timeout_s=3))
     print("ChatWindow ready", flush=True)
     chat.chat_store.add("user", "native-history-marker")
+    # 长消息：验证用户气泡去掉固定宽度之后仍然会自然换行、不会顶出窗口
+    chat.chat_store.add("user", "这是一条比较长的用户消息，用来验证气泡跟着内容宽度走之后，"
+                                "长消息仍然会自然换行、不会被挤出窗口。" * 2)
     chat._load_history()
     print("History ready", flush=True)
     pet.chat_requested.connect(lambda: (chat.show(), chat.raise_(), chat.activateWindow()))
@@ -414,6 +417,10 @@ def drive(output):
                 wait(lambda s: s.get("voice_service") is False and s.get("mic_enabled") is False, "关闭语音后麦克风仍可使用")
                 report.append("语音服务关闭后原生麦克风禁用，聊天文字输入保留")
                 command("capture", "initial")
+                # 用户气泡宽度：浅深两套都要看清（清屏之后就没有用户消息了）
+                command("theme", "dark")
+                command("capture", "initial-dark")
+                command("theme", "light")
                 click("chat.input")
                 type_text("native-offline-check")
                 wait(lambda s: s.get("draft") == "native-offline-check", "原生键盘输入")
