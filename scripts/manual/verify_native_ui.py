@@ -129,6 +129,30 @@ def child(run_dir, output):
         return {"hwnd": int(top.winId()), "pos": [pos.x(), pos.y()],
                 "size": [top.width(), top.height()], "enabled": widget.isEnabled()}
 
+    def focus_chain():
+        """聊天窗里的 Tab 顺序（focus chain）。"""
+        def label_of(widget):
+            # 不同控件有的是方法有的不是（QFrame 没有 text()），逐个试着取
+            for name in ("accessibleName", "text", "objectName"):
+                value = getattr(widget, name, None)
+                if value is None:
+                    continue
+                try:
+                    value = value() if callable(value) else value
+                except Exception:  # noqa: BLE001
+                    continue
+                if value:
+                    return value
+            return type(widget).__name__
+
+        order = []
+        widget = chat.nextInFocusChain()
+        while widget is not None and widget is not chat and len(order) < 80:
+            if chat.isAncestorOf(widget):
+                order.append({"label": label_of(widget), "class": type(widget).__name__})
+            widget = widget.nextInFocusChain()
+        return order
+
     def bubble_state():
         """气泡与尖角的几何（原生平台下核对是否越界、尖角是否居中）。"""
         if not pet._bubble_label.isVisible():
@@ -177,6 +201,17 @@ def child(run_dir, output):
                     pet.show_bubble(command["value"], duration_ms=30000)
                 elif action == "bubble-hide":
                     pet._hide_bubble()
+                elif action == "focus":
+                    # 键盘验收：把焦点放到指定控件上，截图里能看到焦点框
+                    target = {"chat.input": chat.input_edit,
+                              "chat.upload": chat.upload_btn,
+                              "chat.media": chat.media_btn,
+                              "chat.mic": chat.mic_btn,
+                              "chat.send": chat.send_btn}.get(command["value"])
+                    if target is not None:
+                        target.setFocus()
+                elif action == "status-bar":
+                    pet.toggle_status_bar(bool(command["value"]))
                 elif action == "capture":
                     for name, window in (("chat", chat), ("pet", pet), ("alarm", alarm), ("panel", getattr(pet, "_companion_panel", None))):
                         if window and window.isVisible():
@@ -223,6 +258,7 @@ def child(run_dir, output):
             "input_focus": chat.input_edit.hasFocus(), "native_events": native_events[-12:],
             "theme": theme.mode, "chat_size": [chat.width(), chat.height()],
             "history_text": dialog.content.toPlainText() if dialog and dialog.isVisible() else "",
+            "history_search_text": dialog.search.text() if dialog and dialog.isVisible() else "",
             "panel_tab": panel.tabs.currentIndex() if panel else None,
             "panel_inside": bounds.contains(panel.frameGeometry()) if panel and panel.isVisible() else None,
             "avatar": chat._bot_avatar_path,
@@ -230,6 +266,7 @@ def child(run_dir, output):
             "voice_service": chat.char_cfg.voice_service_enabled,
             "mic_enabled": chat.mic_btn.isEnabled(),
             "bubble": bubble_state(),
+            "focus_chain": focus_chain(),
         })
     timer = QTimer()
     timer.timeout.connect(update)
@@ -325,6 +362,9 @@ def drive(output):
                 time.sleep(.25)
 
             def type_text(value, target_name="chat.input"):
+                # 连字符要用真实虚拟键发：走 unicode 包的 '-'(VK_OEM_MINUS) 会把
+                # 紧接着的那个键一起吞掉（这台机器上 "-o" 会打成 "--"，
+                # 结果 native-offline-check 少字母）。其余字符照旧用 unicode 包。
                 for character in value:
                     target = state()["controls"][target_name]
                     target_pid = win32process.GetWindowThreadProcessId(target["hwnd"])[1]
@@ -332,7 +372,11 @@ def drive(output):
                     if foreground_pid != target_pid:
                         click(target_name)
                     assert win32process.GetWindowThreadProcessId(win32gui.GetForegroundWindow())[1] == target_pid, "测试窗口未获得焦点，停止键盘输入"
-                    keyboard.send_keys(character, pause=.005, vk_packet=True)
+                    if character == "-":
+                        keyboard.send_keys("{-}", vk_packet=False, pause=.02)
+                    else:
+                        keyboard.send_keys(character, pause=.02, vk_packet=True)
+                    time.sleep(.03)
 
             try:
                 wait(lambda s: s.get("platform") == "windows", "原生平台启动", 70)
@@ -378,6 +422,22 @@ def drive(output):
                 command("resize", [760, 640])
                 command("capture", "light-wide")
                 report.append("窄窗、浅深主题往返、编辑内容保留、原生窗口截图")
+                # 键盘验收：Tab 顺序 + 每一步都看得见焦点框
+                command("focus", "chat.input")
+                command("capture", "focus-input")
+                command("focus", "chat.send")
+                command("capture", "focus-send")
+                command("theme", "dark")
+                command("focus", "chat.input")
+                command("capture", "focus-input-dark")
+                command("focus", "chat.send")
+                command("capture", "focus-send-dark")
+                command("theme", "light")
+                labels = [entry["label"] for entry in state().get("focus_chain", [])]
+                wanted = ["chat_input", "添加附件", "生成媒体", "语音", "发送"]
+                positions = [labels.index(name) for name in wanted]
+                assert positions == sorted(positions), "Tab 顺序不对：" + str(labels)
+                report.append("聊天窗 Tab 顺序：输入框 → 附件 → 生成 → 语音 → 发送")
                 command("bubble", LONG_BUBBLE_TEXT)
                 command("capture", "bubble-long")
                 bubble = state()["bubble"]

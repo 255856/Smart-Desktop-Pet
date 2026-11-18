@@ -76,6 +76,9 @@ function inboxCounts(counts){
   const unread=Number(counts.unread||0),badge=document.getElementById("inboxBadge");
   badge.textContent=unread>99?"99+":String(unread);badge.hidden=!unread;
   document.getElementById("headerUnread").textContent=unread?"("+unread+")":"";
+  // 读屏软件读的是 aria-label，不读 badge 里的数字 —— 未读数要同步进标签
+  const inboxBtn=document.getElementById("headerInboxBtn");
+  if(inboxBtn)inboxBtn.setAttribute("aria-label",unread>0?("打开收件箱（"+unread+" 条未读）"):"打开收件箱");
 }
 async function refreshUnread(){
   if(document.hidden)return;

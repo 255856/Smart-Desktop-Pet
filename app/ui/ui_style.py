@@ -173,6 +173,11 @@ QToolButton {{
 QToolButton:hover {{ background: {ACCENT_BG}; border-color: {ACCENT_LT}; }}
 QToolButton:pressed {{ background: #E9D6DB; }}
 QToolButton:disabled {{ color: #c3c1d4; border-color: #f0eff6; background: transparent; }}
+
+/* 焦点可见（WCAG 1.4.11 非文本控件焦点指示）：QSS 没有 outline，只能用边框表示。
+   只换颜色、不动边框宽度 —— 宽度一变按钮就长一点，里面的文字跟着跳半像素。
+   @accent 压容器底色：浅 5.71:1 / 深 7.21:1；压按钮常态边框：浅 3.71:1 / 深 3.45:1。 */
+QPushButton:focus, QToolButton:focus {{ border-color: @accent; }}
 """
 
 #  弹窗外壳（工具解锁 / 头像选择 …）：跟聊天窗同源的皮肤
@@ -207,21 +212,25 @@ QPushButton#ghost_btn {{
 }}
 QPushButton#ghost_btn:hover {{ background: {ACCENT_BG}; border-color: {ACCENT_LT}; }}
 QPushButton#ghost_btn:disabled {{ color: #ccc; border-color: #f0f0f0; }}
+QPushButton#ghost_btn:focus {{ border-color: @accent; }}
 
 QPushButton#accent_btn {{
     background: {ACCENT};
-    color: #fff; border: none; padding: 8px 20px;
+    /* 常态给一条等宽的透明边框：聚焦时只换颜色，按钮不会长 3px、文字不跳位 */
+    color: #fff; border: 1.5px solid transparent; padding: 8px 20px;
 }}
 QPushButton#accent_btn:hover {{ background: {ACCENT_DK}; }}
 QPushButton#accent_btn:pressed {{ background: #853D52; }}
+QPushButton#accent_btn:focus {{ border-color: @bg; }}
 
 /* 危险动作（删除 / 移到回收站）—— 确认态用这个, 跟普通主按钮区分开 */
 QPushButton#danger_btn {{
     background: {DANGER};
-    color: #fff; border: none; padding: 8px 20px;
+    color: #fff; border: 1.5px solid transparent; padding: 8px 20px;
 }}
 QPushButton#danger_btn:hover {{ background: #96363C; }}
 QPushButton#danger_btn:pressed {{ background: #853036; }}
+QPushButton#danger_btn:focus {{ border-color: @bg; }}
 
 QTabWidget::pane {{
     border: 1px solid {BORDER};
@@ -274,8 +283,8 @@ QTextBrowser#chat_view, QFrame#input_container {{
 QTextBrowser#chat_view {{
     padding: 10px 8px;
 }}
-/* focus 不改边框颜色，永远中性灰 */
-QTextBrowser#chat_view:focus {{ border-color: #E4DDD5; }}
+/* 聊天区聚焦：跟常态同色的边框等于没有焦点提示，改成主题色描边 */
+QTextBrowser#chat_view:focus {{ border-color: @accent; }}
 
 /* 输入框 */
 QLineEdit {{
@@ -286,15 +295,17 @@ QLineEdit {{
     font-size: 10pt;
     selection-background-color: #C792A2;
 }}
-QLineEdit:focus {{ border-color: {ACCENT_LT}; background: #ffffff; }}
+QLineEdit:focus {{ border-color: @accent; background: @input-focus-bg; }}
 QPlainTextEdit#chat_input {{
     background: transparent;
-    border: none;
+    /* 常态给一条等宽的透明边框：聚焦时只换颜色，输入框高度与文字位置不跳 */
+    border: 1px solid transparent;
+    border-radius: 10px;
     padding: 6px 10px;
     font-size: 11pt;
     line-height: 1.5;
 }}
-QPlainTextEdit#chat_input:focus {{ background: transparent; }}
+QPlainTextEdit#chat_input:focus {{ border-color: @accent; }}
 
 /* 按钮 */
 QPushButton {{
@@ -312,7 +323,8 @@ QPushButton:disabled {{ color: #80756E; background: #EFEAE3; border-color: #E4DD
 QPushButton#send_btn {{
     background: {ACCENT};
     color: #fff;
-    border: none;
+    /* 常态给一条等宽的透明边框：聚焦时只换颜色，发送按钮不会长 3px、文字不跳位 */
+    border: 1.5px solid transparent;
     padding: 2px 28px;
     font-size: 10pt;
     font-weight: 700;
@@ -321,11 +333,15 @@ QPushButton#send_btn {{
 QPushButton#send_btn:hover {{ background: {ACCENT_DK}; }}
 QPushButton#send_btn:pressed {{ background: #853D52; }}
 QPushButton#send_btn:disabled {{ background: #C792A2; color: #fff; }}
+/* 焦点环用 @bg：它跟按钮上的文字同色，浅色主题是近白、深色主题是近黑，
+   压在主题强调色底上都够对比度（浅 5.20:1 / 深 7.98:1） */
+QPushButton#send_btn:focus {{ border-color: @bg; }}
 
 QPushButton#stop_btn {{
     color: #f43f5e; border-color: #fecdd3; background: #fff1f3;
     padding: 2px 18px;
 }}
+QPushButton#stop_btn:focus {{ border-color: @accent; }}
 QPushButton#stop_btn:hover {{ background: #ffe4e6; border-color: #f43f5e; }}
 
 /* 麦克风 / 侧栏按钮（轻量幽灵按钮） */
@@ -339,6 +355,9 @@ QPushButton#ghost_btn {{
 }}
 QPushButton#ghost_btn:hover {{ background: {ACCENT_BG}; border-color: {ACCENT_LT}; }}
 QPushButton#ghost_btn:disabled {{ color: #ccc; border-color: #f0f0f0; }}
+QPushButton#ghost_btn:focus {{ border-color: @accent; }}
+/* 附件 / 生成 / 语音是 QToolButton#ghost_btn：id 选择器压过通用焦点规则 */
+QToolButton#ghost_btn:focus {{ border-color: @accent; }}
 
 /* 滚动条 */
 QScrollBar:vertical {{

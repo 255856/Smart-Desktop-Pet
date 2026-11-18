@@ -1562,6 +1562,15 @@ class ChatWindow(QWidget, VoiceJobActions, ToolRendering, ReplyStream, ChatVoice
         il.addLayout(bottom_row)
         cl.addWidget(input_container)
 
+        # Tab 顺序：输入框 → 附件 → 生成 → 语音 → 发送。
+        # 不设的话按创建顺序走，语音按钮排在语音输入之前，键盘用起来会跳。
+        # 必须等输入区挂进窗口之后再设：setTabOrder 要求两个控件在同一个窗口里，
+        # 提前调用只会刷 Qt 的 "must be in the same window" 警告、设不上。
+        QWidget.setTabOrder(self.input_edit, self.upload_btn)
+        QWidget.setTabOrder(self.upload_btn, self.media_btn)
+        QWidget.setTabOrder(self.media_btn, self.mic_btn)
+        QWidget.setTabOrder(self.mic_btn, self.send_btn)
+
         # 无边框窗口没有系统边框,补上「拖拽四边/四角调整大小」
         from app.ui.widgets.frameless import FramelessResizer
         self._resizer = FramelessResizer(self).attach()

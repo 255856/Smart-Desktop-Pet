@@ -1160,6 +1160,19 @@ def _css_rule(css: str, selector: str) -> str:
     return css[start:end + 1]
 
 
+def _css_rule_by_prefix(css: str, prefix: str) -> str:
+    """取「选择器以 prefix 开头」的第一条规则原文。
+
+    选择器换行写的时候（比如焦点环那一串）按整串 find 不到，只能按前缀定位。
+    """
+    at = css.find(prefix)
+    if at < 0:
+        return ""
+    start = css.find("{", at)
+    end = css.find("}", start)
+    return css[at:end + 1]
+
+
 def _css_block(css: str, header: str) -> str:
     """取一个 @media 块（按花括号配对），含头部。"""
     start = css.index(header)
@@ -1328,6 +1341,175 @@ def test_mail_read_notice_survives_outer_failure():
     assert finally_at >= 0, "已读提示要放在 finally 里，外层失败时才不会被吞掉"
     assert block.find("mailNotice(readNotice)") > finally_at, \
         "已读提示要写在 finally 里"
+
+# ---------------------------------------------------------------------------
+# Task 10：焦点可见与键盘可达
+# ---------------------------------------------------------------------------
+
+
+def test_focus_styles_exist_for_buttons():
+    """按钮与图标按钮都要有焦点样式（QSS 没有 outline，只能用边框表示）。"""
+    from app.ui import ui_style
+
+    assert "QPushButton:focus" in ui_style.CHAT_QSS, "按钮没有焦点样式"
+    assert "QToolButton:focus" in ui_style.CHAT_QSS, "图标按钮没有焦点样式"
+
+
+def test_focus_ring_uses_theme_tokens():
+    """焦点描边写令牌名，不能写死色值（否则深色主题下不跟随）。"""
+    from app.ui import ui_style
+
+    for qss in (ui_style.CHAT_QSS, ui_style.DIALOG_QSS):
+        focus_rules = [line for line in qss.splitlines() if ":focus" in line]
+        assert focus_rules, "样式表里没有焦点规则"
+        for line in focus_rules:
+            assert "@accent" in line or "@bg" in line or "@input-focus-bg" in line, \
+                f"焦点规则要写令牌名：{line.strip()}"
+            assert not re.search(r"#[0-9a-fA-F]{3,6}\b", line), \
+                f"焦点规则里写死了色值：{line.strip()}"
+
+
+def test_focus_ring_does_not_change_button_metrics():
+    """聚焦不能改变按钮尺寸 —— 边框宽度一变，文字就会跳位。
+
+    QSS 的按钮常态边框是 1.5px，聚焦时如果换成 2px，按钮会长 1px、文字跟着挪。
+    所以聚焦规则只许改颜色；常态是 none 的按钮（发送 / 主按钮）要提前给一条
+    等宽的透明边框，聚焦时只换颜色。
+    """
+    from app.ui import ui_style
+
+    for qss in (ui_style.CHAT_QSS, ui_style.DIALOG_QSS):
+        for line in qss.splitlines():
+            if ":focus" not in line:
+                continue
+            assert not re.search(r"border(-[a-z]+)?\s*:\s*\d", line), \
+                f"聚焦态改了边框宽度，按钮文字会跳位：{line.strip()}"
+    # 无边框按钮要给等宽透明边框，否则聚焦时长出 3px
+    assert "QPushButton#send_btn" in ui_style.CHAT_QSS
+    send_rule = re.search(r"QPushButton#send_btn\s*\{[^}]*\}", ui_style.CHAT_QSS)
+    assert send_rule, "找不到发送按钮样式"
+    assert "1.5px solid transparent" in send_rule.group(0), \
+        "发送按钮常态要给等宽透明边框，聚焦时才不会让按钮变长"
+
+
+def test_console_filters_are_real_buttons():
+    """会话筛选 chip 要是真按钮（span 既不能 Tab 聚焦也不能按 Enter）。"""
+    html = _console_html()
+    assert '<span class="chip active" data-f="all">' not in html, "筛选 chip 要改成 button"
+    assert 'aria-pressed' in html
+
+
+def test_console_filter_chips_declare_aria_pressed():
+    """五个筛选 chip 都要带 aria-pressed，并且由一个函数统一同步。"""
+    html = _console_html()
+    chips = re.findall(r"<button[^>]*class=\"chip[^\"]*\"[^>]*>", html)
+    assert len(chips) == 5, f"筛选 chip 数量不对：{len(chips)}"
+    for chip in chips:
+        assert "aria-pressed" in chip, f"chip 缺 aria-pressed：{chip}"
+    assert "function syncFilterChips" in html, "筛选 chip 的选中态要有一个统一同步函数"
+    # 两处状态切换（清除筛选 / 点击 chip）都要走同一个同步函数，别各写一份
+    assert html.count("syncFilterChips()") >= 2, "清除筛选与点击筛选都要同步 aria-pressed"
+    # 筛选 chip 的点击处理里不能还留着「先全 remove、再给选中的加 class」的旧写法
+    handler = html[html.index('$("#filters").addEventListener'):]
+    handler = handler[:handler.index("\n});")]
+    assert 'classList.remove("active")' not in handler, \
+        "旧的逐个改 class 的写法要换成统一同步函数"
+    assert 'classList.add("active")' not in handler, \
+        "旧的逐个改 class 的写法要换成统一同步函数"
+
+
+def test_console_search_has_aria_label():
+    """搜索框要有 aria-label（只有 placeholder 时读屏软件读不出用途）。"""
+    html = _console_html()
+    tag = re.search(r"<input[^>]*id=\"search\"[^>]*>", html)
+    assert tag, "找不到搜索框"
+    assert "aria-label" in tag.group(0), f"搜索框缺 aria-label：{tag.group(0)}"
+
+
+def test_inbox_button_aria_follows_unread_count():
+    """收件箱按钮的 aria-label 要带未读数，没有未读时就是「打开收件箱」。"""
+    html = _console_html()
+    tag = re.search(r"<button[^>]*id=\"headerInboxBtn\"[^>]*>", html)
+    assert tag, "顶栏收件箱按钮要有 id 才能被脚本定位"
+    assert "aria-label" in tag.group(0), "收件箱按钮要有 aria-label"
+
+    js = (CONSOLE_STATIC / "companion.js").read_text("utf-8")
+    helper = js[js.index("function inboxCounts("):]
+    helper = helper[: helper.index("\n}")]
+    assert "headerInboxBtn" in helper, "未读数要同步到收件箱按钮上"
+    assert "条未读" in helper, "aria-label 要写明还有多少条未读"
+
+
+def test_chat_input_has_explicit_tab_order():
+    """聊天窗输入区要按「输入框 → 附件 → 生成 → 语音 → 发送」排 Tab 顺序。"""
+    src = (ROOT / "app/ui/chat_window/__init__.py").read_text("utf-8")
+    assert "setTabOrder" in src, "输入区没有设 Tab 顺序"
+    for widget in ("input_edit", "upload_btn", "media_btn", "mic_btn", "send_btn"):
+        assert widget in src, f"Tab 顺序里少了 {widget}"
+    chain = re.findall(r"setTabOrder\(self\.(\w+),\s*self\.(\w+)\)", src)
+    assert ("input_edit", "upload_btn") in chain, "输入框之后不是附件按钮"
+    assert ("upload_btn", "media_btn") in chain, "附件按钮之后不是生成按钮"
+    assert ("media_btn", "mic_btn") in chain, "生成按钮之后不是语音按钮"
+    assert ("mic_btn", "send_btn") in chain, "语音按钮之后不是发送按钮"
+
+
+def test_console_drops_legacy_blue_focus_ring():
+    """控制台里不能还留着旧蓝 #4d6bfe / rgba(77,107,254,...) 的焦点环与动画。"""
+    for name, css in (("dashboard.html", _console_inline_css()),
+                       ("companion.css", _companion_css())):
+        # 注释里提一嘴旧色值不算残留，剥掉注释再查
+        body = _strip_css_comments(css)
+        assert "77,107,254" not in body, f"{name} 还留着旧蓝 rgba"
+        for line in body.splitlines():
+            if "#4d6bfe" in line:
+                # 状态条语义色板是故意保留的（见下），其它地方不许再出现旧蓝
+                assert ".cs-row .fill" in line, f"{name} 还有旧蓝色：{line.strip()}"
+
+
+def test_console_focus_ring_meets_wcag_1411():
+    """焦点环与相邻颜色的对比度要 ≥ 3:1（WCAG 1.4.11 非文本控件焦点指示）。"""
+    from app.core.qt.ui_theme import DARK, LIGHT
+
+    css = _console_inline_css()
+    rule = _css_rule_by_prefix(css, "button.btn:focus-visible,.chip:focus-visible")
+    assert rule, "找不到控制台焦点环规则"
+    assert "var(--accent)" in rule, "焦点环要跟主题走"
+    for table in (LIGHT, DARK):
+        ring = table["accent"]
+        for neighbour in ("surface", "card", "border", "bg"):
+            ratio = _contrast_ratio(ring, table[neighbour])
+            assert ratio >= 3.0, (
+                f"焦点环 {ring} 压 {neighbour} {table[neighbour]} 只有 {ratio:.2f}:1")
+
+
+def test_console_danger_hover_uses_token_and_meets_contrast():
+    """危险小按钮的悬停态要跟主题走，两个主题都要 ≥ 4.5:1。"""
+    from app.core.qt.ui_theme import DARK, LIGHT
+
+    css = _console_inline_css()
+    rule = _css_rule(css, ".set-mini.danger:hover")
+    assert rule, "找不到危险小按钮的悬停规则"
+    assert "var(--red)" in rule, "危险悬停态要写令牌名"
+    assert "#b42318" not in rule
+    for table in (LIGHT, DARK):
+        ratio = _contrast_ratio(table["red"], table["red-bg"])
+        assert ratio >= 4.5, (
+            f"危险悬停文字 {table['red']} 压 {table['red-bg']} 只有 {ratio:.2f}:1")
+
+
+def test_console_amber_tag_uses_readable_amber():
+    """琥珀标签用 --amber-d：--amber 压 --amber-bg 只有 4.46:1，正文不够。"""
+    from app.core.qt.ui_theme import DARK, LIGHT
+
+    css = _console_inline_css()
+    rule = _css_rule(css, ".mini-tag.est")
+    assert rule, "找不到琥珀小标签规则"
+    assert "var(--amber-d)" in rule, "琥珀标签要用 --amber-d"
+    for table in (LIGHT, DARK):
+        ratio = _contrast_ratio(table["amber-d"], table["amber-bg"])
+        assert ratio >= 4.5, (
+            f"琥珀标签 {table['amber-d']} 压 {table['amber-bg']} 只有 {ratio:.2f}:1")
+
 
 
 
