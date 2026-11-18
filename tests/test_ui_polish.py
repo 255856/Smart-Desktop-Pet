@@ -915,4 +915,147 @@ def test_stat_card_guard_survives_equivalent_writings():
         "@media(max-width:760px){.stats .stat:nth-child(n+5){display:none}}"), \
         "窄屏才生效的规则被当成了全局规则"
 
+# ---------------------------------------------------------------------------
+# Task 8：Qt 侧配色副本收口（旧紫渐变 / Tailwind 灰蓝 → 界面令牌）
+# ---------------------------------------------------------------------------
+
+
+def test_no_purple_or_tailwind_palette_left_in_ui():
+    banned = ("#a78bfa", "#7c6cf0", "#9a7ef8", "#6a58e0", "#6d28d9", "#ede9fe",
+              "#c4b5fd", "#4a3d6e", "#e0dfe8", "#faf8ff",
+              "#e5e7eb", "#1f2937", "#b91c1c")
+    targets = [
+        "app/ui/games/gomoku_window.py", "app/ui/games/xiangqi_window.py",
+        "app/ui/chat_window/tool_unlock_dialog.py",
+        "app/ui/chat_window/confirm_dialog.py",
+        "app/ui/chat_window/command_completer.py",
+        "app/ui/chat_window/avatar_picker.py",
+    ]
+    for rel in targets:
+        src = (ROOT / rel).read_text("utf-8").lower()
+        for color in banned:
+            assert color not in src, f"{rel} 还留着 {color}"
+
+
+def test_extra_task8_files_have_no_old_palette_left():
+    """狼人杀窗口与聊天窗附件条也在本次收口范围里，同样不能留旧紫色。"""
+    banned = ("#a78bfa", "#7c6cf0", "#9a7ef8", "#6a58e0", "#6d28d9", "#ede9fe",
+              "#c4b5fd", "#4a3d6e", "#e0dfe8", "#faf8ff",
+              "#e5e7eb", "#1f2937", "#b91c1c")
+    targets = [
+        "app/ui/games/werewolf_window.py",
+        "app/ui/chat_window/__init__.py",
+    ]
+    for rel in targets:
+        src = (ROOT / rel).read_text("utf-8").lower()
+        for color in banned:
+            assert color not in src, f"{rel} 还留着 {color}"
+
+
+def test_role_accent_token_is_unique_and_disjoint():
+    """角色标签色必须是新令牌：表内唯一、两表不重叠。
+
+    表内唯一：同一个色值被两个令牌共用时，深色反查会取错令牌。
+    两表不重叠：令牌解析先于十六进制反查，重叠的色值会被二次改写。
+    """
+    from app.core.qt.ui_theme import DARK, LIGHT
+
+    assert "role-accent" in LIGHT, "浅色表缺 role-accent"
+    assert "role-accent" in DARK, "深色表缺 role-accent"
+    for table in (LIGHT, DARK):
+        values = [v.lower() for v in table.values()]
+        assert values.count(table["role-accent"].lower()) == 1, "role-accent 与别的令牌同值"
+    assert not ({v.lower() for v in LIGHT.values()}
+                & {v.lower() for v in DARK.values()}), "两张表的色值集合重叠了"
+
+
+def test_werewolf_role_label_meets_contrast(qapp):
+    """角色标签色在两个主题下压各种座位底色都要 ≥ 4.5:1。
+
+    旧的角色紫在浅色底上只有 3.34:1，压在「自己座位」的玫瑰底上更低。
+    """
+    from app.ui.games.werewolf_window import WerewolfWindow
+    from app.ui.theme_manager import install_theme
+
+    try:
+        for mode in ("light", "dark"):
+            install_theme(mode)
+            win = WerewolfWindow()
+            win.show()
+            qapp.processEvents()
+            try:
+                win._on_state({
+                    "day": 1, "self_seat": 0, "sheriff": None,
+                    "seats": [{"seat": i, "name": f"玩家{i}", "alive": i != 3,
+                               "role": "villager"} for i in range(9)],
+                })
+                qapp.processEvents()
+
+                # 0 = 自己（accent 底）、1 = 普通座位（对话框底）、3 = 死座（沉底）
+                for seat in (0, 1, 3):
+                    frame = win._seats[seat]
+                    bg = _dominant_color(frame.grab().toImage())
+                    role_lbl = win._seat_role[seat][1]
+                    fg = _effective_text_color(role_lbl)
+                    ratio = _contrast_ratio(fg, bg)
+                    assert ratio >= 4.5, (
+                        f"{mode} 主题 {seat} 号座位的角色标签 {fg} 压底色 {bg} "
+                        f"只有 {ratio:.2f}:1")
+            finally:
+                win.close()
+                win.deleteLater()
+    finally:
+        install_theme("light")
+
+
+def test_danger_confirm_dialog_uses_plain_chinese_labels(qapp):
+    """危险确认弹窗：去掉 ⚠/✗/✓ 符号，按钮文案说清默认是拒绝。"""
+    from app.core.qt.qt_compat import QLabel
+    from app.ui.chat_window.confirm_dialog import _DangerConfirmDialog
+
+    dlg = _DangerConfirmDialog("run_shell", "cmd: echo hi")
+    try:
+        labels = [lb.text() for lb in dlg.findChildren(QLabel)]
+        assert any(t.startswith("桌宠想要调用危险工具：") for t in labels), labels
+        assert not any("⚠" in t for t in labels), labels
+        assert dlg._no_btn.text() == "拒绝（默认）", dlg._no_btn.text()
+        assert dlg._yes_btn.text() == "允许执行", dlg._yes_btn.text()
+    finally:
+        dlg.close()
+
+
+def test_unlock_dialog_states_use_theme_tokens(qapp):
+    """解锁窗三态（当前等级 / 已完成 / 未解锁）改走令牌，不再用硬编码副本。"""
+    from app.ui.chat_window.tool_unlock_dialog import LevelTimeline
+    from app.ui.ui_style import UNLOCK_QSS
+
+    for token in ("@accent", "@green", "@faint"):
+        assert token in UNLOCK_QSS, f"解锁窗皮肤里没有 {token}"
+    for value in ("#F59E0B", "#ECFDF5", "#A0A0B0", "#FFF7E6", "#F4F4F8"):
+        assert value.lower() not in UNLOCK_QSS.lower(), f"解锁窗皮肤还留着 {value}"
+
+    states = LevelTimeline._STATE_STYLE
+    for name, colors in states.items():
+        for color in colors:
+            assert not color.startswith("#"), f"{name} 状态还在写死色值 {color}"
+    assert "accent" in states["current"]
+    assert "green" in states["done"]
+    assert "faint" in states["locked"]
+
+    src = (ROOT / "app/ui/chat_window/tool_unlock_dialog.py").read_text("utf-8")
+    assert "qlineargradient" not in src, "进度条还在用紫色渐变"
+
+
+def test_game_window_buttons_use_theme_tokens(qapp):
+    """三个游戏窗口的主按钮 / 危险按钮走令牌，不再用旧紫渐变。"""
+    from app.ui.games.gomoku_window import _GOMOKU_QSS
+    from app.ui.games.xiangqi_window import _XQ_QSS
+    from app.ui.games.werewolf_window import _WW_QSS
+
+    for qss in (_GOMOKU_QSS, _XQ_QSS, _WW_QSS):
+        assert "qlineargradient" not in qss, "主按钮还在用旧紫渐变"
+        assert "@accent" in qss, "主按钮没有走 @accent"
+        assert "@danger" in qss, "危险按钮没有走 @danger"
+
+
 

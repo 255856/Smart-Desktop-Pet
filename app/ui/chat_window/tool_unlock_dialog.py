@@ -10,11 +10,22 @@ import re
 from typing import Optional
 
 from app.core.qt.qt_compat import (
-    QBrush, QColor, QDialog, QFont, QFontMetrics, QFrame, QHBoxLayout, QLabel,
-    QLayout, QPainter, QPen, QPushButton, QRect, QScrollArea, QSize, QSizePolicy,
-    QToolTip, QVBoxLayout, QWidget, Qt, Signal, event_global_pos,
-    event_local_pos,
+    QApplication, QBrush, QColor, QDialog, QEvent, QFont, QFontMetrics, QFrame,
+    QHBoxLayout, QLabel, QLayout, QPainter, QPen, QPushButton, QRect, QScrollArea,
+    QSize, QSizePolicy, QToolTip, QVBoxLayout, QWidget, Qt, Signal,
+    event_global_pos, event_local_pos,
 )
+from app.core.qt.ui_theme import DARK, LIGHT
+
+
+def _token_color(name: str) -> str:
+    """令牌名 → 当前主题的色值。
+
+    QPainter 直接画色值，不能写 @令牌（只有 QSS 能解析），所以这里按当前主题取一次。
+    """
+    app = QApplication.instance()
+    dark = bool(app is not None and app.property("petTheme") == "dark")
+    return (DARK if dark else LIGHT).get(name, "#000000")
 
 
 # ---------------------------------------------------------------- FlowLayout
@@ -111,6 +122,7 @@ class FlowLayout(QLayout):
 
 
 # ---------------------------------------------------------------- 风险配色
+# 语义色板：五档风险色要互相区分（令牌表里没有对应的一组），不参与 chrome 收口。
 _RISK_COLOR = {
     "SAFE": "#2f8f1e",
     "LOW": "#1f6fc4",
@@ -179,10 +191,10 @@ class LevelTimeline(QWidget):
     _HEIGHT = 116
 
     _STATE_STYLE = {
-        # 状态: (节点色, 文字色, 光晕色)
-        "done": ("#5aa845", "#3f7a34", "#e2f0dc"),
-        "current": ("#e8a33d", "#b06f10", "#fbeacb"),
-        "locked": ("#c6c5d2", "#8f8f9e", "#eeedf3"),
+        # 状态: (节点色, 文字色, 光晕色) —— 令牌名，QPainter 画之前用 _token_color 解析
+        "done": ("green", "green", "green-bg"),
+        "current": ("accent", "accent", "accent-bg"),
+        "locked": ("faint", "faint", "surface-sunken"),
     }
     _STATE_TEXT = {"done": "已解锁", "current": "当前等级", "locked": "未解锁"}
 
@@ -213,9 +225,9 @@ class LevelTimeline(QWidget):
 
         # 轴线：已解锁段实色，锁定段浅灰
         cur_x = self._px[min(max(self._cur_index(), 0), n - 1)]
-        p.setPen(QPen(QColor("#b9dcac"), 3))
+        p.setPen(QPen(QColor(_token_color("green")), 3))
         p.drawLine(self._px[0], y_ax, cur_x, y_ax)
-        p.setPen(QPen(QColor("#e2e1ea"), 3))
+        p.setPen(QPen(QColor(_token_color("line")), 3))
         p.drawLine(cur_x, y_ax, self._px[-1], y_ax)
 
         base = self.font()
@@ -223,6 +235,10 @@ class LevelTimeline(QWidget):
             x = self._px[i]
             dot_c, txt_c, halo_c = self._STATE_STYLE.get(
                 state, self._STATE_STYLE["locked"])
+            # QPainter 直接画色值，@令牌要先解析成实色
+            dot_c = _token_color(dot_c)
+            txt_c = _token_color(txt_c)
+            halo_c = _token_color(halo_c)
             above = (i % 2 == 0)          # Lv.1 / Lv.3 / … 在轴上方
             is_current = (state == "current")
 
@@ -235,11 +251,12 @@ class LevelTimeline(QWidget):
             # 节点圆点：已解锁实心 + 白心，当前等级描边加粗
             r = 8 if is_current else 5
             p.setPen(QPen(QColor(dot_c), 3 if is_current else 2))
-            p.setBrush(QBrush(QColor(dot_c if state == "done" else "#ffffff")))
+            p.setBrush(QBrush(QColor(dot_c if state == "done"
+                                    else _token_color("dialog-surface"))))
             p.drawEllipse(x - r, y_ax - r, r * 2, r * 2)
             if state == "done":
                 p.setPen(Qt.PenStyle.NoPen)
-                p.setBrush(QBrush(QColor("#ffffff")))
+                p.setBrush(QBrush(QColor(_token_color("dialog-surface"))))
                 p.drawEllipse(x - 2, y_ax - 2, 4, 4)
 
             # 引线
@@ -269,6 +286,11 @@ class LevelTimeline(QWidget):
             p.setPen(QColor(txt_c))
             p.drawText(ti_rect, Qt.AlignmentFlag.AlignCenter,
                        _elide(title, f_ti, lw - 8))
+
+    def changeEvent(self, event):  # noqa: N802 (Qt 命名)
+        super().changeEvent(event)
+        if event.type() == QEvent.PaletteChange:
+            self.update()      # 节点色是令牌色，换主题后要重画
 
     # ---- 交互 ----
     def mouseMoveEvent(self, evt) -> None:  # noqa: N802
@@ -364,7 +386,7 @@ def build_tool_unlock_dialog(
         dot = QLabel(f"{_risk_label(rk)}")
         dot.setStyleSheet(
             f"color: {c}; font-size: 8pt; border: 1px solid {c};"
-            " border-radius: 8px; padding: 1px 7px; background: #ffffff;")
+            " border-radius: 8px; padding: 1px 7px; background: @surface;")
         dot.setToolTip(rk)
         dot.setSizePolicy(QSizePolicy.Policy.Fixed, QSizePolicy.Policy.Fixed)
         legend.addWidget(dot)
@@ -401,7 +423,7 @@ def build_tool_unlock_dialog(
     bar_outer = QFrame()
     bar_outer.setFixedHeight(8)
     bar_outer.setStyleSheet(
-        "QFrame { background: #e4e1ee; border: none; border-radius: 4px; }")
+        "QFrame { background: @surface-sunken; border: none; border-radius: 4px; }")
     bar_layout = QHBoxLayout(bar_outer)
     bar_layout.setContentsMargins(0, 0, 0, 0)
     bar_layout.setSpacing(0)
@@ -412,8 +434,7 @@ def build_tool_unlock_dialog(
         fill = QLabel()
         fill.setFixedHeight(8)
         fill.setStyleSheet(
-            "QLabel { background: qlineargradient(x1:0,y1:0,x2:1,y2:0,"
-            " stop:0 #8b7ae8, stop:1 #6d5cd0); border-radius: 4px; }")
+            "QLabel { background: @accent; border-radius: 4px; }")
         bar_layout.addWidget(fill, max(1, int(pct)))
     bar_layout.addStretch(1)
     content_layout.addWidget(bar_outer)
@@ -456,21 +477,21 @@ def build_tool_unlock_dialog(
         if is_current:
             card = QFrame(); card.setObjectName("card_current")
             card_bg, card_bw, card_bc = (
-                ui_style.GOLD_BG, "2px", ui_style.GOLD)
+                "@accent-bg", "2px", "@accent")
             lv_key, badge_bg, badge_txt, badge_bold = (
-                "lv_current", "#e8a33d", "当前等级", "700")
+                "lv_current", "@accent", "当前等级", "700")
         elif unlocked_now:
             card = QFrame(); card.setObjectName("card_done")
             card_bg, card_bw, card_bc = (
-                ui_style.MINT_BG, "1.5px", ui_style.MINT_BORDER)
+                "@green-bg", "1.5px", "@green")
             lv_key, badge_bg, badge_txt, badge_bold = (
-                "lv_done", "#3a9e5c", "已解锁", "400")
+                "lv_done", "@green", "已解锁", "400")
         else:
             card = QFrame(); card.setObjectName("card_locked")
             card_bg, card_bw, card_bc = (
-                ui_style.LOCKED_BG, "1.5px", ui_style.LOCKED_BORDER)
+                "@surface-sunken", "1.5px", "@line")
             lv_key, badge_bg, badge_txt, badge_bold = (
-                "lv_locked", "#8f8f9e", "未解锁", "400")
+                "lv_locked", "@faint", "未解锁", "400")
         # objectName 带 _lvN 后缀（供路线轴定位），QSS 的 #card_done 规则匹配不上，
         # 所以配色必须内联，且用 objectName 限定选择器，避免波及卡片里的子控件
         card.setObjectName(f"{card.objectName()}_lv{int(lvl)}")
@@ -490,7 +511,7 @@ def build_tool_unlock_dialog(
         # 徽章用内联 setStyleSheet —— QSS 里 #badge_* 规则会被 chip 的全局规则干扰
         badge = QLabel(badge_txt)
         badge.setStyleSheet(
-            f"background: {badge_bg}; color: #ffffff; font-size: 8pt;"
+            f"background: {badge_bg}; color: @bg; font-size: 8pt;"
             f" font-weight: {badge_bold}; border-radius: 8px; padding: 2px 9px;")
         badge.setSizePolicy(QSizePolicy.Policy.Fixed, QSizePolicy.Policy.Fixed)
         head.addWidget(badge)
@@ -516,7 +537,7 @@ def build_tool_unlock_dialog(
                 c = _risk_color(risk)
                 chip.setStyleSheet(
                     f"QLabel#chip {{ font-size: 9pt; padding: 3px 8px;"
-                    f" border-radius: 9px; background: #ffffff;"
+                    f" border-radius: 9px; background: @surface;"
                     f" border: 1px solid {c}; color: {c}; }}")
                 chip.setToolTip(f"{nm}\n{_short_desc(desc)}\n"
                                 f"风险：{_risk_label(risk)}")

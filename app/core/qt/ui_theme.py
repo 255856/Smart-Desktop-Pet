@@ -8,6 +8,10 @@ LIGHT = {
     "text": "#302E2D", "text-strong": "#302E2D", "sub": "#716A65",
     "faint": "#80756E", "accent": "#9D4C63", "accent-d": "#853D52",
     "accent-bg": "#F2E4E7", "accent-lt": "#C792A2",
+    # role-accent：狼人杀角色标签色（区分角色用）。旧的深紫在浅底上只有
+    # 3.34:1，压「自己座位」的玫瑰底更低；这里换一组够对比度的紫。
+    # 两张表都必须有，且色值不能与别的令牌重叠（令牌解析先于十六进制反查）。
+    "role-accent": "#553499",
     "green": "#367565", "green-bg": "#E7F1EB",
     "red": "#B34248", "red-bg": "#F9E8E6",
     # danger 与 red 同值，只给按钮/边框语义用（深色下单独给一档更亮的红）。
@@ -39,6 +43,7 @@ DARK = {
     "text": "#EDE7E0", "text-strong": "#FAF4ED", "sub": "#BEB1A6",
     "faint": "#B0A196", "accent": "#E2A4B5", "accent-d": "#F1BBC9",
     "accent-bg": "#493139", "accent-lt": "#9B6C7A",
+    "role-accent": "#CBB6F5",
     "green": "#8BC9B0", "green-bg": "#263D32",
     "red": "#F29C9E", "red-bg": "#492D2D",
     "danger": "#F29C9E",

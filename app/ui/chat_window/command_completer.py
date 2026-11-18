@@ -19,15 +19,15 @@ class _CommandCompleter(QObject):
         self.popup.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
         self.popup.setStyleSheet("""
             QListWidget {
-                background: #ffffff;
-                border: 1px solid #a78bfa;
+                background: @input-bg;
+                border: 1px solid @accent-lt;
                 border-radius: 8px;
                 padding: 4px;
-                color: #2c2c38;
+                color: @text;
                 font-size: 10pt;
             }
             QListWidget::item { padding: 4px 12px; border-radius: 4px; }
-            QListWidget::item:selected { background: #ede9fe; color: #6d28d9; }
+            QListWidget::item:selected { background: @accent-bg; color: @accent-d; }
         """)
         self.popup.itemClicked.connect(self._accept)
         # 拦截事件

@@ -29,11 +29,11 @@ ROLE_EMOJI = {"wolf": "🐺", "seer": "🔮", "witch": "🧪", "hunter": "🏹",
 
 # 界面 chrome 一律写令牌名（@token），由主题按当前配色解析，两个主题都跟得住。
 #
-# 有意保留的语义色板（不属于 chrome，不跟主题走）：
-#   · 角色标签色 #7c6cf0（座位里的角色名、「你的身份」标签）—— 区分角色用；
+# 语义色板（区分角色用，不属于 chrome）：
+#   · 角色标签色走 @role-accent 令牌（座位里的角色名、「你的身份」标签）——
+#     旧的深紫在浅底上对比度不够，换成一组两个主题都够看的紫；
 #   · 消息通道的身份靠底色区分（host 玫瑰底 / wolf 红底 / private 琥珀底 /
 #     plain 中性底），文字色跟主题走，保证两边主题都够对比度。
-# 留待配色收口任务统一换的：主按钮的紫色渐变（#a78bfa / #7c6cf0 等）。
 _WW_QSS = f"""
 QWidget {{
     font-family: {ui_style.FONT};
@@ -52,11 +52,10 @@ QPushButton {{
 QPushButton:hover {{ border-color: @accent-lt; color: @accent-d; background: @accent-bg; }}
 QPushButton:disabled {{ color: @faint; background: @surface-sunken; border-color: @line; }}
 QPushButton#primary_btn {{
-    background: qlineargradient(x1:0, y1:0, x2:1, y2:1, stop:0 #a78bfa, stop:1 #7c6cf0);
-    color: #fff; border: none; padding: 8px 24px;
+    background: @accent; color: @bg; border: none; padding: 8px 24px;
 }}
-QPushButton#primary_btn:hover {{ background: qlineargradient(x1:0, y1:0, x2:1, y2:1, stop:0 #9a7ef8, stop:1 #6a58e0); }}
-QPushButton#danger_btn {{ color: @danger; border-color: @red-bg; }}
+QPushButton#primary_btn:hover {{ background: @accent-d; }}
+QPushButton#danger_btn {{ color: @danger; border-color: @danger; }}
 QPushButton#danger_btn:hover {{ background: @red-bg; border-color: @danger; }}
 QLineEdit {{
     background: @input-bg; border: 1.5px solid @field-border; border-radius: 10px;
@@ -102,7 +101,7 @@ QComboBox:hover { border-color: @accent-lt; }
 QComboBox QAbstractItemView { background: @input-bg; color: @dialog-text; selection-background-color: @accent-bg; selection-color: @accent-d; border: 1px solid @field-border; }
 QPushButton { background: @input-bg; border: 1.5px solid @field-border; border-radius: 10px; padding: 6px 14px; font-weight: 600; color: @dialog-text; }
 QPushButton:hover { border-color: @accent-lt; color: @accent-d; }
-QPushButton#primary_btn { background: qlineargradient(x1:0,y1:0,x2:1,y2:1, stop:0 #a78bfa, stop:1 #7c6cf0); color: #fff; border: none; padding: 8px 22px; }
+QPushButton#primary_btn { background: @accent; color: @bg; border: none; padding: 8px 22px; }
 QScrollArea { border: 1px solid @line; background: @dialog-surface; border-radius: 10px; }
 QWidget#dlg_scroll { background: @dialog-surface; }
 QFrame#j_host { background: @accent-bg; border: 1.2px solid @accent-lt; border-radius: 10px; }
@@ -219,7 +218,9 @@ class WerewolfWindow(QDialog):
         shadow = QGraphicsDropShadowEffect(card)
         shadow.setBlurRadius(44)
         shadow.setOffset(0, 10)
-        shadow.setColor(QColor(90, 78, 200, 50))
+        shadow.setColor(QColor(ui_style.WINDOW_SHADOW_COLOR_R,
+                                ui_style.WINDOW_SHADOW_COLOR_G,
+                                ui_style.WINDOW_SHADOW_COLOR_B, 50))
         card.setGraphicsEffect(shadow)
         cl = QVBoxLayout(card)
         cl.setContentsMargins(0, 0, 0, 12)
@@ -343,7 +344,7 @@ class WerewolfWindow(QDialog):
         name.setStyleSheet("font-weight: 700; font-size: 11pt;")
         role = QLabel("")
         # 角色色是有意的语义色板（区分角色用），不跟主题走
-        role.setStyleSheet("font-size: 9pt; color: #7c6cf0;")
+        role.setStyleSheet("font-size: 9pt; color: @role-accent;")
         role.setAlignment(Qt.AlignmentFlag.AlignCenter)
         name.setAlignment(Qt.AlignmentFlag.AlignCenter)
         top.setAlignment(Qt.AlignmentFlag.AlignCenter)
@@ -470,7 +471,7 @@ class WerewolfWindow(QDialog):
         self.role_lbl.setText(f"你的身份：{emoji} {ROLE_LABEL.get(role, role)}")
         self.role_lbl.setStyleSheet(
             "font-weight: 800; font-size: 11pt; color: "
-            + ("@danger" if role == "wolf" else "#7c6cf0") + ";")
+            + ("@danger" if role == "wolf" else "@role-accent") + ";")
 
     def _on_host(self, text: str) -> None:
         self._append_message("host", f"🎤 {self.pet_name}（上帝）", text)

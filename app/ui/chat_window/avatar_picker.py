@@ -237,19 +237,19 @@ def _size(v: int):
 # 头像按钮的样式: 普通态圆角白底, hover 加阴影, 选中态加 accent 边框
 _CARD_BTN_QSS = """
 QToolButton {
-    background: #ffffff;
-    border: 1.5px solid #e0dfe8;
+    background: @surface;
+    border: 1.5px solid @line;
     border-radius: 12px;
     padding: 4px;
-    color: #4a3d6e;
+    color: @text;
     font-size: 8pt;
 }
 QToolButton:hover {
-    border-color: #c4b5fd;
-    background: #faf8ff;
+    border-color: @accent-lt;
+    background: @surface-hover;
 }
 QToolButton[selected="true"] {
-    border: 2.5px solid #e89aae;
-    background: #fff5f8;
+    border: 2.5px solid @accent;
+    background: @accent-bg;
 }
 """

@@ -2810,13 +2810,13 @@ class ChatWindow(QWidget, VoiceJobActions, ToolRendering, ReplyStream, ChatVoice
                                Qt.TransformationMode.SmoothTransformation))
         else:
             thumb.setText("附件")
-            thumb.setStyleSheet("font-size: 26pt; color: #7c6cf0;")
+            thumb.setStyleSheet("font-size: 26pt; color: @accent-lt;")
         thumb.setFixedSize(72, 56)
         bl.addWidget(thumb)
         # 文件名 (最多 10 字符, 超过截断)
         name_lbl = QLabel(target.name[:10] + ("…" if len(target.name) > 10 else ""))
         name_lbl.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        name_lbl.setStyleSheet("font-size: 7.5pt; color: #475569;")
+        name_lbl.setStyleSheet("font-size: 7.5pt; color: @sub;")
         bl.addWidget(name_lbl)
         # 点击 → 移除
         def _on_click(ev, t=target, w=box):

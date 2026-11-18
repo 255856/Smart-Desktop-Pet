@@ -12,6 +12,7 @@ from app.core.qt.qt_compat import (
     QWidget, QDialog, Signal, QPainter, QPen, QBrush,
     QTimer,
 )
+from app.core.qt.ui_theme import LIGHT
 from app.ui import ui_style
 from app.ui.games import fit
 from app.modules.games.xiangqi import (
@@ -90,7 +91,7 @@ PLAYER_COMMENTS = {
                    "好棋好棋，让我看看怎么应～"],
 }
 
-# 棋盘配色（与五子棋接近的木纹暖色，但更浅更通透）
+# 棋盘配色（与五子棋接近的木纹暖色，但更浅更通透）—— 语义色板，不跟主题走
 BOARD_BG_0 = "#f6e7c5"
 BOARD_BG_1 = "#e9d4a3"
 BOARD_LINE = "#7a5424"
@@ -104,7 +105,8 @@ RED_PIECE_RIM = "#d04a3a"
 BLACK_PIECE_BG_0 = "#e2e2e8"
 BLACK_PIECE_BG_1 = "#6a6a78"
 BLACK_PIECE_RIM = "#1c1c24"
-MARK_LAST = "#7c6cf0"        # 最近一步的方框标记
+# 最近一步的方框标记：木纹底上要看得清，取 accent 色（深玫瑰）
+MARK_LAST = LIGHT["accent"]
 SEL_RED = "#e74c3c"          # 已选中的己方棋子高亮
 MOVE_DOT = "#3aaa55"          # 可走落点（空位）
 MOVE_CAPTURE = "#e74c3c"      # 可吃（对方子）
@@ -114,53 +116,52 @@ _XQ_QSS = f"""
 QWidget {{
     font-family: {ui_style.FONT};
     font-size: 10pt;
-    color: {ui_style.TEXT};
+    color: @text;
 }}
 QDialog {{ background: transparent; }}
 QComboBox {{
-    background: #ffffff;
-    border: 1.5px solid #e0e0ee;
+    background: @input-bg;
+    border: 1.5px solid @field-border;
     border-radius: 9px;
     padding: 4px 10px;
     font-size: 9pt;
     min-height: 20px;
 }}
-QComboBox:hover {{ border-color: {ui_style.ACCENT_LT}; }}
+QComboBox:hover {{ border-color: @accent-lt; }}
 QComboBox QAbstractItemView {{
-    background: #fff; border: 1px solid #e3e1f0;
-    selection-background-color: {ui_style.ACCENT_BG};
-    selection-color: {ui_style.ACCENT_DK}; outline: none;
+    background: @input-bg; border: 1px solid @line;
+    selection-background-color: @accent-bg;
+    selection-color: @accent-d; outline: none;
 }}
 QPushButton {{
-    background: #ffffff;
-    border: 1.5px solid #e0e0ee;
+    background: @input-bg;
+    border: 1.5px solid @field-border;
     border-radius: 10px;
     padding: 7px 18px;
     font-weight: 600;
     font-size: 9pt;
 }}
-QPushButton:hover {{ border-color: {ui_style.ACCENT_LT}; color: {ui_style.ACCENT_DK}; background: {ui_style.ACCENT_BG}; }}
-QPushButton:disabled {{ color: #b3b3c2; background: #f5f5fa; border-color: #e8e8f0; }}
+QPushButton:hover {{ border-color: @accent-lt; color: @accent-d; background: @accent-bg; }}
+QPushButton:disabled {{ color: @faint; background: @surface-sunken; border-color: @line; }}
 QPushButton#primary_btn {{
-    background: qlineargradient(x1:0, y1:0, x2:1, y2:1, stop:0 #a78bfa, stop:1 #7c6cf0);
-    color: #fff; border: none; padding: 7px 22px;
+    background: @accent; color: @bg; border: none; padding: 7px 22px;
 }}
-QPushButton#primary_btn:hover {{ background: qlineargradient(x1:0, y1:0, x2:1, y2:1, stop:0 #9a7ef8, stop:1 #6a58e0); }}
-QPushButton#danger_btn {{ color: {ui_style.DANGER}; border-color: #f3c6cf; }}
-QPushButton#danger_btn:hover {{ background: #fdeef1; border-color: {ui_style.DANGER}; }}
-QPushButton#danger_btn:disabled {{ color: #c9b8bd; border-color: #efe4e7; background: #faf6f7; }}
-QLabel#money_lbl {{ font-weight: 700; font-size: 11pt; color: #b8860b; }}
-QLabel#remain_lbl {{ color: {ui_style.TEXT_SUB}; font-size: 9pt; }}
-QLabel#turn_lbl {{ font-size: 10pt; font-weight: 600; color: {ui_style.ACCENT_DK}; }}
-QLabel#turn_check {{ color: {ui_style.DANGER}; font-weight: 800; }}
-QLabel#turn_thinking {{ color: {ui_style.ACCENT_DK}; }}
-QLabel#result_win {{ color: #16a34a; font-size: 14pt; font-weight: 800; }}
-QLabel#result_lose {{ color: {ui_style.DANGER}; font-size: 14pt; font-weight: 800; }}
-QLabel#result_draw {{ color: #b45309; font-size: 14pt; font-weight: 800; }}
-QLabel#reward_lbl {{ color: #b8860b; font-size: 10pt; font-weight: 700; }}
+QPushButton#primary_btn:hover {{ background: @accent-d; }}
+QPushButton#danger_btn {{ color: @danger; border-color: @danger; }}
+QPushButton#danger_btn:hover {{ background: @red-bg; border-color: @danger; }}
+QPushButton#danger_btn:disabled {{ color: @faint; border-color: @line; background: @surface-sunken; }}
+QLabel#money_lbl {{ font-weight: 700; font-size: 11pt; color: @amber; }}
+QLabel#remain_lbl {{ color: @sub; font-size: 9pt; }}
+QLabel#turn_lbl {{ font-size: 10pt; font-weight: 600; color: @accent-d; }}
+QLabel#turn_check {{ color: @danger; font-weight: 800; }}
+QLabel#turn_thinking {{ color: @accent-d; }}
+QLabel#result_win {{ color: @green; font-size: 14pt; font-weight: 800; }}
+QLabel#result_lose {{ color: @danger; font-size: 14pt; font-weight: 800; }}
+QLabel#result_draw {{ color: @amber; font-size: 14pt; font-weight: 800; }}
+QLabel#reward_lbl {{ color: @amber; font-size: 10pt; font-weight: 700; }}
 QLabel#history_lbl {{
-    color: {ui_style.TEXT_SUB}; font-size: 9pt;
-    background: #fbf7ee; border: 1px solid #ede3d0; border-radius: 8px;
+    color: @sub; font-size: 9pt;
+    background: @surface-sunken; border: 1px solid @line; border-radius: 8px;
     padding: 6px 9px;
 }}
 """
@@ -581,7 +582,9 @@ class XiangqiWindow(QDialog):
         shadow = QGraphicsDropShadowEffect(card)
         shadow.setBlurRadius(44)
         shadow.setOffset(0, 10)
-        shadow.setColor(QColor(90, 78, 200, 50))
+        shadow.setColor(QColor(ui_style.WINDOW_SHADOW_COLOR_R,
+                                ui_style.WINDOW_SHADOW_COLOR_G,
+                                ui_style.WINDOW_SHADOW_COLOR_B, 50))
         card.setGraphicsEffect(shadow)
         cl = QVBoxLayout(card)
         cl.setContentsMargins(0, 0, 0, 12)

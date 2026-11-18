@@ -12,10 +12,10 @@ log = logging.getLogger(__name__)
 
 
 class _DangerConfirmDialog(QDialog):
-    """危险工具确认弹窗：独立 top-level QDialog，Yes/No 按钮。
+    """危险工具确认弹窗：独立 top-level QDialog，拒绝 / 允许两个按钮。
 
     协议:
-      - exec() 返回 int: 1 = Yes (Accepted), 0 = No (Rejected)
+      - exec() 返回 int: 1 = 允许 (Accepted), 0 = 拒绝 (Rejected)
       - 超时（通过 _close_confirm_box 调 reject()）返回 0
       - WA_DeleteOnClose 防止内存泄漏
     """
@@ -44,28 +44,28 @@ class _DangerConfirmDialog(QDialog):
         self.setWindowTitle("危险工具确认")
         self.setMinimumSize(QSize(420, 200))
 
-        # --- 布局:图标 + 文本,下方 Yes / No 按钮 ---
+        # --- 布局:标题 + 参数,下方拒绝 / 允许按钮 ---
         layout = QVBoxLayout(self)
         layout.setContentsMargins(20, 20, 20, 20)
         layout.setSpacing(12)
 
         # 标题行(粗体红字)
-        title = QLabel(f"⚠  桌宠想要调用危险工具:{label}")
+        title = QLabel(f"桌宠想要调用危险工具：{label}")
         title.setStyleSheet(
-            "font-size:13pt; font-weight:600; color:#b91c1c;"
+            "font-size:13pt; font-weight:600; color:@danger;"
             "padding-bottom:4px;"
         )
         layout.addWidget(title)
 
         # 参数(纯文本 monospace)
         body = QLabel(
-            "参数:\n"
+            "参数：\n"
             f"{self._args_pretty}\n\n"
-            "是否允许?(默认 No —— 不点 Yes 就不会执行)"
+            "是否允许？（默认拒绝 —— 不点「允许执行」就不会执行）"
         )
         body.setStyleSheet(
-            "color:#1f2937; font-size:10.5pt; line-height:1.55;"
-            "background:#f9fafb; border:1px solid #e5e7eb; border-radius:6px;"
+            "color:@text; font-size:10.5pt; line-height:1.55;"
+            "background:@surface-sunken; border:1px solid @line; border-radius:6px;"
             "padding:10px 12px;"
         )
         body.setWordWrap(True)
@@ -77,25 +77,25 @@ class _DangerConfirmDialog(QDialog):
         btn_row.setSpacing(8)
         btn_row.addStretch(1)
 
-        self._no_btn = QPushButton("✗  拒绝 (默认)")
+        self._no_btn = QPushButton("拒绝（默认）")
         self._no_btn.setMinimumWidth(120)
         self._no_btn.setMinimumHeight(34)
         self._no_btn.setStyleSheet(
-            "QPushButton{background:#e5e7eb;color:#1f2937;border:none;border-radius:6px;}"
-            "QPushButton:hover{background:#d1d5db;}"
-            "QPushButton:pressed{background:#9ca3af;}"
+            "QPushButton{background:@surface-sunken;color:@text;border:none;border-radius:6px;}"
+            "QPushButton:hover{background:@surface-hover;}"
+            "QPushButton:pressed{background:@line;}"
         )
         self._no_btn.clicked.connect(self._on_no)
         # Tab order 第一（No 是默认，跟 QMessageBox 一致）
         btn_row.addWidget(self._no_btn)
 
-        self._yes_btn = QPushButton("✓  允许执行")
+        self._yes_btn = QPushButton("允许执行")
         self._yes_btn.setMinimumWidth(120)
         self._yes_btn.setMinimumHeight(34)
         self._yes_btn.setStyleSheet(
-            "QPushButton{background:#b91c1c;color:#fff;border:none;border-radius:6px;font-weight:600;}"
-            "QPushButton:hover{background:#991b1b;}"
-            "QPushButton:pressed{background:#7f1d1d;}"
+            "QPushButton{background:@danger;color:@bg;border:none;border-radius:6px;font-weight:600;}"
+            "QPushButton:hover{border:1px solid @bg;}"
+            "QPushButton:pressed{border:1px solid @text;}"
         )
         self._yes_btn.clicked.connect(self._on_yes)
         btn_row.addWidget(self._yes_btn)
