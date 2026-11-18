@@ -113,7 +113,7 @@ sequenceDiagram
     participant L as LLM
 
     U->>M: python main.py
-    M->>M: 注入 .local-packages / 探测关键 C 扩展
+    M->>M: 按显式开关启用旧依赖 / 探测关键 C 扩展
     M->>A: from app.main import main()
     A->>A: 加载 config.yaml
     A->>A: 启动诊断卡（可聊天/可朗读/记忆可用）

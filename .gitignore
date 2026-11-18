@@ -53,6 +53,8 @@ logs/
 
 # 真实链路测试产物（报告/台账/trace，含运行时路径）
 tests/_artifacts/
+node_modules/
+.venv/
 
 # 根目录的提醒存档（state_manager 默认路径）
 reminders.json

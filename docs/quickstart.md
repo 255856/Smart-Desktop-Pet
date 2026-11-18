@@ -4,7 +4,7 @@
 
 - Windows 10/11（项目以 Windows 为主，PyQt5 + Win32 API）
 - Python 3.10+
-- 依赖已装在 `.local-packages/`（仓库自带）。如需 Live2D 渲染：`pip install PyQtWebEngine`
+- 按 [依赖说明](../requirements/README.md) 安装 `requirements/runtime.lock`；开发测试另装 `requirements/dev.lock`。
 - LLM API Key（DeepSeek / OpenAI / 硅基流动 / MiniMax / Ollama 本地均可）
 - 可选：[ActivityWatch](https://activitywatch.net/) 桌面客户端，桌宠能告诉你「过去 5 分钟在做什么」。详见 [activitywatch-integration.md](activitywatch-integration.md)
 

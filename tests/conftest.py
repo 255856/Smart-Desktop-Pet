@@ -47,11 +47,11 @@ IS_WINDOWS = sys.platform == "win32"
 
 # 直接依赖 Windows 专有 API / Windows 侧资产的测试模块
 _WINDOWS_ONLY_MODULES = {
-    "test_asr.py",              # 语音识别依赖 sounddevice / winrt
-    "test_wake_word.py",        # 唤醒词依赖 sounddevice
-    "test_dangerous_tools.py",  # set_wifi / 锁屏 / 音量（PowerShell + pycaw）
-    "test_new_tools.py",        # 剪贴板 / 亮度 / 电量（pywin32 + WMI）
-    "test_confirm_dialog.py",   # 危险工具确认弹窗覆盖锁屏 / Wi-Fi
+    "voice/test_asr.py",              # 语音识别依赖 sounddevice / winrt
+    "voice/test_wake_word.py",        # 唤醒词依赖 sounddevice
+    "tools/test_dangerous_tools.py",  # set_wifi / 锁屏 / 音量（PowerShell + pycaw）
+    "tools/test_new_tools.py",        # 剪贴板 / 亮度 / 电量（pywin32 + WMI）
+    "ui/test_confirm_dialog.py",   # 危险工具确认弹窗覆盖锁屏 / Wi-Fi
 }
 
 # 非 Windows 平台上直接不收集这些模块（collect_ignore 是 pytest 认识的变量名）
@@ -124,7 +124,7 @@ def _mock_asr_model_load():
     P0-10 修完之后，预热跑在后台线程、GUI 线程不再碰原生库；这里仍然把
     _get_model 换成秒回的假货，保证测试永远不加载真模型 —— 但预热路径本身
     （排程 / 后台线程 / 完成信号 / 幂等 / 析构保护）保持**真实**，
-    由 tests/test_asr_warmup_thread.py 专门覆盖。
+    由 tests/voice/test_asr_warmup_thread.py 专门覆盖。
     """
     try:
         from app.modules.voice import asr as asr_mod
@@ -155,7 +155,7 @@ def _isolate_repo_data_dir(tmp_path_factory):
 
     数据红线：测试不许碰用户数据。（记忆那边同样有一条闸：
     整套用例**不许**拉起真的 sidecar 子进程，见
-    tests/test_memory_tools_sidecar.py::test_brain_never_spawns_a_sidecar_inside_the_test_suite。）
+    tests/memory/test_memory_tools_sidecar.py::test_brain_never_spawns_a_sidecar_inside_the_test_suite。）
     """
     tmp = tmp_path_factory.mktemp("repo_data_isolation")
 

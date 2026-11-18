@@ -5,10 +5,9 @@ from pathlib import Path
 from typing import Optional
 
 from fastapi import HTTPException
-from fastapi.responses import Response
 
 from app.modules.notifications.repository import NotificationStore
-from app.core.qt.ui_theme import css_variables
+from app.modules.console.assets import register_asset_routes
 
 
 def register_inbox_routes(app, *, data_dir: Path, project_root: Path, recorder, control, pet_status, character):
@@ -19,29 +18,7 @@ def register_inbox_routes(app, *, data_dir: Path, project_root: Path, recorder, 
     jobs = VoiceJobs(data_dir, project_root, store)
     app.state.voice_jobs = jobs
 
-    @app.get("/static/theme.css")
-    def theme():
-        return Response(css_variables(), media_type="text/css")
-
-    @app.get("/static/companion.css")
-    def companion_css():
-        return Response((Path(__file__).parent / "static" / "companion.css").read_text("utf-8"),
-                        media_type="text/css")
-
-    @app.get("/static/companion.js")
-    def companion_js():
-        return Response((Path(__file__).parent / "static" / "companion.js").read_text("utf-8"),
-                        media_type="text/javascript")
-
-    @app.get("/static/desktop-navigation.js")
-    def desktop_navigation_js():
-        return Response((Path(__file__).parent / "static" / "desktop-navigation.js").read_text("utf-8"),
-                        media_type="text/javascript")
-
-    @app.get("/static/companion-art.jpg")
-    def companion_art():
-        from fastapi.responses import FileResponse
-        return FileResponse(Path(__file__).parent / "static" / "companion-art.jpg")
+    register_asset_routes(app)
 
     @app.get("/api/inbox")
     def inbox(category: str = "all", status: str = "all", archived: bool = False,

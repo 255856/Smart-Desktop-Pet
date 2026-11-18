@@ -29,7 +29,7 @@
   对不上直接失败退出（不再拿一个「看起来差不多」的 prompt 去录）。
 - 长期记忆库 / 会话库 / 提醒库全在**临时目录**，绝不碰 data/ 下的真库
   （data/memory_小汐.db 连读都不读）。
-- 录的是**模型原始回复**（没过清洗管线）：评测时由 tests/test_naturalness.py
+- 录的是**模型原始回复**（没过清洗管线）：评测时由 tests/prompting/test_naturalness.py
   过一遍清洗管线再断言，这样「过渡语被误删」这类问题才测得出来
 - 模型走**函数调用**通道时，工具调用不在 message.content 里（content 只剩
   思维链）—— 录制时把 API 的 tool_calls 字段还原成 MiniMax 的文本工具调用
@@ -248,7 +248,7 @@ def build_production_prompt(cfg, *, root: Path, tmp_root: Path) -> dict:
 def _react_backend_prompt(cfg, brain, persona_blob: str, level: int) -> str:
     """ReAct（轻量）后端真正发出去的那条 system 消息。
 
-    参考 tests/test_backend_parity.py::test_production_path_system_prompts_are_byte_identical。
+    参考 tests/prompting/test_backend_parity.py::test_production_path_system_prompts_are_byte_identical。
     """
     import asyncio
 

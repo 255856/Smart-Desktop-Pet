@@ -1,0 +1,323 @@
+"""按功能合并的回归用例。"""
+from __future__ import annotations
+
+from pathlib import Path
+import pytest
+from tests.support.colors import _contrast_ratio
+from app.core.qt.qt_compat import QPixmap, Qt
+from app.ui.pet_window import PetWindow
+import inspect
+import sys
+
+
+ROOT = Path(__file__).resolve().parents[2]
+
+
+def test_bubble_geometry_never_exceeds_window():
+    from app.ui.pet_window import bubble_geometry
+
+    width, x = bubble_geometry(400, 477)
+    assert width <= 400 - 24, "气泡比窗口还宽，会被裁掉"
+    assert x >= 0, "左边距不能是负数（负数 = 左边被切）"
+
+    width, x = bubble_geometry(400, 120)
+    assert width == 120
+    assert x == (400 - 120) // 2
+
+
+@pytest.fixture
+def pet_window(qapp, tmp_path):
+    """真桌宠窗（空 sprite 目录 → 渲染器降级，不碰真实素材）。"""
+    from app.core.pet_control import unregister_poke_handler
+    from app.ui.pet_window import PetWindow
+
+    pet = PetWindow(tmp_path, fallback_image=None, scale=0.4)
+    yield pet
+    unregister_poke_handler(pet._emit_pat_from_console)
+    pet.close()
+    pet.deleteLater()   # 别在进程里留下隐藏的顶层 QWidget
+
+
+def test_bubble_geometry_never_exceeds_narrow_window():
+    """极窄窗时上限也不能超过窗宽本身（否则照样被裁）。"""
+    from app.ui.pet_window import bubble_geometry
+
+    width, x = bubble_geometry(60, 200)
+    assert width <= 60, "极窄窗也不能越界"
+    assert x >= 0, "左边距不能是负数"
+
+
+def test_bubble_stays_inside_pet_window(pet_window):
+    """气泡是桌宠窗的子控件，比窗宽的部分会被父窗裁掉。
+
+    38 个中文字的气泡原本宽 477px，桌宠窗只有 400px，长台词只剩中间一条。
+    """
+    pet = pet_window
+    win_w = pet._window_size.width()
+
+    pet.show_bubble("短")
+    short_h = pet._bubble_label.height()
+
+    pet.show_bubble("这是一段用来测试气泡限宽换行的中文台词" * 2)   # 19 字 × 2 = 38 字
+    geo = pet._bubble_label.geometry()
+    assert geo.left() >= 0, "气泡左边被切掉了"
+    assert geo.right() < win_w, "气泡比桌宠窗还宽，会被裁掉"
+    assert pet._bubble_label.wordWrap(), "气泡没开换行"
+    assert pet._bubble_label.height() > short_h, "长台词没有折行"
+
+
+def test_streaming_bubble_stays_inside_pet_window(pet_window):
+    """流式气泡允许 120 字，同样不能超出桌宠窗。"""
+    pet = pet_window
+    win_w = pet._window_size.width()
+
+    pet.show_streaming_bubble("流" * 120)
+    geo = pet._bubble_label.geometry()
+    assert geo.left() >= 0, "气泡左边被切掉了"
+    assert geo.right() < win_w, "流式气泡比桌宠窗还宽，会被裁掉"
+
+
+def test_bubble_tail_is_centered_under_bubble(pet_window):
+    """尖角要居中贴在气泡底边。
+
+    尖角是带 pixmap 的 QLabel：首次显示前 width() 还是 QLabel 默认的 100，
+    按它居中会让尖角比气泡中心左偏 41.5px（截图里尖角落在气泡底边左侧 1/3 处）。
+    """
+    pet = pet_window
+    pet.show_bubble("这是一段用来测试气泡限宽换行的中文台词" * 2)
+    bubble = pet._bubble_label.geometry()
+    tail = pet._bubble_tail.geometry()
+    bubble_center = bubble.left() + bubble.width() / 2
+    tail_center = tail.left() + tail.width() / 2
+    assert abs(bubble_center - tail_center) <= 2, (
+        "尖角没居中在气泡底边：气泡中心 %.1f，尖角中心 %.1f" % (bubble_center, tail_center))
+
+
+def _composite_white(base: str, alpha: float) -> str:
+    """白色按 alpha 压在底色上（状态栏的玻璃轨道就是这么来的）。"""
+    text = base.lstrip("#")
+    out = []
+    for index in (0, 2, 4):
+        value = int(text[index:index + 2], 16)
+        out.append(round(alpha * 255 + (1 - alpha) * value))
+    return "#%02X%02X%02X" % tuple(out)
+
+
+def test_status_bar_panel_rgba_follows_theme_in_dark(qapp):
+    """状态栏面板的 rgba 在深色下要换成近黑半透明。
+
+    删掉同值的 veil 之后，rgba(58,46,110,160) 在浅色表里唯一命中 overlay，
+    深色下才会换成 rgba(27,26,25,160)：半透明观感保留、颜色跟随主题。
+    """
+    from app.core.qt.ui_theme import DARK
+    from app.ui.theme_manager import install_theme
+
+    manager = install_theme("dark")
+    try:
+        overlay = DARK["overlay"]
+        assert manager.translate("background-color: rgba(58,46,110,160);") == (
+            "background-color: rgba(%d,%d,%d,160);" % (
+                int(overlay[1:3], 16), int(overlay[3:5], 16), int(overlay[5:7], 16)))
+    finally:
+        install_theme("light")
+
+
+def test_meter_colors_are_visible_on_the_status_bar_track():
+    """四条状态色压在状态栏轨道上都要 ≥ 3:1（不然深浅两主题下都看不清）。"""
+    from app.core.qt.ui_theme import DARK, LIGHT
+
+    names = ("meter-strength", "meter-food", "meter-drink", "meter-feeling")
+    for table in (LIGHT, DARK):
+        track = _composite_white(table["overlay"], 26 / 255)
+        for name in names:
+            ratio = _contrast_ratio(table[name], track)
+            assert ratio >= 3.0, f"{name} {table[name]} 压轨道 {track} 只有 {ratio:.2f}:1"
+
+
+def test_pet_bubble_uses_theme_tokens():
+    """桌宠气泡不能写死颜色：深色下要跟着主题变。"""
+    src = (ROOT / "app/ui/pet_window.py").read_text("utf-8")
+    for color in ("#28283c", "#e4dff5", "QColor(70, 60, 140, 50)"):
+        assert color not in src, f"桌宠气泡还写着死色 {color}"
+    for token in ("@bubble-bg", "@bubble-text", "@bubble-border"):
+        assert token in src, f"气泡 QSS 缺令牌 {token}"
+
+
+def test_pet_status_bar_uses_tokens():
+    """状态栏文字与四条状态色都要跟主题走。"""
+    src = (ROOT / "app/ui/pet_window.py").read_text("utf-8")
+    assert "@veil-text" in src, "状态栏文字要跟主题走"
+    for token in ("@meter-strength", "@meter-food", "@meter-drink", "@meter-feeling"):
+        assert token in src, f"状态条缺令牌 {token}"
+
+
+def test_status_bar_rows_show_numeric_values(pet_window):
+    """状态栏每行末尾要有数值，光有色条看不出体力剩多少。"""
+    from app.modules.pet.state import PetState
+
+    pet = pet_window
+    state = PetState(strength=42.0, strength_food=77.0,
+                     strength_drink=13.0, feeling=58.0)
+    pet.attach_state(state)
+    # 状态栏是懒建的：显示的那一刻才要把当前数值刷出来
+    pet.toggle_status_bar(True)
+
+    values = getattr(pet, "_status_values", {})
+    assert set(values) == {"strength", "food", "drink", "feeling"}, \
+        "状态栏四行都要有数值标签"
+    assert values["strength"].text() == "42"
+    assert values["food"].text() == "77"
+    assert values["drink"].text() == "13"
+    assert values["feeling"].text() == "58"
+
+
+def test_quick_chat_input_uses_tokens():
+    """快捷输入框底色与字色都要跟主题走。"""
+    src = (ROOT / "app/ui/pet_window.py").read_text("utf-8")
+    assert "@input-bg" in src, "快捷输入框底色要跟主题走"
+    assert "color: @text" in src, \
+        "快捷输入框要显式写字色（深色下不能继承浅色字压半透明白底）"
+
+
+def test_bubble_paint_path_falls_back_when_token_is_missing(monkeypatch, pet_window):
+    """令牌取不到时要回退，不能让异常冒进 Qt 事件循环（会直接干掉窗口）。"""
+    from app.core.qt import ui_theme
+
+    def _boom(*args, **kwargs):
+        raise KeyError("未知界面令牌：bubble-bg")
+
+    monkeypatch.setattr(ui_theme, "current_token", _boom)
+    pet = pet_window
+    pet.show_bubble("令牌取不到也不能崩")
+    assert pet._bubble_label.text() == "令牌取不到也不能崩"
+
+
+def test_tray_menu_is_compact_and_has_advanced_submenu():
+    """开发类入口要收进高级子菜单，顶层菜单项不能一长串。"""
+    src = (ROOT / "app/core/qt/tray.py").read_text("utf-8")
+    assert "高级" in src, "开发类入口要收进高级子菜单"
+    assert src.count("menu.addAction(") <= 8, "托盘菜单项还是太多"
+    for action in ("act_trace", "act_memory", "act_demo"):
+        assert f"menu.addAction(self.{action})" not in src, \
+            f"{action} 要收进高级子菜单，不能留在顶层"
+
+
+def test_tray_advanced_submenu_holds_dev_entries(qapp):
+    """高级子菜单里放会话与诊断 / 管理长期记忆 / Live2D Demo 三项。"""
+    from app.core.qt.tray import TrayController
+
+    tray = TrayController("测试托盘")
+    try:
+        menu = tray.tray.contextMenu()
+        top = [action.text() for action in menu.actions() if action.text()]
+        assert "高级" in top, f"顶层菜单没有高级子菜单：{top}"
+        assert len(top) <= 8, f"顶层菜单项还是太多：{top}"
+        submenu = next(action.menu() for action in menu.actions()
+                       if action.text() == "高级")
+        sub = [action.text() for action in submenu.actions() if action.text()]
+        assert sub == ["会话与诊断", "管理长期记忆", "Live2D Demo"], sub
+        for label in ("会话与诊断", "管理长期记忆", "Live2D Demo"):
+            assert label not in top, f"{label} 不该留在顶层菜单"
+    finally:
+        tray.tray.hide()
+
+
+def test_pet_window_reports_visibility_changes(qapp, pet_window):
+    """桌宠显示 / 隐藏要发信号，托盘菜单才知道该灰掉哪一个。"""
+    seen = []
+    pet_window.visibility_changed.connect(seen.append)
+    pet_window.show()
+    qapp.processEvents()
+    pet_window.hide()
+    qapp.processEvents()
+    assert seen == [True, False], f"可见性信号没发对：{seen}"
+
+
+def test_tray_visibility_actions_are_mutually_exclusive(qapp, pet_window):
+    """桌宠可见时只给「隐藏」，不可见时只给「显示」。"""
+    from app.core.qt.qt_compat import QObject
+    from app.core.qt.tray import TrayController
+    from app.ui.ui_controller import UIController
+
+    controller = UIController.__new__(UIController)
+    QObject.__init__(controller)
+    tray = TrayController("测试托盘")
+    controller.tray = tray
+    controller.pet = pet_window
+    try:
+        pet_window.show()
+        qapp.processEvents()
+        controller._refresh_tray_visibility()
+        assert not tray.act_show.isEnabled(), "桌宠显示时「显示桌宠」不该可点"
+        assert tray.act_hide.isEnabled(), "桌宠显示时「隐藏桌宠」该可点"
+
+        pet_window.hide()
+        qapp.processEvents()
+        controller._refresh_tray_visibility()
+        assert tray.act_show.isEnabled(), "桌宠隐藏时「显示桌宠」该可点"
+        assert not tray.act_hide.isEnabled(), "桌宠隐藏时「隐藏桌宠」不该可点"
+    finally:
+        tray.tray.hide()
+
+
+def test_task14_pet_panel_and_history_use_token_names():
+    """桌宠面板与会话历史窗的皮肤走令牌名。"""
+    panel = (ROOT / "app/ui/pet_panel.py").read_text("utf-8")
+    for token in ("@sub", "@accent", "@accent-bg", "@accent-lt", "@text"):
+        assert token in panel, f"桌宠面板皮肤里没有 {token}"
+    history = (ROOT / "app/ui/chat_window/history_dialog.py").read_text("utf-8")
+    assert "background:@card" in history.replace(" ", ""), \
+        "会话历史窗的对话框底色要写令牌名"
+
+
+def test_sprite_window_can_resume_before_and_after_hiding(qapp, tmp_path):
+    sprites = tmp_path / "sprites"
+    sprites.mkdir()
+    fallback = tmp_path / "fallback.png"
+    pixmap = QPixmap(64, 64)
+    pixmap.fill(Qt.GlobalColor.red)
+    assert pixmap.save(str(fallback))
+    pet = PetWindow(sprites, fallback_image=fallback)
+    try:
+        pet._suspend_timers()
+        pet._resume_timers()
+        pet.show()
+        qapp.processEvents()
+        assert pet.isVisible()
+        pet.hide()
+        qapp.processEvents()
+        assert pet._frame_timer is None or not pet._frame_timer.isActive()
+        pet.show()
+        qapp.processEvents()
+        assert pet.isVisible()
+    finally:
+        pet.close()
+        pet.renderer.shutdown()
+        pet.deleteLater()
+        qapp.processEvents()
+
+
+
+
+def test_live2d_renderer_exposes_webengine_hook():
+    from app.infra.rendering.live2d_renderer import Live2DRenderer
+
+    assert hasattr(Live2DRenderer, "set_webengine_hook"), "渲染器没有『WebEngine 就绪』回调入口"
+    src = inspect.getsource(Live2DRenderer._build_webengine)
+    assert "_webengine_hook" in src, "_build_webengine 没有调用就绪回调 —— 后来的 view 收不到拖动"
+
+
+def test_petwindow_registers_the_hook():
+    from app.ui.pet_window import PetWindow
+
+    src = inspect.getsource(PetWindow.__init__)
+    assert "set_webengine_hook" in src, (
+        "PetWindow 没注册 WebEngine 就绪回调：延迟建出来的 Live2D view 上不会装事件过滤器，"
+        "表现就是「拖不动、右键没反应」")
+
+
+def test_hook_is_optional_for_sprite_renderer():
+    """sprite 渲染器没有延迟 view —— 取不到回调也不许报错（YAGNI：别为它加空方法）。"""
+    src = inspect.getsource(sys.modules["app.ui.pet_window"].PetWindow.__init__)
+    assert "getattr(self.renderer" in src and "callable(_hook)" in src, (
+        "注册回调时必须容错（sprite 渲染器没有这个方法）")

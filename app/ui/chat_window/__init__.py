@@ -2,6 +2,12 @@
 from __future__ import annotations
 
 from app.core.paths import app_root
+from .turn import (
+    ReplyTurn,
+    _turn_budget_seconds as _turn_budget_seconds,
+    _TURN_FIRST_TOKEN_DEFAULT_S as _TURN_FIRST_TOKEN_DEFAULT_S,
+    _TURN_BUDGET_DEFAULT_S as _TURN_BUDGET_DEFAULT_S,
+)
 import asyncio
 import inspect
 import logging
@@ -147,60 +153,6 @@ from app.ui.widgets.elided_label import ElidedLabel
 from app.ui.memory_panel import MemoryDialog
 
 log = logging.getLogger(__name__)
-
-
-# ---------------------------------------------------------------------------
-# 整轮预算：standard 后端「零输出卡死」的兜底闸
-# ---------------------------------------------------------------------------
-#
-# 实测故障（A3 / E1 / C1重跑 / D1 四次）：发出消息后 150~202 秒**一个字都没有**，
-# 进程空闲（不是忙等），界面上只有一个不会动的「三点」。成因：
-#   · standard 后端走 LangChainAgent 自带的 ChatOpenAI，它的 timeout 只约束
-#     **单次读**（app/agents/runtime/langchain_agent.py 里传的 timeout），不是整轮预算；
-#   · config.yaml 的 chat.request_timeout_s（默认 20）只给了轻量后端的
-#     LLMClient（见 _kickoff_llm 里 client 的构造），standard 路径压根没读它。
-# 于是 standard 路径**没有任何「一轮最多等多久」**：模型不回字，界面就一直转。
-# 这里补两条闸（秒；0 = 关掉这条闸）：
-#   · first_token_timeout_s —— 从发出到**第一个进展**（首字 / 首个工具事件 /
-#     首个思考事件）。零输出卡死靠它兜。
-#   · turn_budget_s —— 从发出到**整轮结束**。工具连环调用跑飞时靠它兜。
-_TURN_FIRST_TOKEN_DEFAULT_S = 45.0
-_TURN_BUDGET_DEFAULT_S = 300.0
-
-
-def _as_budget_seconds(value, default: float) -> float:
-    """配置值 → 秒。读不懂用默认值；<=0 表示**这条闸关掉**。"""
-    try:
-        sec = float(value)
-    except (TypeError, ValueError):
-        return float(default)
-    if sec <= 0:
-        return 0.0
-    return sec
-
-
-def _turn_budget_seconds(chat_cfg, raw_chat) -> "tuple[float, float]":
-    """读出 (首字预算, 整轮预算)，单位秒。
-
-    键名 `chat.first_token_timeout_s` / `chat.turn_budget_s` **不存在也能跑**
-    —— 一律 get(key, default)，不硬依赖配置里已经写了这两个键（面板 /
-    配置文件由主人慢慢加）。取值顺序：ChatConfig 字段（以后加了就自动生效）
-    → config.yaml 的 chat 段 → 本文件的默认值。
-    """
-    raw = raw_chat if isinstance(raw_chat, dict) else {}
-
-    def _pick(key: str, default: float) -> float:
-        v = getattr(chat_cfg, key, None)
-        if v is None:
-            v = raw.get(key)
-        return _as_budget_seconds(v, default)
-
-    return (_pick("first_token_timeout_s", _TURN_FIRST_TOKEN_DEFAULT_S),
-            _pick("turn_budget_s", _TURN_BUDGET_DEFAULT_S))
-
-
-
-
 
 
 #: 这次**进程**里已经播报过的遗留任务指纹（job_id@state@updated）。
@@ -820,18 +772,13 @@ class ChatWindow(QWidget, VoiceJobActions, ToolRendering, ReplyStream, ChatVoice
         self._typing_timer.start()
 
         # ---- 整轮预算（standard 后端零输出卡死的兜底闸）----
-        # 见模块头 _TURN_FIRST_TOKEN_DEFAULT_S 的说明：ChatOpenAI 的 timeout
-        # 只约束单次读，standard 路径原来**没有**「一轮最多等多久」。
-        self._turn_first_token_s, self._turn_budget_s = _turn_budget_seconds(
+        # 模型的 timeout 只约束单次读；整轮预算必须从请求发出时单独起算。
+        self._turn = ReplyTurn(*_turn_budget_seconds(
             chat_cfg,
-            _full_cfg.get("chat") if isinstance(_full_cfg, dict) else None)
+            _full_cfg.get("chat") if isinstance(_full_cfg, dict) else None))
         self._turn_budget_timer = QTimer(self)
         self._turn_budget_timer.setSingleShot(True)
         self._turn_budget_timer.timeout.connect(self._on_turn_budget_exceeded)
-        self._turn_started_at: float = 0.0     # 本轮发出的时刻（日志算耗时）
-        self._turn_first_progress_at: float = 0.0  # 本轮第一个进展的时刻
-        self._turn_ended: bool = True          # 本轮是否已走到收尾（没跑=True）
-        self._turn_aborted: bool = False       # 本轮是否被预算闸掐掉
         # 重启后把上次遗留的合成任务捞回来（_voice_pending_jobs 只活在内存里，
         # 重启一次就全丢了 —— 任务跑完了聊天窗一句话都不说）。
         # 扫描入口是 _recover_voice_jobs()，由**应用启动时**调（ui_controller
@@ -3393,10 +3340,7 @@ class ChatWindow(QWidget, VoiceJobActions, ToolRendering, ReplyStream, ChatVoice
 
     def _start_turn(self) -> None:
         """一轮开始：记下起跑时刻 + 挂上「首字」预算。"""
-        self._turn_started_at = time.time()
-        self._turn_first_progress_at = 0.0
-        self._turn_ended = False
-        self._turn_aborted = False
+        self._turn.start(time.time())
         self._user_stopped = False
         self._arm_turn_budget(first=True)
 
@@ -3409,15 +3353,9 @@ class ChatWindow(QWidget, VoiceJobActions, ToolRendering, ReplyStream, ChatVoice
             timer.stop()
         except Exception:  # noqa: BLE001
             pass
-        sec = self._turn_first_token_s if first else self._turn_budget_s
-        if sec <= 0:
-            return                      # 这条闸关掉了（配置里写 0）
-        if not first:
-            # 整轮预算是「到完成」的总预算 —— 要扣掉这一轮已经花掉的时间
-            started = getattr(self, "_turn_started_at", 0.0) or time.time()
-            spent = max(0.0, time.time() - started)
-            sec = sec - spent
-        timer.start(int(max(1.0, sec) * 1000))
+        interval = self._turn.timeout_ms(first=first, now=time.time())
+        if interval is not None:
+            timer.start(interval)
 
     def _note_turn_progress(self) -> None:
         """本轮**有任何进展**（首字 / 工具事件 / 思考事件）→ 换成整轮预算。
@@ -3425,14 +3363,9 @@ class ChatWindow(QWidget, VoiceJobActions, ToolRendering, ReplyStream, ChatVoice
         判「有进展」而不是只判「有文字」：standard 后端第一件事常常是调用
         工具，文字要几十秒后才来 —— 那种轮次不该被首字预算判死。
         """
-        # getattr：_on_meta / _on_chunk 会被测试里的「半截对象」直接调（只借用
-        # 一个分支），没有这些字段时不能在这里炸。
-        if not getattr(self, "_generating", False):
-            return
-        if getattr(self, "_turn_first_progress_at", 0.0):
-            return
-        self._turn_first_progress_at = time.time()
-        self._arm_turn_budget(first=False)
+        turn = getattr(self, "_turn", None)
+        if getattr(self, "_generating", False) and turn is not None and turn.note_progress(time.time()):
+            self._arm_turn_budget(first=False)
 
     def _detach_worker(self) -> None:
         """把当前 worker 摘掉：叫停它，并**断开信号**。
@@ -3491,7 +3424,7 @@ class ChatWindow(QWidget, VoiceJobActions, ToolRendering, ReplyStream, ChatVoice
         任何一轮的收尾（成功 / 失败 / 超时 / 线程崩溃兜底）都必须经过这里 ——
         _generating 一旦永久 True，主人就再也发不出下一句（本次故障的核心）。
         """
-        self._turn_ended = True
+        self._turn.ended = True
         try:
             self._turn_budget_timer.stop()
         except Exception:  # noqa: BLE001
@@ -3510,7 +3443,7 @@ class ChatWindow(QWidget, VoiceJobActions, ToolRendering, ReplyStream, ChatVoice
         只在本轮压根没进收尾时才动手 —— 正常收尾（含逐句投递的延迟收尾）
         以及预算超时之后的收尾都不受影响。
         """
-        if not self._generating or self._turn_ended:
+        if not self._generating or self._turn.ended:
             return
         log.warning("worker 线程已退出但本轮没有任何收尾事件 → 强制复位 "
                     "_generating（否则界面会永久卡在「生成中」）")
@@ -3529,16 +3462,16 @@ class ChatWindow(QWidget, VoiceJobActions, ToolRendering, ReplyStream, ChatVoice
         if not self._generating:
             return
         now = time.time()
-        elapsed = now - (self._turn_started_at or now)
-        got_progress = bool(self._turn_first_progress_at)
+        elapsed = now - (self._turn.started_at or now)
+        got_progress = bool(self._turn.first_progress_at)
         tools = len(getattr(self._current_bot_msg, "tools", None) or [])
         log.warning(
             "整轮预算超时：backend=%s 已等 %.1fs 进展=%s 工具=%d 条 "
             "（首字预算 %.0fs / 整轮预算 %.0fs）—— 结束本轮",
             self.backend, elapsed,
             "有" if got_progress else "一个都没有", tools,
-            self._turn_first_token_s, self._turn_budget_s)
-        self._turn_aborted = True
+            self._turn.first_token_s, self._turn.budget_s)
+        self._turn.aborted = True
         self._detach_worker()
         note = "这轮太久了我先停下"
         if not got_progress:
@@ -3645,7 +3578,7 @@ class ChatWindow(QWidget, VoiceJobActions, ToolRendering, ReplyStream, ChatVoice
         self._set_composer_busy(True)
         self.thinking_started.emit()
         # 整轮预算从这里开始算（standard / 轻量两条路径都要，standard 才是
-        # 原来完全没有闸的那条 —— 见模块头 _TURN_FIRST_TOKEN_DEFAULT_S）。
+        # 原来完全没有闸的那条 —— 见 turn.py 中的预算默认值）。
         self._start_turn()
 
         if self.registry is not None and self.registry.names():
@@ -4493,7 +4426,7 @@ class ChatWindow(QWidget, VoiceJobActions, ToolRendering, ReplyStream, ChatVoice
         if not last:
             return
         _jid, err, ts = last
-        turn_start = float(getattr(self, "_turn_started_at", 0.0) or 0.0)
+        turn_start = float(getattr(getattr(self, "_turn", None), "started_at", 0.0) or 0.0)
         if ts < turn_start:          # 失败发生在本轮开始之前，与本轮回复无关
             return
         text = str(getattr(parsed, "text", "") or "")
@@ -4551,7 +4484,7 @@ class ChatWindow(QWidget, VoiceJobActions, ToolRendering, ReplyStream, ChatVoice
         外面这层只管**异常兜底**：真正的收尾很长（写库 / 逐句投递 / TTS），
         任何一步抛异常都不能让 _generating 永久 True —— 那样主人再也发不出下一句。
         """
-        self._turn_ended = True     # 已经进收尾了，线程退出兜底闸不用再插手
+        self._turn.ended = True     # 已经进收尾了，线程退出兜底闸不用再插手
         try:
             self._handle_done(full)
         except Exception as e:  # noqa: BLE001
@@ -4634,7 +4567,7 @@ class ChatWindow(QWidget, VoiceJobActions, ToolRendering, ReplyStream, ChatVoice
 
     def _on_failed(self, err: str) -> None:
         """本轮失败（worker 的 failed 信号）—— 统一走 _finish_turn_failed。"""
-        self._turn_ended = True
+        self._turn.ended = True
         self._finish_turn_failed(err)
 
     def _finish_turn_failed(self, err: str, prefix: str = "[错误] ") -> None:

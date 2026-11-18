@@ -85,7 +85,7 @@ UI 不许直接 import `app.agents.tools._*` 私有实现，工具目录不许�
    这类工具标了 `strict_args=False`，注册表就只校验结构。
    `parameters` 里的 min/max/enum 仍然是**给模型看的提示**，别当运行时约束。
 5. **prompt 组装只有一个入口** —— `app/agents/prompting/prompt_layer.py::build_system_prompt`，
-   两套 agent 后端共用，`tests/test_backend_parity.py` 锁字节一致。
+   两套 agent 后端共用，`tests/prompting/test_backend_parity.py` 锁字节一致。
 6. **`characters/style-guide.md` 逐字不改** —— prompt 里要原样包含。
 7. **工具目录（`app/agents/tools/`）不许 import Qt** ——
    `scripts/check_tool_docs.py` 会断言 import 之后 `sys.modules` 里没有 pyqt/pyside。

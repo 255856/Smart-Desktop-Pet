@@ -86,7 +86,9 @@ python -m pytest tests/ -q
 python -m ruff check app memory_sidecar scripts tests
 python scripts/verify_features.py --no-gui
 python scripts/check_tool_docs.py
-node tests/live2d_tracking_smoke.cjs
+npm --prefix tests/browser ci
+npm --prefix tests/browser test
 ```
 
-邮件 DOM 与今日页 DOM 检查需要开发环境的 `jsdom`，它不属于应用运行依赖。运行 `node tests/mail_ui_smoke.cjs`、`node tests/companion_ui_smoke.cjs`。
+浏览器行为检查需要开发环境的 `jsdom`，它不属于应用运行依赖。安装后常规 pytest 也会执行这些检查。
+测试的功能分组、真实模型开关和手动脚本说明见 [tests/README.md](../tests/README.md)。
