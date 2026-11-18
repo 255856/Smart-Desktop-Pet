@@ -1750,7 +1750,7 @@ def create_app(trace_db: str | Path,
 
     @app.get("/api/overview")
     def overview():
-        """顶部卡片数据（8 张卡片一次拿全，前端不用发 8 个请求）。"""
+        """概览卡片数据（接口一次返回 8 张，页面只展示前 4 张；前端不用发 8 个请求）。"""
         stats = _recorder.stats()
         tokens = _token_summary(_data_dir)
         # 概览只报记忆的条数/连通性，不要语义图（同上：别拖住概览）

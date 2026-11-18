@@ -92,9 +92,9 @@
   .live .dot.pulse{animation:pulse 1.4s infinite;}
   @keyframes pulse{0%{box-shadow:0 0 0 0 rgba(22,132,103,.45);}70%{box-shadow:0 0 0 7px rgba(22,132,103,0);}100%{box-shadow:0 0 0 0 rgba(22,132,103,0);}}
 
-  /* 概览卡（8 张） */
+  /* 概览卡：接口一次返回 8 张，页面只展示前 4 张 */
   .stats{display:grid;grid-template-columns:repeat(4,1fr);gap:14px;margin-bottom:22px;}
-  /* 概览卡只在首页（运行）显示；其余视图直接聚焦该视图内容（数据在其专属 KPI 中） */
+  /* 概览卡只在会话记录页显示；其余视图直接聚焦该视图内容（数据在其专属 KPI 中） */
   body[data-view]:not([data-view="runs"]) .stats{display:none;}
   .stat{background:var(--card);border:1px solid var(--card-border);border-radius:14px;
     padding:15px 17px;box-shadow:var(--shadow-sm);position:relative;overflow:hidden;

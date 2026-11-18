@@ -506,17 +506,46 @@ def test_werewolf_bubbles_and_dead_seat_meet_contrast(qapp):
 
 
 # ---------------------------------------------------------------------------
-# 控制台概览卡（8 张）：原本落在所有 .view 之外且带 hidden，一张都看不到
+# 控制台概览卡：容器在会话记录页里（不带 hidden），页面只展示前 4 张
 # ---------------------------------------------------------------------------
 
 
+def _css_rules(css: str):
+    """把 CSS 拆成 (选择器, 声明块)，供结构判断用（不做精确字符串匹配）。"""
+    for match in re.finditer(r"([^{}]+)\{([^{}]*)\}", css):
+        yield match.group(1).strip(), match.group(2)
+
+
+def _html_css(html: str) -> str:
+    """取出 HTML 里内联 <style> 块的内容。"""
+    return "\n".join(re.findall(r"<style[^>]*>(.*?)</style>", html, re.S))
+
+
+def _tag_attrs(tag: str):
+    """取标签的属性名集合（不带值的 hidden 这类也要认出来）。"""
+    body = re.sub(r"^<[A-Za-z][-\w:]*", "", tag).rstrip(">").rstrip("/")
+    names = []
+    for token in re.findall(r"[^\s=]+(?:\s*=\s*(?:\"[^\"]*\"|'[^']*'|[^\s\"'>]+))?", body):
+        names.append(token.split("=")[0].strip().lower())
+    return set(names)
+
+
 def test_overview_cards_live_inside_the_runs_view():
-    """概览卡要落在会话记录页里，而且不能还带着 hidden。"""
+    """概览卡容器要落在会话记录页里，而且标签上不能带 hidden 属性。
+
+    不用 '<div id="stats" hidden>' 这种字面量比对：写成 <div hidden id="stats">
+    或 <div id="stats" class="stats" hidden> 就漏判了，这里解析属性来判。
+    """
     html = (ROOT / "app/modules/console/static/dashboard.html").read_text("utf-8")
-    assert '<div id="stats" hidden>' not in html, "概览卡还带着 hidden，永远不显示"
     runs_start = html.index('<div class="view" id="view-runs">')
     runs_end = html.index('<div class="view" id="view-cost">')
-    assert 'id="stats"' in html[runs_start:runs_end], "概览卡要放进会话记录页"
+    runs = html[runs_start:runs_end]
+
+    tags = re.findall(r"<div[^>]*?\sid=\"stats\"[^>]*>", runs)
+    assert tags, "概览卡容器不在会话记录页里"
+    for tag in tags:
+        assert "hidden" not in _tag_attrs(tag), \
+            "概览卡容器还带着 hidden 属性，永远不显示：%s" % tag
 
 
 def test_overview_cards_sit_above_the_runs_master_detail():
@@ -530,11 +559,31 @@ def test_overview_cards_sit_above_the_runs_master_detail():
         "概览卡要排在会话两栏面板上面"
 
 
-def test_overview_cards_are_not_hidden_by_css():
-    """概览一共 8 张：卡片 5~8 不能被 CSS 藏掉，页面切换规则也要留着。"""
+def test_overview_cards_show_only_first_four():
+    """会话记录页只展示前 4 张概览卡，第 5 张起要被 CSS 藏掉。
+
+    这是 11-04 有意的取舍（运行指标不上首屏），不是可以随手删掉的遗留规则，
+    所以这里断言"规则存在"。按选择器 + 声明做结构判断，不做精确字符串匹配。
+    """
     css = (ROOT / "app/modules/console/static/companion.css").read_text("utf-8")
-    assert ".stats .stat:nth-child(n+5)" not in css, "第 5 张起的概览卡被 CSS 藏了"
+    hidden_rules = [
+        selector for selector, body in _css_rules(css)
+        if re.search(r"\.stat(?![\w-])", selector)
+        and re.search(r":nth-child\(\s*n\s*\+\s*5\s*\)", selector)
+        and re.search(r"display\s*:\s*none", body)
+    ]
+    assert hidden_rules, "没有规则藏掉第 5 张起的概览卡，页面会显示全部 8 张"
+
+
+def test_overview_cards_only_show_on_the_runs_view():
+    """概览只在会话记录页出现：其余视图要把概览条整体藏掉。"""
     html = (ROOT / "app/modules/console/static/dashboard.html").read_text("utf-8")
-    assert 'body[data-view]:not([data-view="runs"]) .stats{display:none;}' in html, \
-        "概览只在会话记录页出现的规则不能丢"
+    hidden_rules = [
+        selector for selector, body in _css_rules(_html_css(html))
+        if re.search(r"body\[data-view\]", selector)
+        and re.search(r":not\(\s*\[data-view\s*=\s*[\"']runs[\"']\s*\]\s*\)", selector)
+        and re.search(r"\.stats(?![\w-])", selector)
+        and re.search(r"display\s*:\s*none", body)
+    ]
+    assert hidden_rules, "概览只在会话记录页出现的规则不能丢"
 
