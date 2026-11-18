@@ -6,7 +6,7 @@ from unittest.mock import patch
 
 import pytest
 
-from app.agents.runtime.agent import AgentLoop, _pending_actions
+from app.agents.prompting.intent import (_pending_actions)
 from app.agents.tools import ToolRegistry, Tool
 from app.agents.tools._core import ToolResult
 
@@ -24,26 +24,6 @@ def call(name, ident):
     return dict(id=ident, name="open_app", arguments=json.dumps({"app_name": name}))
 
 
-def test_distinct_successful_targets_do_not_trigger_partial_retry(monkeypatch):
-    monkeypatch.setattr("app.agents.tools._unlock.compute_unlocked", lambda *a, **k: {"open_app"})
-    requests = []
-
-    class Client:
-        async def chat_stream_events(self, messages, **kwargs):
-            requests.append(json.loads(json.dumps(messages)))
-            if len(requests) == 1:
-                yield "finish", dict(tool_calls=[call("应用甲", "1"), call("应用乙", "2")])
-            else:
-                yield "text", "两项都完成了。"
-                yield "finish", dict(tool_calls=[])
-
-    async def run():
-        return [e async for e in AgentLoop(Client(), make_registry()).run(
-            [dict(role="user", content="打开应用甲，并打开应用乙")])]
-
-    events = asyncio.run(run())
-    assert len(requests) == 2
-    assert not any(e[0] == "meta" and e[1].get("event") == "partial_retry" for e in events)
 
 
 @pytest.mark.parametrize("second", [ToolResult("error", "错误：失败"), ToolResult("denied", "拒绝")])
@@ -56,27 +36,6 @@ def test_failures_and_duplicate_arguments_do_not_complete_targets(second):
     assert _pending_actions(query, used + [("open_app", '{"app_name":"应用丙"}', ok)]) == ["打开应用乙"]
 
 
-def test_partial_retry_includes_missing_goal(monkeypatch):
-    monkeypatch.setattr("app.agents.tools._unlock.compute_unlocked", lambda *a, **k: {"open_app"})
-    seen = []
-
-    class Client:
-        async def chat_stream_events(self, messages, **kwargs):
-            seen.append(json.loads(json.dumps(messages)))
-            if len(seen) == 1:
-                yield "finish", dict(tool_calls=[call("应用甲", "1")])
-            else:
-                yield "text", "已经处理了应用甲。"
-                yield "finish", dict(tool_calls=[])
-
-    async def run():
-        return [e async for e in AgentLoop(Client(), make_registry()).run(
-            [dict(role="user", content="打开应用甲，并打开应用乙")])]
-
-    asyncio.run(run())
-    assert len(seen) == 3
-    assert seen[1] != seen[2]
-    assert "打开应用乙" in seen[2][-1]["content"]
 
 
 def test_real_saver_retention_resume_and_prune(tmp_path):
@@ -283,32 +242,6 @@ def test_plan_early_close_stops_graph_before_checkpoint_maintenance(monkeypatch)
     asyncio.run(run())
 
 
-def test_transport_deadline_closes_stalled_stream():
-    from app.agents.llm.llm_client import (LLMClient)
-    from app.agents.runtime.request_budget import RequestBudget, current_request_budget, RequestBudgetExceeded
-    closed = []
-    client = LLMClient.__new__(LLMClient)
-
-    async def stalled(*args):
-        try:
-            await asyncio.Event().wait()
-            yield "text", "unreachable"
-        finally:
-            closed.append(True)
-
-    client._stream_once = stalled
-
-    async def run():
-        token = current_request_budget.set(RequestBudget(timeout_s=0.02))
-        try:
-            with pytest.raises(RequestBudgetExceeded):
-                async for _ in client._do_stream_request("offline", {}, {}):
-                    pass
-        finally:
-            current_request_budget.reset(token)
-
-    asyncio.run(run())
-    assert closed == [True]
 
 
 def test_standard_model_calls_use_shared_budget_and_retry_transient_errors():
@@ -382,115 +315,12 @@ def test_standard_graph_enforces_budget_on_python310():
     asyncio.run(run())
 
 
-@pytest.mark.parametrize("known", [False, True])
-def test_force_protocol_and_agent_share_retry_budget(monkeypatch, known):
-    from app.agents.llm import llm_client as lc
-    from app.agents.runtime.request_budget import current_request_budget
-    monkeypatch.setattr("app.agents.tools._unlock.compute_unlocked", lambda *a, **k: {"open_app"})
-    capability = {"ignored": known}
-    monkeypatch.setattr(lc, "_tool_choice_is_ignored", lambda model: capability["ignored"])
-    monkeypatch.setattr(lc, "_note_tool_choice_ignored", lambda model: capability.update(ignored=True))
-    client = lc.LLMClient.__new__(lc.LLMClient)
-    client.cfg = lc.LLMConfig(api_key="offline-test-value", model="offline")
-    client.system_prompt = "助手"
-    client._force_attempts = 0
-    requests = []
-
-    async def request(url, payload, headers, cancel_check=None):
-        requests.append(payload)
-        yield "text", "主人可以自己试试看。"
-        yield "finish", dict(tool_calls=[])
-
-    client._do_stream_request = request
-
-    async def run():
-        events = [e async for e in AgentLoop(client, make_registry()).run(
-            [dict(role="user", content="打开应用甲")])]
-        assert current_request_budget.get() is None
-        return events
-
-    asyncio.run(run())
-    assert len(requests) == 2
 
 
-def test_fast_tool_progress_precedes_slow_completion(monkeypatch):
-    import threading
-    monkeypatch.setattr("app.agents.tools._unlock.compute_unlocked", lambda *a, **k: {"open_app"})
-    released = threading.Event()
-    progress = []
-
-    def execute(app_name):
-        if app_name == "slow":
-            assert released.wait(3), "fast progress must release the slow tool"
-        return "合成操作成功"
-
-    async def run():
-        agent = AgentLoop(NS(), make_registry(execute))
-        messages, envelopes = [], []
-        async for event in agent._execute_tools_parallel(
-                [call("slow", "1"), call("fast", "2")], messages, out_envelopes=envelopes):
-            if event[0] == "meta" and event[1].get("event") == "tool_completed":
-                progress.append(event[1]["index"])
-                if event[1]["index"] == 1:
-                    released.set()
-        assert [m["tool_call_id"] for m in messages] == ["1", "2"]
-
-    asyncio.run(run())
-    assert progress == [1, 0]
 
 
-def test_tool_cancel_stops_waiting_and_keeps_completed_results(monkeypatch):
-    import threading
-    monkeypatch.setattr("app.agents.tools._unlock.compute_unlocked", lambda *a, **k: {"open_app"})
-    release = threading.Event()
-    cancel = threading.Event()
-
-    def execute(app_name):
-        if app_name == "slow":
-            release.wait(3)
-        return "合成操作成功"
-
-    async def run():
-        messages, events = [], []
-        try:
-            async for event in AgentLoop(NS(), make_registry(execute))._execute_tools_parallel(
-                    [call("fast", "1"), call("slow", "2")], messages,
-                    cancel_check=cancel.is_set):
-                events.append(event)
-                if event[0] == "meta" and event[1].get("event") == "tool_completed":
-                    cancel.set()
-            assert len(messages) == 2
-            assert "用户已取消" in messages[-1]["content"]
-            assert not any(e[0] == "meta" and e[1].get("event") == "tool_budget_exhausted"
-                           for e in events)
-        finally:
-            release.set()
-
-    asyncio.run(run())
 
 
-def test_text_only_greeting_streams_before_model_finishes():
-    state = {"finished": False}
-
-    class Client:
-        async def chat_stream_events(self, messages, tools=None, **kwargs):
-            assert not tools
-            yield "text", "<thi"
-            yield "text", "nk>内部内容</think>你好呀！"
-            yield "text", "今天开心吗？"
-            state["finished"] = True
-            yield "finish", dict(tool_calls=[])
-
-    async def run():
-        text = []
-        async for event in AgentLoop(Client(), make_registry()).run([dict(role="user", content="你好")]):
-            if event[0] == "text":
-                if not text:
-                    assert not state["finished"]
-                text.append(event[1])
-        assert "".join(text) == "你好呀！今天开心吗？"
-
-    asyncio.run(run())
 
 
 @pytest.mark.parametrize("value", [-1, "2", True])
@@ -516,7 +346,7 @@ def test_long_stream_has_bounded_full_scans_and_preserves_final_text():
                 _reply_source_texts=lambda: (), _streaming_shows_live=lambda: True,
                 _refresh_streaming_message=lambda: None, streaming_chunk=NS(emit=lambda t: None),
                 _tts_drain_sentences=lambda t: None)
-    with patch("app.agents.llm.llm_client.sanitize_text", wraps=sanitize_text) as clean, patch(
+    with patch("app.agents.llm.response.sanitize_text", wraps=sanitize_text) as clean, patch(
             "app.ui.chat_window.time.monotonic", return_value=1):
         for index in range(0, len(text), 2):
             ChatWindow._on_chunk(window, text[index:index + 2])

@@ -26,12 +26,7 @@ import pytest
 # Qt 单例：app.agents.runtime.agent 会拉起 Qt 相关模块，离线跑也不能弹窗
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
-from app.agents.runtime.agent import (  # noqa: E402
-    AgentLoop,
-    _EMPTY_REPLY_FALLBACK,
-    _EMPTY_REPLY_FALLBACKS,
-    _next_empty_reply_fallback,
-)
+from app.agents.prompting.reply_guard import (_EMPTY_REPLY_FALLBACK, _EMPTY_REPLY_FALLBACKS, _next_empty_reply_fallback)
 from app.agents.llm.response import (is_low_cjk_reply, sanitize_text)
 
 
@@ -65,24 +60,6 @@ class TestNarrationBracket:
         for raw in ("（今天真不错的一天）主人早呀", "（主人今天辛苦了）好的喵~"):
             assert sanitize_text(raw) == raw, f"括号被误吞：{raw!r}"
 
-    def test_meta_regex_family_is_gone(self):
-        """结构性钉子：改写模型散文的那族正则已从模块里消失。"""
-        import app.agents.llm.llm_client as llm
-        for name in (
-            "_META_NARRATION_RE", "_LONG_PAREN_RE",
-            "_META_TOOL_TALK_RE", "_META_SHOULD_USE_TOOL_RE",
-            "_META_PLAN_NARRATION_RE", "_META_USER_REPEAT_RE",
-            "_META_SELF_PLAN_RE", "_META_PROMPT_ECHO_RE",
-            "_META_RULE_KEYWORDS_RE", "_META_CHAR_SHEET_RE",
-            "_META_USER_REPEAT_SENT_RE", "_META_SELF_PLAN_SENT_RE",
-            "_META_PLAN_CONTEXT_RE", "_META_TOOL_SENT_RE",
-            "_META_PROCESS_CLAUSE_RE", "_NUMBERED_RULE_RE",
-            "_NARRATION_SENT_RE", "_INTERNAL_VOCAB_RE",
-            "_INTERNAL_CHECKLIST_LINE_RE", "_ANSWER_ANCHOR_RE",
-            "_TRANSITION_WORDS", "_TOOL_CALL_MARKER", "_TOOL_CALL_MARKER_RE",
-            "_EMOJI_PATTERN",
-        ):
-            assert not hasattr(llm, name), f"{name} 不该还留在清洗管线里"
 
 
 # --------------------------------------------------------------------------
@@ -183,19 +160,6 @@ class _EmptyRegistry:
         return ""
 
 
-def _run_agent(client, max_turns: int = 2) -> list:
-    """跑一轮 AgentLoop，返回事件列表（离线，不发网络请求）。"""
-    loop = asyncio.new_event_loop()
-    try:
-        async def _collect():
-            agen = AgentLoop(client, _EmptyRegistry(),
-                             max_turns=max_turns).run(
-                [{"role": "system", "content": "你是桌宠"},
-                 {"role": "user", "content": "你好呀"}])
-            return [ev async for ev in agen]
-        return loop.run_until_complete(_collect())
-    finally:
-        loop.close()
 
 
 class TestLowCjkRetry:
@@ -206,32 +170,8 @@ class TestLowCjkRetry:
         assert not is_low_cjk_reply("主人今天辛苦了~")
         assert not is_low_cjk_reply("")
 
-    def test_low_cjk_reply_is_retried_once(self):
-        """第一次几乎全是英文 → 重问一次，第二次正常 → 用第二次的回答。"""
-        client = _ScriptedClient([
-            "Hello there, how are you doing today?",
-            "今天天气不错呢，主人要不要出去玩~",
-        ])
-        evs = _run_agent(client, max_turns=2)
-        texts = [d for e, d in evs if e == "text"]
-        assert client.calls == 2, f"应该只重试一次，实际调用 {client.calls} 次"
-        assert texts == ["今天天气不错呢，主人要不要出去玩~"]
 
-    def test_low_cjk_reply_twice_falls_back(self):
-        """一直返回低中文占比 → 重试一次后走空回复兜底（不再无限重试）。"""
-        client = _ScriptedClient(["Hello there, how are you doing today?"])
-        evs = _run_agent(client, max_turns=6)
-        texts = [d for e, d in evs if e == "text"]
-        assert client.calls == 2, f"最多重试一次，实际调用 {client.calls} 次"
-        assert texts, "主人不能面对空气泡"
-        assert texts[0] in _EMPTY_REPLY_FALLBACKS
 
-    def test_retry_is_announced_to_ui(self):
-        """重试要发 meta 事件（UI 能提示「正在重答」）。"""
-        client = _ScriptedClient(["Hello there!", "喵~今天也爱你哦"])
-        evs = _run_agent(client, max_turns=2)
-        metas = [d for e, d in evs if e == "meta"]
-        assert any(m.get("event") == "low_cjk_retry" for m in metas)
 
 
 # --------------------------------------------------------------------------

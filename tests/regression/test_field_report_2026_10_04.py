@@ -8,8 +8,7 @@ import pytest
 
 ROOT = Path(__file__).resolve().parents[2]
 
-from app.agents.runtime.agent import _sanitize_reply  # noqa: E402
-from app.agents.llm.llm_client import (_TOOL_CHOICE_IGNORED, _note_tool_choice_ignored, _tool_choice_is_ignored)
+from app.agents.llm.response import (sanitize_text as _sanitize_reply)
 from app.agents.llm.response import (_is_pollution_sentence, sanitize_text)
 
 
@@ -110,29 +109,8 @@ def test_retry_notice_notice_wording_has_no_false_promise():
 # tool_choice 空转记忆（按模型、进程级）
 # =============================================================================
 
-def test_tool_choice_ignore_memory_is_per_model():
-    _note_tool_choice_ignored("fake-model-xyz")
-    try:
-        assert _tool_choice_is_ignored("fake-model-xyz") is True
-        assert _tool_choice_is_ignored("另一个模型") is False
-    finally:
-        _TOOL_CHOICE_IGNORED.discard("fake-model-xyz")
 
 
-def test_tool_choice_memory_survives_new_client_instance():
-    """记忆必须跨 LLMClient 实例。"""
-    from app.agents.llm.llm_client import (LLMClient)
-    from app.core.configuration.config import (LLMConfig)
-    _note_tool_choice_ignored("fake-model-persist")
-    try:
-        cfg = LLMConfig(base_url="http://x/v1", api_key="k",
-                        model="fake-model-persist")
-        a = LLMClient(cfg, "p")
-        b = LLMClient(cfg, "p")
-        assert _tool_choice_is_ignored(a.cfg.model) is True
-        assert _tool_choice_is_ignored(b.cfg.model) is True
-    finally:
-        _TOOL_CHOICE_IGNORED.discard("fake-model-persist")
 
 
 # =============================================================================
@@ -151,28 +129,6 @@ TOOLS = [{
 }]
 
 
-def _client_with_fake_stream(model, payloads):
-    """把 _do_stream_request 换掉，记录每次请求的 payload。"""
-    import asyncio
-    from app.agents.llm.llm_client import (LLMClient)
-    from app.core.configuration.config import (LLMConfig)
-
-    cfg = LLMConfig(base_url="http://fake/v1", api_key="k", model=model,
-                    stream=True, max_tokens=256)
-
-    class _C(LLMClient):
-        async def _do_stream_request(self, url, payload, headers,
-                                     cancel_check=None):
-            payloads.append(dict(payload))
-            yield ("finish", {"reason": "stop",
-                              "tool_calls": [{"id": "c1", "name": "add_reminder",
-                                              "arguments": '{"text":"喝水"}'}],
-                              "content": "", "reasoning": ""})
-
-    c = _C(cfg, "人设")
-    # client 建好就绪，假装 key 有效
-    c.cfg.api_key = "sk-real"
-    return c
 
 
 def _drain(c):
@@ -188,29 +144,5 @@ def _drain(c):
     return asyncio.run(go())
 
 
-def test_force_path_runs_without_attributeerror():
-    """没被标记过的模型：正常走 tool_choice=required，不许炸。"""
-    payloads = []
-    c = _client_with_fake_stream("fake-model-fresh", payloads)
-    events = _drain(c)
-    assert events, "应产出事件"
-    assert payloads[0].get("tool_choice") == "required", \
-        f"首次仍应尝试 tool_choice：{payloads[0]}"
 
 
-def test_known_ignoring_model_skips_required_request():
-    """被标记过的模型：直接 prompt 强制，不再白发一次 required 请求。"""
-    model = "fake-model-ignored"
-    _note_tool_choice_ignored(model)
-    try:
-        payloads = []
-        c = _client_with_fake_stream(model, payloads)
-        events = _drain(c)
-        assert events, "应产出事件"
-        assert len(payloads) == 1, f"应只发一次请求，实际 {len(payloads)} 次"
-        assert "tool_choice" not in payloads[0], \
-            f"已知被忽略就不该再带 tool_choice：{payloads[0]}"
-        # tools 还是要带的
-        assert payloads[0].get("tools") == TOOLS
-    finally:
-        _TOOL_CHOICE_IGNORED.discard(model)

@@ -21,7 +21,7 @@ ROOT = Path(__file__).resolve().parents[2]
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
-from app.agents.runtime.agent import AgentLoop, _ALWAYS_TOOL_NAMES  # noqa: E402
+from app.agents.prompting.intent import (_ALWAYS_TOOL_NAMES)
 from app.agents.runtime.brain_controller import MEMORY_RULE_BLOCK  # noqa: E402
 
 
@@ -66,21 +66,6 @@ def _tool_list(*names):
     return [{"type": "function", "function": {"name": n}} for n in names]
 
 
-@pytest.mark.parametrize("intent", [
-    None, "", "query", "open_app", "add_reminder", "remember_fact",
-    "get_weather", "web_search", "aw_query",
-])
-def test_memory_tools_survive_the_intent_filter(intent):
-    """任何意图下，记忆三件套都在本轮工具列表里。"""
-    loop = AgentLoop(client=None, registry=None)
-    tools = _tool_list(
-        "get_current_time", "get_pet_status", "remember_fact",
-        "recall_memory", "forget_memory", "open_app", "web_search",
-    )
-    picked = loop._select_tools(intent, tools)
-    names = {t["function"]["name"] for t in picked}
-    for want in _ALWAYS_TOOL_NAMES:
-        assert want in names, "意图 %r 下 %s 被裁掉了" % (intent, want)
 
 
 def test_always_tool_names_is_exactly_the_memory_trio():

@@ -485,39 +485,3 @@ def test_blocks_do_not_leak_a_timestamp(parts):
     assert "星期" not in sp
 
 
-def test_backend_parity_still_holds_with_the_new_blocks(parts):
-    """两个后端拿到的 system 串仍然**逐字节相同**（含新加的三块）。"""
-    _seed_partitions(parts)
-    from app.agents.runtime.agent import AgentLoop
-    from app.agents.runtime.langchain_agent import LangChainAgent
-    from app.core.configuration.config import (LLMConfig)
-
-    class _Reg:
-        def names(self, level=None):
-            return ["open_app", "open_website"]
-
-    persona = "你是小汐，是住在主人身边的女孩。"
-    reg = _Reg()
-    llm = LLMConfig(api_key="sk-test", model="test-model", stream=False)
-    # 自我记忆块（身份/价值）要进 system —— 注册一个提供者（测试里不联网）
-    import app.agents.memory.self_memory as sm
-
-    class _NoStore:
-        last_error = ""
-
-        def list_cards(self, limit=200, **kw):
-            return []
-
-    sm.invalidate_cache()
-    old_self = prompt_layer._self_block_provider
-    prompt_layer.register_self_block_provider(lambda: sm.stable_blocks(_NoStore()))
-    react = AgentLoop(client=None, registry=reg, level_getter=lambda: 3)
-    standard = LangChainAgent(llm_cfg=llm, registry=reg, persona=persona,
-                              level_getter=lambda: 3)
-    try:
-        a = react.assemble_system_prompt(persona=persona).encode("utf-8")
-        b = standard.assemble_system_prompt(persona=persona).encode("utf-8")
-    finally:
-        prompt_layer.register_self_block_provider(old_self)
-    assert a == b
-    assert "【我是谁】" in a.decode("utf-8")

@@ -5,7 +5,8 @@ import json
 
 import pytest
 
-from app.agents.runtime.agent import _tool_ack_sentence, _tool_result_state
+from app.agents.prompting.reply_guard import (_tool_ack_sentence)
+from app.agents.tools._core import (tool_result_state as _tool_result_state)
 from app.agents.tools import _audio as audio_tools
 from app.agents.tools import _power as power_tools
 from app.agents.tools import build_default_tools

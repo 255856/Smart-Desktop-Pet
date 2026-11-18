@@ -18,9 +18,8 @@ import pytest
 
 ROOT = Path(__file__).resolve().parents[2]
 
-from app.agents.runtime.agent import (  # noqa: E402
-    _INTENT_BLOCKED_TOOLS, _INTENT_TOOL_NAMES, _TOOL_PRETTY,
-)
+from app.agents.prompting.intent import (_INTENT_BLOCKED_TOOLS, _INTENT_TOOL_NAMES)
+from app.agents.prompting.reply_guard import (_TOOL_PRETTY)
 from app.agents.tools import build_default_tools  # noqa: E402
 
 

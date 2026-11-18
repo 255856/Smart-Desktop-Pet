@@ -2083,76 +2083,6 @@ def test_v12_per_message_skill_only_affects_one_msg():
     print("[OK] v12: /skills/<name> per-message, 下一条不带就不拼")
 
 
-def test_v12_kickoff_uses_msg_skill_not_session_skill():
-    """_kickoff_llm 优先读 history[-1].skill (per-message), 不读
-    self._active_skill session 字段 (那是 v9 老路径)。
-
-    用 _skill_prompt_for 跟 _active_skill_prompt 输出的格式相同 ([Active Skill: <name>])
-    来对比验证。
-    """
-    from app.ui.chat_window import ChatWindow
-    from app.core.configuration.config import LLMConfig, CharacterConfig
-    from app.ui.chat_window.message import Message
-
-    cw = ChatWindow(LLMConfig(), CharacterConfig(name='test'),
-                    'assets/sprites', asr_enabled=False,
-                    skills_dir='skills')
-    # 给 llm_cfg 设非 placeholder api_key, 否则 _kickoff_llm 第一行就 return
-    cw.llm_cfg.api_key = "sk-v12-test"
-
-    # 验证 _skill_prompt_for 跟 _active_skill_prompt 输出格式一致
-    sp_active = cw._active_skill_prompt()  # 没 active, 应为 ""
-    assert sp_active == "", (
-        f"没 _active_skill 时应为空串, 实际: {sp_active!r}"
-    )
-
-    sp_poem = cw._skill_prompt_for("poem")
-    assert "[Active Skill: poem]" in sp_poem, (
-        f"_skill_prompt_for 应包含 [Active Skill: poem] 标记。 实际: {sp_poem[:200]!r}"
-    )
-    assert "[/Active Skill]" in sp_poem, (
-        f"_skill_prompt_for 应包含 [/Active Skill] 闭合。 实际: {sp_poem[:200]!r}"
-    )
-
-    # 手动造一个 history, 当条 msg 带 skill, 验证 _kickoff_llm 走 _skill_prompt_for
-    #    而不是 _active_skill_prompt
-    cw.history = [
-        Message(role="user", content="写诗", skill="poem"),
-    ]
-    # self._active_skill 显式设成不一样 → 验证 _kickoff_llm 优先 msg.skill
-    cw._active_skill = "cooking"  # 老 session 字段
-    # 但 _kickoff_llm 优先读 msg.skill ("poem"), 而不是 _active_skill ("cooking")
-
-    # 拦截: 直接看 _kickoff_llm 调的 LLMClient 里 system_prompt 含哪个 skill
-    captured = {}
-    real_client_init = None
-    try:
-        from app.agents.llm.llm_client import (LLMClient)
-        real_client_init = LLMClient.__init__
-        def _spy(self, cfg, system_prompt, *a, **kw):
-            captured["system_prompt"] = system_prompt
-            real_client_init(self, cfg, system_prompt, *a, **kw)
-        LLMClient.__init__ = _spy  # type: ignore[assignment]
-
-        # 调用 _kickoff_llm 但拦截 worker.start, 避免真跑
-        cw._worker = None
-        try:
-            cw._kickoff_llm()
-        except Exception:
-            pass
-    finally:
-        if real_client_init:
-            LLMClient.__init__ = real_client_init  # type: ignore[assignment]
-
-    sp_used = captured.get("system_prompt", "")
-    assert "[Active Skill: poem]" in sp_used, (
-        f"_kickoff_llm 应优先用 msg.skill=poem。 实际 system_prompt: {sp_used[:400]!r}"
-    )
-    assert "[Active Skill: cooking]" not in sp_used, (
-        f"不应被 session _active_skill=cooking 覆盖。 实际: {sp_used[:400]!r}"
-    )
-
-    print("[OK] v12: _kickoff_llm 优先 per-message msg.skill, 不读 session")
 
 
 def test_v12_no_api_command_in_handle_command():
@@ -3430,7 +3360,7 @@ def test_v27_ast_guard_chat_window_has_state_provider_param():
     # self._state_provider() 拉 state 注入
     kickoff_fn = next(
         (n for n in _ast.walk(tree)
-         if isinstance(n, _ast.FunctionDef) and n.name == "_kickoff_llm"),
+         if isinstance(n, _ast.FunctionDef) and n.name == "_create_chat_agent"),
         None,
     )
     assert kickoff_fn is not None, "_kickoff_llm 找不到"

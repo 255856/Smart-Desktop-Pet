@@ -54,8 +54,7 @@ import pytest
 # Qt 单例：app.agents.runtime.agent 会拉起 Qt 相关模块，离线跑也不能弹窗
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
-from app.agents.runtime.agent import (AgentLoop, _EMPTY_REPLY_FALLBACK,  # noqa: E402
-                             _EMPTY_REPLY_FALLBACKS)
+from app.agents.prompting.reply_guard import (_EMPTY_REPLY_FALLBACK, _EMPTY_REPLY_FALLBACKS)
 from app.agents.prompting.prompt_layer import (CHINESE_SYSTEM_SUFFIX, _build_full_system_prompt)
 from app.agents.llm.response import (sanitize_text)
 
@@ -318,19 +317,6 @@ class _EmptyRegistry:
         return ""
 
 
-def _run_agent(text: str) -> list:
-    """跑一轮 AgentLoop，返回事件列表（离线，不发网络请求）。"""
-    loop = asyncio.new_event_loop()
-    try:
-        async def _collect():
-            agen = AgentLoop(_GarbageClient(text), _EmptyRegistry(),
-                             max_turns=1).run(
-                [{"role": "system", "content": "你是桌宠"},
-                 {"role": "user", "content": "你好呀"}])
-            return [ev async for ev in agen]
-        return loop.run_until_complete(_collect())
-    finally:
-        loop.close()
 
 
 # --------------------------------------------------------------------------
@@ -375,29 +361,6 @@ class TestCharacterization:
         ):
             assert sanitize_text(raw) == raw, f"正常回复被改了：{raw!r}"
 
-    def test_empty_reply_fallback_is_reached(self):
-        """清洗把回复剥光时，必须落到空回复兜底话术（不能给主人看空气泡）。
-
-        兜底话术从「固定一句」改成**多条轮换**，
-        所以这里断言「轮换池里任意一条出现」，而不是固定那一句。
-
-        删掉「规则复读」那族正则后，「唯一允许的输出语言是简体中文」
-        不再被剥光（它本来也是人话），所以换两个**真正会空掉**的入口来测：
-          - 纯英文（低中文占比兜底 → 空）
-          - 只有 <think> 思维链（CoT 全剥 → 空）
-        """
-        # 现状依据：app/agents/llm/llm_client.py 的 sanitize_text 第 1/9 步
-        #          + app/agents/runtime/agent.py 的 _EMPTY_REPLY_FALLBACKS（轮换池）
-        assert sanitize_text("Hello World") == ""
-        assert sanitize_text("<think>只有思维链，没有可见答案</think>") == ""
-        for raw in ("Hello World", "<think>只有思维链，没有可见答案</think>"):
-            evs = _run_agent(raw)
-            texts = [d for ev, d in evs if ev == "text"]
-            assert texts and any(t.strip() for t in texts), \
-                "没有兜底话术，主人会看到空气泡"
-            joined = " ".join(texts)
-            assert any(line in joined for line in _EMPTY_REPLY_FALLBACKS), (
-                f"兜底话术不在轮换池里：{joined!r}")
 
     def test_emoji_is_kept_now(self):
         """emoji **保留**（原来被全局剥掉，回复因此不像人发的）。
@@ -686,36 +649,3 @@ def _has_real_key() -> bool:
     return not is_placeholder_key(_config_api_key())
 
 
-@pytest.mark.slow
-@pytest.mark.real_model
-@pytest.mark.skipif(not _has_real_key(),
-                    reason="没有配置 API Key，跳过 live 自然度测试")
-def test_live_reply_is_natural():
-    """真调一次模型，人工确认回复自然度（不进硬门禁）。
-
-    需同时指定 --run-slow 和 --run-real-models。
-    """
-    from app.agents.llm.response import (ChatMessage)
-    from app.agents.llm.llm_client import (LLMClient)
-    from app.core.configuration.config import load_config
-
-    cfg = load_config(str(ROOT / "config.yaml"))
-    client = LLMClient(cfg.llm, system_prompt=cfg.character.persona)
-
-    async def _ask(text: str) -> str:
-        chunks = []
-        async for piece in client.chat_stream(
-                [ChatMessage(role="user", content=text)]):
-            chunks.append(piece)
-        return "".join(chunks)
-
-    loop = asyncio.new_event_loop()
-    try:
-        reply = loop.run_until_complete(_ask(CASES[0]["input"]))
-        loop.run_until_complete(client.close())
-    finally:
-        loop.close()
-
-    print(f"live 回复：{reply}")
-    assert reply.strip(), "live 回复是空的"
-    assert any("\u4e00" <= ch <= "\u9fff" for ch in reply), "live 回复里没有中文"

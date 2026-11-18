@@ -27,8 +27,6 @@ from pathlib import Path
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
-from app.agents.runtime.agent import AgentLoop  # noqa: E402
-from app.agents.llm.llm_client import (LLMClient)
 from app.agents.llm.response import (load_output_budget, resolve_output_budget)
 from app.core.configuration.config import LLMConfig  # noqa: E402
 
@@ -97,31 +95,8 @@ def _sse(chunks: list[str], finish_reason: str = "stop") -> list[str]:
     return lines
 
 
-def _client(lines: list[str], max_tokens: int = 1024) -> tuple[LLMClient, _FakeHttp]:
-    cfg = LLMConfig(api_key="sk-test-not-a-placeholder",
-                    base_url="https://api.minimaxi.com/v1",
-                    model="MiniMax-M3", temperature=0.8, max_tokens=max_tokens)
-    client = LLMClient(cfg, "你是桌宠")
-    fake = _FakeHttp(lines)
-    client._client = fake
-    return client, fake
 
 
-async def _collect_finish(lines: list[str], max_tokens: int = 1024) -> dict:
-    """跑一次 chat_stream_events，返回 finish 事件 + 消费了多少行 SSE。"""
-    client, fake = _client(lines, max_tokens)
-    try:
-        out = {}
-        async for ev, data in client.chat_stream_events(
-                [{"role": "user", "content": "主人说的话"}]):
-            if ev == "finish":
-                out = data
-        out["_consumed"] = fake.resp.consumed
-        out["_total_lines"] = len(fake.lines)
-        out["_payload"] = fake.sent[0] if fake.sent else {}
-        return out
-    finally:
-        await client.close()
 
 
 def _long_cot_chunks(n_chunks: int = 30, size: int = 200) -> list[str]:
@@ -166,19 +141,6 @@ class _EmptyRegistry:
         return ""
 
 
-def _run_agent(client, max_turns: int = 3, user_text: str = "你好呀") -> list:
-    """跑一轮 AgentLoop，返回事件列表（离线）。"""
-    loop = asyncio.new_event_loop()
-    try:
-        async def _collect():
-            agen = AgentLoop(client, _EmptyRegistry(),
-                             max_turns=max_turns).run(
-                [{"role": "system", "content": "你是桌宠"},
-                 {"role": "user", "content": user_text}])
-            return [ev async for ev in agen]
-        return loop.run_until_complete(_collect())
-    finally:
-        loop.close()
 
 
 # --------------------------------------------------------------------------
@@ -251,44 +213,9 @@ class TestOutputBudgetTiers:
 # --------------------------------------------------------------------------
 
 class TestWasteAbort:
-    def test_long_cot_without_answer_is_stopped_early(self):
-        """CoT 占掉预算的一大半、还没出正文 → 这次请求当场停掉。"""
-        out = asyncio.run(_collect_finish(_sse(_long_cot_chunks()),
-                                           max_tokens=1024))
-        assert out.get("wasted") is True, "应该被止损"
-        assert out.get("cot_only") is True, "止损后要让上层知道要重问"
-        assert out.get("content") == "", "止损时还没有正文"
-        assert out["_consumed"] < out["_total_lines"], "请求不该跑完"
 
-    def test_abort_saves_the_rest_of_the_budget(self):
-        """止损点在预算的 ratio 处（默认 60%），不是跑到预算尽头。"""
-        out = asyncio.run(_collect_finish(_sse(_long_cot_chunks()),
-                                           max_tokens=1024))
-        assert out["_consumed"] < out["_total_lines"] * 0.9
 
-    def test_answer_before_the_threshold_is_not_stopped(self):
-        """出了正文就不止损 —— 正常回复不受影响。"""
-        chunks = _long_cot_chunks(n_chunks=4, size=50)
-        chunks = ["<think>" + "thinking " * 20, "</think>", "喵~主人好呀"]
-        out = asyncio.run(_collect_finish(_sse(chunks), max_tokens=1024))
-        assert out.get("wasted") is False
-        assert out.get("cot_only") is False
-        assert "喵~主人好呀" in out.get("content", "")
-        assert out["_consumed"] == out["_total_lines"]
 
-    def test_abort_can_be_switched_off(self, monkeypatch):
-        """开关关掉 → 行为跟以前一样（跑完整个请求）。"""
-        import dataclasses
-        import app.agents.llm.llm_client as lc
-        base = lc.load_output_budget(force=True)
-        monkeypatch.setattr(
-            lc, "load_output_budget",
-            lambda *a, **k: dataclasses.replace(base, waste_abort_enabled=False))
-        out = asyncio.run(_collect_finish(_sse(_long_cot_chunks()),
-                                           max_tokens=1024))
-        assert out.get("wasted") is False
-        assert out.get("cot_only") is True, "跑完了还是 CoT-only（老行为）"
-        assert out["_consumed"] == out["_total_lines"]
 
     def test_abort_threshold_has_a_floor(self):
         """小额请求不许被误杀（min_tokens 下限）。"""
@@ -306,57 +233,9 @@ class TestWasteAbort:
 # 重问有界：止损也不能变成死循环（A4）
 # --------------------------------------------------------------------------
 
-class TestRetryIsBounded:
-    def test_retry_happens_at_most_once(self):
-        """CoT-only（含止损）→ 最多重问一次，绝不连发。"""
-        client = _ScriptedClient([{"text": "", "cot_only": True, "wasted": True}])
-        _run_agent(client, max_turns=6)
-        assert client.calls == 2, f"最多重问一次，实际 {client.calls} 次"
-
-    def test_retry_uses_the_full_budget(self):
-        """止损之后用满档重问（CoT 已经把小档吃光了）。"""
-        client = _ScriptedClient([
-            {"text": "", "cot_only": True, "wasted": True},
-            {"text": "唔……主人上次问的 asyncio 问题，重点是别在协程里做同步阻塞。"},
-        ])
-        evs = _run_agent(client)
-        assert client.max_tokens_seen[1] == 4096
-        assert client.max_tokens_seen[1] > client.max_tokens_seen[0]
-        texts = [d for e, d in evs if e == "text"]
-        assert texts and "asyncio" in texts[-1]
-
-    def test_retry_event_is_announced(self):
-        client = _ScriptedClient([{"text": "", "cot_only": True, "wasted": True}])
-        evs = _run_agent(client)
-        metas = [d for e, d in evs if e == "meta"]
-        assert any(m.get("event") == "cot_only_retry" for m in metas)
 
 
 # --------------------------------------------------------------------------
 # 档位真的传到了请求里（场景 → 预算）
 # --------------------------------------------------------------------------
 
-class TestAgentUsesSceneBudget:
-    def test_casual_request_gets_the_small_tier(self):
-        client = _ScriptedClient([{"text": "喵~主人好呀"}])
-        _run_agent(client, user_text="你好呀")
-        assert client.max_tokens_seen[0] == resolve_output_budget("你好呀", False)
-        assert client.max_tokens_seen[0] < resolve_output_budget("你好呀", True)
-
-    def test_tool_request_gets_the_full_tier(self):
-        client = _ScriptedClient([{"text": "喵~主人好呀"}])
-        _run_agent(client, user_text="帮我把记事本打开")
-        assert client.max_tokens_seen[0] == resolve_output_budget(
-            "帮我把记事本打开", True)
-
-    def test_long_question_gets_the_full_tier(self):
-        client = _ScriptedClient([{"text": "喵~主人好呀"}])
-        _run_agent(client, user_text="讲讲 asyncio 的并发模型，" * 8)
-        assert client.max_tokens_seen[0] == resolve_output_budget(
-            "讲讲 asyncio 的并发模型，" * 8, False)
-
-    def test_budget_never_exceeds_the_configured_ceiling(self):
-        """分档只往下调，绝不越过 config.yaml 里的 llm.max_tokens。"""
-        client = _ScriptedClient([{"text": "喵~主人好呀"}])
-        _run_agent(client, user_text="帮我把记事本打开")
-        assert client.max_tokens_seen[0] <= 4096

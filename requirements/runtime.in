@@ -27,3 +27,8 @@ chardet<6
 # Cross-process locks for atomic file editing; schema validation before tool calls.
 filelock
 jsonschema
+
+langchain>=1,<2
+langchain-openai>=1,<2
+langgraph>=1,<2
+langgraph-checkpoint-sqlite>=3,<4

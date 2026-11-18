@@ -11,7 +11,7 @@ function renderConfig(cfg){
   $("#configModel").innerHTML=
       '<div class="config-block"><b>模型</b>：'+esc(cfg.model||"—")+'</div>'
     + '<div class="config-block"><b>base_url</b>：'+esc(cfg.base_url||"—")+'</div>'
-    + '<div class="config-block"><b>backend</b>：'+esc(cfg.backend||"—")+'</div>'
+    + '<div class="config-block"><b>backend</b>：'+esc("LangChain")+'</div>'
     + '<div class="config-block"><b>temperature</b>：'+esc(cfg.temperature==null?"—":cfg.temperature)
     + ' · <b>max_tokens</b>：'+esc(cfg.max_tokens==null?"—":cfg.max_tokens)
     + ' · <b>stream</b>：'+esc(cfg.stream==null?"—":cfg.stream)
@@ -77,7 +77,6 @@ function renderConfigEdit(e){
       +field("cfg_mm_audio_model","音频模型（speech-2.8-hd／music-3.0）","text",mm.audio_model||"")
       +field("cfg_mm_audio_voice","语音音色 ID","text",mm.audio_voice_id||"female-yujie"),
     '<div class="sub-head">智能中枢</div>'
-      +field("cfg_brain_backend","Agent 后端","select",(e.brain&&e.brain.backend)||"lightweight",["lightweight","standard"])
       +field("cfg_brain_tools_enabled","允许工具调用","bool",!!(e.brain&&e.brain.tools_enabled))
       +field("cfg_brain_tavily","Tavily API Key","secret",(tk.configured?"已配置":""),null,{section:"brain",field:"tavily_key"})
       +'<div class="hint" style="grid-column:1/-1;">当前：'+(tk.configured?("已配置（"+esc(tk.length||0)+" 字符）"):"未配置")+' · 留空 = 不改</div>',
@@ -121,7 +120,7 @@ async function saveConfigEdit(){
                 video_timeout_s:parseInt(gv("cfg_mm_video_timeout")||"600",10),
                 video_base_url:gv("cfg_mm_video_base_url"),audio_model:gv("cfg_mm_audio_model"),
                 audio_voice_id:gv("cfg_mm_audio_voice")},
-    brain:{backend:gv("cfg_brain_backend"),tools_enabled:gb("cfg_brain_tools_enabled"),
+    brain:{tools_enabled:gb("cfg_brain_tools_enabled"),
            tavily_key:gv("cfg_brain_tavily")},
     asr:{enabled:gb("cfg_asr_enabled"),model_size:gv("cfg_asr_model_size"),language:gv("cfg_asr_language")},
     mcp:{enabled:gb("cfg_mcp_enabled"),call_timeout:parseInt(gv("cfg_mcp_timeout")||"0",10)},

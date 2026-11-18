@@ -719,7 +719,6 @@ _CONFIG_EDITABLE = {
         "audio_voice_id": ("str", "female-yujie"),
     },
     "brain": {
-        "backend": ("enum", ["lightweight", "standard"]),
         "tools_enabled": ("bool", True),
         "tavily_key": ("secret", ""),
     },
@@ -790,7 +789,6 @@ def _config_edit_view(raw: dict, cfg) -> dict:
             "log_level": str(_pick(cfg.app, "log_level", "INFO")),
         },
         "brain": {
-            "backend": str(_pick(cfg.brain, "backend", "lightweight")),
             "tools_enabled": bool(_pick(cfg.brain, "tools_enabled", True)),
         },
         "asr": {
@@ -896,7 +894,7 @@ def _effective_config(root: Path) -> dict:
     """
     out = {
         "model": None, "base_url": None, "temperature": None,
-        "max_tokens": None, "stream": None, "timeout": None, "backend": None,
+        "max_tokens": None, "stream": None, "timeout": None,
         "api_key": {"configured": False, "length": 0, "valid": False},
         "unlock": {"levels": {}, "mcp_default_level": 8, "count": 0},
         "config_path": str(root / "config.yaml"),
@@ -923,7 +921,6 @@ def _effective_config(root: Path) -> dict:
             out["max_tokens"] = cfg.llm.max_tokens
             out["stream"] = cfg.llm.stream
             out["timeout"] = cfg.llm.timeout
-            out["backend"] = getattr(getattr(cfg, "brain", None), "backend", None)
             out["api_key"] = {
                 "configured": bool(key),
                 "length": len(key),
@@ -948,7 +945,6 @@ def _effective_config(root: Path) -> dict:
         out["max_tokens"] = llm.get("max_tokens")
         out["stream"] = llm.get("stream")
         out["timeout"] = llm.get("timeout")
-        out["backend"] = (raw.get("brain") or {}).get("backend")
     out["edit"] = _config_edit_view(raw, cfg)
     try:
         from app.core.configuration.companion_config import companion_config

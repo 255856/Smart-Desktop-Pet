@@ -240,73 +240,26 @@ def main(argv=None) -> int:
 
     # ---- 抗幻觉机制（强制调工具 + 跨步检测 + 重试）----
     from app.agents.prompting.intent import (detect_action_intent)
-    from app.agents.llm.llm_client import (_is_tool_choice_unsupported)
-    check("意图识别 detect_action_intent", callable(detect_action_intent))
-    check("  · 识别 'open_app'", detect_action_intent("帮我打开 QQ") == "open_app")
-    check("  · 识别 'add_reminder'",
-          detect_action_intent("30 分钟后提醒我喝水") == "add_reminder")
-    check("  · 识别 'remember_fact'",
-          detect_action_intent("记住：主人喜欢咖啡") == "remember_fact")
-    check("  · 闲聊不误识别", detect_action_intent("陪我聊天") is None)
-    check("tool_choice 降级判定", callable(_is_tool_choice_unsupported))
-
-    # LLMClient 必须有降级路径
-    llc_src = inspect.getsource(
-        __import__('app.agents.llm.llm_client', fromlist=['LLMClient']).LLMClient)
-    check("LLMClient 降级到 user-prompt 强制",
-          "_stream_with_force_prompt" in llc_src
-          and "_is_tool_choice_unsupported" in llc_src)
-    check("LLMClient 自动检测 tool_choice 未调工具",
-          "tool_choice" in llc_src and "降级" in llc_src)
-
-    # AgentLoop 必须有 force_tool_use + 强制重试
-    from app.agents.runtime.agent import AgentLoop as _AgentLoop
-    al_src = inspect.getsource(_AgentLoop)
-    check("AgentLoop 意图驱动 force_tool_use",
-          "force_tool_use" in al_src and "detect_action_intent" in al_src)
-    check("AgentLoop 第一轮失败 → 注入 user 强制重试",
-          "force_retry" in al_src and ("重试" in al_src or "未调工具" in al_src))
-
-    # ChatWindow 必须用真正的 ReAct 循环（AgentLoop）+ 处理 meta 事件
-    cw_src = _class_source("app/ui/chat_window/__init__.py", "ChatWindow")
-    check("ChatWindow 接入真正的 ReAct 循环（AgentLoop）",
-          "AgentLoop(client" in cw_src)
-    check("ChatWindow 处理 force_retry meta 事件",
-          "_on_meta" in cw_src and "force_retry" in cw_src)
-
-    # AgentLoop 必须有 force_final 机制
-    from app.agents.runtime.agent import AgentLoop as _AL, MAX_CONSECUTIVE_TOOL_ONLY_TURNS
-    al_src = inspect.getsource(_AL)
-    check("AgentLoop force_final（连续纯调工具 → 强制 final 阶段）",
-          "force_final" in al_src and MAX_CONSECUTIVE_TOOL_ONLY_TURNS > 0)
-    check("AgentLoop final_text 兜底（不为空）",
-          'final_text = "".join(content_parts)' in al_src
-          and "工具结果作为" in al_src
-          or "tool_results" in al_src)
-
-    # LLMClient 必须分离 reasoning_content 和 content
-    from app.agents.llm.response import (_extract_text_chunk, _extract_reasoning_chunk)
-    check("_extract_text_chunk 只返回 content（不含 reasoning）",
-          _extract_text_chunk({"content": "hi", "reasoning_content": "r"}) == "hi")
-    check("_extract_text_chunk reasoning 单独存在时返回空",
-          _extract_text_chunk({"reasoning_content": "r"}) == "")
-    check("_extract_reasoning_chunk 提取 reasoning_content / reasoning",
-          _extract_reasoning_chunk({"reasoning_content": "r"}) == "r"
-          and _extract_reasoning_chunk({"reasoning": "r"}) == "r")
-    # _do_stream_request 必须显式处理 reasoning_content 字段
-    dsr_src = inspect.getsource(
-        __import__('app.agents.llm.llm_client', fromlist=['LLMClient']).LLMClient)
-    check("_do_stream_request 区分 reasoning_content（不 yield 给 UI）",
-          "reasoning_content" in dsr_src
-          and "reasoning_chunk" in dsr_src
-          and "reasoning_delta" in dsr_src)
-    check("_do_stream_request 显式 yield content_chunk 为 text 事件",
-          'yield ("text", clean)' in dsr_src)
-    # chat_stream 也必须分离（用于无工具调用路径）
-    cs_src = inspect.getsource(
-        __import__('app.agents.llm.llm_client', fromlist=['LLMClient']).LLMClient)
-    check("chat_stream 跳过 reasoning_content 字段",
-          "_extract_reasoning_chunk" in cs_src)
+    check("意图识别打开应用", detect_action_intent("打开QQ") == "open_app")
+    check("意图识别持久提醒", detect_action_intent("30分钟后提醒我喝水") == "add_reminder")
+    check("闲聊不触发工具意图", detect_action_intent("陪我聊天") is None)
+    from app.agents.llm.provider import LangChainModelProvider, create_model
+    from app.agents.runtime.langchain_agent import LangChainAgent
+    from app.modules.chat.runtime_service import ChatRuntimeService
+    from app.agents.runtime.events import AgentEvent, RunContext
+    from app.agents.llm.response import ThinkBlockFilter
+    check("统一模型生成适配器", callable(LangChainModelProvider) and callable(create_model))
+    check("唯一 LangChain 编排入口", callable(LangChainAgent.run_sync_streaming))
+    check("桌面与网页共用聊天服务", callable(ChatRuntimeService.submit))
+    check("运行事件与上下文", callable(AgentEvent) and callable(RunContext))
+    f = ThinkBlockFilter()
+    check("跨块思考内容过滤", f.feed("<thi") + f.feed("nk>秘密</think>你好") + f.flush() == "你好")
+    from app.agents.runtime.outcomes import reduce_run_outcome
+    from app.agents.runtime.request_budget import RequestBudget
+    ctx = RunContext("check", "check", "check", RequestBudget())
+    check("模型完成不冒充任务成功", reduce_run_outcome(ctx, []).status == "chat")
+    check("工具失败如实结算", reduce_run_outcome(ctx, [AgentEvent("tool", "check", {"status":"error"})]).status == "failure")
+    check("用户取消保持中性", reduce_run_outcome(ctx, [AgentEvent("error", "check", {"status":"cancelled"})]).status == "cancelled")
 
     from app.infra.mcp.protocol import MCPClientRegistry, MCPServerConfig, MCPStdioClient
     mcp_src = inspect.getsource(MCPStdioClient)
@@ -317,15 +270,6 @@ def main(argv=None) -> int:
     from app.infra.mcp.filesystem_server import is_in_allowed, run_server
     check("MCP filesystem_server（沙箱）",
           callable(is_in_allowed) and callable(run_server))
-
-    from app.agents.runtime.base import (
-        BaseAgent, LifeAgent, ResearchAgent, CodeAgent,
-        Orchestrator, make_dispatch_tool,
-    )
-    check("BaseAgent / LifeAgent / ResearchAgent / CodeAgent",
-          all(callable(cls) for cls in (BaseAgent, LifeAgent, ResearchAgent, CodeAgent)))
-    check("Orchestrator 分派（rule / llm）", callable(Orchestrator))
-    check("make_dispatch_tool", callable(make_dispatch_tool))
 
     from app.agents.runtime.trace import TraceRecorder
     trc_src = inspect.getsource(TraceRecorder)
@@ -352,9 +296,9 @@ def main(argv=None) -> int:
     check("  · GET /api/memory", "/api/memory" in paths)
     check("  · GET / (HTML)", "/" in paths)
 
-    from app.eval.cases import Evaluator, EvalCase, MockLLMClient, builtin_cases, run_eval_suite
-    check("Evaluator / EvalCase / MockLLMClient",
-          all(callable(cls) for cls in (Evaluator, EvalCase, MockLLMClient)))
+    from app.eval.cases import Evaluator, EvalCase, MockChatModel, builtin_cases, run_eval_suite
+    check("Evaluator / EvalCase / MockChatModel",
+          all(callable(cls) for cls in (Evaluator, EvalCase, MockChatModel)))
     cases = builtin_cases()
     check(f"builtin_cases（{len(cases)} 个内置用例）", len(cases) == 4)
     check("run_eval_suite", callable(run_eval_suite))
@@ -386,11 +330,11 @@ def main(argv=None) -> int:
     print("\n[四] Eval 套件")
 
     try:
-        from app.eval.cases import builtin_cases, Evaluator, MockLLMClient
+        from app.eval.cases import builtin_cases, Evaluator, MockChatModel
         cases = builtin_cases()
         check(f"builtin_cases（{len(cases)} 个内置用例）", len(cases) >= 4)
         check("Evaluator 类", callable(Evaluator))
-        check("MockLLMClient 类", callable(MockLLMClient))
+        check("MockChatModel 类", callable(MockChatModel))
     except Exception as e:
         check("Eval 套件加载", False, str(e))
 
@@ -406,7 +350,7 @@ def main(argv=None) -> int:
                 print(f"  [LLM] 检测到 Ollama ({len(o['models'])} 个模型)")
                 try:
                     from app.core.configuration.config import LLMConfig
-                    from app.agents.llm.llm_client import (LLMClient)
+                    from app.agents.llm.provider import LangChainModelProvider
                     from app.agents.llm.response import (ChatMessage)
                     pick = next((m for m in o["models"] if "r1" in m), o["models"][0])
                     cfg = LLMConfig(
@@ -418,14 +362,14 @@ def main(argv=None) -> int:
                         temperature=0.7,
                         timeout=90,
                     )
-                    client = LLMClient(cfg, "你是桌宠。简短回答。")
+                    client = LangChainModelProvider(cfg, "你是桌宠。简短回答。")
 
                     async def llm_test():
                         chunks: list[str] = []
-                        async for tok in client.chat_stream(
-                            [ChatMessage(role="user", content="说一句早安")]):
-                            chunks.append(tok)
-                        await client.close()
+                        async with client:
+                            async for event in client.stream([ChatMessage(role="user", content="说一句早安")]):
+                                if event.kind == "text":
+                                    chunks.append(event.payload["text"])
                         return "".join(chunks)
 
                     full = asyncio.run(llm_test())

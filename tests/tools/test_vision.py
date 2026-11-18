@@ -141,75 +141,10 @@ class TestEncodeLocalImages:
 
 # -------------------- LLMClient.build_vision_messages --------------------
 
-class TestBuildVisionMessages:
-    def test_empty_history(self):
-        from app.agents.llm.response import (ChatMessage)
-        from app.agents.llm.llm_client import (LLMClient)
-        msgs = LLMClient.build_vision_messages(
-            "what?", ["data:image/png;base64,AAA"]
-        )
-        assert len(msgs) == 1
-        assert msgs[0].role == "user"
-        # content 是 multimodal list
-        assert isinstance(msgs[0].content, list)
-        assert msgs[0].content[0] == {"type": "text", "text": "what?"}
-        assert msgs[0].content[1]["type"] == "image_url"
-
-    def test_with_history(self):
-        from app.agents.llm.response import (ChatMessage)
-        from app.agents.llm.llm_client import (LLMClient)
-        history = [
-            ChatMessage(role="user", content="hi"),
-            ChatMessage(role="assistant", content="hello"),
-        ]
-        msgs = LLMClient.build_vision_messages("看这张", ["data:..."], history=history)
-        assert len(msgs) == 3
-        assert msgs[0].role == "user"
-        assert msgs[0].content == "hi"
-        assert msgs[1].role == "assistant"
-        # 最后一条 user 是 multimodal
-        assert isinstance(msgs[2].content, list)
-
-    def test_history_not_mutated(self):
-        from app.agents.llm.response import (ChatMessage)
-        from app.agents.llm.llm_client import (LLMClient)
-        history = [ChatMessage(role="user", content="hi")]
-        msgs = LLMClient.build_vision_messages("看图", ["data:..."], history=history)
-        # 调用方拿到的是新 list(history 被浅拷贝,加了 multimodal 进来)
-        assert msgs is not history
-        assert len(history) == 1   # 原始 history 没变
 
 
 # -------------------- _build_payload 接受 multimodal content --------------------
 
-class TestBuildPayloadAcceptsMultimodal:
-    def test_payload_serializes_list_content(self):
-        from app.agents.llm.response import (ChatMessage)
-        from app.agents.llm.llm_client import (LLMClient)
-        from app.core.configuration.config import (LLMConfig)
-        client = LLMClient(LLMConfig(), system_prompt="sys")
-        msgs = LLMClient.build_vision_messages(
-            "描述", ["data:image/png;base64,XYZ"]
-        )
-        payload = client._build_payload(msgs)
-        # system + 1 user
-        assert len(payload["messages"]) == 2
-        user_msg = payload["messages"][1]
-        assert user_msg["role"] == "user"
-        # content 仍是 list (JSON 序列后还原)
-        assert isinstance(user_msg["content"], list)
-        assert user_msg["content"][0]["type"] == "text"
-        assert user_msg["content"][1]["type"] == "image_url"
-
-    def test_payload_passes_through_string_content_unchanged(self):
-        """非 multimodal 路径仍要工作 —— 字符串 content 不能被改动。"""
-        from app.agents.llm.response import (ChatMessage)
-        from app.agents.llm.llm_client import (LLMClient)
-        from app.core.configuration.config import (LLMConfig)
-        client = LLMClient(LLMConfig(), system_prompt="sys")
-        msgs = [ChatMessage(role="user", content="hi")]
-        payload = client._build_payload(msgs)
-        assert payload["messages"][1]["content"] == "hi"
 
 
 # -------------------- LangChain HumanMessage multimodal --------------------

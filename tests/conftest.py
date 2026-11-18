@@ -99,19 +99,6 @@ def pytest_collection_modifyitems(config, items):
             item.add_marker(skip_slow)
 
 
-@pytest.fixture(autouse=True)
-def _isolate_tool_choice_denylist(tmp_path):
-    """把 tool_choice 黑名单（落盘路径 + 内存态）整体隔离到临时目录，逐用例重置。"""
-    from app.agents.llm import llm_client as lc
-
-    lc._TOOL_CHOICE_CACHE = tmp_path / "denylist.json"
-    lc._TOOL_CHOICE_IGNORED.clear()
-    lc._TOOL_CHOICE_IGNORED.update(lc._TOOL_CHOICE_SEED)
-    yield
-    lc._TOOL_CHOICE_IGNORED.clear()
-    lc._TOOL_CHOICE_IGNORED.update(lc._TOOL_CHOICE_SEED)
-
-
 @pytest.fixture(scope="session", autouse=True)
 def _mock_asr_model_load():
     """把 ASR **模型加载** mock 掉（整个测试会话），但**不关掉**预热代码路径。

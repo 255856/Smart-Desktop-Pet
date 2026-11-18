@@ -25,35 +25,6 @@ class TestLLMConfig:
         assert cfg.reasoning_effort == "high"
 
 
-class TestLLMClientPayload:
-    def test_payload_excludes_when_none(self):
-        from app.agents.llm.llm_client import (LLMClient)
-        from app.agents.llm.response import (ChatMessage)
-        client = LLMClient(LLMConfig(reasoning_effort=None), system_prompt="sys")
-        payload = client._build_payload([ChatMessage(role="user", content="hi")])
-        assert "reasoning_effort" not in payload
-
-    def test_payload_includes_low(self):
-        from app.agents.llm.llm_client import (LLMClient)
-        from app.agents.llm.response import (ChatMessage)
-        client = LLMClient(LLMConfig(reasoning_effort="low"), system_prompt="sys")
-        payload = client._build_payload([ChatMessage(role="user", content="hi")])
-        assert payload.get("reasoning_effort") == "low"
-
-    def test_payload_includes_high(self):
-        from app.agents.llm.llm_client import (LLMClient)
-        from app.agents.llm.response import (ChatMessage)
-        client = LLMClient(LLMConfig(reasoning_effort="high"), system_prompt="sys")
-        payload = client._build_payload([ChatMessage(role="user", content="hi")])
-        assert payload.get("reasoning_effort") == "high"
-
-    def test_payload_includes_empty_string_treated_as_none(self):
-        """空字符串也算 falsy,不传(避免给不支持的后端传空值)。"""
-        from app.agents.llm.llm_client import (LLMClient)
-        from app.agents.llm.response import (ChatMessage)
-        client = LLMClient(LLMConfig(reasoning_effort=""), system_prompt="sys")
-        payload = client._build_payload([ChatMessage(role="user", content="hi")])
-        assert "reasoning_effort" not in payload
 
 
 class TestChatOpenAIKwarg:

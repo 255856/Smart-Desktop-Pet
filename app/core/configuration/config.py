@@ -109,23 +109,16 @@ class ASRConfig(BaseModel):
     language: str = "zh"
 
 
-AgentBackend = Literal["lightweight", "standard"]
 
 
 class LangChainConfig(BaseModel):
     """LangChain 标准后端的可选参数。"""
     enable_checkpointer: bool = True     # 是否启用 SqliteSaver 记忆持久化
     checkpoint_db: str = "data/langchain_checkpoints.db"
+    checkpoint_keep: int = 32
+    checkpoint_max_bytes: int = 8 * 1024 * 1024
     max_iterations: int = 10          # Agent 最大步数
     return_intermediate_steps: bool = False  # 是否返回中间步骤
-
-
-class AgentConfig(BaseModel):
-    """agent_v2 顶层参数（同时影响 lightweight 和 standard 后端）。"""
-    mode: Literal["react", "single"] = "react"     # react=多步规划，single=单轮
-    max_turns: int = 6                              # single 模式最大轮数
-    max_replans: int = 2                            # react 模式失败后最大重规划次数
-    reflector_mode: Literal["heuristic", "llm", "off"] = "heuristic"
 
 
 class MCPConfig(BaseModel):
@@ -175,7 +168,6 @@ class ActivityWatchConfig(BaseModel):
 
 class BrainConfig(BaseModel):
     """智能中枢：工具调用 + 长期记忆 + 主动行为 + Agent 后端选择。"""
-    backend: AgentBackend = "lightweight"           # "lightweight"=手写 ReAct；"standard"=LangChain
     tools_enabled: bool = True
     memory_file: str = "data/memory.json"
     proactive_enabled: bool = True
@@ -183,7 +175,6 @@ class BrainConfig(BaseModel):
     proactive_max_minutes: int = 45
     # 网络搜索：主用 Tavily（需注册免费 key），留空降级 DuckDuckGo（零 key）
     tavily_api_key: str = ""
-    agent: AgentConfig = AgentConfig()
     langchain: LangChainConfig = LangChainConfig()
 
 
@@ -662,7 +653,7 @@ __all__ = [
     "save_config_sections",
     "LLMConfig", "CharacterConfig", "WindowConfig", "ReminderConfig",
     "AppConfig", "SpriteConfig", "ASRConfig", "BrainConfig",
-    "AgentConfig", "LangChainConfig", "MCPConfig", "ChatConfig",
+    "LangChainConfig", "MCPConfig", "ChatConfig",
     "ActivityWatchConfig",
     # 角色枚举 / 切换 / 持久化
     "CharacterEntry", "CHARACTER_DIR", "CHARACTER_SELECTION_FILE",

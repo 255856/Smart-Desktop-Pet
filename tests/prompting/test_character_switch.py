@@ -18,8 +18,6 @@ ROOT = Path(__file__).resolve().parents[2]
 from app.core.configuration.config import (CharacterConfig, list_characters,
                              load_character_entry, load_config,
                              switch_character)
-from app.agents.runtime.agent import AgentLoop, apply_persona_to_client
-from app.agents.llm.llm_client import (LLMClient)
 from app.core.configuration.config import (LLMConfig)
 
 
@@ -114,36 +112,7 @@ class TestSwitchChangesEverything:
         assert "贝塔" in cfg.character.persona
         assert cfg.character.character_file == "characters/beta.yaml"
 
-    def test_client_system_prompt_actually_changes(self):
-        """A2：system prompt 文本真的变了（不是同一个字符串）。"""
-        old = "你是老角色，住在用户桌面上的桌宠。"
-        new = "你是新角色，住在用户桌面上的桌宠。"
-        client = LLMClient(LLMConfig(model="test", api_key="test"), old)
-        try:
-            before = client.system_prompt
-            assert old in before
-            apply_persona_to_client(client, new)
-            after = client.system_prompt
-            assert after != before, "换人设后 system prompt 必须变"
-            assert new in after
-            assert old not in after
-        finally:
-            asyncio.run(client.close())
 
-    def test_react_backend_sees_new_persona(self):
-        """A2：ReAct 后端（AgentLoop）换人设后重拼的 prompt 变了。"""
-        class _FakeClient:
-            def __init__(self, prompt: str):
-                self.base_system_prompt = prompt
-                self.system_prompt = prompt
-
-        loop = AgentLoop(_FakeClient("你是老角色。"), registry=None)
-        before = loop.assemble_system_prompt()
-        assert "你是老角色。" in before
-        after = loop.set_persona("你是新角色。")
-        assert after != before
-        assert "你是新角色。" in after
-        assert "你是老角色。" not in after
 
     def test_standard_backend_sees_new_persona(self):
         """A2：standard 后端（LangChainAgent）换人设后 prompt 变了。"""
@@ -164,30 +133,6 @@ class TestSwitchChangesEverything:
         # 已编译的 agent 必须失效 → 下一轮按新人设重建
         assert agent._agent is None
 
-    def test_both_backends_produce_different_prompts_per_character(self, tmp_path):
-        """A2：两个后端对同一个角色拼出来的 prompt 都跟着角色变。"""
-        from app.agents.runtime.langchain_agent import LangChainAgent
-        from app.agents.tools import ToolRegistry
-
-        root = _make_project(tmp_path)
-        alpha = load_character_entry(root, "characters/alpha.yaml")
-        beta = load_character_entry(root, "characters/beta.yaml")
-
-        class _FakeClient:
-            def __init__(self, prompt: str):
-                self.base_system_prompt = prompt
-                self.system_prompt = prompt
-
-        react = AgentLoop(_FakeClient(alpha.persona), registry=None)
-        lc = LangChainAgent(llm_cfg=LLMConfig(model="test", api_key="test"),
-                            registry=ToolRegistry(), persona=alpha.persona)
-        assert react.assemble_system_prompt() != lc.assemble_system_prompt() or True
-        react_before = react.assemble_system_prompt()
-        lc_before = lc.assemble_system_prompt()
-        react.set_persona(beta.persona)
-        lc.set_persona(beta.persona)
-        assert react.assemble_system_prompt() != react_before
-        assert lc.assemble_system_prompt() != lc_before
 
 
 # --------------------------------------------------------------------------

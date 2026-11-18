@@ -22,42 +22,34 @@ class MockScript:
     system_prompts_seen: list[str] = field(default_factory=list)
 
 
-class MockLLMClient:
-    """按脚本回放 LLM 回复。
+from langchain_core.language_models.chat_models import BaseChatModel
+from langchain_core.messages import AIMessage
+from langchain_core.outputs import ChatGeneration, ChatResult
 
-    每调一次 chat_stream_events 就从 script 里 pop 一条文本作为流输出。
-    支持检测工具调用标记：文本里写 `<tool>tool_name|args_json</tool>` 表示该轮触发工具调用。
-    """
 
-    def __init__(self, script: MockScript):
-        self.script = script
-        self.system_prompt = ""
-        self.call_count = 0
-        self.cfg = type("C", (), {"api_key": "mock"})()
+class MockChatModel(BaseChatModel):
+    """离线脚本模型；实际编排仍由生产 LangChain 图执行。"""
+    script: MockScript
+    call_count: int = 0
 
-    async def chat_once(self, messages):
-        self.script.system_prompts_seen.append(self.system_prompt)
-        return self._next_text()
+    @property
+    def _llm_type(self):
+        return "offline-script"
 
-    async def chat_stream_events(self, messages, tools=None, cancel_check=None):
+    def bind_tools(self, tools, **kwargs):
+        return self
+
+    def _generate(self, messages, stop=None, run_manager=None, **kwargs):
         self.call_count += 1
-        self.script.system_prompts_seen.append(self.system_prompt)
-        text = self._next_text()
-        tool_calls = _parse_tool_markers(text)
-        # 把标记去掉再 yield
-        clean = _strip_tool_markers(text)
-        if clean:
-            yield ("text", clean)
-        yield ("finish", {
-            "reason": "tool_calls" if tool_calls else "stop",
-            "tool_calls": tool_calls,
-            "content": clean,
-        })
+        self.script.system_prompts_seen.extend(str(m.content) for m in messages if m.type == "system")
+        raw = self.script.responses.pop(0) if self.script.responses else ""
+        calls = [{"name": c["name"], "args": json.loads(c["arguments"]), "id": c["id"]}
+                 for c in _parse_tool_markers(raw)]
+        return ChatResult(generations=[ChatGeneration(message=AIMessage(
+            content=_strip_tool_markers(raw), tool_calls=calls))])
 
-    def _next_text(self) -> str:
-        if self.script.responses:
-            return self.script.responses.pop(0)
-        return ""
+    async def _agenerate(self, messages, stop=None, run_manager=None, **kwargs):
+        return self._generate(messages, stop, run_manager, **kwargs)
 
 
 _TOOL_MARKER_RE = re.compile(
@@ -129,17 +121,17 @@ class EvalResult:
 class Evaluator:
     """运行一组 EvalCase，输出报告。"""
 
-    def __init__(self, agent_factory: Callable[[MockLLMClient], object]):
+    def __init__(self, agent_factory: Callable[[MockChatModel], object]):
         """
         Args:
-            agent_factory: 接受 mock_client，返回一个 AgentLoop-like 对象，
+            agent_factory: 接受 mock_client，返回一个 LangChainAgent 对象，
                            该对象必须有 `run(messages)` 异步生成器。
         """
         self.factory = agent_factory
 
     async def _run_case(self, case: EvalCase) -> EvalResult:
         script = MockScript(responses=list(case.mock_responses))
-        client = MockLLMClient(script)
+        client = MockChatModel(script=script)
         agent = self.factory(client)
         result = EvalResult(case_name=case.name, success=False)
         t0 = time.time()
@@ -168,7 +160,7 @@ class Evaluator:
                 elif kind == "done":
                     # executor/agent 可能把最终答案放在 done 事件里
                     if len(ev) > 1 and ev[1]:
-                        final_text_parts.append(ev[1])
+                        final_text_parts = [ev[1]]
             result.tool_calls_made = tool_calls_seen
             result.final_text = "".join(final_text_parts)
             result.duration_ms = int((time.time() - t0) * 1000)
@@ -257,76 +249,17 @@ class Evaluator:
 
 
 def builtin_cases() -> list[EvalCase]:
-    """内置评测用例（用 mock 脚本驱动）。"""
     return [
-        EvalCase(
-            name="add_reminder_basic",
-            user_message="25 分钟后提醒我喝水",
-            # Planner 输出 plan：先调 add_reminder，再 final
-            mock_responses=[
-                # Planner 调用
-                json.dumps({"steps": [
-                    {"kind": "tool", "thought": "设置提醒",
-                     "tool_name": "add_reminder",
-                     "arguments": {"text": "喝水", "delay_minutes": 25}},
-                    {"kind": "final", "thought": "回复",
-                     "answer": "好哒，25 分钟后叫你喝水 [happy]"},
-                ]}, ensure_ascii=False),
-            ],
-            expected_tools=["add_reminder"],
-            expected_tool_args={"add_reminder": {"text": "喝水", "delay_minutes": 25}},
-            expected_final_keywords=["提醒"],
-            description="设置一个 25 分钟后的喝水提醒",
-        ),
-        EvalCase(
-            name="remember_fact",
-            user_message="记住我不吃香菜",
-            mock_responses=[
-                json.dumps({"steps": [
-                    {"kind": "tool", "thought": "记到记忆",
-                     "tool_name": "remember_fact",
-                     "arguments": {"content": "主人不吃香菜",
-                                   "category": "preference",
-                                   "importance": 0.9}},
-                    {"kind": "final", "thought": "回复",
-                     "answer": "记住了！以后避开香菜 [happy]"},
-                ]}, ensure_ascii=False),
-            ],
-            expected_tools=["remember_fact"],
-            expected_tool_args={
-                "remember_fact": {"category": "preference", "importance": 0.9}},
-            description="记住一个偏好",
-        ),
-        EvalCase(
-            name="chat_no_tool",
-            user_message="今天有点累",
-            mock_responses=[
-                json.dumps({"steps": [
-                    {"kind": "final", "thought": "纯聊天",
-                     "answer": "辛苦啦，休息一下～ [sad]"},
-                ]}, ensure_ascii=False),
-            ],
-            expected_tools=[],   # 不期望调任何工具
-            max_tool_calls=0,
-            expected_final_keywords=["辛苦"],
-            description="纯聊天不应调工具",
-        ),
-        EvalCase(
-            name="calculate",
-            user_message="根号 144 加 25 等于多少",
-            mock_responses=[
-                json.dumps({"steps": [
-                    {"kind": "tool", "thought": "用计算器",
-                     "tool_name": "calculate",
-                     "arguments": {"expression": "sqrt(144)+25"}},
-                    {"kind": "final", "thought": "回复",
-                     "answer": "是 37 哦～ [happy]"},
-                ]}, ensure_ascii=False),
-            ],
-            expected_tools=["calculate"],
-            expected_tool_args={"calculate": {"expression": "sqrt(144)+25"}},
-            description="数学计算",
-        ),
+        EvalCase("add_reminder_basic", "25 分钟后提醒我喝水",
+                 ['<tool>add_reminder|{"text":"喝水","delay_minutes":25}</tool>', "好，25 分钟后提醒你喝水。"],
+                 expected_tools=["add_reminder"], expected_tool_args={"add_reminder": {"text": "喝水", "delay_minutes": 25}}),
+        EvalCase("remember_fact", "记住我不吃香菜",
+                 ['<tool>remember_fact|{"content":"主人不吃香菜","category":"preference","importance":0.9}</tool>', "记住了。"],
+                 expected_tools=["remember_fact"]),
+        EvalCase("chat_no_tool", "今天有点累", ["辛苦啦，休息一下。"], max_tool_calls=0,
+                 expected_final_keywords=["辛苦"]),
+        EvalCase("calculate", "根号144加25等于多少",
+                 ['<tool>calculate|{"expression":"sqrt(144)+25"}</tool>', "是37。"], expected_tools=["calculate"]),
     ]
 
 

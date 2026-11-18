@@ -124,7 +124,7 @@ ALLOWLIST: dict[str, dict[str, str]] = {
         "shutdown_computer": "预留未实现：agent.py 的 DANGEROUS_TOOLS 里留着占位，"
                              "对应工具函数故意没写（docs/tools-reference.md 有说明）",
     },
-    "app/agents/runtime/agent.py _INTENT_TOOL_NAMES": {
+    "app/agents/prompting/intent.py _INTENT_TOOL_NAMES": {
         "mcp_aw_aw_browser_tabs": "代码侧旧名：真实工具是 mcp_aw_aw_get_browser_tabs"
                                   "（app/infra/mcp/activitywatch_server.py:245）。本阶段不改代码，"
                                   "先让这处漂移在 CI 里可见（后续阶段修）",
@@ -133,8 +133,8 @@ ALLOWLIST: dict[str, dict[str, str]] = {
     },
     # _TOOL_PRETTY 只是「工具名 -> 中文标签」的兜底映射（agent.py 空总结时用）。
     # 往后这里再冒出「只有资料里有」的名字，就是真漂移，必须报出来。
-    "app/agents/runtime/agent.py _TOOL_PRETTY": {},
-    "app/agents/runtime/agent.py _INTENT_BLOCKED_TOOLS": {},
+    "app/agents/prompting/reply_guard.py _TOOL_PRETTY": {},
+    "app/agents/prompting/intent.py _INTENT_BLOCKED_TOOLS": {},
     # 执行期白名单这条来源：有意为之的差异登记处。
     # 例：某个工具**故意**不进执行期白名单（运行期就该被拒）→ 在这里登记
     # 并写清理由，对账就不会把它当成部署 bug 报出来。
@@ -300,19 +300,19 @@ def _read_dangerous_names() -> set:
 
 def _read_intent_names() -> set:
     """agent.py 的 _INTENT_TOOL_NAMES：意图 -> 工具白名单。"""
-    from app.agents.runtime.agent import _INTENT_TOOL_NAMES
+    from app.agents.prompting.intent import (_INTENT_TOOL_NAMES)
     return {n for names in _INTENT_TOOL_NAMES.values() for n in names}
 
 
 def _read_pretty_names() -> set:
     """agent.py 的 _TOOL_PRETTY：工具名 -> 中文标签（空总结时的角色化兜底）。"""
-    from app.agents.runtime.agent import _TOOL_PRETTY
+    from app.agents.prompting.reply_guard import (_TOOL_PRETTY)
     return set(_TOOL_PRETTY)
 
 
 def _read_blocked_names() -> set:
     """agent.py 的 _INTENT_BLOCKED_TOOLS：意图下硬拒的工具名。"""
-    from app.agents.runtime.agent import _INTENT_BLOCKED_TOOLS
+    from app.agents.prompting.intent import (_INTENT_BLOCKED_TOOLS)
     return {n for d in _INTENT_BLOCKED_TOOLS.values() for n in d}
 
 
@@ -376,23 +376,23 @@ SOURCE_SPECS: tuple[dict, ...] = (
     },
     {
         "key": "app/agents/tools/_risk.py DANGEROUS_TOOLS",
-        "file": "app/agents/runtime/agent.py",
+        "file": "app/agents/tools/_risk.py",
         "read": _read_dangerous_names,
         "scope": "none",
         "required": "never",
         "note": "只有危险工具在名单里，其余的工具不在名单是正常的",
     },
     {
-        "key": "app/agents/runtime/agent.py _INTENT_TOOL_NAMES",
-        "file": "app/agents/runtime/agent.py",
+        "key": "app/agents/prompting/intent.py _INTENT_TOOL_NAMES",
+        "file": "app/agents/prompting/intent.py",
         "read": _read_intent_names,
         "scope": "none",
         "required": "never",
         "note": "意图白名单：名字写错 → 该意图永远选不到那个工具",
     },
     {
-        "key": "app/agents/runtime/agent.py _TOOL_PRETTY",
-        "file": "app/agents/runtime/agent.py",
+        "key": "app/agents/prompting/reply_guard.py _TOOL_PRETTY",
+        "file": "app/agents/prompting/reply_guard.py",
         "read": _read_pretty_names,
         "scope": "none",
         "required": "never",
@@ -400,8 +400,8 @@ SOURCE_SPECS: tuple[dict, ...] = (
                 "但它说明工具改过名而 agent 侧没跟",
     },
     {
-        "key": "app/agents/runtime/agent.py _INTENT_BLOCKED_TOOLS",
-        "file": "app/agents/runtime/agent.py",
+        "key": "app/agents/prompting/intent.py _INTENT_BLOCKED_TOOLS",
+        "file": "app/agents/prompting/intent.py",
         "read": _read_blocked_names,
         "scope": "none",
         "required": "never",

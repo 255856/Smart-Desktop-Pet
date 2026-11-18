@@ -93,38 +93,16 @@ def brain(tmp_path_factory):
     return BrainController(tmp, cfg, state_mgr.state, state_mgr.reminders)
 
 
-def _prompts(brain, *, auto_load_skills=None) -> tuple:
-    """按**生产路径**拼出两个后端真正发出去的那条 system 消息。
-
-    跟 tests/prompting/test_backend_parity.py::test_production_path_system_prompts_are_byte_identical
-    同一套配方：system = persona + "\n\n" + brain.chat_context()。
-    """
-    import asyncio
-
-    from app.agents.runtime.agent import AgentLoop
+def _prompts(brain, *, auto_load_skills=None):
     from app.agents.runtime.langchain_agent import LangChainAgent
-    from app.agents.llm.llm_client import (LLMClient)
-    from app.core.configuration.config import (LLMConfig)
-
-    llm = LLMConfig(api_key="sk-test", model="test-model", stream=False)
+    from app.core.configuration.config import LLMConfig
+    from app.agents.prompting.prompt_layer import _build_full_system_prompt
     persona = "你是小汐，住在主人桌面上的桌宠。" + "\n\n" + brain.chat_context()
-    registry = brain.tool_registry
+    agent = LangChainAgent(LLMConfig(api_key="test"), brain.tool_registry,
+        persona=persona, level_getter=lambda: 10, memory_store=brain.memory,
+        auto_load_skills=auto_load_skills)
+    return _build_full_system_prompt(persona), agent.assemble_system_prompt()
 
-    client = LLMClient(llm, persona)
-    try:
-        react = AgentLoop(client=client, registry=registry, level_getter=lambda: 10)
-        react._apply_system_prompt()
-        react_sp = client.system_prompt
-    finally:
-        asyncio.run(client.close())
-
-    standard = LangChainAgent(
-        llm_cfg=llm, registry=registry, persona=persona,
-        level_getter=lambda: 10, memory_store=brain.memory,
-        auto_load_skills=auto_load_skills,
-    )
-    standard_sp = standard.assemble_system_prompt()
-    return react_sp, standard_sp
 
 
 # --------------------------------------------------------------------------

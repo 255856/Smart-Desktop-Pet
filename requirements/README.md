@@ -19,6 +19,6 @@
 可同时指定单个测试文件；不应在日常 CI 中启用此选项。慢测试另用 `--run-slow`。
 真实模型需要本地资产、服务或有效密钥，缺少时明确跳过；锁文件不包含模型权重。
 
-记忆向量模型使用 `requirements/memory.in`，Agent 后端使用 `requirements/agent.in`，
-开发锁已包含两者。应用最小安装没有语义模型时使用既有降级检索。
+记忆向量模型使用 `requirements/memory.in`；LangChain 已纳入运行依赖，
+开发锁包含运行与记忆依赖。应用最小安装没有语义模型时使用既有降级检索。
 模型准备仍通过 `scripts/prefetch_models.py` 显式执行，运行中默认不下载。

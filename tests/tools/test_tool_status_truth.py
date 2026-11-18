@@ -22,7 +22,7 @@ import sys
 
 import pytest
 
-from app.agents.runtime.agent import _tool_event_status
+from app.agents.prompting.reply_guard import (_tool_event_status)
 from app.agents.tools._core import ToolResult
 
 # QApplication 必须先于任何 QWidget 存在（跟 tests/chat/test_chat_rendering.py 同款）
@@ -157,70 +157,23 @@ def _boom(app_name):
     raise RuntimeError("打不开")
 
 
-def test_agent_tool_event_carries_envelope_status():
-    """真实 AgentLoop：tool 事件必须把信封状态带出来（第 5 元）。"""
-    from app.agents.runtime.agent import AgentLoop
-    from app.agents.tools import ToolRegistry, Tool
-
-    reg = ToolRegistry()
-    reg.register(Tool(
-        name="open_app", description="open app",
-        parameters={"type": "object",
-                    "properties": {"app_name": {"type": "string"}}},
-        fn=_boom,
-    ))
-    client = _SpyClient(responses=[
-        {"text": "我来帮你打开",
-         "tool_calls": [{"id": "c1", "name": "open_app",
-                         "arguments": '{"app_name": "记事本"}'}]},
-        {"text": "主人，好像没打开成功呢", "tool_calls": []},
-    ])
-    agent = AgentLoop(client=client, registry=reg)
-    events = []
-
-    async def drive():
-        async for ev in agent.run([{"role": "user", "content": "帮我打开记事本"}]):
-            events.append(ev)
-
-    asyncio.run(drive())
-    tool_events = [ev for ev in events if ev[0] == "tool"]
-    assert tool_events, "应触发 tool 事件"
-    ev = tool_events[0]
-    assert len(ev) == 5, f"tool 事件应带出信封状态: {ev!r}"
-    assert ev[4] == "error", f"失败工具的状态应是 error: {ev!r}"
 
 
 def test_worker_signal_carries_status_to_the_ui_slot():
-    """真实 worker：agent 的 tool 事件 → tool_used 信号 → 界面槽。
-
-    信号元数变了（3 → 4），这里用真实 worker 验一遍：
-      · 新事件（5 元，带状态）→ 信号收到 4 个参数（含状态）；
-      · 老事件（3 元，LangChain 后端）→ 状态补空串，界面回退文本判定。
-    """
     from app.ui.chat_window.worker import _AgentWorker
+    from app.agents.runtime.events import AgentEvent
 
-    class _Agent5:
-        def run_sync(self, messages, cancel_check=None):
-            yield ("tool", "open_app", '{"app_name":"记事本"}',
-                   "打不开记事本", "error")
-            yield ("done", "好的")
+    class Service:
+        def execute(self, agent, messages, *, on_event, **kwargs):
+            on_event(AgentEvent("tool", "r", {"tool_name": "open_app",
+                "args": '{"app_name":"记事本"}', "content": "打不开记事本", "status": "error"}))
+            on_event(AgentEvent("completed", "r", {"status": "failure", "text": "未完成"}))
 
-    class _Agent3:
-        def run_sync(self, messages, cancel_check=None):
-            yield ("tool", "open_app", '{"app_name":"记事本"}', "打不开记事本")
-            yield ("done", "好的")
-
-    got5 = []
-    w5 = _AgentWorker(_Agent5(), [])
-    w5.tool_used.connect(lambda *a: got5.append(a))
-    w5.run()
-    assert got5 == [("open_app", '{"app_name":"记事本"}', "打不开记事本", "error")]
-
-    got3 = []
-    w3 = _AgentWorker(_Agent3(), [])
-    w3.tool_used.connect(lambda *a: got3.append(a))
-    w3.run()
-    assert got3 == [("open_app", '{"app_name":"记事本"}', "打不开记事本", "")]
+    got = []
+    worker = _AgentWorker(None, [], service=Service())
+    worker.tool_used.connect(lambda *args: got.append(args))
+    worker.run()
+    assert got == [("open_app", '{"app_name":"记事本"}', "打不开记事本", "error")]
 
 
 def test_chat_window_tool_card_shows_the_envelope_status():

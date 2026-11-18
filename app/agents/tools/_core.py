@@ -443,7 +443,7 @@ def _call_tool_with_timeout(fn: Callable[..., Any], kwargs: dict,
 
 
 def wrap_tool_fn(name: str, fn: Callable[..., Any],
-                 timeout: Optional[float] = None) -> Callable[..., str]:
+                 timeout: Optional[float] = None, *, return_artifact=False) -> Callable:
     """把同步工具函数包成「带结果契约」的调用（标准后端交给 LangChain 用）。
 
     每次调用依次经过：
@@ -460,21 +460,27 @@ def wrap_tool_fn(name: str, fn: Callable[..., Any],
         value, error, timed_out = _call_tool_with_timeout(fn, kwargs, limit)
         if timed_out:
             log.warning("工具 %s 超时（%s）", name, _fmt_tool_seconds(limit))
-            return (f"失败：工具 {name} 超时（{_fmt_tool_seconds(limit)}），"
+            text = (f"失败：工具 {name} 超时（{_fmt_tool_seconds(limit)}），"
                     "没有返回结果。")
+            return (text, {"status": "unknown", "error_code": "timeout", "content": text}) if return_artifact else text
         if error is not None:
             log.warning("工具 %s 执行失败: %r", name, error)
-            return f"失败：工具 {name} 执行出错：{error}"
+            text = f"失败：工具 {name} 执行出错：{error}"
+            return (text, {"status": "error", "content": text}) if return_artifact else text
         if isinstance(value, ToolResult):
             text = value.data
             if value.status != "ok":
                 text = ensure_failure_prefix(text)
         else:
             text = value if isinstance(value, str) else str(value)
-        status, _code = classify_tool_result(name, text)
+        status, _code = ((value.status, value.error_code) if isinstance(value, ToolResult)
+                         else classify_tool_result(name, text))
         if status != "ok":
             text = ensure_failure_prefix(text)
         trimmed, _truncated = trim_tool_result(text)
+        if return_artifact:
+            return trimmed, {"status": status, "error_code": _code,
+                             "content": trimmed, "truncated": _truncated}
         return trimmed
 
     _guarded.__name__ = f"guarded_{name}"
@@ -852,6 +858,10 @@ class ToolRegistry:
         """
         if tools_execution_disabled.get():
             return ToolResult("denied", "错误：规划模式禁止执行工具。", error_code="plan_mode")
+        from app.agents.prompting.intent import current_action_intent, _INTENT_BLOCKED_TOOLS
+        intent_block = _INTENT_BLOCKED_TOOLS.get(current_action_intent.get(), {}).get(name)
+        if intent_block:
+            return ToolResult("denied", intent_block, error_code="intent_blocked")
         cancel = current_request_cancel.get()
         if cancel and cancel():
             return ToolResult("denied", "错误：请求已取消或超时，未执行工具。", error_code="user_cancelled")

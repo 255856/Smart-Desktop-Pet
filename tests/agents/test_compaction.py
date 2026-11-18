@@ -319,15 +319,15 @@ def test_a3_turn_still_works_after_summariser_failure(qapp, monkeypatch, mode):
     assert cw.wait_compaction(5000)
 
     captured: dict = {}
-    real_init = cw_mod._StreamWorker.__init__
+    real_init = cw_mod._AgentWorker.__init__
 
-    def _spy(self, client, messages):
+    def _spy(self, client, messages, **kwargs):
         captured["messages"] = messages
-        captured["system_prompt"] = client.system_prompt
-        real_init(self, client, messages)
+        captured["system_prompt"] = client.assemble_system_prompt()
+        real_init(self, client, messages, **kwargs)
 
-    monkeypatch.setattr(cw_mod._StreamWorker, "__init__", _spy)
-    monkeypatch.setattr(cw_mod._StreamWorker, "start", lambda self: None)
+    monkeypatch.setattr(cw_mod._AgentWorker, "__init__", _spy)
+    monkeypatch.setattr(cw_mod._AgentWorker, "start", lambda self: None)
 
     cw._kickoff_llm()          # 不抛异常 = 这一轮照样能聊
 
@@ -453,14 +453,14 @@ def test_a5_system_prompt_is_byte_identical_after_compaction(qapp, monkeypatch):
     cw._compaction_summariser = lambda messages: "一段摘要。"
 
     captured: list = []
-    real_init = cw_mod._StreamWorker.__init__
+    real_init = cw_mod._AgentWorker.__init__
 
-    def _spy(self, client, messages):
-        captured.append(client.system_prompt)
-        real_init(self, client, messages)
+    def _spy(self, client, messages, **kwargs):
+        captured.append(client.assemble_system_prompt())
+        real_init(self, client, messages, **kwargs)
 
-    monkeypatch.setattr(cw_mod._StreamWorker, "__init__", _spy)
-    monkeypatch.setattr(cw_mod._StreamWorker, "start", lambda self: None)
+    monkeypatch.setattr(cw_mod._AgentWorker, "__init__", _spy)
+    monkeypatch.setattr(cw_mod._AgentWorker, "start", lambda self: None)
 
     cw.history = _messages(20, size=100)
     cw._kickoff_llm()

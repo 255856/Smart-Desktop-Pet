@@ -196,15 +196,15 @@ def test_real_chat_window_request_carries_time_and_state_exactly_once(
                     context_provider=brain.chat_context)
 
     captured = {}
-    real_init = cw_mod._StreamWorker.__init__
+    real_init = cw_mod._AgentWorker.__init__
 
-    def _spy(self, client, messages):
+    def _spy(self, client, messages, **kwargs):
         captured["messages"] = messages
-        captured["system_prompt"] = client.system_prompt
-        real_init(self, client, messages)
+        captured["system_prompt"] = client.assemble_system_prompt()
+        real_init(self, client, messages, **kwargs)
 
-    monkeypatch.setattr(cw_mod._StreamWorker, "__init__", _spy)
-    monkeypatch.setattr(cw_mod._StreamWorker, "start", lambda self: None)
+    monkeypatch.setattr(cw_mod._AgentWorker, "__init__", _spy)
+    monkeypatch.setattr(cw_mod._AgentWorker, "start", lambda self: None)
 
     cw.history = [Message(role="user", content="在吗")]
     cw._kickoff_llm()
@@ -219,7 +219,7 @@ def test_real_chat_window_request_carries_time_and_state_exactly_once(
     assert "【你的实时状态】" not in system_prompt
 
     # user 消息里：动态上下文一份 + 主人原话一份
-    users = [m.content for m in msgs if m.role == "user"]
+    users = [m["content"] for m in msgs if m["role"] == "user"]
     assert len(users) == 2, "应该是一条动态上下文 + 一条主人原话"
     assert DYNAMIC_CONTEXT_HEADER in users[0]
     assert "[当前时间:" in users[0]
@@ -227,7 +227,7 @@ def test_real_chat_window_request_carries_time_and_state_exactly_once(
     assert users[1] == "在吗", "主人原话必须保持字节不变"
 
     # 每轮恰好一次
-    joined = "".join(m.content for m in msgs)
+    joined = "".join(m["content"] for m in msgs)
     assert joined.count("[当前时间:") == 1
     assert joined.count("【你的实时状态】") == 1
 
@@ -287,44 +287,6 @@ def _high_state():
     return ps
 
 
-def test_shared_layer_system_prompt_is_identical_for_two_now_state_pairs():
-    """**两个后端的** system 字符串，换 now / state 也必须逐字节相同。"""
-    from app.agents.runtime.agent import AgentLoop
-    from app.agents.runtime.langchain_agent import LangChainAgent
-    from app.core.configuration.config import (LLMConfig)
-    from app.agents.prompting.prompt_layer import (
-        build_dynamic_block,
-        build_system_prompt,
-        build_tool_handbook,
-        load_style_guide,
-    )
-
-    class _Reg:
-        def names(self, level=None):
-            return ["open_app", "open_website", "web_search"]
-
-    persona = "你是小汐，住在主人桌面上的桌宠。"
-    reg = _Reg()
-
-    def _assemble():
-        return build_system_prompt(
-            persona=persona,
-            style_guide=load_style_guide(),
-            tool_handbook=build_tool_handbook(registry=reg, level=3),
-            dynamic=build_dynamic_block(),
-        )
-
-    sp1 = _assemble()
-    sp2 = _assemble()
-    assert sp1.encode("utf-8") == sp2.encode("utf-8")
-
-    # 生产路径（两个后端）同样逐字节相同
-    react = AgentLoop(client=None, registry=reg, level_getter=lambda: 3)
-    llm = LLMConfig(api_key="sk-test", model="test-model", stream=False)
-    standard = LangChainAgent(llm_cfg=llm, registry=reg, persona=persona,
-                              level_getter=lambda: 3)
-    assert (react.assemble_system_prompt(persona=persona).encode("utf-8")
-            == standard.assemble_system_prompt(persona=persona).encode("utf-8"))
 
 
 def test_volatile_channel_is_the_only_thing_that_changes_with_now_state():
@@ -395,27 +357,6 @@ def test_shared_layer_stable_block_never_contains_the_memory():
     assert marker in volatile, "记忆块必须进易变通道（独立 user 消息）"
 
 
-def test_memory_block_is_not_in_the_final_system_prompt(brain):
-    """真实生产路径：最终 system 串里没有记忆块。"""
-    from app.agents.runtime.agent import AgentLoop
-    from app.agents.runtime.langchain_agent import LangChainAgent
-    from app.core.configuration.config import (LLMConfig)
-
-    brain.memory.add("主人养了一只叫豆豆的猫", category="fact", importance=0.9)
-
-    class _Reg:
-        def names(self, level=None):
-            return ["open_app", "open_website"]
-
-    reg = _Reg()
-    persona = "你是小汐，住在主人桌面上的桌宠。"
-    llm = LLMConfig(api_key="sk-test", model="test-model", stream=False)
-    react = AgentLoop(client=None, registry=reg, level_getter=lambda: 3)
-    standard = LangChainAgent(llm_cfg=llm, registry=reg, persona=persona,
-                              level_getter=lambda: 3)
-    for sp in (react.assemble_system_prompt(persona=persona),
-               standard.assemble_system_prompt(persona=persona)):
-        assert "豆豆" not in sp, "记忆块不许进 system prompt"
 
 
 def test_state_strategy_never_leaks_into_the_stable_system_prompt():

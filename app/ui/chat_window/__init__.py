@@ -125,9 +125,7 @@ from app.core.configuration.config import (CharacterConfig, LLMConfig, list_char
                              switch_character as _switch_character)
 from app.core.configuration.api_keys import is_placeholder_key
 from app.agents.llm.response import (ChatMessage)
-from app.agents.llm.llm_client import (LLMClient)
 from app.agents.llm.provider import LangChainModelProvider
-from app.agents.runtime.agent import AgentLoop
 from app.agents.tools._risk import DANGEROUS_TOOLS as DANGEROUS_TOOLS
 # 上下文压缩（摘要并遗忘）—— 阈值 / 保留比例 / 摘要请求
 from app.agents.runtime.compaction import (
@@ -221,7 +219,7 @@ from .message import Message  # noqa: F401
 
 
 # _AgentWorker / _StreamWorker / _PlanWorker — 拆到 chat_window.worker
-from .worker import _AgentWorker, _StreamWorker, _PlanWorker  # noqa: F401
+from .worker import _AgentWorker  # noqa: F401
 
 
 #  / 命令补全（QPlainTextEdit 没有 setCompleter，自己写一个轻量版）
@@ -467,7 +465,6 @@ class ChatWindow(QWidget, VoiceJobActions, ToolRendering, ReplyStream, ChatVoice
                  registry: Optional[ToolRegistry] = None,
                  context_provider: Optional[Callable[[], str]] = None,
                  trace_recorder: Optional[TraceRecorder] = None,
-                 backend: str = "lightweight",
                  langchain_cfg: Optional[LangChainAgentConfig] = None,
                  tts: Optional[object] = None,
                  memory_store: Optional[object] = None,
@@ -491,6 +488,8 @@ class ChatWindow(QWidget, VoiceJobActions, ToolRendering, ReplyStream, ChatVoice
         super().__init__(parent)
         self.llm_cfg = llm_cfg
         self.char_cfg = char_cfg
+        from app.modules.chat.runtime_service import ChatRuntimeService
+        self.runtime_service = ChatRuntimeService()
         # 把 cwd 加进沙箱白名单,允许 chat 里说「在项目下搜 YY」能跑通
         try:
             from app.agents.tools import _filesearch
@@ -641,7 +640,6 @@ class ChatWindow(QWidget, VoiceJobActions, ToolRendering, ReplyStream, ChatVoice
         # Agent Trace recorder（None = 不记录）
         self.trace = trace_recorder
         # Agent 后端选择："lightweight"（手写 ReAct） 或 "standard"（LangChain 1.0+）
-        self.backend = backend
         self.langchain_cfg = langchain_cfg or LangChainAgentConfig()
         self._trace_run_id: Optional[str] = None
         # 这一轮自己发起的语音合成 job id（只用它判断「这一轮」是否还在等合成）
@@ -656,7 +654,7 @@ class ChatWindow(QWidget, VoiceJobActions, ToolRendering, ReplyStream, ChatVoice
         self._MAX_HISTORY = 50  # 最多保留 50 条对话（超出则丢弃最早的）
         # 送给 LLM 的上下文字符预算,覆盖最近十来个来回
         self._CTX_CHAR_BUDGET = 12000
-        self._worker: Optional[_StreamWorker] = None
+        self._worker: Optional[_AgentWorker] = None
         self._generating = False
         self._mic_busy = False
         # 共享历史桶 —— 一只桌宠一份记忆, 三个人设读写同一段历史
@@ -1010,8 +1008,8 @@ class ChatWindow(QWidget, VoiceJobActions, ToolRendering, ReplyStream, ChatVoice
             except Exception as e:  # noqa: BLE001
                 log.warning("重拼 system prompt 失败: %s", e)
         try:
-            from app.agents.runtime.agent import apply_persona_to_client
-            return apply_persona_to_client(None, persona)
+            from app.agents.prompting.prompt_layer import _build_full_system_prompt
+            return _build_full_system_prompt(persona)
         except Exception as e:  # noqa: BLE001
             log.warning("拼 system prompt 失败: %s", e)
             return ""
@@ -2142,10 +2140,7 @@ class ChatWindow(QWidget, VoiceJobActions, ToolRendering, ReplyStream, ChatVoice
         _on_chunk / _on_done(那些会触发 TTS 朗读 + 加 emotion,plan 模式不需要)。
         产物渲染为单独一张「计划」卡片,不写进 history / chat_store,保持主对话流干净。
         """
-        if not hasattr(self, "_lc_agent") or self._lc_agent is None:
-            self._render_message(Message(
-                role="assistant", content="plan 模式不可用:仅 standard / LangChain 后端支持"))
-            return
+        self._lc_agent = self._create_chat_agent(self.char_cfg.persona)
         self._generating = True
         self._set_composer_busy(True)
         self.thinking_started.emit()
@@ -2155,8 +2150,8 @@ class ChatWindow(QWidget, VoiceJobActions, ToolRendering, ReplyStream, ChatVoice
         # plan 模式下我们用一个独立 buffer,worker 的 chunk 不直接渲染,而是
         # 累积,最后通过 done 一次渲染为一张「计划卡片」
         self._plan_buffer: list[str] = []
-        self._plan_worker = _PlanWorker(
-            self._lc_agent, msgs,
+        self._plan_worker = _AgentWorker(
+            self._lc_agent, msgs, service=self.runtime_service, plan=True,
         )
         self._plan_worker.chunk.connect(self._on_plan_chunk)
         self._plan_worker.done.connect(self._on_plan_done)
@@ -3470,7 +3465,7 @@ class ChatWindow(QWidget, VoiceJobActions, ToolRendering, ReplyStream, ChatVoice
         log.warning(
             "整轮预算超时：backend=%s 已等 %.1fs 进展=%s 工具=%d 条 "
             "（首字预算 %.0fs / 整轮预算 %.0fs）—— 结束本轮",
-            self.backend, elapsed,
+            "LangChain", elapsed,
             "有" if got_progress else "一个都没有", tools,
             self._turn.first_token_s, self._turn.budget_s)
         self._turn.aborted = True
@@ -3532,30 +3527,6 @@ class ChatWindow(QWidget, VoiceJobActions, ToolRendering, ReplyStream, ChatVoice
             skill_prompt = self._active_skill_prompt()
         if skill_prompt:
             system_prompt = system_prompt + skill_prompt
-        # standard 后端走 LangChainAgent（自带 ChatOpenAI），根本用不到这个
-        # LLMClient —— 每轮白建一个 httpx 连接池。轻量后端 / 无工具才需要。
-        _need_llm_client = not (
-            self.registry is not None and self.registry.names()
-            and self.backend == "standard"
-        )
-        client = None
-        if _need_llm_client:
-            # token 台账按 session 分桶。轻量路径的 LLMClient 不知道
-            # 会话 id（标准路径用的是同一个 self._session_id, 见下面
-            # LangChainAgent 的构造），这里把窗口知道的 id 写进台账的当前
-            # 会话 —— 两条后端路径因此落进同一个 session 桶。
-            try:
-                from app.agents.llm.token_ledger import (
-                    set_session as _set_ledger_session,
-                )
-                _set_ledger_session(self._ledger_session or "")
-            except Exception:  # noqa: BLE001
-                pass
-            client = LLMClient(
-                self.llm_cfg, system_prompt,
-                request_timeout_s=self._chat_timeout_s,
-            )
-
         # 占位气泡：插入一个占位 div 并记下 cursor 作为 streaming patch anchor
         self._current_bot_msg = Message(role="assistant", content="",
                                          speaker=self.char_cfg.name)
@@ -3583,80 +3554,18 @@ class ChatWindow(QWidget, VoiceJobActions, ToolRendering, ReplyStream, ChatVoice
         # 原来完全没有闸的那条 —— 见 turn.py 中的预算默认值）。
         self._start_turn()
 
-        if self.registry is not None and self.registry.names():
-            # 根据 backend 选择 Agent：手写轻量级 或 LangChain 标准实现
-            if self.backend == "standard":
-                # 延迟 import：LangChain 那一坨依赖（langchain.agents /
-                # langchain_openai）很重，模块级 import 会拖慢启动
-                # （见 app/agents/runtime/langchain_agent.py 的延迟导入说明）。
-                from app.agents.runtime.langchain_agent import LangChainAgent
-                lc_agent = LangChainAgent(
-                    llm_cfg=self.llm_cfg,
-                    registry=self.registry,
-                    persona=system_prompt,
-                    cfg=self.langchain_cfg,
-                    # 接线(a):把 phase 2/3 的引擎层上下文(项目目录 / 会话 / 长期记忆 / skills / 文档)
-                    # 全部透传给 LangChainAgent。这些都是 best-effort —— 留 None 时走 agent 默认。
-                    cwd=self._cwd,
-                    session_id=self._session_id,
-                    session_store=self._session_store,
-                    memory_store=self.memory_store,
-                    skills_dir=self._skills_dir,
-                    auto_load_skills=self._auto_load_skills or None,
-                    extra_docs_paths=self._extra_docs_paths or None,
-                    level_getter=self.level_provider,
-                )
-                # 把现有的 Qt confirm 弹窗挂到 LangChain 的 RiskyToolConfirm 拦截器
-                # 上 —— 否则标准后端高风险工具只能靠 chat 里说"确认"二字,体验差。
-                # 桥接:_confirm_dangerous_tool 返回 Optional[bool](True=执行,False=拒绝,
-                # None=超时也算拒绝);RiskyToolConfirm 的回调返回 True=放行,False/None=拦。
-                def _confirm_bridge(tool_call_id: str, tool_name: str, args) -> bool:
-                    import json as _json
-                    args_json = _json.dumps(args, ensure_ascii=False) \
-                        if isinstance(args, dict) else str(args)
-                    r = self._confirm_dangerous_tool(tool_name, args_json)
-                    return bool(r)
-                lc_agent.on_confirm_needed(_confirm_bridge)
-                # 新 LangChainAgent 立刻注当前 PetState
-                if self._state_provider is not None:
-                    try:
-                        _state_now = self._state_provider()
-                        if _state_now is not None:
-                            lc_agent.set_companion_state(_state_now)
-                    except Exception:  # noqa: BLE001
-                        log.debug("state_provider 拉取失败, agent 走无 state 路径",
-                                  exc_info=True)
-                else:
-                    log.warning(
-                        "_kickoff_llm: self._state_provider is None, "
-                        "PostLLMStateGuard / RiskyToolConfirm 走无 state 路径"
-                    )
-                self._worker = _AgentWorker(
-                    lc_agent,
-                    [{"role": m.role, "content": m.content} for m in msgs])
-                self._worker.chunk.connect(self._on_chunk)
-                self._worker.tool_used.connect(self._on_tool)
-                self._worker.meta.connect(self._on_meta)
-                # 标准后端关闭在 _on_done / _on_failed 里做
-                self._lc_agent = lc_agent
-            else:
-                # 轻量 backend:直接用 AgentLoop ReAct 循环
-                self._worker = _AgentWorker(
-                    AgentLoop(client, self.registry,
-                              confirm_tool=self._confirm_dangerous_tool,
-                              level_getter=self.level_provider),
-                    [{"role": m.role, "content": m.content} for m in msgs])
-                self._worker.chunk.connect(self._on_chunk)
-                self._worker.tool_used.connect(self._on_tool)
-                self._worker.meta.connect(self._on_meta)
-        else:
-            self._worker = _StreamWorker(client, msgs)
-            self._worker.chunk.connect(self._on_chunk)
-            # 纯聊天路径的 usage 事件也走 _on_meta —— 状态栏 token 数
-            # 和 Trace 里的 usage 记录, 以前这条路径一个都拿不到。
-            self._worker.meta.connect(self._on_meta)
-        # token usage 走 _on_meta 路径 (AgentLoop 把 LLM API usage 当 meta
-        # 事件 emit, 抓进 self._accum_tokens) — done 仍然只传文本, 保持兼容
+        try:
+            lc_agent = self._create_chat_agent(system_prompt)
+        except Exception as exc:
+            self._on_failed(str(exc))
+            return
+        self._lc_agent = lc_agent
+        self._worker = _AgentWorker(
+            lc_agent, [{"role": m.role, "content": m.content} for m in msgs],
+            service=self.runtime_service)
+        self._worker.chunk.connect(self._on_chunk)
+        self._worker.tool_used.connect(self._on_tool)
+        self._worker.meta.connect(self._on_meta)
         self._worker.done.connect(self._on_done)
         self._worker.failed.connect(self._on_failed)
         # 兜底闸：线程退出后本轮要是还挂着「生成中」，由它强制复位
@@ -3680,6 +3589,25 @@ class ChatWindow(QWidget, VoiceJobActions, ToolRendering, ReplyStream, ChatVoice
                       "base_url": self.llm_cfg.base_url[:60]},
             )
         self._worker.start()
+
+    def _create_chat_agent(self, system_prompt):
+        from app.agents.runtime.langchain_agent import LangChainAgent
+        from app.agents.tools import ToolRegistry
+        agent = LangChainAgent(
+            llm_cfg=self.llm_cfg, registry=self.registry if self.registry is not None else ToolRegistry(),
+            persona=system_prompt, cfg=self.langchain_cfg, cwd=self._cwd,
+            session_id=self._session_id if self._session_store is not None else None,
+            thread_id=self._session_id or "default", session_store=self._session_store,
+            memory_store=self.memory_store, skills_dir=self._skills_dir,
+            auto_load_skills=self._auto_load_skills or None,
+            extra_docs_paths=self._extra_docs_paths or None, level_getter=self.level_provider)
+        def confirm(call_id, name, args):
+            import json
+            return self._confirm_dangerous_tool(name, json.dumps(args, ensure_ascii=False))
+        agent.on_confirm_needed(confirm)
+        if self._state_provider:
+            agent.set_companion_state(self._state_provider())
+        return agent
 
     def _build_clean_messages_for_llm(self) -> list:
         """构造发给 LLM 的 messages 列表。
@@ -4505,7 +4433,7 @@ class ChatWindow(QWidget, VoiceJobActions, ToolRendering, ReplyStream, ChatVoice
 
     def _handle_done(self, full: str) -> None:
         # LangChain 标准后端：释放 SqliteSaver 连接
-        if self.backend == "standard" and getattr(self, "_lc_agent", None) is not None:
+        if getattr(self, "_lc_agent", None) is not None:
             try:
                 self._lc_agent.close()
             except Exception:  # noqa: BLE001
@@ -4605,7 +4533,7 @@ class ChatWindow(QWidget, VoiceJobActions, ToolRendering, ReplyStream, ChatVoice
             except Exception:  # noqa: BLE001
                 pass
         # LangChain 标准后端：释放 SqliteSaver 连接
-        if self.backend == "standard" and getattr(self, "_lc_agent", None) is not None:
+        if getattr(self, "_lc_agent", None) is not None:
             try:
                 self._lc_agent.close()
             except Exception:  # noqa: BLE001

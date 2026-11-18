@@ -118,16 +118,16 @@ class TestLangChainAgentTransparentPass:
         assert "timeout" in params
 
     def test_planworker_signals_match(self):
-        """_PlanWorker 信号协议应与 _AgentWorker 一致(chunk / done / failed)。
+        """_AgentWorker 信号协议应与 _AgentWorker 一致(chunk / done / failed)。
         plan 模式不调工具,所以没有 tool_used / meta。
         """
-        from app.ui.chat_window.worker import _PlanWorker
-        keys = [k for k in dir(_PlanWorker) if not k.startswith("_")]
+        from app.ui.chat_window.worker import _AgentWorker
+        keys = [k for k in dir(_AgentWorker) if not k.startswith("_")]
         # Qt Signal 名字就是属性名
         # 'chunk', 'done', 'failed'
-        assert hasattr(_PlanWorker, "chunk"), "_PlanWorker 必须有 chunk 信号"
-        assert hasattr(_PlanWorker, "done"), "_PlanWorker 必须有 done 信号"
-        assert hasattr(_PlanWorker, "failed"), "_PlanWorker 必须有 failed 信号"
+        assert hasattr(_AgentWorker, "chunk"), "_AgentWorker 必须有 chunk 信号"
+        assert hasattr(_AgentWorker, "done"), "_AgentWorker 必须有 done 信号"
+        assert hasattr(_AgentWorker, "failed"), "_AgentWorker 必须有 failed 信号"
 
     def test_chat_window_renders_plan_card(self):
         """_render_plan_card 应该把 plan 文本渲染到 chat_view,不入 history。"""

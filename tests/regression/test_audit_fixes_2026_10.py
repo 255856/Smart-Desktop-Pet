@@ -15,11 +15,9 @@ import pytest
 
 ROOT = Path(__file__).resolve().parents[2]
 
-from app.agents.runtime.agent import (  # noqa: E402
-    AgentLoop, DANGEROUS_TOOLS, _ACTION_CLAIM_RE, _HONEST_FAIL_RE,
-    _INTENT_TOOL_NAMES, _SUCCESS_CLAIM_WORDS, _claims_success,
-    _claims_unbacked_action, _final_contradicts_tools,
-)
+from app.agents.tools._risk import (DANGEROUS_TOOLS)
+from app.agents.prompting.reply_guard import (_ACTION_CLAIM_RE, _HONEST_FAIL_RE, _SUCCESS_CLAIM_WORDS, _claims_success, _claims_unbacked_action, _final_contradicts_tools)
+from app.agents.prompting.intent import (_INTENT_TOOL_NAMES)
 from app.agents.tools._core import (  # noqa: E402
     Tool, ToolRegistry, ToolResult,
 )
@@ -70,27 +68,8 @@ def test_failure_phrases_become_structured_errors(tool_name, text, expect_code):
     assert out["truncated"] is False, out
 
 
-def test_confirm_timeout_is_structured_denied():
-    """危险工具确认超时 → 信封 status='denied'、error_code='confirm_timeout'。
-
-    超时必须和「主人点了否」（user_cancelled）分开，否则会对主人谎称
-    「你取消了」。
-    """
-    agent = AgentLoop(client=None, registry=ToolRegistry(),
-                      confirm_tool=lambda n, a: None)
-    env = asyncio.run(agent._confirm_or_skip("lock_screen", "{}"))
-    assert env["status"] == "denied", env
-    assert env["error_code"] == "confirm_timeout", env
-    assert "超时" in env["data"], env
 
 
-def test_user_cancel_is_structured_denied():
-    """主人拒绝 → 信封 status='denied'、error_code='user_cancelled'。"""
-    agent = AgentLoop(client=None, registry=ToolRegistry(),
-                      confirm_tool=lambda n, a: False)
-    env = asyncio.run(agent._confirm_or_skip("lock_screen", "{}"))
-    assert env["status"] == "denied", env
-    assert env["error_code"] == "user_cancelled", env
 
 
 @pytest.mark.parametrize("tool_name,text", [
@@ -209,133 +188,20 @@ def _reg():
     return r
 
 
-def test_zero_tool_claim_with_detected_intent_uses_retry_chain():
-    """意图命中时，先走 force_retry；轮数耗尽也不能把伪造的报喜发给主人。"""
-    agent = AgentLoop(client=_TextOnlyClient(["已经帮主人打开QQ啦~"]),
-                      registry=_reg(), max_turns=3)
-    texts = []
-
-    async def drive():
-        async for ev, *rest in agent.run([{"role": "user", "content": "帮我打开QQ"}]):
-            if ev == "text":
-                texts.append(rest[0])
-
-    asyncio.run(drive())
-    joined = "".join(texts)
-    assert "没能完成" in joined, f"应换成诚实兜底，实际：{joined!r}"
-    assert "打开QQ啦" not in joined, f"伪造的报喜被放行了：{joined!r}"
 
 
-def test_force_retry_is_capped_at_one():
-    """M2：「该调工具却只给文字」的重试上限为 1 次。
-
-    原来能连重试 5 轮（MAX_TURNS=6），而第 2..6 次带的几乎是同一个请求
-    （强制提示由 LLMClient 统一注入，tool_choice 降级还按模型名缓存着），
-    等于把同一请求重复发 5 次——费钱且慢。
-    """
-    client = _TextOnlyClient(["已经帮主人打开QQ啦~"])
-    agent = AgentLoop(client=client, registry=_reg(), max_turns=6)
-    retries = []
-
-    async def drive():
-        async for ev, *rest in agent.run([{"role": "user", "content": "帮我打开QQ"}]):
-            if (ev == "meta" and isinstance(rest[0], dict)
-                    and rest[0].get("event") == "force_retry"):
-                retries.append(rest[0])
-
-    asyncio.run(drive())
-    assert len(retries) == 1, f"force_retry 最多 1 次，实际 {len(retries)} 次"
-    # 首次请求 + 1 次重试 = 2 次，不能更多
-    assert client.calls == 2, f"LLM 请求次数应为 2，实际 {client.calls}"
 
 
-def test_zero_tool_claim_without_intent_triggers_verify_retry():
-    """意图正则没命中时（force_first_turn=False），零工具报喜要靠
-    _claims_unbacked_action 兜住——原实现这里完全是盲区。"""
-    # 「把它归档吧」不命中任何意图正则，但模型若回「已经帮主人保存好了」
-    # 就是凭空报喜：这一轮从头到尾没有任何工具被调用。
-    agent = AgentLoop(
-        client=_TextOnlyClient(["已经帮主人保存好了~", "好的主人，已保存。"]),
-        registry=_reg(), max_turns=3)
-    events = []
-
-    async def drive():
-        async for ev, *rest in agent.run(
-                [{"role": "user", "content": "把它归档吧"}]):
-            events.append((ev, rest))
-
-    asyncio.run(drive())
-    retries = [e for e in events
-               if e[0] == "meta" and isinstance(e[1][0], dict)
-               and e[1][0].get("event") == "verify_retry"]
-    assert retries, "零工具却声称成功时必须触发 verify_retry"
-    assert retries[0][1][0]["reason"] == "未调用工具却声称成功"
 
 
-def test_zero_tool_claim_is_replaced_when_out_of_turns():
-    """没有剩余轮次时也不能把伪造的成功话术发给主人。"""
-    agent = AgentLoop(client=_TextOnlyClient(["已经帮主人打开QQ啦~"]),
-                      registry=_reg(), max_turns=1)
-    texts = []
-
-    async def drive():
-        async for ev, *rest in agent.run([{"role": "user", "content": "帮我打开QQ"}]):
-            if ev == "text":
-                texts.append(rest[0])
-
-    asyncio.run(drive())
-    joined = "".join(texts)
-    assert "打开" not in joined or "没能完成" in joined, (
-        f"伪造的报喜被放行了：{joined!r}")
 
 
-def test_normal_chat_is_not_flagged():
-    """闲聊不能被误伤。"""
-    agent = AgentLoop(client=_TextOnlyClient(["主人今天辛苦啦~"]),
-                      registry=_reg(), max_turns=2)
-    events = []
-
-    async def drive():
-        async for ev, *rest in agent.run([{"role": "user", "content": "我有点累"}]):
-            events.append((ev, rest))
-
-    asyncio.run(drive())
-    assert not [e for e in events
-                if e[0] == "meta" and isinstance(e[1][0], dict)
-                and e[1][0].get("event") == "verify_retry"]
 
 
 # =============================================================================
 # 工具裁剪
 # =============================================================================
 
-def test_intent_trimming_shrinks_toolset():
-    """实测 52 个全量下发时，模型 5/6 次把「打开星穹铁道」错答成
-    list_installed_apps。裁剪后应只剩相关工具。"""
-    reg = ToolRegistry()
-    for name in ("open_app", "list_installed_apps", "open_website",
-                 "get_current_time", "system_info", "web_search",
-                 "kill_process", "run_script"):
-        reg.register(Tool(name=name, description=name,
-                          parameters={"type": "object", "properties": {}},
-                          fn=lambda: "ok"))
-    all_tools = reg.to_openai()
-    agent = AgentLoop(client=None, registry=reg)
-
-    picked = agent._select_tools("open_app", all_tools)
-    names = {t["function"]["name"] for t in picked}
-    assert "open_app" in names
-    assert len(names) < len(all_tools), "open_app 意图不该全量下发"
-    assert "kill_process" not in names, "开应用时不该下发杀进程"
-    assert "run_script" not in names
-
-    # 识别不出意图 → 全量，不牺牲任何能力
-    assert agent._select_tools(None, all_tools) is all_tools
-    assert agent._select_tools("不存在的意图", all_tools) is all_tools
-
-    # 裁完为空 → 退回全量（宁可多给也不能把路堵死）
-    empty = [t for t in all_tools if t["function"]["name"] == "kill_process"]
-    assert agent._select_tools("open_app", empty) is empty
 
 
 def test_every_intent_whitelist_is_non_trivial():
@@ -353,61 +219,8 @@ def test_alarm_intent_never_offers_countdown():
     assert "add_reminder" in alarm_tools, "闹钟意图必须给到 add_reminder"
 
 
-def test_countdown_is_hard_blocked_under_alarm_intent():
-    """白名单是软约束：实测模型仍硬调了没下发的 countdown。
-
-    registry 按名字执行，光「不下发」拦不住。要让「只保留 add_reminder」
-    真正确定，必须硬拒并把原因讲清楚，模型下一轮才会改。
-    """
-    import asyncio
-    from app.agents.runtime.agent import _INTENT_BLOCKED_TOOLS
-
-    assert "countdown" in _INTENT_BLOCKED_TOOLS["add_reminder"]
-
-    executed = []
-
-    class _C:
-        async def chat_stream_events(self, messages, tools=None,
-                                     cancel_check=None, force_tool_use=False):
-            yield ("finish", {"reason": "tool_calls", "tool_calls": [
-                {"id": "c1", "name": "countdown",
-                 "arguments": '{"seconds":60,"message":"到点啦~"}'}],
-                "content": "", "reasoning": ""})
-
-    reg = ToolRegistry()
-    reg.register(Tool(name="countdown", description="倒计时",
-                      parameters={"type": "object",
-                                  "properties": {"seconds": {"type": "number"}}},
-                      fn=lambda seconds, message="": executed.append(seconds)))
-    agent = AgentLoop(client=_C(), registry=reg)
-    results = []
-
-    async def drive():
-        async for ev, *rest in agent.run([{"role": "user", "content": "定一个1分钟闹钟"}]):
-            if ev == "tool":
-                results.append((rest[0], rest[2]))
-
-    asyncio.run(drive())
-    assert executed == [], "闹钟意图下 countdown 不该真的被执行"
-    assert results, "应产出工具结果事件"
-    assert "错误" in results[0][1], results[0]
-    assert "add_reminder" in results[0][1], "拒绝理由里要告诉模型改用什么"
 
 
-def test_countdown_still_available_for_plain_timers():
-    """纯计时不能被误伤：「番茄钟 / 计时 3 分钟」不命中闹钟意图，
-    应走全量工具集，countdown 照常可用。"""
-    from app.agents.prompting.intent import (detect_action_intent)
-    for q in ("煮面计时 3 分钟", "番茄钟 25 分钟", "倒数 60 秒"):
-        assert detect_action_intent(q) is None, f"{q!r} 不该被判成闹钟意图"
-    agent = AgentLoop(client=None, registry=ToolRegistry())
-    all_tools = [Tool(name="countdown", description="c",
-                      parameters={"type": "object", "properties": {}},
-                      fn=lambda: "ok").to_openai()[0]] if hasattr(Tool, "to_openai") \
-        else [{"type": "function",
-               "function": {"name": "countdown", "description": "c",
-                            "parameters": {"type": "object", "properties": {}}}}]
-    assert agent._select_tools(None, all_tools) is all_tools
 
 
 # =============================================================================
@@ -421,35 +234,6 @@ def test_open_actions_not_dangerous():
         assert k in DANGEROUS_TOOLS
 
 
-def test_confirm_timeout_is_not_reported_as_user_cancel():
-    """确认回调三态：True 放行 / False 拒绝 / None 超时。
-    超时必须和「主人点了否」区分，否则会对他谎称是他取消的。"""
-
-    class C:
-        async def chat_stream_events(self, messages, tools=None,
-                                     cancel_check=None, force_tool_use=False):
-            yield ("finish", {"reason": "stop", "tool_calls": [
-                {"id": "c1", "name": "lock_screen", "arguments": "{}"}],
-                "content": "", "reasoning": ""})
-            yield ("text", "好的主人")
-
-    reg = ToolRegistry()
-    reg.register(Tool(name="lock_screen", description="lock",
-                      parameters={"type": "object", "properties": {}},
-                      fn=lambda: "已锁屏"))
-
-    for ret, expect in ((False, "用户取消"), (None, "超时")):
-        agent = AgentLoop(client=C(), registry=reg, confirm_tool=lambda n, a: ret)
-        results = []
-
-        async def drive():
-            async for ev, *rest in agent.run(
-                    [{"role": "user", "content": "锁屏"}]):
-                if ev == "tool":
-                    results.append(rest[2])
-
-        asyncio.run(drive())
-        assert expect in results[0], f"回调返回 {ret!r} 时结果应含「{expect}」"
 
 
 # =============================================================================

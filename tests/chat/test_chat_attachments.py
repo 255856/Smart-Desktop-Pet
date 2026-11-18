@@ -101,14 +101,14 @@ def test_hallucination_cleanup_also_embeds_uploaded_images(window):
 def test_image_turn_trace_goal_stays_text(window, monkeypatch, tmp_path):
     from app.core.configuration.config import (LLMConfig)
     from app.agents.runtime.trace import TraceRecorder
-    from app.ui.chat_window import _StreamWorker
+    from app.ui.chat_window import _AgentWorker
 
     path = window._uploads_dir() / 'image.png'
     path.write_bytes(b'synthetic')
     window.history = [Message(role='user', content=f'![image]({path.as_uri()})\n请看图')]
     window.llm_cfg = LLMConfig(api_key='test-key')
     window.trace = TraceRecorder(tmp_path / 'trace.db')
-    monkeypatch.setattr(_StreamWorker, 'start', lambda self: None)
+    monkeypatch.setattr(_AgentWorker, 'start', lambda self: None)
     ChatWindow._kickoff_llm(window)
     assert isinstance(window.trace.list_runs()[0]['goal'], str)
     assert '请看图' in window.trace.list_runs()[0]['goal']

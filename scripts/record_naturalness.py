@@ -231,40 +231,15 @@ def build_production_prompt(cfg, *, root: Path, tmp_root: Path) -> dict:
         dynamic=build_dynamic_block(),
     )
 
-    # 两个后端**真正发出去**的那条 system 消息（对账用）
-    react_prompt = _react_backend_prompt(cfg2, brain, persona_blob, level)
-    standard_prompt = _standard_backend_prompt(cfg2, brain, persona_blob, level)
+    langchain_prompt = _standard_backend_prompt(cfg2, brain, persona_blob, level)
     return {
         "system_prompt": system_prompt,
-        "react_prompt": react_prompt,
-        "standard_prompt": standard_prompt,
+        "langchain_prompt": langchain_prompt,
         "level": level,
         "state": state,
         "persona_blob": persona_blob,
         "brain": brain,
     }
-
-
-def _react_backend_prompt(cfg, brain, persona_blob: str, level: int) -> str:
-    """ReAct（轻量）后端真正发出去的那条 system 消息。
-
-    参考 tests/prompting/test_backend_parity.py::test_production_path_system_prompts_are_byte_identical。
-    """
-    import asyncio
-
-    from app.agents.runtime.agent import AgentLoop
-    from app.agents.llm.llm_client import (LLMClient)
-    from app.core.configuration.config import LLMConfig
-
-    llm = LLMConfig(api_key=cfg.llm.api_key, model=cfg.llm.model, stream=False)
-    client = LLMClient(llm, persona_blob)
-    try:
-        agent = AgentLoop(client=client, registry=brain.tool_registry,
-                          level_getter=lambda: level)
-        agent._apply_system_prompt()
-        return client.system_prompt
-    finally:
-        asyncio.run(client.close())
 
 
 def _standard_backend_prompt(cfg, brain, persona_blob: str, level: int) -> str:
@@ -530,20 +505,10 @@ def main(argv=None) -> int:
     try:
         built = build_production_prompt(cfg, root=ROOT, tmp_root=tmp_root)
         system_prompt = built["system_prompt"]
-        react_prompt = built["react_prompt"]
-        standard_prompt = built["standard_prompt"]
-
-        print("system prompt 对账（生产路径 vs 两个后端真正发出去的那条）：")
-        print(f"  生产路径  sha256={_sha256(system_prompt)}  {len(system_prompt.encode('utf-8'))}B")
-        print(f"  ReAct     sha256={_sha256(react_prompt)}  {len(react_prompt.encode('utf-8'))}B")
-        print(f"  standard  sha256={_sha256(standard_prompt)}  {len(standard_prompt.encode('utf-8'))}B")
-        if system_prompt.encode("utf-8") != react_prompt.encode("utf-8"):
-            print("对账失败：生产路径拼出来的 prompt 跟 ReAct 后端发的不一致 —— 不录！")
+        langchain_prompt = built["langchain_prompt"]
+        if system_prompt != langchain_prompt:
+            print("录制提示词与 LangChain 生产提示词不一致，停止录制。")
             return 1
-        if system_prompt.encode("utf-8") != standard_prompt.encode("utf-8"):
-            print("对账失败：生产路径拼出来的 prompt 跟 standard 后端发的不一致 —— 不录！")
-            return 1
-        print("  → 三者逐字节相同 ✓")
 
         fragments = _build_fragments(system_prompt, cfg.character.persona)
 

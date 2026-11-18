@@ -16,8 +16,6 @@ from pathlib import Path
 
 from app.core.pet_control import PAT_PART_LABELS
 from app.core.qt.qt_compat import QObject, Signal, is_qobject_alive
-from app.agents.runtime.agent import AgentLoop
-from app.agents.llm.llm_client import (LLMClient)
 from app.agents.memory.memory_client import default_port as memory_sidecar_port
 from app.agents.memory.memory_client import DEFAULT_TIMEOUT as MEMORY_CLIENT_TIMEOUT
 from app.agents.memory.memory_client import MemoryClient
@@ -967,13 +965,23 @@ class BrainController(QObject):
         from app.core.configuration.config import switch_character as _switch
         return _switch(self.cfg, self.root, rel_path)
 
-    def create_agent(self, client: LLMClient, confirm_tool=None) -> AgentLoop:
-        """创建 AgentLoop 实例。"""
-        return AgentLoop(
-            client=client,
-            registry=self.tool_registry,
-            confirm_tool=confirm_tool,
-        )
+    def create_agent(self, *, thread_id="default", persona=None):
+        """唯一 Agent 工厂；无工具模式仍使用相同 LangChain 执行入口。"""
+        from app.agents.runtime.langchain_agent import LangChainAgent
+        from app.agents.runtime.langchain_config import LangChainAgentConfig
+        from app.agents.tools import ToolRegistry
+        cfg = self.cfg.brain.langchain
+        return LangChainAgent(
+            self.cfg.llm, self.tool_registry if self.cfg.brain.tools_enabled else ToolRegistry(),
+            persona=persona if persona is not None else self.cfg.character.persona + "\n\n" + self.chat_context(),
+            thread_id=thread_id, cwd=str(self.root), memory_store=self.memory,
+            skills_dir=str(self.skills_dir),
+            cfg=LangChainAgentConfig(
+                enable_checkpointer=cfg.enable_checkpointer,
+                checkpoint_db=str(self.root / cfg.checkpoint_db),
+                max_iterations=cfg.max_iterations,
+                checkpoint_keep=cfg.checkpoint_keep,
+                checkpoint_max_bytes=cfg.checkpoint_max_bytes))
 
     # ---------------------------------------------------------- MCP 外挂工具
     def _setup_mcp(self, root: Path, cfg) -> None:

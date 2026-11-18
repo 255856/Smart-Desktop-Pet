@@ -70,38 +70,8 @@ class _DummyAsyncClient:
         self.timeout = timeout
 
 
-def test_llm_client_uses_explicit_request_timeout(monkeypatch):
-    """传入 request_timeout_s 时,httpx.AsyncClient 拿到的是它（覆盖 cfg.timeout）。"""
-    import app.agents.llm.llm_client as llm_mod
-
-    monkeypatch.setattr(llm_mod.httpx, "AsyncClient", _DummyAsyncClient)
-    _DummyAsyncClient.instances.clear()
-
-    cfg = llm_mod.LLMConfig(api_key="x", timeout=99)   # cfg.timeout=99,应被覆盖
-    client = llm_mod.LLMClient(cfg, "sys", request_timeout_s=15)
-    try:
-        assert len(_DummyAsyncClient.instances) == 1
-        used = _DummyAsyncClient.instances[0]
-        # httpx.Timeout 对象,read=传入值,connect=10.0
-        assert used.read == 15
-        assert used.connect == 10.0
-    finally:
-        # 避免 client._client.__aexit__ 走真实 httpx
-        pass
 
 
-def test_llm_client_falls_back_to_cfg_timeout(monkeypatch):
-    """不传 request_timeout_s 时,httpx.AsyncClient 用 cfg.timeout。"""
-    import app.agents.llm.llm_client as llm_mod
-
-    monkeypatch.setattr(llm_mod.httpx, "AsyncClient", _DummyAsyncClient)
-    _DummyAsyncClient.instances.clear()
-
-    cfg = llm_mod.LLMConfig(api_key="x", timeout=42)
-    client = llm_mod.LLMClient(cfg, "sys")
-    used = _DummyAsyncClient.instances[0]
-    assert used.read == 42
-    assert used.connect == 10.0
 
 
 # ---------- 穿透：ProactiveBrain → _ChatOnceWorker → LLMClient 用 chat 超时 ----------

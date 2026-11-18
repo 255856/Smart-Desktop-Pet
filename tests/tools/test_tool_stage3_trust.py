@@ -14,7 +14,6 @@ import pytest
 
 ROOT = Path(__file__).resolve().parents[2]
 
-from app.agents.runtime.agent import AgentLoop  # noqa: E402
 from app.agents.prompting.prompt_layer import build_tool_list  # noqa: E402
 from app.agents.tools._core import (  # noqa: E402
     DEFAULT_ALLOWLIST_PREFIXES, TOOL_RESULT_HEAD_CHARS, TOOL_RESULT_MAX_CHARS,
@@ -134,7 +133,7 @@ def test_tool_exception_becomes_tool_error():
 
 def test_keyword_tables_are_gone():
     """_TOOL_FAIL_MARKERS / _HONEST_FAIL_WORDS 两张词表整体删除。"""
-    src = (ROOT / "app" / "agents" / "runtime" / "agent.py").read_text(encoding="utf-8")
+    src = (ROOT / "app" / "agents" / "tools" / "_core.py").read_text(encoding="utf-8")
     assert "_TOOL_FAIL_MARKERS" not in src
     assert "_HONEST_FAIL_WORDS" not in src
 
@@ -197,95 +196,10 @@ class _ManyToolsClient:
                               "tool_calls": [], "reasoning": ""})
 
 
-def test_twenty_big_results_stay_under_budget():
-    """一轮 20 个大结果 → 注入上下文 <= 50000，头尾都在、中间有省略标记。"""
-    n = 20
-    reg = ToolRegistry()
-    for i in range(n):
-        reg.register(Tool(
-            name=f"tool_{i}", description="d",
-            parameters={"type": "object", "properties": {}},
-            fn=(lambda i: (lambda: f"[head{i}]" + ("y" * 6000) + f"[tail{i}]"))(i)))
-    agent = AgentLoop(client=_ManyToolsClient(n), registry=reg, max_turns=3)
-    messages: list[dict] = [{"role": "user", "content": "帮我查一下"}]
-
-    async def drive():
-        async for _ev, *_rest in agent.run(messages):
-            pass
-
-    asyncio.run(drive())
-    tool_msgs = [m for m in messages if m.get("role") == "tool"]
-    assert len(tool_msgs) == n
-    total = sum(len(m["content"]) for m in tool_msgs)
-    assert total <= TOOL_RESULT_MAX_CHARS, total
-    joined = "".join(m["content"] for m in tool_msgs)
-    assert "[head0]" in joined, "头部内容必须保留"
-    assert f"[tail{n - 1}]" in joined, "尾部内容必须保留"
-    assert "省略" in joined, "中间必须有明确省略标记"
 
 
-def test_single_tool_timeout_is_reported():
-    """单工具超时 → error_code='timeout'（不静默挂死）。"""
-    import app.agents.runtime.agent as agent_mod
-
-    old = agent_mod.TOOL_CALL_TIMEOUT_SECONDS
-    agent_mod.TOOL_CALL_TIMEOUT_SECONDS = 0.2
-    try:
-        reg = ToolRegistry()
-        reg.register(Tool(name="slow", description="d",
-                          parameters={"type": "object", "properties": {}},
-                          fn=lambda: time.sleep(3) or "太慢了"))
-        agent = AgentLoop(client=None, registry=reg)
-        envs: list = []
-
-        async def drive():
-            async for ev, *rest in agent._execute_tools_parallel(
-                    [{"id": "c1", "name": "slow", "arguments": "{}"}],
-                    [], out_envelopes=envs):
-                pass
-
-        asyncio.run(drive())
-        assert envs, "应产出工具结果"
-        env = envs[0][2]
-        assert env["error_code"] == "timeout", env
-        assert env["status"] == "error", env
-    finally:
-        agent_mod.TOOL_CALL_TIMEOUT_SECONDS = old
 
 
-def test_tool_phase_budget_stops_further_tools():
-    """整轮工具阶段预算用尽 → 停止执行新工具，并可观测（meta 事件 + 错误码）。"""
-    import app.agents.runtime.agent as agent_mod
-
-    old = agent_mod.TOOL_PHASE_BUDGET_SECONDS
-    agent_mod.TOOL_PHASE_BUDGET_SECONDS = 0.3
-    try:
-        reg = ToolRegistry()
-        for i in range(3):
-            reg.register(Tool(
-                name=f"slow_{i}", description="d",
-                parameters={"type": "object", "properties": {}},
-                fn=lambda: time.sleep(2) or "慢"))
-        agent = AgentLoop(client=None, registry=reg)
-        envs: list = []
-        metas: list = []
-
-        async def drive():
-            async for ev, *rest in agent._execute_tools_parallel(
-                    [{"id": f"c{i}", "name": f"slow_{i}", "arguments": "{}"}
-                     for i in range(3)],
-                    [], out_envelopes=envs):
-                if ev == "meta":
-                    metas.append(rest[0])
-
-        asyncio.run(drive())
-        assert metas, "预算用尽必须可观测（meta 事件）"
-        assert metas[0].get("event") == "tool_budget_exhausted", metas
-        codes = {e[2]["error_code"] for e in envs}
-        assert "budget_exhausted" in codes, envs
-        assert all(e[2]["truncated"] is True for e in envs), envs
-    finally:
-        agent_mod.TOOL_PHASE_BUDGET_SECONDS = old
 
 
 # =============================================================================

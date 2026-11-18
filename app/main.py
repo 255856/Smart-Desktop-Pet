@@ -710,7 +710,7 @@ class App:
             lambda: self.pet.animator.is_sleeping())
         tool_count = len(self.brain.tool_registry.names()) if self.brain.tool_registry else 0
         mem_count = self.brain.memory_client.count()
-        backend_label = "LangChain 1.0+" if cfg.brain.backend == "standard" else "手写 ReAct"
+        backend_label = "LangChain"
         banner.ok("BrainController",
                   f"{tool_count} 个工具 · {mem_count} 条记忆 · 后端={backend_label}")
         if self.brain.proactive is not None:
@@ -1485,7 +1485,6 @@ def _main_inner(instance=None) -> int:
             registry=core.tool_registry,
             context_provider=core._chat_context,
             trace_recorder=trace,
-            backend=core.cfg.brain.backend,
             langchain_cfg=LangChainAgentConfig(
                 enable_checkpointer=core.cfg.brain.langchain.enable_checkpointer,
                 checkpoint_db=str(core.root / core.cfg.brain.langchain.checkpoint_db),

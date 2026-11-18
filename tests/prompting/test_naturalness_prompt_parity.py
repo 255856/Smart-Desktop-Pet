@@ -150,11 +150,8 @@ def character_productions(script):
 def test_recording_prompt_is_the_production_prompt(production):
     """录制用的 prompt 必须跟两个后端真正发出去的那条**逐字节**相同。"""
     system_prompt = production["system_prompt"]
-    react_prompt = production["react_prompt"]
-    standard_prompt = production["standard_prompt"]
+    standard_prompt = production["langchain_prompt"]
 
-    assert system_prompt.encode("utf-8") == react_prompt.encode("utf-8"), (
-        "录制用的 prompt 跟 ReAct 后端发的不一致")
     assert system_prompt.encode("utf-8") == standard_prompt.encode("utf-8"), (
         "录制用的 prompt 跟 standard 后端发的不一致")
     assert system_prompt.strip(), "生产 prompt 是空的"

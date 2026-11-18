@@ -127,11 +127,12 @@ def _internal_tool_to_langchain(tool: Tool, registry=None) -> StructuredTool:
             return super()._to_args_and_kwargs(tool_input, tool_call_id)
 
     return RegistryTool.from_function(
-        func=wrap_tool_fn(tool.name, execute),
+        func=wrap_tool_fn(tool.name, execute, return_artifact=True),
         name=tool.name,
         description=tool.description,
         args_schema=tool_to_args_schema(tool),
         parse_docstring=False,
+        response_format="content_and_artifact",
     )
 
 
@@ -690,12 +691,15 @@ class LangChainAgent:
         except Exception as e:  # noqa: BLE001
             log.warning("清理臃肿 checkpoint 失败: %s", e)
 
-    def close(self) -> None:
-        """同步 close（向后兼容 QThread 信号回调路径，实际关闭在 _release_checkpointer 里跑）。
+    async def aclose(self) -> None:
+        await self._release_checkpointer()
+        model, self._model = self._model, None
+        if model is not None:
+            from app.agents.llm.provider import close_model
+            await close_model(model)
 
-        Qt 信号回调在主线程、没有 event loop，所以这里只是清标志位；
-        真正的关闭由 chat_window 的 _AgentWorker 在 drive() 协程里 await _release_checkpointer() 完成。
-        """
+    def close(self) -> None:
+        self._get_loop().run_coro(self.aclose(), timeout=10)
 
     # -------------------- 高风险工具 confirm(HITL) --------------------
     def confirm_tool_call(self, tool_call_id: str) -> None:
@@ -806,6 +810,8 @@ class LangChainAgent:
 
         from app.agents.runtime.request_budget import model_budget_middleware
         middlewares.append(model_budget_middleware())
+        from app.agents.prompting.intent import intent_middleware
+        middlewares.append(intent_middleware())
 
         # 最终 system 字符串由**共享层**拼（app/agents/prompting/prompt_layer.py）
         # ReAct 后端走同一套函数、同一批输入 ⇒ 两个后端逐字节相同。
@@ -878,37 +884,7 @@ class LangChainAgent:
             log.warning("构造 checkpoint 输入失败，退回追加模式: %s", e)
             return lc_msgs
 
-    async def _prefetch_aw_results(self, user_text: str) -> list:
-        """同步调 AW 工具，返 LangChain messages 序列，插入历史模拟 LLM 自己调过。
 
-        只对能直接从文本推断的 intent 子集做预调：
-          - 「我刚才在干嘛 / 最近看了什么 / 过去X小时」→ aw_get_recent_activities
-          - 「现在 / 当前 / 焦点窗口在哪个」→ aw_get_current_window
-          - 「最近看了哪些网站」→ aw_get_browser_tabs
-        """
-        t = user_text or ""
-        wants_activities = any(kw in t for kw in (
-            "刚才在干嘛", "刚才看了什么", "刚才用了什么", "刚才浏览",
-            "刚才做什么", "过去", "最近", "一小时", "半小时", "我做了什么"))
-        wants_current = any(kw in t for kw in (
-            "当前", "现在", "正在用", "焦点"))
-        wants_browser = any(kw in t for kw in ("网页", "网站", "浏览器 tab", "逛了哪些"))
-
-        results: list = []
-        # 仅跑主程序一条，不并行堆——简单优先，出错不动 LLM 主流程
-        if wants_activities:
-            tool_msg = await self._call_aw("aw_get_recent_activities", {"minutes": 30, "limit": 15})
-            if tool_msg:
-                results.extend(tool_msg)
-        if wants_current:
-            tool_msg = await self._call_aw("aw_get_current_window", {})
-            if tool_msg:
-                results.extend(tool_msg)
-        if wants_browser:
-            tool_msg = await self._call_aw("aw_get_browser_tabs", {"minutes": 60, "limit": 10})
-            if tool_msg:
-                results.extend(tool_msg)
-        return results
 
     def _aw_tool_allowed(self, oai_name: str) -> bool:
         """预取用的 aw 工具（mcp_aw_<tool>）是否还在执行期白名单里。
@@ -977,10 +953,17 @@ class LangChainAgent:
         return [ai_msg, tool_msg]
 
     async def run(self, messages, cancel_check=None):
-        async with self._request_session(cancel_check):
-            async with aclosing(self._run(messages, cancel_check=cancel_check)) as stream:
-                async for event in stream:
-                    yield event
+        from app.agents.prompting.intent import current_action_intent, detect_action_intent, count_request_actions
+        text = next((m.get("content", "") for m in reversed(messages) if m.get("role") == "user"), "")
+        intent = detect_action_intent(text) if isinstance(text, str) and count_request_actions(text) <= 1 else None
+        token = current_action_intent.set(intent)
+        try:
+            async with self._request_session(cancel_check):
+                async with aclosing(self._run(messages, cancel_check=cancel_check)) as stream:
+                    async for event in stream:
+                        yield event
+        finally:
+            current_action_intent.reset(token)
 
     @asynccontextmanager
     async def _request_session(self, cancel_check=None):
@@ -1040,29 +1023,6 @@ class LangChainAgent:
                 _budget.reset()
             except Exception:  # noqa: BLE001
                 pass
-        # 国产模型默认忽略 tool_choice 字段。命中 aw_query 等专用 intent 时，
-        # 直接走 app.core.integrations.activitywatch 同步调工具，把 ToolMessage + AI tool_call
-        # 拼进 messages，让 LLM 看到完整「问 → 调 → 结果」三段式
-        intent = None
-        injected_tool_msgs: list = []
-        if messages and messages[-1].get("role") == "user":
-            last_user_for_intent = messages[-1].get("content", "") or ""
-        else:
-            last_user_for_intent = ""
-        try:
-            from app.agents.prompting.intent import (detect_action_intent)
-            intent = detect_action_intent(last_user_for_intent) if last_user_for_intent else None
-        except Exception:
-            intent = None
-
-        # 命中 aw_query：同步调工具，把结果作为 AIMessage(tool_calls) + ToolMessage(content) 注入历史
-        if intent == "aw_query" and last_user_for_intent:
-            tool_results = await self._prefetch_aw_results(last_user_for_intent)
-            if tool_results:
-                injected_tool_msgs = tool_results
-                log.info("LangChainAgent.run: aw_query 预调工具, 注入 %d 条 tool_call+tool_msg",
-                         len(injected_tool_msgs) // 2)
-
         await self._ensure_agent()
         cancel = cancel_check or self.cancel_check
         from app.core.file_scan import cancel_check as scan_cancel
@@ -1096,7 +1056,6 @@ class LangChainAgent:
 
         # 把注入的工具序列插在 user 消息前面，模拟 LLM 之前调过工具
         lc_msgs: list = [*history]
-        lc_msgs.extend(injected_tool_msgs)
         lc_msgs.append(HumanMessage(content=last_user))
 
         input_payload: dict[str, Any] = {"messages": self._checkpoint_input(lc_msgs)}
@@ -1120,13 +1079,11 @@ class LangChainAgent:
                 # 已经触发重试：把 recovered 标 True
                 recovered = True
             # 任务级 outcome：走完所有 yield 没异常 → success
-            self._finish_run_with_outcome(success=True)
         except asyncio.CancelledError:
             raise
         except Exception as e:  # noqa: BLE001
             log.exception("LangChainAgent 失败")
             yield ("error", str(e))
-            self._finish_run_with_outcome(success=False)
 
     # -------------------- 桌宠状态反馈闭环接入 --------------------
     # 任务结果（success / failure / rejected）反向更新 PetState。
@@ -1449,8 +1406,10 @@ class LangChainAgent:
                                 pass
                         text = visible_text.feed(chunk, _meta)
                         if text:
+                            emitted = True
                             yield ("text", text)
                     elif isinstance(chunk, ToolMessage):
+                        emitted = True
                         tail = visible_text.end_call()
                         if tail:
                             yield ("text", tail)
@@ -1486,6 +1445,7 @@ class LangChainAgent:
         tool_args: dict[str, dict] = {}
         call_chunks: dict[str, AIMessageChunk] = {}
         grounded_texts: list[str] = []
+        emitted = False
         try:
             async with aclosing(self._agent.astream(
                 input_payload, config=config, stream_mode="messages",
@@ -1522,8 +1482,10 @@ class LangChainAgent:
                             yield build_usage_event(usage)
                         text = visible_text.feed(chunk, _meta)
                         if text:
+                            emitted = True
                             yield ("text", text)
                     elif isinstance(chunk, ToolMessage):
+                        emitted = True
                         tail = visible_text.end_call()
                         if tail:
                             yield ("text", tail)
@@ -1554,15 +1516,24 @@ class LangChainAgent:
                         # 补上「失败：」前缀（同一套前缀契约，同 ensure_failure_prefix）。
                         if str(getattr(chunk, "status", "") or "") == "error":
                             result = ensure_failure_prefix(result)
-                        status, _ = classify_tool_result(name, result)
+                        artifact = getattr(chunk, "artifact", None)
+                        if isinstance(artifact, dict):
+                            status = artifact.get("status", "unknown")
+                            if artifact.get("error_code") == "user_cancelled":
+                                status = "cancelled"
+                        elif str(getattr(chunk, "status", "")) == "error":
+                            status = "error"
+                        else:
+                            status, _ = classify_tool_result(name, result)
                         if status == "ok":
                             grounded_texts.append(result)
-                        yield ("tool", name, args_text, result, status)
+                        yield ("tool", name, args_text, result, status,
+                               {"tool_call_id": chunk.tool_call_id})
             yield ("done", visible_text.final(grounded_texts))
             return
         except Exception as e:
             msg = str(e)
-            if "2013" in msg and "tool call result does not follow tool call" in msg:
+            if not emitted and "2013" in msg and "tool call result does not follow tool call" in msg:
                 if recovered_after_retry:
                     # 已经重试过一次还 2013 → 不再救
                     log.warning("LangChainAgent: 2013 重试后仍失败")
@@ -1634,23 +1605,79 @@ class LangChainAgent:
         return LangChainAgent._get_loop().run_coro(collect(), timeout=timeout,
                                                  cancel_check=cancel_check or self.cancel_check)
 
-    def run_sync_streaming(self, messages: list[dict],
+    def run_sync_streaming(self, messages: list[dict], *, context=None,
                           cancel_check=None, timeout: float = 300.0,
-                          on_event=None) -> None:
-        """同步版 run：**边跑边回调**（和 run_sync 只差这一点）。
+                          on_event=None, plan=False) -> None:
+        """唯一同步执行桥；每个图事件立即规范化并投递，完成只发送一次。"""
+        from dataclasses import asdict
+        import json
+        import uuid
+        from app.agents.runtime.events import AgentEvent, RunContext, current_run_context
+        from app.agents.runtime.request_budget import RequestBudget, current_request_budget
+        from app.agents.runtime.outcomes import reduce_run_outcome
+        rid = uuid.uuid4().hex
+        context = context or current_run_context.get() or RunContext(
+            rid, rid, self.thread_id, RequestBudget(timeout_s=timeout),
+            origin="background" if plan else "user")
 
-        run_sync 把事件**攒完**才返回 → 聊天窗拿到的文字是「整段一次性」→
-        首句要等整轮跑完（含所有工具往返）才上屏（实测一轮 29 秒，
-        主人对着空气泡干等）。这里每收到一个事件就回调一次 → 首句立刻上屏。
-        """
         async def drive():
-            async with aclosing(self.run(messages, cancel_check=cancel_check)) as stream:
-                async for ev in stream:
-                    if on_event is not None:
-                        on_event(ev)
-
-        LangChainAgent._get_loop().run_coro(drive(), timeout=timeout,
-                                                 cancel_check=cancel_check or self.cancel_check)
+            ctx_token = current_run_context.set(context)
+            budget_token = current_request_budget.set(context.budget)
+            seen = []
+            final = ""
+            def emit(kind, payload):
+                event = AgentEvent(kind, context.run_id, payload)
+                seen.append(event)
+                if on_event:
+                    on_event(event)
+            try:
+                iterator = self.plan(messages, cancel_check=cancel_check) if plan else self.run(messages, cancel_check=cancel_check)
+                async with aclosing(iterator) as stream:
+                    async for ev in stream:
+                        kind, *parts = ev
+                        if kind == "text":
+                            emit("text", {"text": parts[0]})
+                        elif kind == "done":
+                            final = str(parts[0] or "")
+                        elif kind == "tool":
+                            name, args, content = parts[:3]
+                            status = parts[3] if len(parts) > 3 else "unknown"
+                            details = parts[4] if len(parts) > 4 else {}
+                            emit("tool", {**details, "tool_name": name, "args": args,
+                                 "content": content, "status": status,
+                                 "run_id": context.run_id,
+                                 "args_digest": hashlib.sha256(json.dumps(
+                                     json.loads(args) if isinstance(args, str) else args,
+                                     sort_keys=True, ensure_ascii=False, separators=(",", ":")).encode()).hexdigest()})
+                        elif kind == "confirm_needed":
+                            emit("confirmation", {"tool_call_id": parts[0],
+                                 "tool_name": parts[1], "args": parts[2],
+                                 "status": "awaiting_confirmation"})
+                        elif kind == "error":
+                            message = str(parts[0])
+                            emit("error", {"message": message,
+                                 "status": "cancelled" if message == "cancelled" or (cancel_check and cancel_check()) else "provider_error"})
+                        elif kind == "_recovered_retry":
+                            emit("meta", {"event": "checkpoint_repaired"})
+                        else:
+                            emit("reasoning" if kind in ("reasoning", "plan", "reflection") else "meta",
+                                 parts[0] if parts and isinstance(parts[0], dict) else {"text": str(parts[0]) if parts else ""})
+            except asyncio.CancelledError:
+                emit("error", {"status": "cancelled", "message": "已停止本轮请求"})
+            except Exception as exc:
+                emit("error", {"status": "provider_error", "message": str(exc)})
+            finally:
+                if cancel_check and cancel_check():
+                    seen.append(AgentEvent("completed", context.run_id, {"status": "cancelled"}))
+                outcome = reduce_run_outcome(context, seen)
+                if not final:
+                    final = "".join(e.payload.get("text", "") for e in seen if e.kind == "text")
+                emit("completed", {"text": final, "status": outcome.status,
+                                   "outcome": asdict(outcome)})
+                current_request_budget.reset(budget_token)
+                current_run_context.reset(ctx_token)
+        self._get_loop().run_coro(drive(), timeout=timeout,
+                                  cancel_check=cancel_check or self.cancel_check)
 
     def run_sync(self, messages: list[dict],
                  cancel_check: Optional[Callable[[], bool]] = None,

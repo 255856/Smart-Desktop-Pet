@@ -57,7 +57,7 @@ def test_placeholder_keys_is_frozenset():
 @pytest.mark.parametrize("file_rel,needles", [
     # 每一处的判定语句必须出现 is_placeholder_key(
     ("app/core/configuration/config.py", ["is_placeholder_key("]),
-    ("app/agents/llm/llm_client.py", ["is_placeholder_key("]),
+    
     ("app/agents/runtime/proactive.py", ["is_placeholder_key("]),
     ("app/ui/chat_window/__init__.py", ["is_placeholder_key("]),
 ])

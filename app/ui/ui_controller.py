@@ -1090,7 +1090,6 @@ class UIController(QObject):
                 registry=self.brain.tool_registry,
                 context_provider=self.brain.chat_context,
                 trace_recorder=trace,
-                backend=self.cfg.brain.backend,
                 langchain_cfg=LangChainAgentConfig(
                     enable_checkpointer=self.cfg.brain.langchain.enable_checkpointer,
                     checkpoint_db=str(self.root / self.cfg.brain.langchain.checkpoint_db),

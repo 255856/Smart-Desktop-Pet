@@ -19,7 +19,6 @@ import asyncio
 
 import pytest
 
-from app.agents.runtime.agent import AgentLoop, _MAX_SAME_TOOL_FAIL
 from app.agents.llm.response import (sanitize_text)
 
 
@@ -124,69 +123,5 @@ class _KeepCallingWebsite:
              "arguments": '{"url":"https://example.com"}'}]}
 
 
-def test_same_failing_tool_is_cut_off():
-    """同一个工具连续失败 _MAX_SAME_TOOL_FAIL 次后就不再提供。"""
-    reg = _AlwaysFailRegistry()
-    client = _KeepCallingWebsite()
-    agent = AgentLoop(client, reg, max_turns=8)
-
-    results = []
-
-    async def run():
-        async for ev, *rest in agent.run([
-            {"role": "system", "content": "你是桌宠"},
-            {"role": "user", "content": "打开 https://example.com"},
-        ]):
-            if ev == "tool":
-                results.append(rest[2])
-
-    asyncio.run(run())
-
-    # 真正打到 registry 的次数 = 允许的失败次数，超过就被闸拦下
-    assert reg.calls <= _MAX_SAME_TOOL_FAIL, \
-        f"实际执行 {reg.calls} 次，应在 {_MAX_SAME_TOOL_FAIL} 次后停手"
-    # 闸门必须对模型把话说明白，否则模型还会继续换参数重试
-    assert any("不再提供" in r for r in results), \
-        f"没有给出停手说明：{results}"
 
 
-def test_failing_tool_does_not_break_healthy_ones():
-    """open_website 连续失败不该牵连 get_current_time。"""
-    class _MixedRegistry(_AlwaysFailRegistry):
-        def execute(self, name, args):
-            if name == "get_current_time":
-                return "2026-10-14 16:00:00"
-            return super().execute(name, args)
-
-    class _MixedClient:
-        def __init__(self):
-            self.calls = 0
-
-        async def chat_stream_events(self, messages, tools=None, cancel_check=None,
-                                     force_tool_use=False):
-            self.calls += 1
-            if self.calls <= 3:
-                name = "open_website" if self.calls % 2 else "get_current_time"
-                yield "finish", {"content": "", "tool_calls": [
-                    {"id": f"c{self.calls}", "name": name, "arguments": "{}"}]}
-            else:
-                yield "text", "网页打不开，但现在是2026年10月14日喵~"
-                yield "finish", {"content": "网页打不开，但现在是2026年10月14日喵~",
-                                 "tool_calls": []}
-
-    agent = AgentLoop(_MixedClient(), _MixedRegistry(), max_turns=8)
-    texts, tools = [], []
-
-    async def run():
-        async for ev, *rest in agent.run([
-            {"role": "system", "content": "你是桌宠"},
-            {"role": "user", "content": "打开 https://example.com"},
-        ]):
-            if ev == "tool":
-                tools.append(rest[0])
-            elif ev == "text":
-                texts.append(rest[0])
-
-    asyncio.run(run())
-    assert "get_current_time" in tools, f"健康的工具被牵连了：{tools}"
-    assert "".join(texts).strip(), "空气泡"

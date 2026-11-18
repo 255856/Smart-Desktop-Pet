@@ -2,6 +2,24 @@
 from __future__ import annotations
 import logging
 import re
+import json
+from contextvars import ContextVar
+
+current_action_intent = ContextVar("action_intent", default=None)
+
+
+def intent_middleware():
+    from langchain.agents.middleware import wrap_model_call
+
+    @wrap_model_call
+    async def select_tools(request, handler):
+        intent = current_action_intent.get()
+        allowed = _INTENT_TOOL_NAMES.get(intent)
+        if allowed:
+            names = set(allowed) | set(_ALWAYS_TOOL_NAMES)
+            request = request.override(tools=[t for t in request.tools if t.name in names])
+        return await handler(request)
+    return select_tools
 from typing import Optional
 
 log = logging.getLogger(__name__)
@@ -155,3 +173,124 @@ _ACTION_VERB_RE = re.compile(
     r"记住|记一下|记下|提醒|叫我|到点|翻译|算一下|计算|下载|发送|发一下|安排|"
     r"看看|看一下|看一下|列出|帮我查|帮我想|生成|写一个|新建|删除|关闭|锁屏)"
 )
+
+
+_ALWAYS_TOOL_NAMES: tuple[str, ...] = (
+    "remember_fact", "recall_memory", "forget_memory",
+)
+
+_INTENT_TOOL_NAMES: dict[str, tuple[str, ...]] = {
+    "open_app": (
+        "open_app", "list_installed_apps", "open_website",
+        "open_file_explorer", "open_terminal", "open_notepad",
+        "list_desktop_files", "read_text_file", "get_current_time",
+        "get_weather",
+    ),
+    "add_reminder": (
+        "add_reminder", "list_reminders", "delete_reminder",
+        "get_current_time", "date_info", "get_weather", "say_to_user",
+    ),
+    "remember_fact": (
+        "remember_fact", "recall_memory", "forget_memory",
+        "get_current_time", "get_pet_status", "date_info",
+    ),
+    "query": (
+        "get_current_time", "get_pet_status", "system_info", "get_battery",
+        "get_volume", "get_brightness", "calculate", "convert_units",
+        "date_info", "take_screenshot_tool", "get_clipboard",
+        "list_installed_apps", "list_processes", "get_tts_mute_status",
+        "get_weather",
+    ),
+    "get_weather": (
+        "get_weather", "get_current_time", "date_info", "say_to_user",
+        "web_search",
+    ),
+    "web_search": (
+        "web_search", "fetch_url_text", "open_website", "ocr_image",
+        "read_text_file", "get_current_time", "list_installed_apps",
+        "get_weather",
+    ),
+    "aw_query": (
+        "mcp_aw_aw_status",
+        "mcp_aw_aw_get_recent_activities",
+        "mcp_aw_aw_get_current_window",
+        "mcp_aw_aw_get_browser_tabs",
+    ),
+}
+
+_INTENT_BLOCKED_TOOLS: dict[str, dict[str, str]] = {
+    "add_reminder": {
+        "countdown": ("错误：本轮不提供 countdown。主人要的是「闹钟/提醒」，"
+                      "请改用 add_reminder —— 它会存进 reminders.json，"
+                      "重启后还在，也能取消。countdown 只活在内存里，一关就没。"),
+        "list_countdowns": "错误：本轮不提供倒计时相关工具，请改用 list_reminders。",
+        "cancel_countdown": "错误：本轮不提供倒计时相关工具，请改用 list_reminders / delete_reminder。",
+    },
+}
+
+def _pending_actions(text: str, executed_tools: list) -> list[str]:
+    """Match explicit goals to distinct successful calls; retries do not add goals.
+
+    Literal arguments disambiguate repeated tools (open A/open B). A unique
+    intent match also covers parameterless queries and unique normalized targets.
+    Ambiguous goals stay pending for one explicit clarification to the model.
+    """
+    goals = request_action_parts(text)
+    calls = {}
+    for name, raw_args, env in executed_tools:
+        if env.get("status") != "ok":
+            continue
+        try:
+            args = json.loads(raw_args) if isinstance(raw_args, str) else raw_args
+            key = (name, json.dumps(args, sort_keys=True, ensure_ascii=False))
+        except (ValueError, TypeError):
+            continue
+        calls[key] = args
+    remaining = set(range(len(goals)))
+    available = set(calls)
+
+    def normalize(value):
+        return re.sub(r"[\W_]+", "", str(value).casefold())
+
+    def compatible(index, key):
+        intent = detect_action_intent(goals[index])
+        return not intent or key[0] in _INTENT_TOOL_NAMES.get(intent, ())
+
+    def primary(index, key):
+        intent = detect_action_intent(goals[index])
+        names = {"open_app": ("open_app", "open_website", "open_notepad",
+                               "open_terminal", "open_file_explorer"),
+                 "web_search": ("web_search",), "get_weather": ("get_weather",),
+                 "add_reminder": ("add_reminder",), "remember_fact": ("remember_fact",)}
+        return key[0] in names.get(intent, _INTENT_TOOL_NAMES.get(intent, ()))
+
+    for index, goal in enumerate(goals):
+        normalized = normalize(goal)
+        for key in sorted(available):
+            args = calls[key]
+            values = args.values() if isinstance(args, dict) else ()
+            targets = [normalize(v) for v in values if isinstance(v, str) and v.strip()]
+            if compatible(index, key) and any(v and v in normalized for v in targets):
+                remaining.discard(index)
+                available.remove(key)
+                break
+    # Only accept a nonliteral match when there is one possible goal/call pair.
+    for index in sorted(remaining):
+        choices = [key for key in available if compatible(index, key)
+                   and (not any(isinstance(value, str) and value.strip()
+                                for value in (calls[key] or {}).values())
+                        or (primary(index, key) and
+                            sum(primary(other, key) for other in range(len(goals))) == 1))]
+        if len(choices) > 1:
+            # 同一意图下多个工具都兼容时，认「这个意图的正主工具」——
+            # 否则 web_search 的意图列表里也有 open_website，
+            # 两件都做完的事会被判成歧义，白白多刷一轮。
+            primaries = [key for key in choices if primary(index, key)]
+            if len(primaries) == 1:
+                choices = primaries
+        if len(choices) == 1:
+            key = choices[0]
+            if sum(compatible(other, key) for other in remaining) == 1:
+                remaining.remove(index)
+                available.remove(key)
+    return [goal for index, goal in enumerate(goals) if index in remaining]

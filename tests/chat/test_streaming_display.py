@@ -7,7 +7,7 @@ import pytest
 from app.core.configuration.config import CharacterConfig, LLMConfig
 from app.modules.chat.chat_store import ChatStore
 from app.ui.chat_window import ChatWindow, Message
-from app.ui.chat_window.worker import _AgentWorker, _StreamWorker
+from app.ui.chat_window.worker import _AgentWorker
 
 
 @pytest.fixture
@@ -35,8 +35,7 @@ def window(qapp, tmp_path, monkeypatch):
     qapp.processEvents()
 
 
-@pytest.mark.parametrize("backend", ["standard", "lightweight", "plain"])
-def test_workers_display_partial_reply_before_done(window, backend, monkeypatch):
+def test_worker_displays_partial_reply_before_done(window, monkeypatch):
     from app.ui.chat_window import reply_stream
     clock = [1.0]
     monkeypatch.setattr(reply_stream.time, "monotonic", lambda: clock[0])
@@ -44,26 +43,14 @@ def test_workers_display_partial_reply_before_done(window, backend, monkeypatch)
     done = []
     tokens = ["主人", "今天记得休息"]
 
-    class Standard:
-        def run_sync_streaming(self, messages, cancel_check, on_event):
+    from app.agents.runtime.events import AgentEvent
+    class Agent:
+        thread_id = "test"
+        def run_sync_streaming(self, messages, *, context, cancel_check, on_event, plan=False):
             for token in tokens:
-                on_event(("text", token))
-            on_event(("done", "".join(tokens)))
-
-    class Lightweight:
-        async def run(self, messages, cancel_check):
-            for token in tokens:
-                yield ("text", token)
-                await asyncio.sleep(0)
-            yield ("done", "".join(tokens))
-
-    class Plain:
-        async def chat_stream(self, messages, cancel_check):
-            for token in tokens:
-                yield token
-                await asyncio.sleep(0)
-
-        async def close(self):
+                on_event(AgentEvent("text", context.run_id, {"text": token}))
+            on_event(AgentEvent("completed", context.run_id, {"text": "".join(tokens), "status": "chat"}))
+        def close(self):
             pass
 
     def receive(token):
@@ -72,8 +59,7 @@ def test_workers_display_partial_reply_before_done(window, backend, monkeypatch)
         assert not done
         snapshots.append(window.chat_view.toPlainText())
 
-    worker = (_StreamWorker(Plain(), []) if backend == "plain" else
-              _AgentWorker(Standard() if backend == "standard" else Lightweight(), []))
+    worker = _AgentWorker(Agent(), [])
     worker.chunk.connect(receive)
     worker.done.connect(done.append)
     errors = []
