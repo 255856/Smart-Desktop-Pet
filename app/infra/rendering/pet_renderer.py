@@ -219,13 +219,7 @@ class PetRenderer(ABC):
         """是否在睡觉（用于 state.tick 跳过衰减等逻辑）。默认 False。"""
         return False
 
-    def is_lock_first_idle(self) -> bool:
-        """是否锁定第一帧 idle（默认 False）。"""
-        return False
 
-    def set_lock_first_idle(self, on: bool) -> None:
-        """锁定第一帧 idle。默认 no-op（sprite 的 PetAnimator 实际 no-op）。"""
-        pass
 
     def supports_expression_listing(self) -> bool:
         """是否支持列出模型可用 expression（Live2D 是，sprite 一般不是）。"""

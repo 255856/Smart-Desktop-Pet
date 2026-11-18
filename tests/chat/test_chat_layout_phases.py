@@ -19,7 +19,7 @@ def _cw(tmp_path):
     from app.core.configuration.config import CharacterConfig
     from app.ui.chat_window import ChatWindow
     return ChatWindow(type('L', (), {'model': 't', 'api_key': 't'})(),
-                      CharacterConfig(name='dfy', persona=''), 'assets/sprites',
+                      CharacterConfig(name='dfy', persona=''), 
                       asr_enabled=False)
 
 
@@ -76,7 +76,7 @@ def test_tool_steps_show_what_she_is_doing(qapp, tmp_path):
 
 def test_failed_reply_stops_repainting_after_clear(qapp, tmp_path, monkeypatch):
     monkeypatch.chdir(tmp_path)
-    chat = ChatWindow(LLMConfig(), CharacterConfig(name="验收"), tmp_path / "sprites",
+    chat = ChatWindow(LLMConfig(), CharacterConfig(name="验收"), 
                       asr_enabled=False, cfg_path=str(tmp_path / "config.yaml"))
     try:
         chat._generating = True
@@ -103,7 +103,7 @@ def test_input_box_starts_at_two_lines_and_grows(qapp, tmp_path):
     from app.core.configuration.config import CharacterConfig
     from app.ui.chat_window import ChatWindow
     cw = ChatWindow(type('L', (), {'model': 't', 'api_key': 't'})(),
-                    CharacterConfig(name='dfy', persona=''), 'assets/sprites',
+                    CharacterConfig(name='dfy', persona=''), 
                     asr_enabled=False)
     cw.resize(760, 500)
     cw.show()

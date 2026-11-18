@@ -154,7 +154,7 @@ def _check_gui():
             settings_class(str(root / "qt.ini"), settings_class.IniFormat)))
         stack.enter_context(patch.object(chat_window.ChatWindow, "_VOICE_RECOVER_ENABLED", False))
         cw = chat_window.ChatWindow(
-            llm_cfg=cfg.llm, char_cfg=cfg.character, sprite_dir=cfg.sprite.directory,
+            llm_cfg=cfg.llm, char_cfg=cfg.character, 
             asr_enabled=False, registry=ToolRegistry(),
             cwd=folder, cfg_path=str(root / "config.yaml"),
         )
@@ -189,17 +189,9 @@ def main(argv=None) -> int:
     check("  · 触摸热区（touch_head / touch_body）",
           "touch_head" in pet_src and "touch_body" in pet_src)
 
-    from app.infra.rendering.animations import Frame, Animation
-    frame_sig = inspect.signature(Frame.__init__).parameters
-    check("Frame(duration_ms)", "duration_ms" in frame_sig)
-    anim_src = inspect.getsource(Animation)
-    check("Animation 多种循环模式（LOOP/ONCE/PINGPONG）",
-          all(m in anim_src for m in ["LOOP", "ONCE", "PING_PONG"]))
-    check("Animation class（多循环变体）",
-          "class Animation" in anim_src)
-
-    from app.infra.rendering.sprite_atlas import SpriteAtlas
-    check("SpriteAtlas（资源加载）", callable(SpriteAtlas))
+    from app.infra.rendering.renderer_factory import create_renderer, Live2DUnavailable
+    check("Live2D 单一渲染入口", callable(create_renderer))
+    check("模型失效恢复", issubclass(Live2DUnavailable, RuntimeError))
 
     from app.infra.rendering.motion import MotionController
     motion_src = inspect.getsource(MotionController)

@@ -347,7 +347,7 @@ def test_media_menu_refreshes_and_opens_config_page(tmp_path, monkeypatch, qapp)
     window = ChatWindow(
         LLMConfig(),
         CharacterConfig(name="测试"),
-        str(tmp_path),
+        
         cfg_path=path,
         registry=registry,
         asr_enabled=False,

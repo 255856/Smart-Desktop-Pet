@@ -84,7 +84,7 @@ def child(run_dir, output):
     image.save(fallback)
     sprites = run_dir / "sprites"
     sprites.mkdir()
-    pet = PetWindow(sprites, fallback_image=fallback, scale=.35, always_on_top=False)
+    pet = PetWindow(  scale=.35, always_on_top=False)
     from app.modules.pet.state import PetState
     pet.attach_state(PetState(strength=62.0, strength_food=78.0,
                                strength_drink=35.0, feeling=48.0))
@@ -103,7 +103,7 @@ def child(run_dir, output):
     pet.game_requested.connect(lambda value: events.append("game:" + value))
     print("Creating native ChatWindow", flush=True)
     chat = ChatWindow(LLMConfig(base_url="http://127.0.0.1:1/v1", api_key="native-test", timeout=2),
-                      CharacterConfig(name="界面验收"), sprites, asr_enabled=False,
+                      CharacterConfig(name="界面验收"),  asr_enabled=False,
                       cfg_path=str(run_dir / "config.yaml"), cwd=str(run_dir),
                       chat_cfg=ChatConfig(request_timeout_s=3))
     print("ChatWindow ready", flush=True)

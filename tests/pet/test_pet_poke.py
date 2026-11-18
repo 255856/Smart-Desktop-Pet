@@ -60,10 +60,10 @@ def _click(pet, part: str) -> None:
     """按真实路径点热区（命中检测 → on_click 回调）。"""
     from app.core.qt.qt_compat import QPoint
     area = next(a for a in pet.touch_areas if a.name == part)
-    sx = (area.locate[0] + area.size[0] / 2) * pet.SPRITE_SIZE.width()
-    sy = (area.locate[1] + area.size[1] / 2) * pet.SPRITE_SIZE.height()
-    x = int(sx / pet.SPRITE_SIZE.width() * pet.width())
-    y = int(sy / pet.SPRITE_SIZE.height() * pet.height())
+    sx = (area.locate[0] + area.size[0] / 2) * pet.DESIGN_SIZE.width()
+    sy = (area.locate[1] + area.size[1] / 2) * pet.DESIGN_SIZE.height()
+    x = int(sx / pet.DESIGN_SIZE.width() * pet.width())
+    y = int(sy / pet.DESIGN_SIZE.height() * pet.height())
     hit = pet._hit_zone(QPoint(x, y))
     assert hit is not None, "热区 %s 没命中" % part
     assert hit.name == part, "点到了 %s，不是 %s" % (hit.name, part)
@@ -79,7 +79,11 @@ def _double_click(pet) -> None:
 def pet(qapp, tmp_path):
     """真桌宠窗口（空 sprite 目录 → 渲染器降级，不碰真实素材）。"""
     from app.ui.pet_window import PetWindow
-    w = PetWindow(tmp_path, fallback_image=None, scale=0.4)
+    w = PetWindow(  scale=0.4)
+    from types import SimpleNamespace
+    w.renderer = w.animator = SimpleNamespace(set_emotion=lambda n: None,
+        play_reaction=lambda n: None, trigger_scene=lambda n: None,
+        get_renderer_type=lambda: "live2d")
     w.attach_state(PetState())
     w.poke_service._clock = _Clock()
     yield w

@@ -41,10 +41,10 @@ def test_update_persists_and_applies(tmp_path):
 
 def test_update_clamps_values_to_schema_range(tmp_path):
     svc, store = _service(tmp_path)
-    svc.update({"scale": 99.0, "opacity": 0.01, "frame_ms": 9999})
+    svc.update({"scale": 99.0, "opacity": 0.01, "max_fps": 9999})
     assert float(store.get("scale")) <= 1.0
     assert float(store.get("opacity")) >= 0.7
-    assert int(store.get("frame_ms")) <= 200
+    assert int(store.get("max_fps")) <= 60
 
 
 def test_update_rejects_unknown_key(tmp_path):
@@ -89,8 +89,7 @@ def test_schema_has_labels_types_and_ranges(tmp_path):
     assert items["scale"]["label"]
     assert items["scale"]["type"] == "float"
     assert items["scale"]["min"] == 0.2 and items["scale"]["max"] == 1.0
-    assert items["renderer"]["options"] == ["sprite", "live2d"]
-    assert items["renderer"]["restart"] is True
+    assert "renderer" not in items
     assert items["model_api_key"]["type"] == "secret"
 
 

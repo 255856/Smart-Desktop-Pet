@@ -68,20 +68,8 @@ class TrayController(QObject):
     def _make_icon(self, path: Optional[Path]) -> QIcon:
         if path and path.is_file():
             return QIcon(str(path))
-        # 退化：项目内的 fallback（路径参数相对 cwd）
-        body = Path("assets/sprites/body_front.png")
-        if body.is_file():
-            return QIcon(str(body))
-        # 退化 2：项目根下的默认第一帧
-        try:
-            here = app_root()
-            first_idle = next(iter((here / "assets/sprites").glob("*/A_000_*.png")), None)
-            if first_idle is not None:
-                return QIcon(str(first_idle))
-        except Exception:
-            pass
-        # 退化 3：直接返回空 QIcon。托盘显示一个空图标，不报错
-        return QIcon()
+        icon = app_root() / "assets" / "icon.ico"
+        return QIcon(str(icon)) if icon.is_file() else QIcon()
 
     def notify(self, title: str, msg: str, duration_ms: int = 4000) -> None:
         if self.tray.supportsMessages():

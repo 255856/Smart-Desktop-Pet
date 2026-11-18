@@ -39,86 +39,20 @@ def _attrs(node) -> set:
 
 # ---------- 渲染引擎：显示真实生效值 ----------
 
-def test_renderer_ui_shows_real_value_not_store():
-    """控制台要显示 config.yaml 的真实渲染器，不能显示 store 里的旧值。"""
-    src = _src("app/ui/ui_controller.py")
-    assert '"renderer": _store0.get("renderer"' not in src, (
-        "又改回读 store 的 renderer —— 会显示用户选的、实际跑另一个"
-    )
 
 
-def test_renderer_tip_explains_config_priority():
-    """提示文案要说明"以 config.yaml 为准"，否则用户以为能改。"""
-    src = _src("app/core/configuration/pet_settings.py")
-    assert "restart" in src, (
-        "渲染引擎切换没标「重启生效」—— 用户以为改了立刻就换了"
-    )
 
 
 # ---------- 永远用第一张 idle ----------
 
-def test_sprite_lock_first_idle_is_implemented():
-    """sprite 的 set_lock_first_idle 不能再是空壳。"""
-    node = _func_node("app/infra/rendering/sprite_renderer.py", "set_lock_first_idle")
-    assert node is not None, "sprite_renderer.set_lock_first_idle 缺失"
-    body = _ast.dump(node)
-    assert "_lock_first_idle" in body, "set_lock_first_idle 没存开关状态"
 
 
-def test_sprite_idle_respects_lock():
-    """锁了之后待机固定选第一个，不再随机。"""
-    node = _func_node("app/infra/rendering/sprite_renderer.py", "set_idle")
-    assert node is not None
-    body = _ast.dump(node)
-    assert "_lock_first_idle" in body, "set_idle 没看 _lock_first_idle 标志"
 
 
-def test_lock_first_idle_hidden_for_live2d():
-    """Live2D 没有帧序列，这个选项对它是死的 —— 不该显示。"""
-    src = _src("app/core/configuration/pet_settings.py")
-    assert "lock_first_idle" in src, "锁第一帧选项没了"
-    src = _src("app/ui/ui_controller.py")
-    assert "_is_sprite" in src, "没按渲染器类型判断锁第一帧是否有效"
 
 
-def test_sprite_only_tabs_gated_by_renderer():
-    """帧率预设 / 帧时长细调 / 淡入淡出都只对 sprite 有效。"""
-    src = _src("app/ui/ui_controller.py")
-    assert "_is_sprite" in src, (
-        "帧时长相关设置没按渲染器类型分流（Live2D 下点了没反应）"
-    )
-    node = _func_node("app/ui/ui_controller.py", "_override_frame_ms_now")
-    assert node is not None
-    assert "_is_sprite" in _ast.dump(node), "帧时长覆盖没先判是不是 sprite"
 
 
-def test_sprite_lock_first_idle_behaviour(qapp):
-    """行为：勾上后待机只播第一张 idle。"""
-    from types import SimpleNamespace
-
-    from app.infra.rendering.sprite_renderer import PetAnimator
-
-    class _Anim(PetAnimator):
-        def get_widget(self):
-            return None
-
-    a1 = SimpleNamespace(name="idle_1", frames=[])
-    a2 = SimpleNamespace(name="idle_2", frames=[])
-    atlas = SimpleNamespace(
-        idle_default=[a1, a2], idle_special=[], sleep=[], sleep_2=[],
-        ensure_loaded=lambda *a, **k: None, any=lambda x: None,
-    )
-    played: list = []
-    player = SimpleNamespace(
-        play=lambda anim, **kw: played.append(anim),
-        current_animation=lambda: None,
-    )
-    r = _Anim(atlas, player)
-    assert r._lock_first_idle is False
-    r.set_lock_first_idle(True)
-    assert r._lock_first_idle is True
-    assert played, "锁定后没有切到 idle"
-    assert played[-1] is a1, "锁定后应固定播第一张 idle"
 
 
 # ---------- 启用流式输出 ----------
@@ -129,20 +63,13 @@ def test_langchain_agent_respects_stream_setting():
     assert "streaming=True" not in src, (
         "langchain_agent 又硬编码 streaming=True —— 流式开关还是死的"
     )
-    node = _func_node("app/agents/runtime/langchain_agent.py", "_build_model")
+    node = _func_node("app/agents/llm/provider.py", "create_model")
     assert node is not None
     body = _ast.dump(node)
     assert "streaming" in body
-    assert "llm_cfg" in body, "streaming 没跟设置走"
+    assert "cfg" in body, "streaming 没跟设置走"
 
 
-def test_llm_client_chat_stream_honors_stream_flag():
-    """关流式时别再发 SSE + 再 fallback 重发一次（一个请求发两遍）。"""
-    node = _func_node("app/agents/llm/llm_client.py", "chat_stream")
-    assert node is not None
-    body = _ast.dump(node)
-    assert "_fetch_non_streaming" in body
-    assert "stream" in body
 
 
 # ---------- GPT-SoVITS 参考音频 / 参考文本 ----------
@@ -160,25 +87,10 @@ def test_panel_ref_audio_takes_priority_over_profile():
 
 # ---------- 运行时有效、重启就丢 ----------
 
-def test_motion_settings_restored_on_startup():
-    """IDLE/WALK/决策间隔：运行时改了有效，重启必须还原。"""
-    src = _src("app/ui/ui_controller.py")
-    for key in ("motion_idle_s", "motion_walk_s", "motion_decide_s"):
-        assert key in src, f"{key} 启动时没读回来（改了设置重启就丢）"
-    assert "apply_settings" in src
 
 
-def test_fps_monitor_restored_on_startup():
-    """FPS 气泡监测开关：重启要保持。"""
-    src = _src("app/ui/ui_controller.py")
-    assert "fps_monitor" in src, "fps_monitor 启动时没读回来"
 
 
-def test_lock_first_idle_restored_on_startup():
-    """锁第一张 idle：重启要保持。"""
-    src = _src("app/ui/ui_controller.py")
-    assert "lock_first_idle" in src
-    assert "set_lock_first_idle" in src
 
 
 def test_developer_mode_persisted():
@@ -278,9 +190,7 @@ def test_proactive_follows_llm_timeout():
 def test_snapshot_to_store_covers_all_groups():
     """「保存设置」要真落盘 —— 设置项清单要覆盖所有分组。"""
     from app.core.configuration.pet_settings import SETTING_SCHEMA
-    for key in ("crossfade_enabled", "motion_idle_s", "motion_walk_s",
-                "motion_decide_s", "fps_monitor", "frame_ms",
-                "lock_first_idle", "developer_mode", "proactive_enabled",
+    for key in ("developer_mode", "proactive_enabled",
                 "tts_engine", "scale", "opacity"):
         assert key in SETTING_SCHEMA, f"设置项清单没覆盖 {key}"
 
@@ -610,8 +520,7 @@ def test_settings_schema_lists_ranges_for_panel():
         svc = SettingsService(SettingsStore(Path(td) / "settings.json"))
         items = {i["key"]: i for i in svc.schema()}
         assert "min" in items["scale"] and "max" in items["scale"]
-        assert items["renderer"]["options"] == ["sprite", "live2d"]
-        assert items["renderer"]["restart"] is True, "切渲染器要重启，提示得标出来"
+        assert "renderer" not in items
 
 def test_tool_unlock_has_titlebar_window_chrome():
     """工具解锁窗口无边框, 主人要求加 min/max/close 跟其他窗口一致。
@@ -755,35 +664,16 @@ def test_reset_defaults_covers_all_non_model_keys():
         vals = svc.values()
         assert vals["tts_engine"] == "edge"
         assert vals["activitywatch_server_url"] == "http://127.0.0.1:5600"
-        assert vals["renderer"] == "sprite"
+        assert "renderer" not in vals
 
 
-def test_renderer_locked_by_config_and_gating_flags():
-    """config.yaml 显式写 renderer → schema 标只读；帧图专属项带门控标记。"""
-    import tempfile
-    from app.core.configuration.pet_settings import SETTING_SCHEMA
-    with tempfile.TemporaryDirectory() as td:
-        svc = _temp_service(td, "pet:\n  renderer: live2d\n")
-        items = {i["key"]: i for i in svc.schema()}
-        assert items["renderer"].get("locked") is True
-        assert "config.yaml" in items["renderer"].get("lock_reason", "")
-        for key in ("frame_ms", "crossfade_enabled", "crossfade_ms",
-                    "lock_first_idle"):
-            assert SETTING_SCHEMA[key].get("applies_to") == "sprite", \
-                f"{key} 没标 applies_to=sprite"
-        assert SETTING_SCHEMA["tts_voice"].get("only_engine") == "edge"
-        # 没有 config.yaml 时不锁
-        with tempfile.TemporaryDirectory() as td2:
-            svc2 = _temp_service(td2)
-            items2 = {i["key"]: i for i in svc2.schema()}
-            assert not items2["renderer"].get("locked")
 
 
 def test_dashboard_gates_and_reports_tts_rebuild():
     """前端要按 renderer/engine 置灰并说明原因；TTS 重建失败要显示原因。"""
     src = _src("app/modules/console/dashboard.py")
     assert "_rowGateReason" in src, "前端没按渲染器/引擎门控"
-    assert "applies_to" in src and "only_engine" in src, "前端没读门控标记"
+    assert "only_engine" in src, "前端没读门控标记"
     assert "lock_reason" in src, "没显示只读原因"
     assert "item.restart&&!item.locked" in src, "只读项还在显示「重启生效」"
     assert "语音引擎重建失败" in src, "重建失败没回显给用户"

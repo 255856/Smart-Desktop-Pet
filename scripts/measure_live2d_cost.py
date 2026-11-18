@@ -253,49 +253,37 @@ def _child_main(args) -> int:
 
     try:
         t0 = time.perf_counter()
-        if args.renderer == "live2d":
-            from app.infra.rendering.live2d_renderer import Live2DRenderer  # noqa: PLC0415
+        from app.infra.rendering.live2d_renderer import Live2DRenderer  # noqa: PLC0415
 
-            _kwargs = dict(
-                model_dir=args.model_dir,
-                widget_size=(500, 500),
-                scale=0.5,
-                max_fps=args.max_fps,
-            )
-            if args.idle_fps:
-                try:   # 旧版渲染器没有 idle_fps 参数（改造前基线量官方时跳过）
-                    renderer = Live2DRenderer(idle_fps=args.idle_fps, **_kwargs)
-                except TypeError:
-                    renderer = Live2DRenderer(**_kwargs)
-            else:
+        _kwargs = dict(
+            model_dir=args.model_dir,
+            widget_size=(500, 500),
+            scale=0.5,
+            max_fps=args.max_fps,
+        )
+        if args.idle_fps:
+            try:   # 旧版渲染器没有 idle_fps 参数（改造前基线量官方时跳过）
+                renderer = Live2DRenderer(idle_fps=args.idle_fps, **_kwargs)
+            except TypeError:
                 renderer = Live2DRenderer(**_kwargs)
         else:
-            from app.infra.rendering.sprite_renderer import SpriteRenderer  # noqa: PLC0415
-            from app.core.qt.qt_compat import QSize  # noqa: PLC0415
-
-            renderer = SpriteRenderer(
-                sprite_dir=Path(args.sprite_dir),
-                fallback_image=(Path(args.sprite_dir) / "fallback.png"),
-                window_size=QSize(500, 500),
-                scale=0.5,
-            )
+            renderer = Live2DRenderer(**_kwargs)
         result["t_construct_ms"] = round((time.perf_counter() - t0) * 1000, 1)
 
         # 首帧时机以 Python 侧的 _on_model_ready 回调为准（权威事件）：
         # JS 轮询的回调在页面加载期间会排队（模型加载阻塞 JS 线程），
         # 回调可能比真实就绪晚一个多秒才回来。
-        if args.renderer == "live2d":
-            _orig_ready = renderer._on_model_ready
+        _orig_ready = renderer._on_model_ready
 
-            def _ready(expressions_json):
-                if not result.get("ready"):
-                    result["t_ready_ms"] = round(
-                        (time.perf_counter() - t0) * 1000, 1)
-                    result["t_first_frame_ms"] = result["t_ready_ms"]
-                    result["ready"] = True
-                _orig_ready(expressions_json)
+        def _ready(expressions_json):
+            if not result.get("ready"):
+                result["t_ready_ms"] = round(
+                    (time.perf_counter() - t0) * 1000, 1)
+                result["t_first_frame_ms"] = result["t_ready_ms"]
+                result["ready"] = True
+            _orig_ready(expressions_json)
 
-            renderer._on_model_ready = _ready
+        renderer._on_model_ready = _ready
     
         widget = renderer.get_widget()
         if widget is not None:
@@ -334,10 +322,7 @@ def _child_main(args) -> int:
                 result["ready"] = True
             QTimer.singleShot(300, _start_idle)
 
-        if args.renderer == "live2d":
-            QTimer.singleShot(30, _poll)
-        else:
-            QTimer.singleShot(300, _on_ready)
+        QTimer.singleShot(30, _poll)
 
         def _phase(name, seconds, next_fn):
             """采样一个阶段（seconds 秒）的进程树占用。"""
@@ -389,50 +374,46 @@ def _child_main(args) -> int:
             QTimer.singleShot(1000, _shot2)
 
         def _start_interact():
-            if args.renderer == "live2d":
-                try:
-                    renderer.set_talking(True)
-                    renderer.look_at(0.6, 0.2)
-                    exprs = renderer.list_expressions()
-                    if exprs:
-                        renderer.set_emotion(exprs[0])
-                    result["emotion_applied"] = getattr(renderer, "_current_emotion", None)
-                    result["expressions_count"] = len(exprs)
-                    # 表情证据：切一个 profile 情绪条目，看核心参数是否真的变了
-                    item = _pick_emotion_item(renderer)
-                    if item is not None:
-                        pid_ = next(iter(item.params.keys()))
-                        result["emotion_item"] = item.name
-                        result["emotion_param"] = pid_
+            try:
+                renderer.set_talking(True)
+                renderer.look_at(0.6, 0.2)
+                exprs = renderer.list_expressions()
+                if exprs:
+                    renderer.set_emotion(exprs[0])
+                result["emotion_applied"] = getattr(renderer, "_current_emotion", None)
+                result["expressions_count"] = len(exprs)
+                # 表情证据：切一个 profile 情绪条目，看核心参数是否真的变了
+                item = _pick_emotion_item(renderer)
+                if item is not None:
+                    pid_ = next(iter(item.params.keys()))
+                    result["emotion_item"] = item.name
+                    result["emotion_param"] = pid_
 
-                        def _after_set(v):
-                            result["emotion_param_before"] = v
-                            renderer.set_emotion(item.name)
-                            QTimer.singleShot(700, lambda: _js(
-                                JS_PARAM % json.dumps(pid_),
-                                lambda v2: result.__setitem__("emotion_param_after", v2)))
+                    def _after_set(v):
+                        result["emotion_param_before"] = v
+                        renderer.set_emotion(item.name)
+                        QTimer.singleShot(700, lambda: _js(
+                            JS_PARAM % json.dumps(pid_),
+                            lambda v2: result.__setitem__("emotion_param_after", v2)))
 
-                        _js(JS_PARAM % json.dumps(pid_), _after_set)
-                except Exception as e:  # noqa: BLE001
-                    result["interact_error"] = repr(e)
-                # 口型证据：说话期间抓一次口型峰值
-                QTimer.singleShot(900, lambda: _js(
-                    JS_STATE,
-                    lambda v: result.setdefault("js", {}).__setitem__("talking", v)))
+                    _js(JS_PARAM % json.dumps(pid_), _after_set)
+            except Exception as e:  # noqa: BLE001
+                result["interact_error"] = repr(e)
+            # 口型证据：说话期间抓一次口型峰值
+            QTimer.singleShot(900, lambda: _js(
+                JS_STATE,
+                lambda v: result.setdefault("js", {}).__setitem__("talking", v)))
             _phase("interact", max(3.0, args.seconds / 2), _interact_done)
 
         def _interact_done():
-            if args.renderer == "live2d":
-                try:
-                    renderer.set_talking(False)
-                except Exception:  # noqa: BLE001
-                    pass
-                def _mouth(v):
-                    result.setdefault("js", {})["mouth"] = v
-                    _finish(0)
-                QTimer.singleShot(200, lambda: _js(JS_STATE, _mouth))
-            else:
+            try:
+                renderer.set_talking(False)
+            except Exception:  # noqa: BLE001
+                pass
+            def _mouth(v):
+                result.setdefault("js", {})["mouth"] = v
                 _finish(0)
+            QTimer.singleShot(200, lambda: _js(JS_STATE, _mouth))
 
         QTimer.singleShot(90000, lambda: _finish(3))
         # 跑事件循环（_finish 里会写结果并 os._exit）
@@ -531,10 +512,7 @@ def _run_case(renderer: str, args) -> dict:
             "--label", args.label,
             "--chromium-trim", args.chromium_trim,
         ]
-        if renderer == "live2d":
-            cmd += ["--model-dir", args.model_dir]
-        else:
-            cmd += ["--sprite-dir", args.sprite_dir]
+        cmd += ["--model-dir", args.model_dir]
         env = dict(os.environ)
         env.pop("QTWEBENGINE_CHROMIUM_FLAGS", None)
         proc = subprocess.Popen(cmd, cwd=str(ROOT), env=env)
@@ -568,9 +546,8 @@ def _fmt_row(name: str, d: dict) -> str:
 
 def main() -> int:
     ap = argparse.ArgumentParser(description="Live2D / sprite 成本测量")
-    ap.add_argument("--renderer", choices=["live2d", "sprite", "both"], default="both")
+    ap.add_argument("--renderer", choices=["live2d"], default="live2d")
     ap.add_argument("--model-dir", default=_default_model_dir())
-    ap.add_argument("--sprite-dir", default=str(ROOT / "assets" / "sprites"))
     ap.add_argument("--seconds", type=float, default=10.0)
     ap.add_argument("--max-fps", type=int, default=30)
     ap.add_argument("--idle-fps", type=int, default=0,
@@ -588,7 +565,7 @@ def main() -> int:
     if args.child:
         return _child_main(args)
 
-    targets = ["live2d", "sprite"] if args.renderer == "both" else [args.renderer]
+    targets = ["live2d"]
     out = {}
     for t in targets:
         print(f"[measure] 测量 {t} ...", flush=True)

@@ -184,7 +184,7 @@ def test_chat_window_tool_card_shows_the_envelope_status():
 
     llm_cfg = type("L", (), {"model": "test", "api_key": "test"})()
     char_cfg = CharacterConfig(name="测试")
-    cw = ChatWindow(llm_cfg, char_cfg, "assets/sprites", asr_enabled=False)
+    cw = ChatWindow(llm_cfg, char_cfg,  asr_enabled=False)
 
     msg = Message(role="assistant", content="", tools=[
         ("open_app", '{"app_name":"记事本"}', "打不开记事本", "error"),

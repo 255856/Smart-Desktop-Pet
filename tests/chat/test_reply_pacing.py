@@ -42,7 +42,7 @@ def _cw(tmp_path) -> ChatWindow:
     from app.modules.chat.chat_store import ChatStore
     llm_cfg = type("L", (), {"model": "test", "api_key": "test", "stream": True})()
     cw = ChatWindow(llm_cfg, CharacterConfig(name="小汐", persona=""),
-                    "assets/sprites", asr_enabled=False)
+                     asr_enabled=False)
     cw.chat_store = ChatStore(data_file=tmp_path / "chat.db", legacy_json=None)
     cw.resize(900, 600)
     cw.show()
@@ -340,7 +340,7 @@ def test_switching_persona_starts_a_new_context():
 
     char_cfg = CharacterConfig(name="小汐")
     llm_cfg = type("L", (), {"model": "test", "api_key": "test", "stream": False})()
-    cw = ChatWindow(llm_cfg, char_cfg, "assets/sprites")
+    cw = ChatWindow(llm_cfg, char_cfg)
 
     cw.history = [Message(role="user", content="旧人设的对话"),
                   Message(role="assistant", content="喵~")]

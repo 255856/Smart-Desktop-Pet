@@ -49,7 +49,7 @@ def main() -> int:
 
     print('[2/5] 开聊天窗…', flush=True)
     cw = ChatWindow(
-        cfg.llm, cfg.character, cfg.sprite.directory,
+        cfg.llm, cfg.character, 
         asr_enabled=False,
         registry=brain.tool_registry,
         context_provider=brain.chat_context,

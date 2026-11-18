@@ -189,52 +189,6 @@ def case_live2d(args) -> dict:
 # --------------------------------------------------------------------------
 # case: sprite
 # --------------------------------------------------------------------------
-def case_sprite(args) -> dict:
-    import psutil
-
-    from PyQt5.QtCore import Qt, QCoreApplication, QTimer
-
-    QCoreApplication.setAttribute(Qt.AA_ShareOpenGLContexts, True)
-    from app.core.qt.qt_compat import QApplication, QSize
-
-    app = QApplication([sys.argv[0]])
-    proc = psutil.Process()
-    sampler = Sampler(proc)
-
-    from app.infra.rendering.sprite_renderer import SpriteRenderer
-
-    sampler.start()
-    t0 = time.perf_counter()
-    renderer = SpriteRenderer(
-        sprite_dir=Path(args.sprite_dir),
-        fallback_image=(Path(args.sprite_dir) / "fallback.png"),
-        window_size=QSize(500, 500),
-        scale=0.5,
-    )
-    t_construct = time.perf_counter() - t0
-    renderer.get_widget().show()
-    sampler.tl.mark("sprite 资源加载完成")
-
-    QTimer.singleShot(int(args.seconds * 1000), app.quit)
-    app.exec()
-    sampler.stop()
-    sampler.join(timeout=3)
-    out = {
-        "case": "sprite",
-        "t_construct_s": round(t_construct, 3),
-        "summary": sampler.tl.summary(),
-        "timeline": sampler.tl.rows,
-    }
-    try:
-        renderer.shutdown()
-    except Exception:  # noqa: BLE001
-        pass
-    return out
-
-
-# --------------------------------------------------------------------------
-# case: sidecar（记忆 sidecar 预热）
-# --------------------------------------------------------------------------
 def case_sidecar(args) -> dict:
     import psutil
 
@@ -363,7 +317,7 @@ def _timeline_table(rows, bucket=1.0) -> str:
 
 def main() -> int:
     ap = argparse.ArgumentParser(description="启动阶段 CPU 成本测量")
-    ap.add_argument("--case", choices=["live2d", "sprite", "sidecar", "all"],
+    ap.add_argument("--case", choices=["live2d", "sidecar", "all"],
                     default="all")
     ap.add_argument("--seconds", type=float, default=25.0)
     ap.add_argument("--max-fps", type=int, default=30)
@@ -373,7 +327,6 @@ def main() -> int:
     ap.add_argument("--search-after", action="store_true",
                     help="sidecar 就绪后发一次 /search（量首次语义检索）")
     ap.add_argument("--model-dir", default="")
-    ap.add_argument("--sprite-dir", default=str(ROOT / "assets" / "sprites"))
     ap.add_argument("--user-data-dir", default="")
     ap.add_argument("--json", default="")
     args = ap.parse_args()
@@ -384,7 +337,7 @@ def main() -> int:
         args.user_data_dir = tempfile.mkdtemp(prefix="dp_udd_")
 
     if args.case == "all":
-        cases = ["live2d", "sprite", "sidecar"]
+        cases = ["live2d", "sidecar"]
     else:
         cases = [args.case]
 
@@ -393,8 +346,6 @@ def main() -> int:
         print(f"[startup] 测量 {c} ...", flush=True)
         if c == "live2d":
             r = case_live2d(args)
-        elif c == "sprite":
-            r = case_sprite(args)
         else:
             r = case_sidecar(args)
         results[c] = r

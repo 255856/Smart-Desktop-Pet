@@ -46,7 +46,7 @@ def _no_asr_native_load(monkeypatch):
 def _cw(name: str = "小汐", persona: str = "") -> ChatWindow:
     llm_cfg = type("L", (), {"model": "test", "api_key": "test"})()
     return ChatWindow(llm_cfg, CharacterConfig(name=name, persona=persona),
-                      "assets/sprites", asr_enabled=False)
+                       asr_enabled=False)
 
 
 # ---------------------------------------------------------------------------
@@ -419,7 +419,7 @@ def test_streaming_shows_text_live_when_not_reading_aloud():
     """
     char_cfg = CharacterConfig(name="小汐")
     llm_cfg = type("L", (), {"model": "test", "api_key": "test"})()
-    cw = ChatWindow(llm_cfg, char_cfg, "assets/sprites")
+    cw = ChatWindow(llm_cfg, char_cfg)
 
     # 有 TTS、但不朗读 → 立刻流式出
     cw.tts = object()
@@ -440,7 +440,7 @@ def test_rebuild_rerenders_history_so_tools_can_expand():
     """点开「已执行操作」要有内容 —— 这个重建函数以前是空的（只做滚动位置）。"""
     char_cfg = CharacterConfig(name="小汐")
     llm_cfg = type("L", (), {"model": "test", "api_key": "test"})()
-    cw = ChatWindow(llm_cfg, char_cfg, "assets/sprites")
+    cw = ChatWindow(llm_cfg, char_cfg)
 
     msg = Message(role="assistant", content="查到了")
     msg.tools = [("web_search", '{"query":"天气"}', "晴", "")]

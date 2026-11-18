@@ -49,13 +49,13 @@ def _make_window() -> ChatWindow:
     """造一个聊天窗（asr 默认开启，走真实的预热代码路径）。"""
     llm_cfg = type("L", (), {"model": "test", "api_key": "test"})()
     char_cfg = CharacterConfig(name="预热测试娘", tts_enabled=False)
-    return ChatWindow(llm_cfg, char_cfg, "assets/sprites")
+    return ChatWindow(llm_cfg, char_cfg)
 
 
 def test_voice_service_can_enable_microphone_after_disabled_start(qapp, monkeypatch):
     monkeypatch.setattr(cw_mod, "asr_available", lambda: True)
     llm = type("L", (), {"model": "test", "api_key": "test"})()
-    cw = ChatWindow(llm, CharacterConfig(voice_service_enabled=False), "assets/sprites")
+    cw = ChatWindow(llm, CharacterConfig(voice_service_enabled=False))
     cw.input_edit.setPlainText("保留文字草稿")
     assert cw.asr is None
     assert not cw.mic_btn.isEnabled()

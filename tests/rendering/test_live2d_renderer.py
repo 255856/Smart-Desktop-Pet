@@ -51,9 +51,6 @@ def test_pet_renderer_compat_defaults():
     s = _Stub()
     # 调用所有默认实现都不抛
     s.is_sleeping()
-    s.is_lock_first_idle()
-    s.set_lock_first_idle(True)
-    s.set_lock_first_idle(False)
     s.set_parameter('p', 0.5)
     s.set_expression('e')
     s.set_emotion_reaction('happy')
@@ -62,12 +59,6 @@ def test_pet_renderer_compat_defaults():
 
 
 # ---------- sprite_renderer 实现完整性 ----------
-def test_sprite_renderer_implements_all_abstract():
-    from app.infra.rendering.sprite_renderer import SpriteRenderer
-    from app.infra.rendering.pet_renderer import PetRenderer
-    abstract = PetRenderer.__abstractmethods__
-    missing = [m for m in abstract if not hasattr(SpriteRenderer, m)]
-    assert missing == [], f"SpriteRenderer 缺方法：{missing}"
 
 
 # ---------- Live2DRenderer 实现完整性 ----------
@@ -80,67 +71,10 @@ def test_live2d_renderer_implements_all_abstract():
 
 
 # ---------- 工厂 ----------
-def test_factory_sprite_mode(qapp):
-    """Sprite 工厂：返回 SpriteRenderer 实例。"""
-    from app.infra.rendering.renderer_factory import create_renderer
-    with tempfile.TemporaryDirectory() as tmp:
-        sprite_dir = Path(tmp)
-        fallback = sprite_dir / "fallback.png"
-        fallback.touch()
-        r = create_renderer(
-            "sprite",
-            sprite_dir=sprite_dir,
-            fallback_image=fallback,
-            window_size=qapp.primaryScreen().size() if qapp.primaryScreen() else type("Q", (), {"width": lambda: 100, "height": lambda: 100})(),
-        )
-        assert r.__class__.__name__ == "SpriteRenderer"
-        r.shutdown()
 
 
-def test_factory_live2d_no_pyqtwebengine_falls_back(monkeypatch, qapp):
-    """PyQtWebEngine 没装时 → fallback sprite。"""
-    import app.infra.rendering.live2d_renderer as lr_mod
-    monkeypatch.setattr(lr_mod, "_WEB_ENGINE_AVAILABLE", False)
-    import importlib, app.infra.rendering.renderer_factory as rf
-    importlib.reload(rf)
-
-    from app.infra.rendering.renderer_factory import create_renderer
-    with tempfile.TemporaryDirectory() as tmp:
-        sprite_dir = Path(tmp)
-        fallback = sprite_dir / "fallback.png"
-        fallback.touch()
-        screen_size = qapp.primaryScreen().size() if qapp.primaryScreen() else type("Q", (), {"width": lambda: 100, "height": lambda: 100})()
-        r = create_renderer(
-            "live2d",
-            sprite_dir=sprite_dir,
-            fallback_image=fallback,
-            window_size=screen_size,
-            live2d_model_dir=Path(tmp) / "no_such_model",
-        )
-        assert r.__class__.__name__ == "SpriteRenderer"
-        r.shutdown()
 
 
-def test_factory_live2d_no_model_json_falls_back(qapp):
-    """live2d_model_dir 存在但没 model3.json → fallback sprite。"""
-    from app.infra.rendering.renderer_factory import create_renderer
-    with tempfile.TemporaryDirectory() as tmp:
-        sprite_dir = Path(tmp) / "sprite"
-        sprite_dir.mkdir()
-        fallback = sprite_dir / "fallback.png"
-        fallback.touch()
-        model_dir = Path(tmp) / "model"
-        model_dir.mkdir()
-        screen_size = qapp.primaryScreen().size() if qapp.primaryScreen() else type("Q", (), {"width": lambda: 100, "height": lambda: 100})()
-        r = create_renderer(
-            "live2d",
-            sprite_dir=sprite_dir,
-            fallback_image=fallback,
-            window_size=screen_size,
-            live2d_model_dir=model_dir,
-        )
-        assert r.__class__.__name__ == "SpriteRenderer"
-        r.shutdown()
 
 
 # ---------- Live2D 模型 profile 动作映射完整性 ----------
@@ -271,39 +205,6 @@ def test_bridge_html_exists():
 
 
 # ---------- 兼容旧 PetAnimator 接口 ----------
-def test_sprite_renderer_compat_methods(qapp):
-    """SpriteRenderer 必须实现所有 PetAnimator 旧 API（设置面板 / UIController 还用）。"""
-    import tempfile
-    from pathlib import Path
-    from app.infra.rendering.sprite_renderer import SpriteRenderer
-
-    class FakeQSize:
-        """让 QLabel.setFixedSize(w, h) 接受（width, height）"""
-        def width(self): return 100
-        def height(self): return 100
-
-    with tempfile.TemporaryDirectory() as tmp:
-        sprite_dir = Path(tmp)
-        fallback = sprite_dir / 'fb.png'
-        fallback.touch()
-        r = SpriteRenderer(
-            sprite_dir=sprite_dir,
-            fallback_image=fallback,
-            window_size=FakeQSize(),
-        )
-        # 必须存在（UIController.sw.lock_first_idle_changed.connect(self.pet.animator.set_lock_first_idle)）
-        assert hasattr(r, 'set_lock_first_idle'), "缺少 set_lock_first_idle（旧代码依赖）"
-        assert callable(r.set_lock_first_idle)
-        # 调用不应抛异常
-        r.set_lock_first_idle(True)
-        r.set_lock_first_idle(False)
-        # main.py state_tick 用 is_sleeping() 跳过衰减
-        assert hasattr(r, 'is_sleeping'), "缺少 is_sleeping（旧代码依赖）"
-        assert r.is_sleeping() is False
-        # 设置面板 lock_first_idle 查询
-        assert hasattr(r, 'is_lock_first_idle')
-        assert r.is_lock_first_idle() is False
-        r.shutdown()
 
 
 # ---------- 创建顺序 / 回落（P0：WebEngine 崩溃不许带走进程）----------
@@ -321,74 +222,10 @@ class _FakeSize:
     def height(self): return 320
 
 
-def test_factory_live2d_without_qapp_falls_back(monkeypatch, tmp_path):
-    """QApplication 未就绪 → 不许实例化 WebEngine，直接回落 sprite。"""
-    import app.infra.rendering.renderer_factory as rf
-    import app.infra.rendering.live2d_renderer as lr_mod
-
-    created = []
-
-    def _recorder(**kwargs):
-        created.append(kwargs)
-        raise AssertionError("QApplication 未就绪时不允许构造 Live2DRenderer")
-
-    monkeypatch.setattr(rf, "_qapp_ready", lambda: False)
-    monkeypatch.setattr(lr_mod, "Live2DRenderer", _recorder)
-    r = rf.create_renderer("live2d", sprite_dir=Path(tmp_path), fallback_image=None,
-                           window_size=_FakeSize(),
-                           live2d_model_dir=_model_dir(tmp_path))
-    assert r.__class__.__name__ == "SpriteRenderer"
-    assert created == []
-    r.shutdown()
 
 
-def test_factory_live2d_constructor_raises_falls_back(monkeypatch, tmp_path):
-    """构造抛异常 → 回落 sprite 且工厂不抛；崩溃打点必须已经写过。"""
-    import app.infra.rendering.renderer_factory as rf
-    import app.infra.rendering.live2d_renderer as lr_mod
-
-    marks = []
-
-    def _boom(**kwargs):
-        raise RuntimeError("模拟 WebEngine 创建失败")
-
-    rf.set_crash_hooks(mark=marks.append, live2d_ok=None)
-    try:
-        monkeypatch.setattr(lr_mod, "Live2DRenderer", _boom)
-        r = rf.create_renderer("live2d", sprite_dir=Path(tmp_path), fallback_image=None,
-                               window_size=_FakeSize(),
-                               live2d_model_dir=_model_dir(tmp_path))
-        assert r.__class__.__name__ == "SpriteRenderer"
-        assert "live2d:construct" in marks     # 崩溃前打点已落盘
-        r.shutdown()
-    finally:
-        rf.set_crash_hooks(mark=None, live2d_ok=None)
 
 
-def test_factory_live2d_broken_renderer_falls_back(monkeypatch, tmp_path):
-    """构造"成功"但拿不到 widget → 同样回落，并回收半成品。"""
-    import app.infra.rendering.renderer_factory as rf
-    import app.infra.rendering.live2d_renderer as lr_mod
-
-    shutdown_calls = []
-
-    class _Broken:
-        def __init__(self, **kwargs):
-            pass
-
-        def get_widget(self):
-            return None
-
-        def shutdown(self):
-            shutdown_calls.append(True)
-
-    monkeypatch.setattr(lr_mod, "Live2DRenderer", _Broken)
-    r = rf.create_renderer("live2d", sprite_dir=Path(tmp_path), fallback_image=None,
-                           window_size=_FakeSize(),
-                           live2d_model_dir=_model_dir(tmp_path))
-    assert r.__class__.__name__ == "SpriteRenderer"
-    assert shutdown_calls == [True]
-    r.shutdown()
 
 
 def test_live2d_init_rejects_without_qapp(monkeypatch, tmp_path):
@@ -435,28 +272,59 @@ def test_live2d_defers_webengine_and_swallows_failure(qapp, monkeypatch, tmp_pat
         r.shutdown()
 
 
-def test_pet_renderer_state_query_default():
-    """PetRenderer.is_sleeping / is_lock_first_idle 默认实现（子类未重写时返回 False）。"""
-    from app.infra.rendering.pet_renderer import PetRenderer
-    # 直接构造实例需要实现所有 abstract — 用 mixin 验证默认值
-    from app.infra.rendering.sprite_renderer import SpriteRenderer
-    import tempfile
-    from pathlib import Path
 
-    class FakeQSize:
-        def width(self): return 100
-        def height(self): return 100
 
-    with tempfile.TemporaryDirectory() as tmp:
-        sprite_dir = Path(tmp)
-        fallback = sprite_dir / 'fb.png'
-        fallback.touch()
-        r = SpriteRenderer(
-            sprite_dir=sprite_dir,
-            fallback_image=fallback,
-            window_size=FakeQSize(),
-        )
-        # 默认值
-        assert r.is_sleeping() is False
-        assert r.is_lock_first_idle() is False
-        r.shutdown()
+@pytest.mark.parametrize("problem", ["missing", "empty", "qapp", "dependency", "construct", "widget"])
+def test_live2d_factory_reports_recoverable_failures(qapp, tmp_path, monkeypatch, problem):
+    from app.infra.rendering import renderer_factory as factory
+    from app.infra.rendering import live2d_renderer as live
+    from app.core.qt.qt_compat import QSize
+    model = tmp_path / "model"
+    model.mkdir()
+    if problem not in {"missing", "empty"}:
+        (model / "model.model3.json").write_text("{}", encoding="utf-8")
+    if problem == "qapp":
+        monkeypatch.setattr(factory, "_qapp_ready", lambda: False)
+    monkeypatch.setattr(live, "_WEB_ENGINE_AVAILABLE", problem != "dependency")
+    closed = []
+    class Fake:
+        def __init__(self, **kwargs):
+            if problem == "construct": raise RuntimeError("创建失败")
+        def get_widget(self): return None
+        def shutdown(self): closed.append(True)
+    monkeypatch.setattr(live, "Live2DRenderer", Fake)
+    with pytest.raises(factory.Live2DUnavailable):
+        factory.create_renderer(window_size=QSize(100, 100),
+            live2d_model_dir=None if problem == "missing" else model)
+    assert closed == ([True] if problem == "widget" else [])
+
+
+def test_pet_recovers_and_waits_for_actual_live2d_ready(qapp, tmp_path, monkeypatch):
+    from app.ui.pet_window import PetWindow
+    from app.infra.rendering import renderer_factory as factory
+    from app.core.qt.qt_compat import QWidget
+    pet = PetWindow(live2d_model_dir=tmp_path)
+    assert pet.lifecycle == "recovery" and pet.renderer is None
+    pet.set_idle()
+    pet.play_emotion("happy")
+    pet.show()
+    class Fake:
+        def __init__(self): self.widget = QWidget(); self.closed = False
+        def get_widget(self): return self.widget
+        def set_lifecycle_hooks(self, **hooks): self.hooks = hooks
+        def get_renderer_type(self): return "live2d"
+        def shutdown(self): self.closed = True; self.widget.deleteLater()
+    renderer = Fake()
+    monkeypatch.setattr(factory, "create_renderer", lambda **kwargs: renderer)
+    try:
+        pet.retry_live2d(tmp_path)
+        assert pet.lifecycle == "loading"
+        renderer.hooks["ready"]()
+        assert pet.lifecycle == "ready"
+        renderer.hooks["failed"]("资源错误")
+        qapp.processEvents()
+        assert pet.lifecycle == "recovery" and renderer.closed
+        assert pet.renderer is None
+        pet.hide(); pet.show()
+    finally:
+        pet.close(); pet.deleteLater(); qapp.processEvents()

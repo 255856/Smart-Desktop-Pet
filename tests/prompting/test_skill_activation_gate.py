@@ -157,7 +157,7 @@ def test_manual_activation_still_injects_the_skill():
     llm_cfg = LLMConfig(model="test", api_key="test",
                         base_url="http://localhost:11434/v1")
     char_cfg = CharacterConfig(name="门禁测试娘", tts_enabled=False)
-    cw = ChatWindow(llm_cfg, char_cfg, str(ROOT / "assets" / "sprites"),
+    cw = ChatWindow(llm_cfg, char_cfg, 
                     skills_dir=str(ROOT / "skills"))
 
     ok, _msg = cw._activate_skill("poem")

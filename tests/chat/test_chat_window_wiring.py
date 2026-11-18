@@ -25,7 +25,7 @@ def _make_chat_window(**extra):
     llm_cfg = LLMConfig(model="test", api_key="test",
                          base_url="http://localhost:11434/v1")
     from app.ui.chat_window import ChatWindow
-    return ChatWindow(llm_cfg, char_cfg, "assets/sprites", **extra)
+    return ChatWindow(llm_cfg, char_cfg,  **extra)
 
 
 # ============================================================

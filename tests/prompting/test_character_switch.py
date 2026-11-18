@@ -244,7 +244,7 @@ class TestChatWindowSwitch:
                              base_url="http://localhost:11434/v1")
         return ChatWindow(
             llm_cfg, CharacterConfig(name="阿尔法", persona=ALPHA),
-            str(root / "assets" / "sprites"),
+            
             asr_enabled=False,
             cwd=str(root),
             cfg_path=str(root / "config.yaml"),

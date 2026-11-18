@@ -125,7 +125,7 @@ def test_chat_narrow_layout_primary_action_and_searchable_history(qapp, tmp_path
     QSettings.setDefaultFormat(QSettings.IniFormat)
     QSettings.setPath(QSettings.IniFormat, QSettings.UserScope, str(tmp_path / "qt-settings"))
     chat = ChatWindow(LLMConfig(), CharacterConfig(name="较长的角色名称用于测试布局"),
-                      str(tmp_path / "sprites"), asr_enabled=False, cfg_path=str(tmp_path / "config.yaml"))
+                       asr_enabled=False, cfg_path=str(tmp_path / "config.yaml"))
     try:
         chat.resize(520, 420)
         chat.show()

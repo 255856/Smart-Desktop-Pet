@@ -126,10 +126,10 @@ def _get_meipass() -> Path | None:
 def _find_resource_dir(root: Path, meipass: Path | None) -> Path | None:
     if meipass is not None:
         p1 = meipass / "assets"
-        if p1.is_dir() and (p1 / "sprites").is_dir():
+        if p1.is_dir():
             return p1
     p2 = root / "assets"
-    if p2.is_dir() and (p2 / "sprites").is_dir():
+    if p2.is_dir():
         return p2
     return None
 
@@ -173,19 +173,7 @@ def _apply_settings_overrides(cfg, cfg_path: Path) -> None:
                 _yaml_raw = _yaml.safe_load(_f) or {}
         _pet_yaml = (_yaml_raw.get("pet") or {}) if isinstance(_yaml_raw, dict) else {}
 
-        _yaml_has_renderer = (
-            "renderer" in _pet_yaml and _pet_yaml["renderer"] in ("sprite", "live2d")
-        )
         _sstore = SettingsStore()
-        _saved_r = _sstore.get("renderer", None)
-        if _yaml_has_renderer:
-            if _saved_r and _saved_r != cfg.pet.renderer:
-                log.info("以 config.yaml 为准 (%s)，忽略 settings.json 中的 %s",
-                         cfg.pet.renderer, _saved_r)
-        else:
-            if _saved_r in ("sprite", "live2d"):
-                cfg.pet.renderer = _saved_r
-
         _live2d_yaml = (_yaml_raw.get("pet") or {}).get("live2d") or {}
         _yaml_has_hw = "hide_watermark" in _live2d_yaml
         _saved_hw = _sstore.get("hide_watermark", None)
@@ -611,27 +599,6 @@ class App:
         self._tts_cache_timer.start()
 
         banner.section("④ 桌宠窗口")
-        if _FORCE_SPRITE_RENDERER:
-            banner.warn("Live2D 已临时关闭",
-                        "上次启动连续崩在 Live2D 创建上，本轮改用 sprite 渲染；"
-                        "下次启动会自动带软渲染参数重试")
-        self._asset_root = _get_assets_root()
-        sprite_subdir = cfg.sprite.directory
-        if self._asset_root is not None:
-            sub = sprite_subdir
-            if sub.startswith("assets/"):
-                sub = sub[len("assets/"):]
-            sprite_dir = self._asset_root / sub
-        else:
-            sprite_dir = root / sprite_subdir
-        fallback_rel = cfg.sprite.fallback
-        if self._asset_root is not None:
-            fb_sub = fallback_rel
-            if fb_sub.startswith("assets/"):
-                fb_sub = fb_sub[len("assets/"):]
-            fallback_image = self._asset_root / fb_sub
-        else:
-            fallback_image = root / fallback_rel
         # live2d 模型目录：支持相对路径（相对项目根解析）
         # cfg.yaml 显式值优先于 settings.json（重启生效项）
         _apply_settings_overrides(cfg, cfg_path)
@@ -641,14 +608,9 @@ class App:
             if _l2d_dir and not _l2d_dir.is_absolute():
                 _l2d_dir = root / _l2d_dir
         self.pet = PetWindow(
-            sprite_dir, fallback_image=fallback_image,
             scale=cfg.window.scale,
             always_on_top=cfg.window.always_on_top,
-            # Live2D 渲染器（v3.1+）：从 cfg.pet 读取
-            # 连续两次崩在创建 live2d 上时 _FORCE_SPRITE_RENDERER 会强制本轮退
-            # sprite（用户至少能开得起来；下一轮再带软渲染参数重试 live2d）
-            renderer_type=("sprite" if _FORCE_SPRITE_RENDERER
-                           else getattr(cfg.pet, "renderer", "sprite")),
+            start_in_recovery=_FORCE_LIVE2D_RECOVERY,
             live2d_model_dir=_l2d_dir,
             live2d_hide_watermark=bool(getattr(cfg.pet.live2d, "hide_watermark", True)),
             # 挂机随机表情（Live2D 专属，池子在模型目录 *.model.yaml）
@@ -667,20 +629,6 @@ class App:
         )
         self.pet.move(cfg.window.start_x, cfg.window.start_y)
         self.pet.attach_state(self.state_mgr.state)
-        # 统计动画目录（仅 sprite 模式；live2d 不加载帧图，扫描 2550 个 PNG
-        # 纯属浪费，之前的「动画帧 · 2550 张」横幅有误导性——那只是数文件数）
-        if getattr(cfg.pet, "renderer", "sprite") == "live2d":
-            banner.info("动画帧", "sprite 模式未启用，跳过")
-        else:
-            sprite_count = sum(
-                1 for p in sprite_dir.rglob("*.png")
-                if not p.name.startswith("body_front"))
-            if sprite_count > 0:
-                banner.ok(f"动画帧", f"{sprite_count} 张")
-            else:
-                banner.info("未找到动画帧",
-                            "用静态 fallback 显示")
-
         banner.section("⑤ 运动控制器")
         self.motion = MotionController(
             get_window=lambda: self.pet,
@@ -689,7 +637,7 @@ class App:
             is_user_interacting=lambda: bool(
                 self.pet._user_inside or self.pet._dragging),
             # live2d 不做自主移动（不走动/溜达），sprite 保持原行为
-            movement_enabled=(getattr(cfg.pet, "renderer", "sprite") != "live2d"),
+            movement_enabled=False,
         )
 
         banner.section("⑥ 智能中枢")
@@ -1052,7 +1000,7 @@ def _sanitize_crash_log_inplace(path: Path) -> bool:
 _LIVE2D_GUARD_NAME = "live2d_boot_guard.json"
 
 #: 连续崩到这个次数就不再试 live2d，本轮直接 sprite（先把桌面还给用户）
-_LIVE2D_FORCE_SPRITE_ATTEMPTS = 2
+_LIVE2D_RECOVERY_ATTEMPTS = 2
 
 #: 软渲染兜底 flag：第一次崩之后用 Chromium 的软件 GL 路径再试一次
 _SOFTWARE_RENDER_FLAGS = (
@@ -1061,7 +1009,7 @@ _SOFTWARE_RENDER_FLAGS = (
 )
 
 #: 本轮是否强制 sprite（由 _prepare_live2d_crash_fallback 置位，App.__init__ 读它）
-_FORCE_SPRITE_RENDERER = False
+_FORCE_LIVE2D_RECOVERY = False
 
 #: Job 句柄必须由模块级持有：句柄一关，KILL_ON_JOB_CLOSE 立刻发动
 _job_object_handle = None
@@ -1182,25 +1130,25 @@ def _prepare_live2d_crash_fallback() -> dict:
     * 第 2 次仍然崩 → 本轮直接 sprite 渲染器，先把桌面还给用户，并清掉守卫让下
       一轮再带软渲染重试（不会永久锁死在 sprite）。
     """
-    global _FORCE_SPRITE_RENDERER
+    global _FORCE_LIVE2D_RECOVERY
     state = _read_live2d_guard()
     stage = str(state.get("stage", "") or "")
     if not stage.startswith("live2d"):
         return {"crashed": False}
     attempts = int(state.get("attempts", 0) or 0) + 1
-    if attempts >= _LIVE2D_FORCE_SPRITE_ATTEMPTS:
-        _FORCE_SPRITE_RENDERER = True
-        _clear_live2d_guard()
-        log.warning("上次启动连续 %d 次崩在 Live2D 创建上（%s）：本轮强制 sprite 渲染",
+    if attempts >= _LIVE2D_RECOVERY_ATTEMPTS:
+        _FORCE_LIVE2D_RECOVERY = True
+        _write_live2d_guard(stage, attempts)
+        log.warning("上次启动连续 %d 次崩在 Live2D 创建上（%s）：本轮保留托盘并进入模型恢复模式",
                     attempts, stage)
-        return {"crashed": True, "attempts": attempts, "force_sprite": True}
+        return {"crashed": True, "attempts": attempts, "force_recovery": True}
     flags = os.environ.get("QTWEBENGINE_CHROMIUM_FLAGS", "")
     if "--disable-gpu" not in flags:
         os.environ["QTWEBENGINE_CHROMIUM_FLAGS"] = (
             flags + " " + _SOFTWARE_RENDER_FLAGS).strip()
     _write_live2d_guard(stage, attempts)
     log.warning("上次启动崩在 Live2D 创建上（%s）：本轮启用 Chromium 软渲染兜底", stage)
-    return {"crashed": True, "attempts": attempts, "force_sprite": False}
+    return {"crashed": True, "attempts": attempts, "force_recovery": False}
 
 
 def _install_kill_on_close_job() -> bool:
@@ -1478,7 +1426,7 @@ def _main_inner(instance=None) -> int:
         except Exception:  # noqa: BLE001
             log.warning("启动回收遗留 running run 失败（不影响聊天）", exc_info=True)
         cw = ChatWindow(
-            core.cfg.llm, core.cfg.character, core.cfg.sprite.directory,
+            core.cfg.llm, core.cfg.character,
             asr_enabled=core.cfg.asr.enabled,
             asr_model=core.cfg.asr.model_size,
             asr_language=core.cfg.asr.language,

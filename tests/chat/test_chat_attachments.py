@@ -13,7 +13,7 @@ from app.ui.chat_window.attachments import MAX_TEXT_BYTES, model_content, text_a
 @pytest.fixture
 def window(qapp, monkeypatch, tmp_path):
     cw = ChatWindow(SimpleNamespace(model='test', api_key='test', timeout=60),
-                    CharacterConfig(name='测试', persona='测试'), 'assets/sprites',
+                    CharacterConfig(name='测试', persona='测试'), 
                     asr_enabled=False)
     uploads = tmp_path / 'uploads'
     uploads.mkdir()

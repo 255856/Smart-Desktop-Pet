@@ -31,7 +31,7 @@ def pet_window(qapp, tmp_path):
     from app.core.pet_control import unregister_poke_handler
     from app.ui.pet_window import PetWindow
 
-    pet = PetWindow(tmp_path, fallback_image=None, scale=0.4)
+    pet = PetWindow(  scale=0.4)
     yield pet
     unregister_poke_handler(pet._emit_pat_from_console)
     pet.close()
@@ -277,7 +277,7 @@ def test_sprite_window_can_resume_before_and_after_hiding(qapp, tmp_path):
     pixmap = QPixmap(64, 64)
     pixmap.fill(Qt.GlobalColor.red)
     assert pixmap.save(str(fallback))
-    pet = PetWindow(sprites, fallback_image=fallback)
+    pet = PetWindow()
     try:
         pet._suspend_timers()
         pet._resume_timers()
@@ -286,13 +286,13 @@ def test_sprite_window_can_resume_before_and_after_hiding(qapp, tmp_path):
         assert pet.isVisible()
         pet.hide()
         qapp.processEvents()
-        assert pet._frame_timer is None or not pet._frame_timer.isActive()
+        assert pet.lifecycle == "recovery"
         pet.show()
         qapp.processEvents()
         assert pet.isVisible()
     finally:
         pet.close()
-        pet.renderer.shutdown()
+        if pet.renderer: pet.renderer.shutdown()
         pet.deleteLater()
         qapp.processEvents()
 
@@ -310,14 +310,9 @@ def test_live2d_renderer_exposes_webengine_hook():
 def test_petwindow_registers_the_hook():
     from app.ui.pet_window import PetWindow
 
-    src = inspect.getsource(PetWindow.__init__)
+    src = inspect.getsource(PetWindow._mount_display)
     assert "set_webengine_hook" in src, (
         "PetWindow 没注册 WebEngine 就绪回调：延迟建出来的 Live2D view 上不会装事件过滤器，"
         "表现就是「拖不动、右键没反应」")
 
 
-def test_hook_is_optional_for_sprite_renderer():
-    """sprite 渲染器没有延迟 view —— 取不到回调也不许报错（YAGNI：别为它加空方法）。"""
-    src = inspect.getsource(sys.modules["app.ui.pet_window"].PetWindow.__init__)
-    assert "getattr(self.renderer" in src and "callable(_hook)" in src, (
-        "注册回调时必须容错（sprite 渲染器没有这个方法）")

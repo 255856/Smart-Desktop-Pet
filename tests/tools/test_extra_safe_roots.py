@@ -167,7 +167,7 @@ def test_chat_window_includes_cwd_in_extra_safe_roots():
     char_cfg = CharacterConfig(name="t", persona="p", tts_enabled=False)
     llm_cfg = LLMConfig(api_key="sk", model="m")  # 没有 project_dirs
     cwd = "E:/proj_test/sandbox_cwd_inclusion"
-    ChatWindow(llm_cfg, char_cfg, "assets/sprites", cwd=cwd)
+    ChatWindow(llm_cfg, char_cfg,  cwd=cwd)
 
     roots = [str(r) for r in _filesearch.get_extra_safe_roots()]
     assert any(Path(r).as_posix().endswith("sandbox_cwd_inclusion") for r in roots), (

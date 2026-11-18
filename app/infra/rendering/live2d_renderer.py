@@ -457,8 +457,8 @@ class Live2DRenderer(PetRenderer):
             # 渲染进程崩溃诊断
             try:
                 view.renderProcessTerminated.connect(
-                    lambda status, code: log.error(
-                        "Live2D WebEngine 渲染进程终止 status=%s code=%s", status, code))
+                    lambda status, code: self._on_model_error(
+                        f"Live2D 渲染进程已停止（{status} / {code}），请在设置中重试"))
             except Exception:  # noqa: BLE001
                 pass
 
@@ -480,6 +480,7 @@ class Live2DRenderer(PetRenderer):
             self._error = f"WebEngine 创建失败: {e}"
             self._page = None
             log.exception("Live2D WebEngine 创建失败（进程保留，降级为空白透明窗）: %s", e)
+            self._on_model_error(self._error)
             try:
                 from app.infra.rendering import renderer_factory as _factory
                 _factory._mark_crash_context(
@@ -567,7 +568,7 @@ class Live2DRenderer(PetRenderer):
 
     def _check_ready_timeout(self) -> None:
         if not self._ready and not self._error:
-            log.error("Live2D 模型 10 秒内未 ready（资源加载失败，见上方 [Live2D JS] 日志）")
+            self._on_model_error("Live2D 模型加载超时，请检查模型资源后重试")
 
     def _on_model_ready(self, expressions_json: str) -> None:
         # 走到这里 = WebEngine 这一路真的跑通了 → 通知入口清掉「启动崩溃守卫」
@@ -577,6 +578,9 @@ class Live2DRenderer(PetRenderer):
         except Exception as e:  # noqa: BLE001
             log.debug("清理启动崩溃守卫失败: %s", e)
         self._ready = True
+        hook = getattr(self, "_ready_hook", None)
+        if hook:
+            QTimer.singleShot(0, hook)
         try:
             self._expressions = json.loads(expressions_json)
         except Exception:  # noqa: BLE001
@@ -618,10 +622,18 @@ class Live2DRenderer(PetRenderer):
         except Exception:  # noqa: BLE001
             log.exception("开机场景应用失败")
 
+    def set_lifecycle_hooks(self, *, ready=None, failed=None) -> None:
+        self._ready_hook, self._failure_hook = ready, failed
+        if self._error and failed:
+            QTimer.singleShot(0, lambda: failed(self._error))
+
     def _on_model_error(self, error: str) -> None:
         self._ready = False
         self._error = error
         log.error("Live2D 模型加载失败: %s", error)
+        hook = getattr(self, "_failure_hook", None)
+        if hook:
+            hook(error)
 
     def _js(self, code: str) -> None:
         """通过 WebView 执行 JS。

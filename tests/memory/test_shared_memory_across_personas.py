@@ -49,7 +49,7 @@ def _make_window(name: str, **kw) -> ChatWindow:
     return ChatWindow(
         _llm_cfg(),
         CharacterConfig(name=name, persona="你是%s。" % name),
-        SPRITE_DIR,
+        
         asr_enabled=False,
         **kw,
     )

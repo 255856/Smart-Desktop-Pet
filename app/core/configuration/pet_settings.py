@@ -29,37 +29,28 @@ SETTING_SCHEMA: dict[str, dict[str, Any]] = {
     "reminder_sound": {"label": "提醒提示音", "type": "bool", "group": "界面"},
     "reminder_speech": {"label": "朗读到点提醒", "type": "bool", "group": "界面"},
     # -- 视觉 ------------------------------------------------------------
-    "renderer": {"label": "渲染引擎", "type": "str", "group": "视觉",
-                 "options": ["sprite", "live2d"], "restart": True,
-                 "default": "sprite"},
+    
     "scale": {"label": "桌宠缩放", "type": "float", "group": "视觉",
               "min": 0.2, "max": 1.0, "step": 0.05},
     "opacity": {"label": "窗口透明度", "type": "float", "group": "视觉",
                 "min": 0.7, "max": 1.0, "step": 0.05},
     "always_on_top": {"label": "窗口置顶", "type": "bool", "group": "视觉"},
-    "crossfade_enabled": {"label": "切换动画淡入淡出", "type": "bool", "group": "视觉",
-                          "applies_to": "sprite"},
-    "crossfade_ms": {"label": "淡入淡出时长（ms）", "type": "int", "group": "视觉",
-                     "min": 80, "max": 400, "step": 10, "applies_to": "sprite"},
-    "lock_first_idle": {"label": "永远用第一张 idle", "type": "bool", "group": "视觉",
-                        "applies_to": "sprite"},
+    
+    
+    
     "hide_watermark": {"label": "隐藏模型水印", "type": "bool", "group": "视觉",
                        "restart": True},
     # -- 帧时长 ----------------------------------------------------------
-    "frame_ms": {"label": "帧时长（ms）", "type": "int", "group": "帧时长",
-                 "min": 33, "max": 200, "step": 1, "applies_to": "sprite"},
-    "fps_monitor": {"label": "头顶 FPS 气泡", "type": "bool", "group": "帧时长"},
+    
+    
     "max_fps": {"label": "渲染帧率上限", "type": "int", "group": "帧时长",
                 "min": 5, "max": 60, "step": 1},
     "live2d_idle_fps": {"label": "Live2D 待机帧率", "type": "int", "group": "帧时长",
                         "min": 5, "max": 60, "step": 1},
     # -- 行为 ------------------------------------------------------------
-    "motion_idle_s": {"label": "IDLE 持续（秒）", "type": "int", "group": "行为",
-                      "min": 10, "max": 180, "step": 1},
-    "motion_walk_s": {"label": "WALK 持续（秒）", "type": "int", "group": "行为",
-                      "min": 2, "max": 30, "step": 1},
-    "motion_decide_s": {"label": "决策间隔（秒）", "type": "int", "group": "行为",
-                        "min": 10, "max": 90, "step": 1},
+    
+    
+    
     "proactive_enabled": {"label": "主动关心", "type": "bool", "group": "行为"},
     "proactive_min_minutes": {"label": "主动关心间隔下限（分）", "type": "int",
                               "group": "行为", "min": 2, "max": 720, "step": 1},
@@ -139,7 +130,7 @@ MODEL_CONFIG_KEYS = {
 # 配置路径与产品默认值集中在这里，数值下限只用于校验。
 _CONFIG_DEFAULT_PATHS = {
     "scale": "window.scale", "always_on_top": "window.always_on_top",
-    "renderer": "pet.renderer", "hide_watermark": "pet.live2d.hide_watermark",
+     "hide_watermark": "pet.live2d.hide_watermark",
     "max_fps": "pet.live2d.max_fps", "live2d_idle_fps": "pet.live2d.idle_fps",
     "random_exp_enabled": "pet.live2d.random_expression",
     "random_min_s": "pet.live2d.random_expression_min_s",
@@ -157,9 +148,9 @@ _CONFIG_DEFAULT_PATHS = {
 }
 _PRODUCT_DEFAULTS = {
     "notification_quiet": False, "reminder_sound": True, "reminder_speech": True,
-    "opacity": 1.0, "crossfade_enabled": False, "crossfade_ms": 200,
-    "lock_first_idle": False, "frame_ms": 50, "fps_monitor": False,
-    "motion_idle_s": 45, "motion_walk_s": 10, "motion_decide_s": 30,
+    "opacity": 1.0,  
+      
+      
     "developer_mode": False, "random_sticker_enabled": True,
     "sticker_size": 180, "sticker_rotation": 45, "sticker_min_s": 30,
     "sticker_max_s": 90, "sticker_duration_s": 4,
@@ -305,26 +296,9 @@ class SettingsService:
                               "only_engine"):
                     if extra in spec:
                         item[extra] = spec[extra]
-                # config.yaml 里显式写了 pet.renderer 时，启动以 yaml 为准，
-                # 控制台的渲染器下拉只是只读展示（别让「重启生效」骗人）。
-                if key == "renderer" and self._config_renderer_locked():
-                    item["locked"] = True
-                    item["lock_reason"] = (
-                        "此项由 config.yaml 的 pet.renderer 决定，修改需编辑配置文件")
                 out.append(item)
         return out
 
-    def _config_renderer_locked(self) -> bool:
-        """config.yaml 是否显式指定了 pet.renderer（与启动优先级一致）。"""
-        if self._config_path is None or not self._config_path.is_file():
-            return False
-        try:
-            import yaml
-            raw = yaml.safe_load(self._config_path.read_text(encoding="utf-8")) or {}
-        except Exception:  # noqa: BLE001
-            return False
-        pet = raw.get("pet")
-        return bool(isinstance(pet, dict) and pet.get("renderer"))
 
     # -- 写 ---------------------------------------------------------------
     def update(self, changes: dict) -> dict:

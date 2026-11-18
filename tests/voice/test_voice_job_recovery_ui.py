@@ -44,7 +44,7 @@ def _clean_recovered_fingerprints():
 def _cw() -> ChatWindow:
     llm_cfg = type("L", (), {"model": "test", "api_key": "test"})()
     return ChatWindow(llm_cfg, CharacterConfig(name="小汐", persona=""),
-                      "assets/sprites", asr_enabled=False)
+                       asr_enabled=False)
 
 
 def _patch_voice_out(monkeypatch, tmp_path) -> Path:

@@ -156,10 +156,6 @@ class PetPanel(QWidget):
             pet.checkin_requested.emit()
             self.rebuild()
         self._button(daily, "今日已签到" if checked else "每日签到 · +100 金币", checkin, enabled=not checked)
-        rtype = renderer.get_renderer_type() if renderer else "sprite"
-        if rtype != "live2d":
-            self._button(daily, "休息", pet.animator.set_sleep)
-            self._button(daily, "醒来", pet.animator.set_wake)
         self._build_foods(companion)
         companion.addStretch()
 
@@ -195,16 +191,12 @@ class PetPanel(QWidget):
 
         actions = self._page("动作")
         motions = self._grid(actions)
-        if rtype == "live2d":
+        if renderer is not None:
             for name, label in renderer.get_play_options():
                 self._button(motions, label, lambda _=False, n=name: pet.animator.play_animation(n))
             for item in renderer.get_custom_actions():
                 self._button(motions, item.get("name") or "自定义动作",
                              lambda _=False, key=item["id"]: pet.animator.play_custom_action(key))
-        else:
-            for label, callback in (("转圈", pet.animator.play_spin), ("伸懒腰", pet.animator.play_stretch),
-                                    ("起跳", pet.animator.play_jump), ("游泳", pet.animator.play_swim)):
-                self._button(motions, label, callback)
         self._label(actions, "一起玩")
         games = self._grid(actions)
         for game_id, label in (("gomoku", "五子棋"), ("xiangqi", "中国象棋"), ("werewolf", "狼人杀")):

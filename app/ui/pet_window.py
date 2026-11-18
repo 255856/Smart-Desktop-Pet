@@ -16,12 +16,10 @@ from app.core.qt.qt_compat import (
     QRegion, QSize, Qt, QTimer, QWidget, QVBoxLayout, Signal, QLineEdit,
     QGraphicsDropShadowEffect, QTransform, event_global_pos, event_local_pos,
 )
-from app.infra.rendering.animations import Animation, Frame
 from app.core.pet_control import (
     PetPokeService, register_poke_handler, unregister_poke_handler,
 )
 from app.ui import ui_style
-from app.ui.widgets.pixmap_utils import clear_pixmap_cache
 
 log = logging.getLogger(__name__)
 
@@ -47,15 +45,6 @@ def _token_color(name: str, fallback: str) -> str:
         return fallback
 
 
-def _current_anim_ms(player) -> int:
-    """取当前 player 动画的 frame 时长（用于右键菜单标当前帧率）。"""
-    anim = player.current_animation()
-    if not anim or not anim.frames:
-        return 0
-    idx = player._frame_idx
-    if idx < 0 or idx >= len(anim.frames):
-        return 0
-    return anim.frames[idx].duration_ms
 
 
 # 气泡左右留白：宽度上限 = 窗宽 - 留白（定位与纯函数共用同一份真源）
@@ -124,10 +113,7 @@ class PetWindow(QWidget):
     # 处理（HTTP 线程不许碰控件 / 不许改状态）
     _pat_from_console = Signal(str)
     open_settings_requested = Signal()
-    retune_ms_requested = Signal(int)
     scale_changed = Signal(float)
-    crossfade_toggled = Signal(bool, int)
-    lock_first_idle_toggled = Signal(bool)
 
 
     mouse_entered = Signal()
@@ -160,7 +146,7 @@ class PetWindow(QWidget):
     chat_input_sent = Signal(str)
 
     # sprite 设计尺寸（与生成器一致）
-    SPRITE_SIZE = QSize(1000, 1000)
+    DESIGN_SIZE = QSize(1000, 1000)
 
     # 滚轮/菜单缩放范围与步进（与设置面板滑块 20~100 保持一致）
     SCALE_MIN = 0.20
@@ -168,45 +154,46 @@ class PetWindow(QWidget):
     SCALE_STEP = 0.05
     SCALE_DEFAULT = 0.40
 
-    def __init__(self, sprite_dir: str | Path,
-                 fallback_image: str | Path | None = None,
-                 scale: float = 0.4,
+    def __init__(self, scale: float = 0.4,
                  always_on_top: bool = True,
-                 renderer_type: str = "sprite",
                  live2d_model_dir: str | Path | None = None,
                  live2d_hide_watermark: bool = True,
                  live2d_random_exp_cfg: dict | None = None,
                  live2d_max_fps: int = 30,
                  live2d_idle_fps: int = 12,
                  live2d_scene_dir: str | Path | None = None,
-                 foods_path: str | Path | None = None):
+                 foods_path: str | Path | None = None,
+                 start_in_recovery: bool = False):
         super().__init__()
         # 计算窗口尺寸（sprite 设计尺寸 × 缩放）
         self._window_size = QSize(
-            int(self.SPRITE_SIZE.width() * scale),
-            int(self.SPRITE_SIZE.height() * scale),
+            int(self.DESIGN_SIZE.width() * scale),
+            int(self.DESIGN_SIZE.height() * scale),
         )
         self._scale = scale
         # 缩放防抖：拖滑杆时合并成一次（见 apply_display_size）
         self._scale_timer: Optional[QTimer] = None
         self._pending_scale = None
 
-        # 创建渲染器（live2d 失败 fallback sprite）
-        from app.infra.rendering.renderer_factory import create_renderer
-        self.renderer = create_renderer(
-            renderer_type=renderer_type,
-            sprite_dir=Path(sprite_dir),
-            fallback_image=Path(fallback_image) if fallback_image else None,
-            window_size=self._window_size,
-            scale=scale,
+        self.lifecycle = "loading"
+        self.recovery_reason = ""
+        self.renderer = None
+        self._renderer_options = dict(
             live2d_model_dir=Path(live2d_model_dir) if live2d_model_dir else None,
             live2d_hide_watermark=live2d_hide_watermark,
             live2d_random_exp_cfg=live2d_random_exp_cfg,
-            live2d_max_fps=live2d_max_fps,
-            live2d_idle_fps=live2d_idle_fps,
-            live2d_scene_dir=Path(live2d_scene_dir) if live2d_scene_dir else None,
-        )
-        self.animator = self.renderer  # 旧代码兼容：self.animator.xxx() 仍可用
+            live2d_max_fps=live2d_max_fps, live2d_idle_fps=live2d_idle_fps,
+            live2d_scene_dir=Path(live2d_scene_dir) if live2d_scene_dir else None)
+        from app.infra.rendering.renderer_factory import create_renderer, Live2DUnavailable
+        try:
+            if start_in_recovery:
+                raise Live2DUnavailable("Live2D 连续启动失败，请在设置中选择模型后重试")
+            self.renderer = create_renderer(window_size=self._window_size, scale=scale,
+                                             **self._renderer_options)
+        except Live2DUnavailable as exc:
+            self.lifecycle, self.recovery_reason = "recovery", str(exc)
+            log.warning("Live2D 恢复模式：%s", exc)
+        self.animator = self.renderer
 
         # 表情包贴纸（live2d 模型自带表情包时，随机弹在角色右上角）
         self._sticker_label: QLabel | None = None
@@ -245,31 +232,8 @@ class PetWindow(QWidget):
         self._setup_click_mask()
 
         # 把渲染器的 widget 嵌入到 PetWindow
-        display_widget = self.renderer.get_widget()
-        if display_widget.parent() is None:
-            display_widget.setParent(self)
-        self._sprite_label = display_widget
-        self._sprite_label.setGeometry(0, 0, self._window_size.width(), self._window_size.height())
-        if hasattr(self._sprite_label, 'setAlignment'):
-            self._sprite_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        if hasattr(self._sprite_label, 'setStyleSheet'):
-            self._sprite_label.setStyleSheet("background-color: transparent;")
-
-        # 子 QWidget 上（不冒泡到 view），只给 view 本身装过滤器会漏掉拖动、点击、
-        # 右键菜单和文件拖拽。这里递归覆盖 view 及其所有后代；eventFilter 里还会
-        # 通过 ChildAdded 为页面加载后动态创建的子控件补装。
-        self._install_display_input_filters(self._sprite_label)
-        # Live2D 的 QWebEngineView 是**事件循环首帧**才建的：构造期这次递归安装覆盖不到它，
-        # 而拖拽/右键全靠装在上面的 eventFilter —— 不补装就会「拖不动、右键没反应」。
-        _hook = getattr(self.renderer, "set_webengine_hook", None)
-        if callable(_hook):
-            try:
-                _hook(self._install_display_input_filters)
-            except Exception:  # noqa: BLE001
-                log.exception("注册 Live2D WebEngine 就绪回调失败（拖拽可能失效）")
-        # sprite 模式保存旧引用以便像素路径不破
-        if hasattr(self, 'atlas'):
-            clear_pixmap_cache()
+        self._display_widget = None
+        self._mount_display()
 
         # 气泡 label
         self._bubble_label = QLabel(self)
@@ -328,13 +292,99 @@ class PetWindow(QWidget):
         self._last_user_interaction_ts = 0.0
         self._user_inside = False
         # 帧计时器
-        self._frame_timer: Optional[QTimer] = None
 
         self._build_window(always_on_top)
         # 默认播放待机
-        self.animator.set_idle()
+        self._animate("set_idle", )
         # 立即显示第一帧并启动帧计时器
-        self._start_frame_timer()
+
+    def _animate(self, method: str, *args) -> None:
+        callback = getattr(self.renderer, method, None)
+        if callable(callback):
+            callback(*args)
+
+    def _mount_display(self) -> None:
+        old = self._display_widget
+        display = self.renderer.get_widget() if self.renderer else QLabel(self)
+        self._display_widget = display
+        display.setParent(self)
+        display.setGeometry(0, 0, self._window_size.width(), self._window_size.height())
+        if self.renderer is None:
+            display.setWordWrap(True)
+            display.setAlignment(Qt.AlignmentFlag.AlignCenter)
+            display.setText(self.recovery_reason + "\n\n右键打开设置，选择模型后重试")
+            display.setStyleSheet("background:@surface;color:@text;border-radius:16px;padding:20px;")
+            self.clearMask()
+        else:
+            mounted_renderer = self.renderer
+            hooks = getattr(self.renderer, "set_lifecycle_hooks", None)
+            if hooks:
+                hooks(ready=lambda: self._on_renderer_ready()
+                      if self.renderer is mounted_renderer else None,
+                      failed=lambda reason: self._on_renderer_failed(reason)
+                      if self.renderer is mounted_renderer else None)
+            hook = getattr(self.renderer, "set_webengine_hook", None)
+            if hook:
+                hook(self._install_display_input_filters)
+        self._install_display_input_filters(display)
+        display.show()
+        if old is not None and old is not display:
+            old.hide()
+            old.deleteLater()
+
+    def _on_renderer_ready(self) -> None:
+        self.lifecycle = "ready"
+        self.recovery_reason = ""
+        for timer in (self._look_timer, self._mask_timer, self._sticker_timer):
+            if timer is not None:
+                timer.stop()
+                timer.deleteLater()
+        self._look_timer = self._mask_timer = self._sticker_timer = None
+        if self._sticker_label is not None:
+            self._sticker_label.hide()
+            self._sticker_label.deleteLater()
+            self._sticker_label = None
+        self._setup_look_at()
+        self._setup_click_mask()
+        self._setup_sticker_overlay()
+        self._animate("set_idle")
+        if not self.isVisible():
+            self._animate("pause")
+            self._suspend_timers()
+
+    def _on_renderer_failed(self, reason: str) -> None:
+        # 等 WebEngine 当前回调退出后再销毁控件。
+        renderer = self.renderer
+        QTimer.singleShot(0, lambda: self.enter_recovery(reason)
+                          if self.renderer is renderer else None)
+
+    def enter_recovery(self, reason: str) -> None:
+        self.lifecycle, self.recovery_reason = "recovery", str(reason)
+        self._suspend_timers()
+        for timer in (self._mask_timer, self._look_timer, self._sticker_timer):
+            if timer is not None:
+                timer.deleteLater()
+        self._mask_timer = self._look_timer = self._sticker_timer = None
+        renderer, self.renderer = self.renderer, None
+        self.animator = None
+        if renderer is not None:
+            self._display_widget = None  # shutdown 持有并销毁旧显示控件。
+            renderer.shutdown()
+        self._mount_display()
+
+    def retry_live2d(self, model_dir: Path) -> None:
+        from app.infra.rendering.renderer_factory import create_renderer, Live2DUnavailable
+        if self.renderer is not None:
+            self.enter_recovery("正在重新加载 Live2D")
+        self._renderer_options["live2d_model_dir"] = Path(model_dir)
+        self.lifecycle = "loading"
+        try:
+            self.renderer = create_renderer(window_size=self._window_size, scale=self._scale,
+                                             **self._renderer_options)
+            self.animator = self.renderer
+            self._mount_display()
+        except Live2DUnavailable as exc:
+            self.enter_recovery(str(exc))
 
     def _build_window(self, always_on_top: bool) -> None:
         flags = Qt.WindowType.FramelessWindowHint | Qt.WindowType.Tool
@@ -377,12 +427,12 @@ class PetWindow(QWidget):
 
     def _on_touch_head_click(self) -> None:
         """摸头 → 摸头反应（拍一拍只绑双击模型，单击这里只做反应）。"""
-        self.animator.play_reaction('head')
+        self._animate("play_reaction", 'head')
         self.reaction_requested.emit('head')
 
     def _on_touch_body_click(self) -> None:
         """身体 → 身体反应。"""
-        self.animator.play_reaction('body')
+        self._animate("play_reaction", 'body')
         self.reaction_requested.emit('body')
 
     def _on_touch_raise_click(self) -> None:
@@ -419,7 +469,7 @@ class PetWindow(QWidget):
             if part != "model":
                 # 「model」= 双击模型：双击自己已经播了动作（转圈圈 / 场景），
                 # 别用触摸反应把它打断。
-                self.animator.play_reaction(part)
+                self._animate("play_reaction", part)
         except Exception:  # noqa: BLE001
             log.exception("拍一拍反应播放失败")
         text = str(result.get("text") or "")
@@ -438,28 +488,14 @@ class PetWindow(QWidget):
 
     def play_reaction(self, where: str) -> None:
         """由外部调用（chat reply / mood trigger）：play reaction。"""
-        self.animator.play_reaction(where)
+        self._animate("play_reaction", where)
 
     def play_emotion(self, name: str) -> None:
-        self.animator.set_emotion(name)
+        self._animate("set_emotion", name)
 
     def set_idle(self) -> None:
-        self.animator.set_idle()
+        self._animate("set_idle", )
 
-    def set_drag_image(self, pixmap: QPixmap, duration_ms: int = 200) -> None:
-        """播放用户拖进窗口的「拖拽图」作为一次性动画。"""
-        if pixmap is None or pixmap.isNull():
-            return
-        anim = Animation(
-            name="drag_dropped",
-            frames=[Frame(pixmap=pixmap, duration_ms=duration_ms)],
-            mode=Animation.ONCE,
-        )
-        player = getattr(self.renderer, 'player', None)
-        if player is not None:
-            player.play_one_shot(anim, on_finished=self.animator.set_idle)
-        self._start_frame_timer()  # 重启帧计时器
-        log.info("拖拽图已切换显示")
 
     def _place_bubble(self) -> None:
         """把气泡 + 尖角一起居中定位在窗口顶部（宽度夹在窗内，不被裁）。"""
@@ -668,7 +704,7 @@ class PetWindow(QWidget):
         if target and target != getattr(self, "_last_state_emotion", None):
             self._last_state_emotion = target
             try:
-                self.animator.set_emotion(target)
+                self._animate("set_emotion", target)
             except Exception:  # noqa: BLE001
                 pass
 
@@ -721,58 +757,8 @@ class PetWindow(QWidget):
         else:
             self._chat_input.hide()
 
-    _fps_enabled: bool = False
-    _fps_count: int = 0
-    _fps_window_start: float = 0.0
-    _last_fps_report: float = 0.0
 
-    def _start_frame_timer(self) -> None:
-        """显示当前帧 + 调度下一帧。Live2D 模式下不做事。"""
-        player = getattr(self.renderer, 'player', None)
-        player = getattr(self.renderer, 'player', None)
-        if player is None:
-            return
-        anim = player.current_animation()
-        if not anim or not anim.frames:
-            return
-        # 显示当前帧
-        pix = player.current_pixmap()
-        if pix and not pix.isNull():
-            self._sprite_label.setPixmap(pix)
-        # 当前帧停留时长（advance 前的帧）
-        frame_idx = player._frame_idx
-        if frame_idx < 0 or frame_idx >= len(anim.frames):
-            return
-        duration_ms = max(1, anim.frames[frame_idx].duration_ms)
 
-        if self._frame_timer is None:
-            self._frame_timer = QTimer(self)
-            self._frame_timer.setSingleShot(True)
-            self._frame_timer.timeout.connect(self._on_frame_timeout)
-        else:
-            self._frame_timer.stop()
-        self._frame_timer.start(duration_ms)
-
-    def _on_frame_timeout(self) -> None:
-        """单触发：advance 到下一帧 + 重新调度显示。"""
-        player = getattr(self.renderer, 'player', None)
-        if player is None:
-            return
-        self._fps_count += 1
-        player._advance()
-        if self._fps_enabled:
-            now = time.monotonic()
-            if self._fps_window_start == 0.0:
-                self._fps_window_start = now
-            elif now - self._fps_window_start >= 1.0:
-                fps = self._fps_count / (now - self._fps_window_start)
-                self._fps_count = 0
-                self._fps_window_start = now
-                # 每秒刷一次气泡显示
-                if now - self._last_fps_report >= 1.0:
-                    self.show_bubble(f"{fps:.1f} FPS")
-                    self._last_fps_report = now
-        self._start_frame_timer()
 
     # 但保留一个简单的 paintEvent 用于调试
     def paintEvent(self, evt) -> None:
@@ -787,10 +773,10 @@ class PetWindow(QWidget):
         """
         if not self.touch_areas:
             return None
-        sx = pos.x() / max(1, self.width()) * self.SPRITE_SIZE.width()
-        sy = pos.y() / max(1, self.height()) * self.SPRITE_SIZE.height()
+        sx = pos.x() / max(1, self.width()) * self.DESIGN_SIZE.width()
+        sy = pos.y() / max(1, self.height()) * self.DESIGN_SIZE.height()
         # 按 priority 倒序排，重叠时高 priority 胜出
-        sprite_size_tuple = (self.SPRITE_SIZE.width(), self.SPRITE_SIZE.height())
+        sprite_size_tuple = (self.DESIGN_SIZE.width(), self.DESIGN_SIZE.height())
         for area in sorted(self.touch_areas,
                            key=lambda a: -a.priority):
             if area.hit(int(sx), int(sy), sprite_size_tuple):
@@ -818,7 +804,7 @@ class PetWindow(QWidget):
                 dist = (event_global_pos(evt) - self._press_pos).manhattanLength()
                 if dist >= 5:
                     self._drag_animation_started = True
-                    self.animator.start_drag()
+                    self._animate("start_drag", )
                     # 交给系统拖动窗口：逐事件手动 move() 在带 WebGL 的透明窗口上会一卡一卡
                     handle = self.windowHandle()
                     handle = self.windowHandle()
@@ -910,8 +896,6 @@ class PetWindow(QWidget):
             self._look_timer.stop()
         if self._sticker_timer is not None:
             self._sticker_timer.stop()
-        if self._frame_timer is not None:
-            self._frame_timer.stop()
         self._bubble_timer.stop()
 
     def _resume_timers(self) -> None:
@@ -921,11 +905,9 @@ class PetWindow(QWidget):
         if self._mask_timer is not None and not self._idle_mask_stopped:
             self._mask_timer.start(self._mask_timer.interval())
         if self._look_timer is not None and not self._idle_mask_stopped:
-            self._look_timer.start(200)
+            self._look_timer.start(33)
         if self._sticker_timer is not None:
             self._arm_sticker_timer()
-        if self._frame_timer is not None:
-            self._start_frame_timer()
         if self._bubble_text:
             self._bubble_timer.start()
 
@@ -959,7 +941,7 @@ class PetWindow(QWidget):
         abort 整个进程（crash.log 里那句「wrapped C/C++ object ... has been deleted」之后
         进程就没了），所以这里必须把「对象已经死了」当成「不是显示控件」处理。
         """
-        display = getattr(self, "_sprite_label", None)
+        display = getattr(self, "_display_widget", None)
         if display is None or not isinstance(obj, QWidget):
             return False
         try:
@@ -1013,7 +995,7 @@ class PetWindow(QWidget):
                              "window=%s display=%s",
                              evt.type(), type(obj).__name__, evt.pos(), evt.button(),
                              (self.width(), self.height()),
-                             (self._sprite_label.width(), self._sprite_label.height()))
+                             (self._display_widget.width(), self._display_widget.height()))
             except Exception:  # noqa: BLE001
                 pass
             # 注意：必须同时带上全局坐标（否则右键菜单会永远弹在屏幕同一个固定位置）
@@ -1066,7 +1048,7 @@ class PetWindow(QWidget):
             self.setCursor(QCursor(Qt.CursorShape.ArrowCursor))
             if was_dragging:
                 # 拖动结束，回到待机
-                self.animator.end_drag()
+                self._animate("end_drag", )
             else:
                 # 没拖动：算一次 click → 走 TouchArea.on_click 回调
                 area = self._hit_zone(event_local_pos(evt))
@@ -1077,12 +1059,12 @@ class PetWindow(QWidget):
     def mouseDoubleClickEvent(self, evt: QMouseEvent) -> None:
         # 双击：sprite 播转圈圈；live2d 触发场景配置
         if evt.button() == Qt.MouseButton.LeftButton:
-            rtype = self.renderer.get_renderer_type() if self.renderer else "sprite"
+            rtype = self.renderer.get_renderer_type() if self.renderer else "live2d"
             if rtype == "live2d":
                 # 双击走「触发场景配置」的 double_click
-                self.animator.trigger_scene('double_click')
+                self._animate("trigger_scene", 'double_click')
             else:
-                self.animator.play_spin()
+                self._animate("play_spin", )
             # 双击模型 = 「拍一拍」（owner 定：拍一拍只绑双击）
             self._on_pat_click("model")
             evt.accept()
@@ -1133,7 +1115,6 @@ class PetWindow(QWidget):
             if p.suffix.lower() in self._IMAGE_SUFFIXES:
                 pix = QPixmap(str(p))
                 if not pix.isNull():
-                    self.set_drag_image(pix)
                     self.show_bubble(f"收到图：{p.name}", duration_ms=2500)
                     evt.acceptProposedAction()
                     log.info("用户拖入图片：%s", p)
@@ -1161,7 +1142,7 @@ class PetWindow(QWidget):
         if action == "eat":
             # 吃掉：移到回收站 + 播放 file 动画
             if send_to_recycle_bin(path):
-                self.animator.play_file()
+                self._animate("play_file", )
                 self.show_bubble(f"吃掉了 {path.name}！", duration_ms=3000)
                 self.eat_requested.emit()
                 log.info("文件被吃掉（已回收站）：%s", path)
@@ -1173,7 +1154,7 @@ class PetWindow(QWidget):
             # 转换格式
             dest = convert_file(path, convert_suffix)
             if dest:
-                self.animator.play_file()
+                self._animate("play_file", )
                 self.show_bubble(f"转换成功：{dest.name}", duration_ms=3000)
                 log.info("文件转换成功：%s -> %s", path, dest)
             else:
@@ -1185,14 +1166,14 @@ class PetWindow(QWidget):
 
     def _on_eat_menu(self) -> None:
         """右键菜单「吃饭」：播放吃饭动画 + 通知主程序涨状态。"""
-        self.animator.play_eat()
+        self._animate("play_eat", )
         self.eat_requested.emit()
 
     def _on_feed_picked(self, item) -> None:
         """选中食物：播吃/喝动画；冷却内只提示，否则食物图贴纸 + desc 气泡 + 状态变化。"""
         # 吃/喝动画
         try:
-            self.animator.play_eat()
+            self._animate("play_eat", )
         except Exception:  # noqa: BLE001
             log.exception("喂食动画播放失败")
 
@@ -1230,24 +1211,6 @@ class PetWindow(QWidget):
         # 通知主程序按食物数值变化状态
         self.food_selected.emit(item.name)
 
-    def _on_swim_menu(self) -> None:
-        """右键菜单「游泳」：播放游泳动画（once）→ 回到 idle。"""
-        # live2d 不支持 atlas，sprite 模式才走老路径
-        atlas = getattr(self.renderer, 'atlas', None)
-        player = getattr(self.renderer, 'player', None)
-        if atlas is None or player is None:
-            self.animator.play_swim()
-            return
-        from app.infra.rendering.animations import Animation as AnimCls
-        atlas.ensure_loaded('playing_water')
-        grp = atlas.playing_water
-        if not grp:
-            return
-        from random import choice
-        a = choice(grp)
-        if a:
-            once_anim = AnimCls(a.name, a.frames, AnimCls.ONCE)
-            player.play_one_shot(once_anim, on_finished=self.animator.set_idle)
 
     def _toggle_quick_chat_menu(self) -> None:
         """切换底部快捷输入框显示/隐藏。"""
@@ -1295,12 +1258,12 @@ class PetWindow(QWidget):
         """真正改尺寸（窗口 + 显示控件 + 渲染器）。"""
         self._scale = float(scale)
         self._window_size = QSize(
-            int(self.SPRITE_SIZE.width() * self._scale),
-            int(self.SPRITE_SIZE.height() * self._scale),
+            int(self.DESIGN_SIZE.width() * self._scale),
+            int(self.DESIGN_SIZE.height() * self._scale),
         )
         self.setFixedSize(self._window_size)
-        if self._sprite_label is not None:
-            self._sprite_label.setGeometry(
+        if self._display_widget is not None:
+            self._display_widget.setGeometry(
                 0, 0, self._window_size.width(), self._window_size.height())
         resize = getattr(self.renderer, "set_size", None)
         if callable(resize):
@@ -1329,7 +1292,9 @@ class PetWindow(QWidget):
 
     def _setup_click_mask(self) -> None:
         """live2d 模式下周期性从渲染帧的 alpha 通道生成点击穿透遮罩。"""
-        rtype = self.renderer.get_renderer_type() if self.renderer else "sprite"
+        if self.renderer is None or self._mask_timer is not None:
+            return
+        rtype = self.renderer.get_renderer_type()
         if rtype != "live2d":
             return
         self._mask_base = None        # 极限姿势剪影并集（bool 数组）
@@ -1347,7 +1312,7 @@ class PetWindow(QWidget):
         """抓当前显示帧的 alpha>16 布尔阵列（按 MASK_DOWN 降采样）；失败返回 None。"""
         import numpy as np
         from PyQt5.QtGui import QImage
-        w = self._sprite_label
+        w = self._display_widget
         if w is None:
             return None
         img = w.grab().toImage().convertToFormat(QImage.Format_ARGB32)
@@ -1428,7 +1393,7 @@ class PetWindow(QWidget):
         if not self.isVisible():
             return
         try:
-            w = self._sprite_label
+            w = self._display_widget
             if w is None or self.renderer is None \
                     or not getattr(self.renderer, "is_ready", lambda: False)():
                 return
@@ -1502,7 +1467,7 @@ class PetWindow(QWidget):
                     self._mask_timer.start(1500)
             if self._look_timer is not None and not self._look_timer.isActive() \
                     and self.isVisible():
-                self._look_timer.start(200)
+                self._look_timer.start(33)
 
     def set_always_on_top(self, on: bool) -> None:
         """运行时切换窗口置顶（设置面板「视觉」页）。"""
@@ -1510,7 +1475,9 @@ class PetWindow(QWidget):
         self.show()   # setWindowFlag 会把可见窗口隐藏，需要重新 show
 
     def _setup_look_at(self) -> None:
-        rtype = self.renderer.get_renderer_type() if self.renderer else "sprite"
+        if self.renderer is None or self._look_timer is not None:
+            return
+        rtype = self.renderer.get_renderer_type() if self.renderer else "live2d"
         if rtype != "live2d":
             return
         self._look_timer = QTimer(self)

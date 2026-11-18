@@ -459,7 +459,7 @@ class ChatWindow(QWidget, VoiceJobActions, ToolRendering, ReplyStream, ChatVoice
     _VOICE_PLAYER_FACTORY = None
 
     def __init__(self, llm_cfg: LLMConfig, char_cfg: CharacterConfig,
-                 sprite_dir: str | Path, parent: Optional[QWidget] = None,
+                 parent: Optional[QWidget] = None,
                  asr_enabled: bool = True, asr_model: str = "base",
                  asr_language: str = "zh",
                  registry: Optional[ToolRegistry] = None,
@@ -612,7 +612,6 @@ class ChatWindow(QWidget, VoiceJobActions, ToolRendering, ReplyStream, ChatVoice
             _mm.setup_config(_full_cfg, config_path=cfg_path)
         except Exception:  # noqa: BLE001
             log.debug("multimodal.setup_config 注入失败 (非致命)", exc_info=True)
-        self.sprite_dir = Path(sprite_dir)
         self.asr_enabled = asr_enabled
         self.asr_model = asr_model
         self.asr_language = asr_language
@@ -788,20 +787,9 @@ class ChatWindow(QWidget, VoiceJobActions, ToolRendering, ReplyStream, ChatVoice
         self._voice_recovered: set = set()      # 已经捞过的任务号（幂等）
 
     def _pick_avatar(self) -> Optional[Path]:
-        """挑一张头像（优先日常/开心动作的第一帧，兼容旧 idle_calm 命名）。"""
-        candidates = [
-            'Default', 'Idle_tail', 'Idle_shake', 'Emotion_happy',
-            'Idle_stars', 'Idle_yawning',
-            'idle_calm', 'idle_blink', 'idle_bounce',
-        ]
-        for d in candidates:
-            p = self.sprite_dir / d
-            if p.is_dir():
-                # 素材可能是 PNG（rmbg-*）或旧 JPG
-                files = sorted(list(p.glob('*.png')) + list(p.glob('*.jpg')))
-                if files:
-                    return files[0]
-        return None
+        """头像来自独立图标/预设；保留帧图不参与运行。"""
+        from app.modules.appearance.service import resolve_avatar
+        return resolve_avatar(Path(self._cwd) if self._cwd else app_root())
 
     def _make_avatar_pixmap(self, role: str, size: int = 40) -> QPixmap:
         """生成圆形头像 QPixmap（外圈 2px 白边）。"""

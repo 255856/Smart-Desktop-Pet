@@ -15,7 +15,7 @@ def window(qapp, tmp_path, monkeypatch):
     monkeypatch.setattr("app.ui.chat_window.ChatStore", lambda **kwargs: ChatStore(
         data_file=tmp_path / "chat.db", legacy_json=None))
     cw = ChatWindow(LLMConfig(stream=True), CharacterConfig(name="测试宠物"),
-                    "assets/sprites", asr_enabled=False)
+                     asr_enabled=False)
     cw.chat_view.clear()
     cw.history = []
     # 模拟语音已开启但音频一直没有准备好，文字仍应显示。

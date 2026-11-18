@@ -129,7 +129,7 @@ def test_chat_window_tts_drain_no_duplicate_queue(monkeypatch):
 
     char_cfg = CharacterConfig(name="t", persona="p", tts_enabled=True)
     llm_cfg = LLMConfig(api_key="sk", model="m")
-    cw = ChatWindow(llm_cfg, char_cfg, "assets/sprites", tts=CollectTTS())
+    cw = ChatWindow(llm_cfg, char_cfg,  tts=CollectTTS())
     # 模拟流式：多次 chunk 累积同一段
     cw._tts_drain_sentences("主人你好呀。")
     cw._tts_drain_sentences("主人你好呀。今天天气不错。")
@@ -264,7 +264,7 @@ def test_chat_window_drain_speak_queue_preserves_order():
 
     char_cfg = CharacterConfig(name="t", persona="p", tts_enabled=True)
     llm_cfg = LLMConfig(api_key="sk", model="m")
-    cw = ChatWindow(llm_cfg, char_cfg, "assets/sprites", tts=OrderTTS())
+    cw = ChatWindow(llm_cfg, char_cfg,  tts=OrderTTS())
 
     # 直接灌入 _pending_speak,故意把"完成顺序"打乱成 2/0/1
     cw._pending_speak = {2: "C", 0: "A", 1: "B"}

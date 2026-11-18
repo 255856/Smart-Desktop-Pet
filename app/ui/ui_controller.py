@@ -1,7 +1,6 @@
 """UI 控制器：封装所有 UI 窗口管理和信号连接。"""
 from __future__ import annotations
 
-from app.core.paths import app_root
 import logging
 import json
 import time
@@ -82,8 +81,6 @@ class UIController(QObject):
         # 面板的 _set_developer_mode emit developer_mode_changed 会在 _on_developer_mode_changed 同步过来
         self.developer_mode = False
         self._chat_window = None
-        # retune（帧时长重命名）子进程 worker —— 保留引用防 GC
-        self._retune_worker = None
         # 端口探测 worker（等 demo / trace 子进程就绪）—— 保留引用防 GC
         self._port_waiter = None
         self._last_food_warn = 0.0
@@ -130,14 +127,12 @@ class UIController(QObject):
         except Exception:  # noqa: BLE001
             log.debug("接 on_level_up 失败(非致命)", exc_info=True)
 
-        fallback_rel = self.cfg.sprite.fallback
-        fallback_image = root / fallback_rel
         # 优先使用 ICO 文件（多尺寸，任务栏显示效果最佳）
         ico_path = root / "assets" / "icon.ico"
         if ico_path.is_file():
             tray_icon = ico_path
         else:
-            tray_icon = fallback_image
+            tray_icon = root / "assets" / "icon.ico"
         self.tray = TrayController(
             app_name=f"{self.cfg.character.name} · 桌面宠物",
             icon_path=tray_icon,
@@ -242,11 +237,7 @@ class UIController(QObject):
         self._refresh_tray_visibility()
 
         self.pet.open_settings_requested.connect(self._show_settings)
-        self.pet.retune_ms_requested.connect(self._do_retune_frames)
         self.pet.scale_changed.connect(self._on_pet_scale_changed)
-        self.pet.crossfade_toggled.connect(self._on_crossfade_changed)
-        self.pet.lock_first_idle_toggled.connect(
-            self.pet.animator.set_lock_first_idle)
         self.pet.chat_requested.connect(self._show_chat_window)
         self.pet.inbox_requested.connect(self._open_inbox)
         self.pet.reaction_requested.connect(
@@ -705,12 +696,6 @@ class UIController(QObject):
             if cand in opts:
                 name = cand
                 break
-        if name is None:
-            # sprite 兜底：这些动作两类渲染器都支持
-            for cand in prefer:
-                if cand in ("jump", "spin", "stretch", "swim"):
-                    name = cand
-                    break
         if name:
             try:
                 anim.play_animation(name)
@@ -836,12 +821,12 @@ class UIController(QObject):
 
     def _on_thinking_started(self) -> None:
         """模型开始思考：桌宠播放 think/think_2 动画。"""
-        self.pet.animator.set_thinking()
+        self.pet._animate("set_thinking")
         self.pet.show_bubble("思考中…", duration_ms=2000)
 
     def _on_thinking_stopped(self) -> None:
         """模型思考结束：回到待机。"""
-        self.pet.animator.set_idle()
+        self.pet._animate("set_idle")
 
     #  视觉设置
     def _setting(self, key, default=None):
@@ -860,62 +845,9 @@ class UIController(QObject):
         # 透明度：70% - 100% → setWindowOpacity
         op = float(self._setting("opacity", 1.0))
         self.pet.setWindowOpacity(op)
-        # 行为：motion 节拍
-        self.motion.apply_settings(
-            idle_seconds=int(self._setting("motion_idle_s", 45)),
-            walk_seconds=int(self._setting("motion_walk_s", 10)),
-            decide_seconds=int(self._setting("motion_decide_s", 30)),
-        )
-
-    def _is_sprite(self) -> bool:
-        """当前渲染器是否 sprite（帧图专属的设置只对它生效）。"""
-        r = getattr(self.pet, "renderer", None)
-        return r is None or r.get_renderer_type() == "sprite"
-
     def _apply_visual_settings_with_rescale(self) -> None:
         """_apply_visual_settings 的增强版：如果缩放变了就重新 prescale 图片。"""
-        old_scale = self.pet._scale
         self._apply_visual_settings()
-        if abs(self.pet._scale - old_scale) > 0.001:
-            self._rescale_sprite_pixmaps()
-
-    def _rescale_sprite_pixmaps(self) -> None:
-        """缩放窗口尺寸变化后，重新预缩放 atlas 中所有帧的 pixmap。"""
-        if not self._is_sprite():
-            return  # live2d 没有 atlas，窗口尺寸由 PetWindow 自己 resize
-        from app.ui.widgets.pixmap_utils import scale_pixmap_keep_alpha, clear_pixmap_cache
-        clear_pixmap_cache()
-        atlas = self.pet.atlas
-        target_size = self.pet._window_size
-
-        def _rescale_anim(a):
-            if a is None:
-                return
-            for f in a.frames:
-                if f.original is not None:
-                    f.pixmap = scale_pixmap_keep_alpha(f.original, target_size)
-                else:
-                    f.pixmap = scale_pixmap_keep_alpha(f.pixmap, target_size)
-
-        # idle / walk / emotion / sleep / 动作
-        for a in atlas.idle: _rescale_anim(a)
-        for a in atlas.walk_left: _rescale_anim(a)
-        for a in atlas.walk_right: _rescale_anim(a)
-        for a in atlas.crawl_left: _rescale_anim(a)
-        for a in atlas.crawl_right: _rescale_anim(a)
-        for a in (atlas.emotion_happy or []): _rescale_anim(a)
-        for a in (atlas.emotion_sad or []): _rescale_anim(a)
-        for a in (atlas.emotion_angry or []): _rescale_anim(a)
-        for a in (atlas.emotion_shy or []): _rescale_anim(a)
-        for a in (atlas.emotion_think or []): _rescale_anim(a)
-        for a in atlas.sleep: _rescale_anim(a)
-        for a in (atlas.stretch or []): _rescale_anim(a)
-        for a in (atlas.touch_head or []): _rescale_anim(a)
-        for a in (atlas.touch_body or []): _rescale_anim(a)
-        _rescale_anim(atlas.fallback)
-        # 当前帧立刻重绘：重启 frame timer（下一拍用新 pixmap）
-        self.pet._start_frame_timer()
-
     def _on_pet_scale_changed(self, new_scale: float) -> None:
         """桌宠缩放变化 → 持久化。
 
@@ -926,7 +858,6 @@ class UIController(QObject):
         new_scale = round(float(new_scale), 2)
         if abs(self.pet._scale - new_scale) > 0.001:
             self.pet.apply_display_size(new_scale)
-        self._rescale_sprite_pixmaps()
         self.settings_store.set("scale", float(new_scale))
 
     def _on_preview_voice_requested(self, text: str, profile=None) -> bool:
@@ -955,30 +886,8 @@ class UIController(QObject):
                 tts.set_enabled(False)
         return True
 
-    def _on_crossfade_changed(self, enabled: bool, ms: int) -> None:
-        """淡入淡出设置变化。"""
-        if not self._is_sprite():
-            return  # sprite 专属（帧切换淡入淡出）
-        self.pet.player.set_crossfade_ms(ms if enabled else 0)
 
-    def _override_frame_ms_now(self, ms: int) -> None:
-        """立刻改内存里所有帧的 duration_ms，不动磁盘。"""
-        if not self._is_sprite():
-            return  # sprite 专属
-        self.pet.atlas.override_frame_duration_ms(ms)
-        self.pet._start_frame_timer()
-        fps = 1000.0 / ms if ms > 0 else 0
-        log.info("帧时长已切换：%s ms / 帧（%s fps）", ms, round(fps, 1))
 
-    def _on_fps_monitor_toggled(self, on: bool) -> None:
-        """FPS 气泡调试开关。"""
-        self.pet._fps_enabled = bool(on)
-        if on:
-            self.pet._fps_count = 0
-            self.pet._fps_window_start = 0.0
-            self.pet.show_bubble("FPS 监测开启", duration_ms=2000)
-        else:
-            self.pet.show_bubble("FPS 监测关闭", duration_ms=1500)
 
     def _on_bot_avatar_changed(self, path: str) -> None:
         """持久化角色头像，并刷新已打开的聊天窗口。"""
@@ -1009,62 +918,7 @@ class UIController(QObject):
         return result
 
     #  帧持久化
-    def _do_retune_frames(self, ms: int) -> None:
-        """用户点了「应用帧时长」按钮 —— 重命名所有 PNG + 重新加载 atlas。
 
-        重命名脚本是个 subprocess（原来直接在 GUI 线程跑，timeout=60），
-        桌宠会整个冻住最长 60 秒。现在丢到 worker 线程跑，
-        跑完再回主线程刷新 atlas / 改状态。
-        """
-        if not self._is_sprite():
-            log.info("帧时长仅 sprite 模式可用（Live2D 无帧图）")
-            return
-        from app.core.qt.qt_compat import QThread
-
-        script = app_root() / "tools" / "_legacy" / "rename_to_vpet.py"
-
-        class _RetuneWorker(QThread):
-            finished_ok = Signal(int, str, str)
-
-            def __init__(self, cmd):
-                super().__init__()
-                self._cmd = cmd
-
-            def run(self):
-                import subprocess
-                try:
-                    r = subprocess.run(self._cmd, capture_output=True, text=True,
-                                       timeout=60)
-                    self.finished_ok.emit(r.returncode, r.stdout or "", r.stderr or "")
-                except Exception as e:  # noqa: BLE001
-                    self.finished_ok.emit(-1, "", repr(e))
-
-        log.info("正在重命名帧文件…")
-        cmd = ["python", str(script), "--retune-ms", str(ms)]
-        worker = _RetuneWorker(cmd)
-        worker.finished_ok.connect(
-            lambda code, out, err: self._on_retune_done(ms, code, out, err))
-        self._retune_worker = worker   # 保留引用防 GC
-        worker.start()
-
-    def _on_retune_done(self, ms: int, code: int, out: str, err: str) -> None:
-        """retune 子进程结束（主线程）：刷新 atlas + 改帧时长 + 更新状态。"""
-        log.info("retune 退出码 %d, stdout=%s stderr=%s", code, out[:300], err[:300])
-        try:
-            # 走 SpriteRenderer 自带的 reload_atlas（保留同一个 renderer/player/label 实例，
-            # 只换内部 atlas 引用，避免新旧 atlas/animator 双实例不同步的 bug）
-            self.pet.reload_atlas(fallback_image=self.cfg.sprite.fallback)
-            # 统一覆盖所有帧的 duration_ms
-            self.pet.atlas.override_frame_duration_ms(ms)
-            # 让新 duration 立即生效
-            self.pet._start_frame_timer()
-            if code == 0:
-                log.info("已 retune 到 %s ms（%s fps），atlas 已重新加载",
-                         ms, round(1000 / ms, 1))
-            else:
-                log.warning("retune 失败（退出码 %s）：%s", code, err[:200])
-        except Exception as e:  # noqa: BLE001
-            log.error("retune 失败：%s", e)
 
     #  聊天窗口
     def _show_chat_window(self) -> None:
@@ -1083,7 +937,6 @@ class UIController(QObject):
                 log.warning("启动回收遗留 running run 失败（不影响聊天）", exc_info=True)
             cw = ChatWindow(
                 self.cfg.llm, self.cfg.character,
-                self.cfg.sprite.directory,
                 asr_enabled=self.cfg.asr.enabled,
                 asr_model=self.cfg.asr.model_size,
                 asr_language=self.cfg.asr.language,
@@ -1168,7 +1021,7 @@ class UIController(QObject):
         reminders = getattr(self.state_mgr, "reminders", None)
         from app.modules.appearance.service import resolve_avatar, avatar_revision
         custom = getattr(self._chat_window, "_bot_avatar_path", "") or self.cfg.chat.bot_avatar_path
-        avatar = resolve_avatar(Path(self.root), custom, str(self.pet.sprite_dir) if hasattr(self.pet, "sprite_dir") else "assets/sprites")
+        avatar = resolve_avatar(Path(self.root), custom)
         return {"ok": True, "name": self.cfg.character.name, "pet": {key: getattr(self.state, key, 0) for key in fields},
                 "avatar": str(avatar) if avatar else "", "avatar_revision": avatar_revision(avatar),
                 "checked_in": self.state.has_checked_in_today(),
@@ -1686,28 +1539,6 @@ class UIController(QObject):
                     self.brain.proactive.stop()
             # 行为节拍（idle / walk / decide）—— 之前运行时改了有效，
             # 重启就丢（store 里有值但启动时没人读）
-            motion_kw = {}
-            for key, skey in (("idle_seconds", "motion_idle_s"),
-                              ("walk_seconds", "motion_walk_s"),
-                              ("decide_seconds", "motion_decide_s")):
-                v = store.get(skey, None)
-                if v is not None:
-                    motion_kw[key] = int(v)
-            if motion_kw:
-                try:
-                    self.motion.apply_settings(**motion_kw)
-                except Exception:  # noqa: BLE001
-                    log.debug("恢复行为节拍失败", exc_info=True)
-            # FPS 气泡监测开关 —— 同样之前重启就丢
-            fps_mon = store.get("fps_monitor", None)
-            if fps_mon is not None:
-                self.pet._fps_enabled = bool(fps_mon)
-            # 锁定第一张 idle
-            lock_idle = store.get("lock_first_idle", None)
-            if lock_idle is not None:
-                setter = getattr(self.pet.animator, "set_lock_first_idle", None)
-                if callable(setter):
-                    setter(bool(lock_idle))
             # 角色名 / 人设 不再从 settings.json 读, 改从 characters/<file>.yaml
             # load_config 启动时已读 yaml 覆盖 cfg.character, 不需要这里再补。
         except Exception:  # noqa: BLE001
@@ -1746,34 +1577,12 @@ class UIController(QObject):
             self.pet.setWindowOpacity(float(changes["opacity"]))
         if "always_on_top" in changes:
             self._on_always_on_top_changed(bool(changes["always_on_top"]))
-        if "crossfade_enabled" in changes or "crossfade_ms" in changes:
-            enabled = bool(self._setting(
-                "crossfade_enabled", True))
-            ms = int(self._setting("crossfade_ms", 200))
-            self._on_crossfade_changed(enabled, ms)
-        if "lock_first_idle" in changes:
-            setter = getattr(self.pet.animator, "set_lock_first_idle", None)
-            if callable(setter):
-                setter(bool(changes["lock_first_idle"]))
-
-        # -- 帧时长 ------------------------------------------------------
-        if "frame_ms" in changes:
-            self._override_frame_ms_now(int(changes["frame_ms"]))
-        if "fps_monitor" in changes:
-            self._on_fps_monitor_toggled(bool(changes["fps_monitor"]))
         if "max_fps" in changes:
             self._on_max_fps_changed(int(changes["max_fps"]))
         if "live2d_idle_fps" in changes:
             self._on_live2d_idle_fps_changed(int(changes["live2d_idle_fps"]))
 
         # -- 行为 --------------------------------------------------------
-        if any(k in changes for k in ("motion_idle_s", "motion_walk_s",
-                                      "motion_decide_s")):
-            self.motion.apply_settings(
-                idle_seconds=int(self._setting("motion_idle_s", 45)),
-                walk_seconds=int(self._setting("motion_walk_s", 10)),
-                decide_seconds=int(self._setting("motion_decide_s", 30)),
-            )
         if any(k in changes for k in ("proactive_enabled",
                                       "proactive_min_minutes",
                                       "proactive_max_minutes")):
@@ -1961,13 +1770,6 @@ class UIController(QObject):
                 return {"ok": False, "error": "没给状态快照"}
             self._on_dev_state_pushed(snapshot)
             return {"ok": True}
-        if action == "retune_frames":
-            try:
-                ms = int(params.get("ms") or 50)
-            except (TypeError, ValueError):
-                return {"ok": False, "error": "帧时长不是数字"}
-            self._do_retune_frames(ms)
-            return {"ok": True}
         # -- Live2D：模型 / 场景 / 动作配置 -------------------------------
         if action == "live2d_models":
             return {"ok": True, "models": self._live2d_models()}
@@ -2018,10 +1820,13 @@ class UIController(QObject):
             return {"ok": False, "error": "模型路径不在 assets/live2d 里"}
         if not target.is_dir() or not list(target.glob("*.model3.json")):
             return {"ok": False, "error": "那目录里没有 *.model3.json"}
+        from app.core.configuration.config import save_config_sections
+        save_config_sections(Path(self.root) / "config.yaml", {"pet": {"live2d": {
+            **self.cfg.pet.live2d.model_dump(), "model_dir": rel_path}}})
         self.cfg.pet.live2d.model_dir = rel_path
-        self._write_yaml_section({"pet": {"live2d": {"model_dir": rel_path}}})
-        return {"ok": True, "path": rel_path, "restart": True,
-                "note": "模型已切换，重启桌宠后生效"}
+        self.pet.retry_live2d(target)
+        return {"ok": self.pet.lifecycle != "recovery", "path": rel_path, "restart": False,
+                "note": "正在加载模型" if self.pet.lifecycle != "recovery" else self.pet.recovery_reason}
 
     def _write_yaml_section(self, section: dict) -> None:
         """把一段配置写进 config.yaml（保留文件里其它内容）。"""
@@ -2133,7 +1938,7 @@ class UIController(QObject):
         r = self._live2d_renderer()
         if r is None:
             return {"available": False, "groups": [], "active": [],
-                    "renderer": "sprite", "scenes": [], "actions": [],
+                    "renderer": "live2d", "lifecycle": "recovery", "error": self.pet.recovery_reason, "scenes": [], "actions": [],
                     "hooks": [], "models": self._live2d_models()}
         try:
             groups = r.get_menu_groups()

@@ -33,7 +33,7 @@ from app.ui.chat_window import ChatWindow, Message
 def _cw(name: str = "小汐") -> ChatWindow:
     llm_cfg = type("L", (), {"model": "test", "api_key": "test"})()
     return ChatWindow(llm_cfg, CharacterConfig(name=name, persona=""),
-                      "assets/sprites", asr_enabled=False)
+                       asr_enabled=False)
 
 
 def _registry():

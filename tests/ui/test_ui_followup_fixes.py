@@ -112,7 +112,7 @@ def chat(qapp, tmp_path, monkeypatch):
     monkeypatch.chdir(tmp_path)
     QSettings.setDefaultFormat(QSettings.IniFormat)
     QSettings.setPath(QSettings.IniFormat, QSettings.UserScope, str(tmp_path / "qt-settings"))
-    window = ChatWindow(LLMConfig(), CharacterConfig(name="测试"), str(tmp_path / "sprites"),
+    window = ChatWindow(LLMConfig(), CharacterConfig(name="测试"), 
                         asr_enabled=False, cfg_path=str(tmp_path / "config.yaml"))
     window.resize(650, 600)
     window.show()

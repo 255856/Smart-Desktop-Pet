@@ -54,7 +54,7 @@ def test_msg_html_user_alignment():
     """用户消息：msg-user div + 浅灰底 + 「主人」label。"""
     char_cfg = CharacterConfig(name="小汐")
     llm_cfg = type("L", (), {"model": "test", "api_key": "test"})()
-    cw = ChatWindow(llm_cfg, char_cfg, "assets/sprites")
+    cw = ChatWindow(llm_cfg, char_cfg)
 
     msg = Message(role="user", content="你好")
     html = cw._msg_html(msg)
@@ -75,7 +75,7 @@ def test_msg_html_bot_alignment():
     """桌宠消息：msg-assistant div + 紫 '桌宠' label。"""
     char_cfg = CharacterConfig(name="小汐")
     llm_cfg = type("L", (), {"model": "test", "api_key": "test"})()
-    cw = ChatWindow(llm_cfg, char_cfg, "assets/sprites")
+    cw = ChatWindow(llm_cfg, char_cfg)
 
     msg = Message(role="assistant", content="你好呀~", emotion=Emotion.HAPPY)
     html = cw._msg_html(msg)
@@ -92,7 +92,7 @@ def test_render_markdown_list():
     """Markdown 列表：每段连续 - 行应包成一个 <ul>。"""
     char_cfg = CharacterConfig(name="测试")
     llm_cfg = type("L", (), {"model": "test", "api_key": "test"})()
-    cw = ChatWindow(llm_cfg, char_cfg, "assets/sprites")
+    cw = ChatWindow(llm_cfg, char_cfg)
 
     md = "- 项目1\n- 项目2\n- 项目3"
     html = cw._render_markdown(md)
@@ -112,7 +112,7 @@ def test_render_markdown_ordered_list():
     """有序列表同样应包成一个 <ol>。"""
     char_cfg = CharacterConfig(name="测试")
     llm_cfg = type("L", (), {"model": "test", "api_key": "test"})()
-    cw = ChatWindow(llm_cfg, char_cfg, "assets/sprites")
+    cw = ChatWindow(llm_cfg, char_cfg)
 
     md = "1. 第一步\n2. 第二步\n3. 第三步"
     html = cw._render_markdown(md)
@@ -125,7 +125,7 @@ def test_render_markdown_headers():
     """##/###/#### 标题应正确渲染成 <h2>/<h3>/<h4>。"""
     char_cfg = CharacterConfig(name="测试")
     llm_cfg = type("L", (), {"model": "test", "api_key": "test"})()
-    cw = ChatWindow(llm_cfg, char_cfg, "assets/sprites")
+    cw = ChatWindow(llm_cfg, char_cfg)
 
     html = cw._render_markdown("## 二级标题\n### 三级标题\n#### 四级")
     assert "<h2>二级标题</h2>" in html
@@ -138,7 +138,7 @@ def test_render_markdown_blockquote():
     """> blockquote 应包成 <blockquote>。"""
     char_cfg = CharacterConfig(name="测试")
     llm_cfg = type("L", (), {"model": "test", "api_key": "test"})()
-    cw = ChatWindow(llm_cfg, char_cfg, "assets/sprites")
+    cw = ChatWindow(llm_cfg, char_cfg)
 
     html = cw._render_markdown("> 这是一个引用\n> 第二行")
     assert "<blockquote>" in html and "</blockquote>" in html
@@ -150,7 +150,7 @@ def test_render_markdown_hr():
     """--- 应渲染为 <hr/>。"""
     char_cfg = CharacterConfig(name="测试")
     llm_cfg = type("L", (), {"model": "test", "api_key": "test"})()
-    cw = ChatWindow(llm_cfg, char_cfg, "assets/sprites")
+    cw = ChatWindow(llm_cfg, char_cfg)
 
     html = cw._render_markdown("上文段落\n\n---\n\n下文段落")
     assert "<hr/>" in html
@@ -161,7 +161,7 @@ def test_render_markdown_table():
     """GFM 表格应渲染成 <table>。"""
     char_cfg = CharacterConfig(name="测试")
     llm_cfg = type("L", (), {"model": "test", "api_key": "test"})()
-    cw = ChatWindow(llm_cfg, char_cfg, "assets/sprites")
+    cw = ChatWindow(llm_cfg, char_cfg)
 
     md = (
         "| 列1 | 列2 |\n"
@@ -181,7 +181,7 @@ def test_render_markdown_link_safe():
     """[text](url) 链接要渲染, 但 javascript: 注入必须挡住。"""
     char_cfg = CharacterConfig(name="测试")
     llm_cfg = type("L", (), {"model": "test", "api_key": "test"})()
-    cw = ChatWindow(llm_cfg, char_cfg, "assets/sprites")
+    cw = ChatWindow(llm_cfg, char_cfg)
 
     html_ok = cw._render_markdown("[主页](https://example.com)")
     assert '<a href="https://example.com">主页</a>' in html_ok
@@ -197,7 +197,7 @@ def test_render_markdown_xss_protection():
     """普通用户输入含 <script> 必须被转义掉, 不能执行。"""
     char_cfg = CharacterConfig(name="测试")
     llm_cfg = type("L", (), {"model": "test", "api_key": "test"})()
-    cw = ChatWindow(llm_cfg, char_cfg, "assets/sprites")
+    cw = ChatWindow(llm_cfg, char_cfg)
 
     html = cw._render_markdown("<script>alert(1)</script>")
     # < 转义成 &lt;, <script> 不能出现
@@ -216,7 +216,7 @@ def test_render_markdown_code_block_preserves_special_chars():
 
     char_cfg = CharacterConfig(name="测试")
     llm_cfg = type("L", (), {"model": "test", "api_key": "test"})()
-    cw = ChatWindow(llm_cfg, char_cfg, "assets/sprites")
+    cw = ChatWindow(llm_cfg, char_cfg)
 
     md = "```python\nif x < y and a > b:\n    return a & b\n```"
     html = cw._render_markdown(md)
@@ -236,7 +236,7 @@ def test_msg_html_markdown_e2e():
     """markdown 在 _msg_html 里真正串通渲染。"""
     char_cfg = CharacterConfig(name="桌宠")
     llm_cfg = type("L", (), {"model": "test", "api_key": "test"})()
-    cw = ChatWindow(llm_cfg, char_cfg, "assets/sprites")
+    cw = ChatWindow(llm_cfg, char_cfg)
 
     msg = Message(role="assistant", content=(
         "## 报告\n"
@@ -304,7 +304,7 @@ def test_streaming_indicator():
     """流式输出：bot 气泡末尾应有「三点波浪」等待动画（无 emotion 时）。"""
     char_cfg = CharacterConfig(name="测试")
     llm_cfg = type("L", (), {"model": "test", "api_key": "test"})()
-    cw = ChatWindow(llm_cfg, char_cfg, "assets/sprites")
+    cw = ChatWindow(llm_cfg, char_cfg)
 
     msg = Message(role="assistant", content="正在思考", emotion=None)
     html = cw._msg_html(msg, streaming_meta="typing…")
@@ -353,7 +353,7 @@ def test_system_message():
     """系统消息：居中灰色条。"""
     char_cfg = CharacterConfig(name="测试")
     llm_cfg = type("L", (), {"model": "test", "api_key": "test"})()
-    cw = ChatWindow(llm_cfg, char_cfg, "assets/sprites")
+    cw = ChatWindow(llm_cfg, char_cfg)
 
     msg = Message(role="system", content="系统通知")
     html = cw._msg_html(msg)
@@ -366,7 +366,7 @@ def test_tool_calls_display():
     默认折叠态显示 head + 第一条预览。"""
     char_cfg = CharacterConfig(name="测试")
     llm_cfg = type("L", (), {"model": "test", "api_key": "test"})()
-    cw = ChatWindow(llm_cfg, char_cfg, "assets/sprites")
+    cw = ChatWindow(llm_cfg, char_cfg)
 
     msg = Message(role="assistant", content="完成", tools=[
         ("add_reminder", '{"content":"下午三点开会"}', "已设置提醒"),
@@ -436,7 +436,7 @@ def test_ai_coding_blocks_rendered():
     from app.ui.chat_window import ChatWindow
     from app.core.configuration.config import LLMConfig, CharacterConfig
     cw = ChatWindow(LLMConfig(), CharacterConfig(name='test'),
-                    'assets/sprites', asr_enabled=False)
+                     asr_enabled=False)
     msg = Message(
         role="assistant",
         content="已完成文件写入。",
@@ -467,7 +467,7 @@ def test_user_emoji_in_content_escaped():
     """用户消息里的 emoji 应该被原样保留（在 QTextBrowser 里可见，不转义）。"""
     char_cfg = CharacterConfig(name="测试")
     llm_cfg = type("L", (), {"model": "test", "api_key": "test"})()
-    cw = ChatWindow(llm_cfg, char_cfg, "assets/sprites")
+    cw = ChatWindow(llm_cfg, char_cfg)
 
     msg = Message(role="user", content="👋 你好")
     html = cw._msg_html(msg)
@@ -481,7 +481,7 @@ def test_input_key_press_enter_sends():
     from app.core.qt.qt_compat import Qt, QKeyEvent
     char_cfg = CharacterConfig(name="测试")
     llm_cfg = type("L", (), {"model": "test", "api_key": "test"})()
-    cw = ChatWindow(llm_cfg, char_cfg, "assets/sprites")
+    cw = ChatWindow(llm_cfg, char_cfg)
 
     sent_texts: list[str] = []
 
@@ -504,7 +504,7 @@ def test_input_key_press_shift_enter_newline():
     from app.core.qt.qt_compat import Qt, QKeyEvent
     char_cfg = CharacterConfig(name="测试")
     llm_cfg = type("L", (), {"model": "test", "api_key": "test"})()
-    cw = ChatWindow(llm_cfg, char_cfg, "assets/sprites")
+    cw = ChatWindow(llm_cfg, char_cfg)
 
     sent_texts: list[str] = []
 
@@ -530,7 +530,7 @@ def test_input_key_press_ctrl_enter_newline():
     from app.core.qt.qt_compat import Qt, QKeyEvent
     char_cfg = CharacterConfig(name="测试")
     llm_cfg = type("L", (), {"model": "test", "api_key": "test"})()
-    cw = ChatWindow(llm_cfg, char_cfg, "assets/sprites")
+    cw = ChatWindow(llm_cfg, char_cfg)
 
     sent_texts: list[str] = []
 
@@ -596,7 +596,7 @@ def test_custom_avatar_loaded_from_path():
 
         chat_cfg = ChatConfig(bot_avatar_path=str(red_png))
         cw = ChatWindow(LLMConfig(), CharacterConfig(name='test'),
-                        'assets/sprites', asr_enabled=False, chat_cfg=chat_cfg)
+                         asr_enabled=False, chat_cfg=chat_cfg)
         pm = cw._make_avatar_pixmap("bot", 40)
         assert not pm.isNull()
         pixel = pm.toImage().pixel(20, 20)
@@ -614,7 +614,7 @@ def test_user_avatar_removed_entirely():
     这些字段。"""
     from app.core.configuration.config import LLMConfig
     char_cfg = CharacterConfig(name='test')
-    cw = ChatWindow(LLMConfig(), char_cfg, 'assets/sprites', asr_enabled=False)
+    cw = ChatWindow(LLMConfig(), char_cfg,  asr_enabled=False)
     # 不应有 _user_avatar_path
     assert not hasattr(cw, "_user_avatar_path"), (
         "_user_avatar_path 字段应已移除 (用户实测指定" +
@@ -660,7 +660,7 @@ def test_set_custom_avatar_copies_and_persists():
             cw_mod.AVATAR_DIR.mkdir(parents=True, exist_ok=True)
 
             cw = ChatWindow(LLMConfig(), CharacterConfig(name='test'),
-                            'assets/sprites', asr_enabled=False, chat_cfg=chat_cfg,
+                             asr_enabled=False, chat_cfg=chat_cfg,
                             cfg_path=str(cfg_path))
             ok = cw._set_custom_avatar("bot", str(src_img))
             assert ok is True
@@ -839,7 +839,7 @@ def test_v6_per_message_toggle_state():
     from app.modules.voice.character import Emotion
 
     cw = ChatWindow(LLMConfig(), CharacterConfig(name='测试'),
-                    'assets/sprites', asr_enabled=False)
+                     asr_enabled=False)
 
     # 两条 bot 消息, 各有 tools
     msg_a = Message(role='assistant', content='A 答案', emotion=Emotion.HAPPY,
@@ -910,7 +910,7 @@ def test_v6_english_commands_with_plan_skills():
     from app.core.configuration.config import LLMConfig, CharacterConfig
 
     cw = ChatWindow(LLMConfig(), CharacterConfig(name='test'),
-                    'assets/sprites', asr_enabled=False)
+                     asr_enabled=False)
 
     # candidates 必须是英文 + 含 /plan + /skills
     candidates = cw._cmd_completer.candidates
@@ -1020,7 +1020,7 @@ def test_tool_steps_no_click_text():
     只保留箭头 ▾ / ▴。toggle 功能 (cmd:toggle_tools href) 保留。"""
     char_cfg = CharacterConfig(name='测试')
     llm_cfg = type("L", (), {"model": "test", "api_key": "test"})()
-    cw = ChatWindow(llm_cfg, char_cfg, "assets/sprites", asr_enabled=False)
+    cw = ChatWindow(llm_cfg, char_cfg,  asr_enabled=False)
 
     msg = Message(role="assistant", content="完成", tools=[
         ("add_reminder", '{"x":1}', "OK"),
@@ -1069,7 +1069,7 @@ def test_window_controls_present():
     from app.core.configuration.config import LLMConfig
     from app.core.qt.qt_compat import QToolButton
     cw = ChatWindow(LLMConfig(), CharacterConfig(name='test'),
-                    'assets/sprites', asr_enabled=False)
+                     asr_enabled=False)
     # 3 个按钮必须都存在
     for name in ('btn_min', 'btn_max', 'btn_close'):
         assert hasattr(cw, name), f"标题栏缺 {name} 按钮"
@@ -1102,7 +1102,7 @@ def test_chat_view_no_cmd_nav_subclass():
     from app.core.configuration.config import LLMConfig
     from app.ui.chat_window import _NoCmdNavQTextBrowser
     cw = ChatWindow(LLMConfig(), CharacterConfig(name='test'),
-                    'assets/sprites', asr_enabled=False)
+                     asr_enabled=False)
     # chat_view 必须是 _NoCmdNavQTextBrowser 实例
     assert isinstance(cw.chat_view, _NoCmdNavQTextBrowser), (
         "chat_view 必须是 _NoCmdNavQTextBrowser 子类, "
@@ -1200,7 +1200,7 @@ def test_v5_rebuild_chat_view_from_history_preserves_content():
     from app.modules.voice.character import Emotion
 
     cw = ChatWindow(LLMConfig(), CharacterConfig(name='测试'),
-                    'assets/sprites', asr_enabled=False)
+                     asr_enabled=False)
 
     # 加历史
     cw.history = []
@@ -1371,7 +1371,7 @@ def test_v8_skills_deep_link():
     from app.core.configuration.config import LLMConfig, CharacterConfig
 
     cw = ChatWindow(LLMConfig(), CharacterConfig(name='test'),
-                    'assets/sprites', asr_enabled=False,
+                     asr_enabled=False,
                     skills_dir='skills')
 
     # v9 行为: /skills/<name> 走激活
@@ -1405,7 +1405,7 @@ def test_v8_upload_and_media_buttons():
     from app.core.configuration.config import LLMConfig, CharacterConfig
 
     cw = ChatWindow(LLMConfig(), CharacterConfig(name='test'),
-                    'assets/sprites', asr_enabled=False)
+                     asr_enabled=False)
 
     assert hasattr(cw, "upload_btn"), "chat_window 应有 self.upload_btn"
     assert cw.upload_btn.text() == "附件"
@@ -1438,7 +1438,7 @@ def test_v8_markdown_image_inline():
     from app.core.configuration.config import LLMConfig, CharacterConfig
 
     cw = ChatWindow(LLMConfig(), CharacterConfig(name='test'),
-                    'assets/sprites', asr_enabled=False)
+                     asr_enabled=False)
 
     # file:// URL 应转成 <img src=...>
     out = cw._render_markdown("![主人上传](file:///C:/tmp/test.png)")
@@ -1471,7 +1471,7 @@ def test_v8_handle_uploaded_files_saves_and_renders():
     from pathlib import Path
 
     cw = ChatWindow(LLMConfig(), CharacterConfig(name='test'),
-                    'assets/sprites', asr_enabled=False)
+                     asr_enabled=False)
 
     # 直接让 QPixmap 给我们造一个 1x1 PNG, 不要手撸字节
     from app.core.qt.qt_compat import QPixmap
@@ -1525,7 +1525,7 @@ def test_v9_inline_local_images_to_data_url():
     from pathlib import Path
 
     cw = ChatWindow(LLMConfig(), CharacterConfig(name='test'),
-                    'assets/sprites', asr_enabled=False)
+                     asr_enabled=False)
 
     # 造一个真的 1x1 png 写盘
     from app.core.qt.qt_compat import QPixmap, QColor
@@ -1579,7 +1579,7 @@ def test_v9_activate_skill_session_state():
     from app.core.configuration.config import LLMConfig, CharacterConfig
 
     cw = ChatWindow(LLMConfig(), CharacterConfig(name='test'),
-                    'assets/sprites', asr_enabled=False,
+                     asr_enabled=False,
                     skills_dir='skills')
 
     # 没激活时, prompt 是空
@@ -1622,7 +1622,7 @@ def test_v9_skills_list_marks_active():
     from app.core.configuration.config import LLMConfig, CharacterConfig
 
     cw = ChatWindow(LLMConfig(), CharacterConfig(name='test'),
-                    'assets/sprites', asr_enabled=False,
+                     asr_enabled=False,
                     skills_dir='skills')
 
     # 没激活时, /skills 列表应提到「激活方式」
@@ -1658,7 +1658,7 @@ def test_v9_handle_command_skills_path_activates():
     from app.core.configuration.config import LLMConfig, CharacterConfig
 
     cw = ChatWindow(LLMConfig(), CharacterConfig(name='test'),
-                    'assets/sprites', asr_enabled=False,
+                     asr_enabled=False,
                     skills_dir='skills')
 
     cw._handle_command("/skills/poem")
@@ -1684,7 +1684,7 @@ def test_v9_on_send_skills_prefix_in_chat():
     from app.ui.chat_window.message import Message
 
     cw = ChatWindow(LLMConfig(), CharacterConfig(name='test'),
-                    'assets/sprites', asr_enabled=False,
+                     asr_enabled=False,
                     skills_dir='skills')
 
     # 模拟主人在 input_edit 写 "/skills/poem 帮我写首中秋诗" 然后回车
@@ -1720,7 +1720,7 @@ def test_v10_pending_send_consumes_to_chat():
     from pathlib import Path
 
     cw = ChatWindow(LLMConfig(), CharacterConfig(name='test'),
-                    'assets/sprites', asr_enabled=False)
+                     asr_enabled=False)
 
     from app.core.qt.qt_compat import QPixmap, QColor
     with tempfile.TemporaryDirectory() as td:
@@ -1765,7 +1765,7 @@ def test_v10_remove_pending_attachment():
     from pathlib import Path
 
     cw = ChatWindow(LLMConfig(), CharacterConfig(name='test'),
-                    'assets/sprites', asr_enabled=False)
+                     asr_enabled=False)
 
     from app.core.qt.qt_compat import QPixmap, QColor
     with tempfile.TemporaryDirectory() as td:
@@ -1809,7 +1809,7 @@ def test_v10_skills_completer_dynamic():
     from app.core.configuration.config import LLMConfig, CharacterConfig
 
     cw = ChatWindow(LLMConfig(), CharacterConfig(name='test'),
-                    'assets/sprites', asr_enabled=False,
+                     asr_enabled=False,
                     skills_dir='skills')
 
     candidates = cw._cmd_completer.candidates
@@ -1864,7 +1864,7 @@ def test_v12_button_inserts_prefix():
     from app.core.configuration.config import LLMConfig, CharacterConfig
 
     cw = ChatWindow(LLMConfig(), CharacterConfig(name='test'),
-                    'assets/sprites', asr_enabled=False)
+                     asr_enabled=False)
 
     # 点 image → input_edit 文本以 "/image " 开头, focus 在 input_edit
     cw.input_edit.clear()
@@ -1912,7 +1912,7 @@ def test_v12_image_command_runs_tool():
     from app.agents.tools._core import ToolRegistry
 
     cw = ChatWindow(LLMConfig(), CharacterConfig(name='test'),
-                    'assets/sprites', asr_enabled=False)
+                     asr_enabled=False)
 
     # stub registry 含 generate_image / video / audio, 都返回固定 URL
     reg = ToolRegistry()
@@ -2000,7 +2000,7 @@ def test_v12_run_multimodal_no_tool_raises():
     from app.agents.tools._core import ToolRegistry
 
     cw = ChatWindow(LLMConfig(), CharacterConfig(name='test'),
-                    'assets/sprites', asr_enabled=False)
+                     asr_enabled=False)
     cw.registry = ToolRegistry()  # 空 registry
 
     cw._run_multimodal_action("image", "橘猫")
@@ -2021,7 +2021,7 @@ def test_v12_run_multimodal_no_registry_raises():
     from app.core.configuration.config import LLMConfig, CharacterConfig
 
     cw = ChatWindow(LLMConfig(), CharacterConfig(name='test'),
-                    'assets/sprites', asr_enabled=False)
+                     asr_enabled=False)
     # 默认 registry=None
 
     cw._run_multimodal_action("image", "橘猫")
@@ -2042,7 +2042,7 @@ def test_v12_per_message_skill_only_affects_one_msg():
     from app.core.configuration.config import LLMConfig, CharacterConfig
 
     cw = ChatWindow(LLMConfig(), CharacterConfig(name='test'),
-                    'assets/sprites', asr_enabled=False,
+                     asr_enabled=False,
                     skills_dir='skills')
 
     # 走 _on_send 路径 (绕开 _kickoff_llm 实际跑 LLM, 用占位 LLMConfig)
@@ -2144,7 +2144,7 @@ def test_v12_handle_command_supports_image_video_audio():
     from app.agents.tools._core import ToolRegistry
 
     cw = ChatWindow(LLMConfig(), CharacterConfig(name='test'),
-                    'assets/sprites', asr_enabled=False)
+                     asr_enabled=False)
     reg = ToolRegistry()
     from app.agents.tools._core import Tool
     reg.register(Tool(
@@ -2206,7 +2206,7 @@ def test_v12_multimodal_setup_config_injected_from_cfg_path():
         old2 = os.environ.pop("MULTIMODAL_BASE_URL", None)
         try:
             cw = ChatWindow(LLMConfig(), CharacterConfig(name='test'),
-                            'assets/sprites', asr_enabled=False,
+                             asr_enabled=False,
                             cfg_path=str(cfg_path))
             mm_cfg = _multimodal._CONFIG.get("multimodal") or {}
             assert mm_cfg.get("image_model") == "image-01", (
@@ -2231,7 +2231,7 @@ def test_v12_image_command_missing_config_raises():
     from app.agents.tools._core import ToolRegistry
 
     cw = ChatWindow(LLMConfig(), CharacterConfig(name='test'),
-                    'assets/sprites', asr_enabled=False)
+                     asr_enabled=False)
     reg = ToolRegistry()
     from app.agents.tools._core import Tool
     reg.register(Tool(
@@ -2549,7 +2549,7 @@ def test_v14_inline_local_images_missing_file_shows_placeholder():
     from app.core.configuration.config import LLMConfig, CharacterConfig
 
     cw = ChatWindow(LLMConfig(), CharacterConfig(name='test'),
-                    'assets/sprites', asr_enabled=False)
+                     asr_enabled=False)
     out = cw._inline_local_images_to_data_url(
         "![主人上传](file:///C:/no/such/path/v14_missing.png)"
     )
@@ -2576,7 +2576,7 @@ def test_v14_inline_local_images_resolves_assets_relative_path():
     import tempfile
 
     cw = ChatWindow(LLMConfig(), CharacterConfig(name='test'),
-                    'assets/sprites', asr_enabled=False)
+                     asr_enabled=False)
     with tempfile.TemporaryDirectory() as td:
         # 直接在 chat_window 的 _uploads_dir() 下放一张图
         uploads = cw._uploads_dir()
@@ -2879,7 +2879,7 @@ def test_v19_msg_html_empty_content_shows_placeholder():
     from app.ui.chat_window.message import Message
     from app.core.configuration.config import LLMConfig, CharacterConfig
     cw = ChatWindow(LLMConfig(), CharacterConfig(name="jingyu"),
-                    "assets/sprites", asr_enabled=False)
+                     asr_enabled=False)
 
     # v19 验证 1: assistant 空 content + 无 tools → 占位提示
     msg_empty = Message(role="assistant", content="")
@@ -2999,7 +2999,7 @@ def test_v20_render_markdown_image_thumb_and_click_to_zoom():
     from pathlib import Path
 
     cw = ChatWindow(LLMConfig(), CharacterConfig(name="test"),
-                    "assets/sprites", asr_enabled=False)
+                     asr_enabled=False)
     with tempfile.TemporaryDirectory() as td:
         png = Path(td) / "v20_thumb.png"
         pix = QPixmap(2048, 2048)  # 大图
@@ -3107,7 +3107,7 @@ def test_v20_anchor_clicked_img_open_routes_to_popup():
     from app.core.qt.qt_compat import QUrl
 
     cw = ChatWindow(LLMConfig(), CharacterConfig(name="test"),
-                    "assets/sprites", asr_enabled=False)
+                     asr_enabled=False)
 
     # 模拟: 注册一个测试 img-open:KEY
     cw._img_open_map["deadbeef01"] = "file:///fake/path/to/img.png"
@@ -4092,7 +4092,7 @@ def test_summary_entry_is_not_labelled_as_the_owner():
     """压缩摘要条目是**系统生成的上下文**，不能标成「主人」说的话。"""
     char_cfg = CharacterConfig(name="小汐")
     llm_cfg = type("L", (), {"model": "test", "api_key": "test"})()
-    cw = ChatWindow(llm_cfg, char_cfg, "assets/sprites")
+    cw = ChatWindow(llm_cfg, char_cfg)
 
     msg = Message(role="user",
                   content="【历史摘要】（更早的对话已经压缩成下面这段）\n主人交代了 A 项目的进度。")
@@ -4110,8 +4110,7 @@ def test_summary_entry_is_not_labelled_as_the_owner():
 
 def _cw_for_markdown():
     from app.core.configuration.config import CharacterConfig, LLMConfig
-    return ChatWindow(LLMConfig(), CharacterConfig(name="test"),
-                      "assets/sprites")
+    return ChatWindow(LLMConfig(), CharacterConfig(name="test"))
 
 
 def test_code_block_with_blank_line_is_not_cut_apart():

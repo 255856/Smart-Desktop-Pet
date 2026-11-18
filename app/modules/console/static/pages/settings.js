@@ -7,10 +7,6 @@ const SETTINGS = {schema:[], values:{}, appearance:{}, avatars:[], editing:"", d
 function _rowGateReason(item){
   /* 门控：值存了但对当前渲染器/引擎不生效的项，界面上要置灰并说明，
      不能让人以为拖了滑块就改了画面。 */
-  const renderer=String(SETTINGS.values["renderer"]||"sprite");
-  if(item.applies_to&&item.applies_to!==renderer){
-    return "当前是 "+renderer+" 渲染器，此项只对帧动画（sprite）生效，改了不影响画面";
-  }
   const engine=String(SETTINGS.draft.tts_engine??SETTINGS.values["tts_engine"]??"");
   if(item.only_engine&&engine!==item.only_engine){
     return "当前 TTS 引擎是 "+engine+"，此项只在 "+item.only_engine+" 引擎下有效";
@@ -98,8 +94,6 @@ function renderSettings(){
   SETTINGS.schema.forEach(item=>{
     if(item.key==="ui_theme")return;
     let target=item.group==="界面"?"interface":item.group==="语音"?"voice":item.group==="模型"?"model":item.group==="行为"?"behavior":item.group==="Live2D"||item.group==="帧时长"?"interaction":"appearance";
-    const renderer=SETTINGS.values.renderer||"sprite";
-    if(item.applies_to&&item.applies_to!==renderer)target="other";
     groups[target].push(item);
   });
   const containers={appearance:"appearanceSettingsGroups",interaction:"interactionSettingsGroups",behavior:"behaviorSettingsGroups",other:"otherRendererGroups",voice:"voiceSettingsGroups",model:"modelSettingsGroups",interface:"uiSettingsGroups"};

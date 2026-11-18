@@ -105,7 +105,7 @@ def test_chat_window_uses_client():
     m = _store()
     char_cfg = CharacterConfig(name="小汐")
     llm_cfg = type("L", (), {"model": "test", "api_key": "test"})()
-    cw = ChatWindow(llm_cfg, char_cfg, "assets/sprites",
+    cw = ChatWindow(llm_cfg, char_cfg, 
                     asr_enabled=False, memory_store=m)
     assert cw.memory_store is m
     assert hasattr(cw, "btn_memory")
@@ -123,7 +123,7 @@ def test_chat_window_uses_client():
 def test_chat_window_without_memory_store():
     char_cfg = CharacterConfig(name="小汐")
     llm_cfg = type("L", (), {"model": "test", "api_key": "test"})()
-    cw = ChatWindow(llm_cfg, char_cfg, "assets/sprites",
+    cw = ChatWindow(llm_cfg, char_cfg, 
                     asr_enabled=False, memory_store=None)
     assert cw.memory_store is None
     # 无存储时不应崩溃（追加系统提示）

@@ -11,7 +11,7 @@ from app.ui.chat_window import ChatWindow, Message
 def window(qapp, monkeypatch):
     cfg = SimpleNamespace(model='test', api_key='test', timeout=60)
     cw = ChatWindow(cfg, CharacterConfig(name='测试', persona='测试'),
-                    'assets/sprites', asr_enabled=False)
+                     asr_enabled=False)
     cw._current_bot_msg = Message(role='assistant', content='')
     cw._reply_pacing_on = False
     monkeypatch.setattr(cw, '_flush_tts_tail_to_prepare', lambda: None)

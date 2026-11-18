@@ -58,7 +58,7 @@ def _make_window(**kwargs) -> ChatWindow:
         "temperature": 0.8, "max_tokens": 16,
     })()
     return ChatWindow(llm_cfg, CharacterConfig(name="测试桌宠"),
-                      str(ROOT / "assets" / "sprites"), **kwargs)
+                       **kwargs)
 
 
 def _messages(n: int, filler: str = "内", size: int = 400) -> list:

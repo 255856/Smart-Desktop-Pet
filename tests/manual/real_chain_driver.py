@@ -231,7 +231,7 @@ class RealChain:
         info = self.sessions.create("real-chain %s" % tag)
         self.session_id = info.session_id
         self.cw = ChatWindow(
-            self.cfg.llm, self.cfg.character, self.cfg.sprite.directory,
+            self.cfg.llm, self.cfg.character, 
             asr_enabled=False,
             registry=self.registry,
             context_provider=self._brain_chat_context,

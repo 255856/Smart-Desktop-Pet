@@ -27,7 +27,7 @@ class TestDetectHallucination:
         char_cfg = CharacterConfig(name="测试娘", tts_enabled=False)
         llm_cfg = LLMConfig(model="test", api_key="test",
                             base_url="http://localhost:11434/v1")
-        cw = ChatWindow(llm_cfg, char_cfg, "assets/sprites")
+        cw = ChatWindow(llm_cfg, char_cfg)
         return cw
 
     def _chat_view_text(self, chat) -> str:
@@ -223,7 +223,7 @@ class TestOnDoneIntegration:
         char_cfg = CharacterConfig(name="测试娘", tts_enabled=False)
         llm_cfg = LLMConfig(model="test", api_key="test",
                             base_url="http://localhost:11434/v1")
-        cw = ChatWindow(llm_cfg, char_cfg, "assets/sprites")
+        cw = ChatWindow(llm_cfg, char_cfg)
 
         called = {"count": 0}
         original = cw._detect_hallucination
@@ -253,7 +253,7 @@ class TestBuildCleanMessages:
         char_cfg = CharacterConfig(name="测试娘", tts_enabled=False)
         llm_cfg = LLMConfig(model="test", api_key="test",
                             base_url="http://localhost:11434/v1")
-        cw = ChatWindow(llm_cfg, char_cfg, "assets/sprites")
+        cw = ChatWindow(llm_cfg, char_cfg)
         return cw
 
     def _msg(self, role, content, tools=None):

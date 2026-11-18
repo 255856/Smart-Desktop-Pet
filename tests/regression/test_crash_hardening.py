@@ -154,20 +154,20 @@ def test_prepare_fallback_first_crash_enables_software_render(fake_root, monkeyp
     monkeypatch.delenv("QTWEBENGINE_CHROMIUM_FLAGS", raising=False)
     m._write_live2d_guard("live2d:build-webengine", 0)
     state = m._prepare_live2d_crash_fallback()
-    assert state == {"crashed": True, "attempts": 1, "force_sprite": False}
+    assert state == {"crashed": True, "attempts": 1, "force_recovery": False}
     assert "--disable-gpu" in m.os.environ["QTWEBENGINE_CHROMIUM_FLAGS"]
     guard = json.loads(m._live2d_guard_path().read_text(encoding="utf-8"))
     assert guard["attempts"] == 1
 
 
-def test_prepare_fallback_second_crash_forces_sprite(fake_root, monkeypatch):
+def test_prepare_fallback_second_crash_stays_in_recovery(fake_root, monkeypatch):
     """连续第二次崩 → 本轮强制 sprite，并把守卫清掉（下一轮还能重试 live2d）。"""
-    monkeypatch.setattr(m, "_FORCE_SPRITE_RENDERER", False)
+    monkeypatch.setattr(m, "_FORCE_LIVE2D_RECOVERY", False)
     m._write_live2d_guard("live2d:construct", 1)
     state = m._prepare_live2d_crash_fallback()
-    assert state["force_sprite"] is True
-    assert m._FORCE_SPRITE_RENDERER is True
-    assert not m._live2d_guard_path().exists()
+    assert state["force_recovery"] is True
+    assert m._FORCE_LIVE2D_RECOVERY is True
+    assert m._live2d_guard_path().exists()
 
 
 def test_clear_guard_is_idempotent(fake_root):

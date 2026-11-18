@@ -47,7 +47,7 @@ def test_run_stays_running_while_voice_job_pending(qapp, tmp_path):
     from app.core.configuration.config import CharacterConfig
     from app.ui.chat_window import ChatWindow
     cw = ChatWindow(type('L', (), {'model': 't', 'api_key': 't'})(),
-                    CharacterConfig(name='dfy', persona=''), 'assets/sprites',
+                    CharacterConfig(name='dfy', persona=''), 
                     asr_enabled=False)
     ended = []
 

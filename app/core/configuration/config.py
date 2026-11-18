@@ -5,7 +5,7 @@ import logging
 import os
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any, List, Literal, Optional
+from typing import Any, List, Optional
 
 import yaml
 from pydantic import BaseModel, ConfigDict
@@ -96,11 +96,6 @@ class AppConfig(BaseModel):
     open_chat_on_start: bool = False
     start_minimized: bool = False
     log_level: str = "INFO"
-
-
-class SpriteConfig(BaseModel):
-    directory: str = "assets/sprites"
-    fallback: str = "assets/sprites/body_front.png"
 
 
 class ASRConfig(BaseModel):
@@ -197,7 +192,6 @@ class Live2DConfig(BaseModel):
 
 class PetConfig(BaseModel):
     """桌宠渲染器配置（v3.1+）。"""
-    renderer: Literal["sprite", "live2d"] = "sprite"   # sprite=PNG帧动画（默认）；live2d=Cubism模型
     live2d: Live2DConfig = Live2DConfig()
 
 
@@ -220,7 +214,6 @@ class Config(BaseSettings):
     window: WindowConfig = WindowConfig()
     reminder: ReminderConfig = ReminderConfig()
     app: AppConfig = AppConfig()
-    sprite: SpriteConfig = SpriteConfig()
     asr: ASRConfig = ASRConfig()
     brain: BrainConfig = BrainConfig()
     pet: PetConfig = PetConfig()
@@ -652,7 +645,7 @@ __all__ = [
     "Config", "load_config", "save_chat_overrides", "save_aw_overrides",
     "save_config_sections",
     "LLMConfig", "CharacterConfig", "WindowConfig", "ReminderConfig",
-    "AppConfig", "SpriteConfig", "ASRConfig", "BrainConfig",
+    "AppConfig", "ASRConfig", "BrainConfig",
     "LangChainConfig", "MCPConfig", "ChatConfig",
     "ActivityWatchConfig",
     # 角色枚举 / 切换 / 持久化

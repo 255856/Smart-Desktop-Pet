@@ -133,7 +133,7 @@ def chat_window(qapp):
     char_cfg = CharacterConfig(name="测试桌宠")
     llm_cfg = type("L", (), {"model": "test", "api_key": "test"})()
     stable_ctx = "【稳定上下文】SKILL / 工具列表"
-    return ChatWindow(llm_cfg, char_cfg, str(ROOT / "assets" / "sprites"),
+    return ChatWindow(llm_cfg, char_cfg, 
                       context_provider=lambda: stable_ctx)
 
 
@@ -192,7 +192,7 @@ def test_real_chat_window_request_carries_time_and_state_exactly_once(
         "base_url": "http://127.0.0.1:1/v1", "timeout": 1,
         "stream": True, "temperature": 0.8, "max_tokens": 16,
     })()
-    cw = ChatWindow(llm_cfg, char_cfg, str(ROOT / "assets" / "sprites"),
+    cw = ChatWindow(llm_cfg, char_cfg, 
                     context_provider=brain.chat_context)
 
     captured = {}

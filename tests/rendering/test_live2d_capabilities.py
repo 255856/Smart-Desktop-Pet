@@ -201,16 +201,6 @@ def test_settings_only_offer_live2d_options_when_capable():
     assert "available" in src, "控制台没区分「有没有外观可切」"
 
 
-def test_settings_sprite_only_options_are_gated():
-    """淡入淡出 / 帧时长只对 sprite 有效 —— Live2D 下点了没反应。"""
-    node = _func_node("app/ui/ui_controller.py", "_apply_settings_changed")
-    assert node is not None
-    src = _src("app/ui/ui_controller.py")
-    # 这些设置项在应用时要先问渲染器类型
-    for name in ("_on_crossfade_changed", "_override_frame_ms_now"):
-        fn = _func_node("app/ui/ui_controller.py", name)
-        assert fn is not None, f"缺 {name}"
-        assert "_is_sprite" in _ast.dump(fn), f"{name} 没先判是不是 sprite"
 
 
 def test_scene_dialog_optional_combo_rows():
@@ -290,7 +280,7 @@ def _appearance(caps, rtype="live2d"):
 
     class _Ctrl(UIController):
         def __init__(self):  # noqa: D107 - 只借方法，不跑 Qt 初始化
-            self.pet = type("_P", (), {"renderer": _FakeRenderer(caps, rtype)})()
+            self.pet = type("_P", (), {"renderer": _FakeRenderer(caps, rtype) if rtype == "live2d" else None, "recovery_reason": "无模型"})()
             # _control_appearance 现在还会调 _live2d_models()，
             # 它读 self.cfg.pet.live2d.model_dir —— 补一个最小的 cfg，
             # 免得夹具因为「少一个属性」而不是因为功能行为失败。
@@ -322,4 +312,4 @@ def test_appearance_not_available_for_sprite():
     out = _appearance(caps, rtype="sprite")
     assert out["available"] is False
     assert out["groups"] == []
-    assert out["renderer"] == "sprite"
+    assert out["lifecycle"] == "recovery"

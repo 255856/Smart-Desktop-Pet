@@ -9,7 +9,7 @@ from pathlib import Path
 MAX_AVATAR_BYTES = 5 * 1024 * 1024
 
 
-def resolve_avatar(root: Path, custom: str = "", sprite_dir: str = "assets/sprites") -> Path | None:
+def resolve_avatar(root: Path, custom: str = "") -> Path | None:
     root = Path(root).resolve()
     if custom:
         source = Path(custom)
@@ -19,13 +19,6 @@ def resolve_avatar(root: Path, custom: str = "", sprite_dir: str = "assets/sprit
     icon = root / "assets" / "icon.ico"
     if icon.is_file():
         return icon
-    sprites = Path(sprite_dir)
-    sprites = sprites if sprites.is_absolute() else root / sprites
-    for name in ("Default", "Idle_tail", "Idle_shake", "Emotion_happy", "Idle_stars",
-                 "Idle_yawning", "idle_calm", "idle_blink", "idle_bounce"):
-        files = sorted((sprites / name).glob("*.png")) + sorted((sprites / name).glob("*.jpg"))
-        if files:
-            return files[0].resolve()
     return None
 
 

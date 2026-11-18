@@ -42,25 +42,6 @@ class TestToolRegistry:
         assert tools[0]["function"]["name"] == "test"
 
 
-class TestFrameOriginal:
-    """验证 Frame.original 属性修复了 crash.log 中的 AttributeError。"""
-
-    def test_frame_has_original(self):
-        """Frame 有 original 字段，默认为 None，可赋值。"""
-        from app.infra.rendering.animations import Frame
-        sentinel = object()  # 用普通对象代替 QPixmap（无需 QApplication）
-        f = Frame(pixmap=sentinel, duration_ms=100, original=sentinel)
-        assert f.original is not None
-        assert f.original is sentinel
-
-    def test_frame_original_default_none(self):
-        """不传 original 时默认为 None（向后兼容）。"""
-        from app.infra.rendering.animations import Frame
-        sentinel = object()
-        f = Frame(pixmap=sentinel, duration_ms=100)
-        assert f.original is None
-
-
 def test_deferred_annotations_and_optional_containers():
     def sample(action: str, count: int, enabled: bool = True,
                args: Optional[dict] = None, rows: list[list[int]] | None = None,

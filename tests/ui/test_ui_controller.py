@@ -42,7 +42,6 @@ def _make_cfg():
     cfg.window.always_on_top = True
     cfg.pet.renderer = "sprite"
     cfg.pet.live2d.hide_watermark = True
-    cfg.sprite.fallback = "assets/sprites/body_front.png"
     return cfg
 
 

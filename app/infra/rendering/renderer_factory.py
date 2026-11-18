@@ -1,4 +1,4 @@
-"""PetRenderer 工厂：根据配置选 sprite / live2d。"""
+"""Live2D 工厂：失败交由应用恢复流程处理。"""
 from __future__ import annotations
 
 import logging
@@ -85,156 +85,39 @@ def _renderer_usable(renderer) -> bool:
         return False
 
 
-def create_renderer(
-    renderer_type: str,
-    *,
-    sprite_dir: Path,
-    fallback_image: Optional[Path] = None,
-    window_size,
-    scale: float = 1.0,
-    live2d_model_dir: Optional[Path] = None,
-    live2d_hide_watermark: bool = True,
-    live2d_random_exp_cfg: Optional[dict] = None,
-    live2d_max_fps: int = 30,
-    live2d_idle_fps: int = 12,
-    live2d_scene_dir: Optional[Path] = None,
-) -> PetRenderer:
-    """根据 cfg 创建对应渲染器。
-
-    Args:
-        renderer_type: "sprite" | "live2d"
-        sprite_dir: sprite 资源目录（fallback_image 兜底图）
-        fallback_image: sprite 模式下找不到动画时的兜底
-        window_size: QSize，目标渲染区尺寸
-        scale: sprite 预缩放系数；live2d 时传给 PIXI 缩放
-        live2d_model_dir: live2d 模型根目录（含 model3.json）
-        live2d_hide_watermark: live2d 模式下是否隐藏模型自带的 WaterMark 水印图层
-        live2d_random_exp_cfg: 挂机随机表情 {enabled, min_s, max_s}（来自 config）
-
-    Returns:
-        PetRenderer 实例（sprite 总是成功；live2d 失败会回退到 sprite）
-    """
-    if renderer_type == "live2d":
-        return _try_create_live2d(
-            sprite_dir=sprite_dir,
-            fallback_image=fallback_image,
-            window_size=window_size,
-            scale=scale,
-            live2d_model_dir=live2d_model_dir,
-            live2d_hide_watermark=live2d_hide_watermark,
-            live2d_random_exp_cfg=live2d_random_exp_cfg,
-            live2d_max_fps=live2d_max_fps,
-            live2d_idle_fps=live2d_idle_fps,
-            live2d_scene_dir=live2d_scene_dir,
-        )
-    # 默认 / 显式 sprite
-    return _create_sprite(
-        sprite_dir=sprite_dir,
-        fallback_image=fallback_image,
-        window_size=window_size,
-        scale=scale,
-    )
+class Live2DUnavailable(RuntimeError):
+    """模型或 WebEngine 不可用，应用应保留托盘与设置入口。"""
 
 
-def _create_sprite(*, sprite_dir, fallback_image, window_size, scale) -> PetRenderer:
-    """创建 sprite 渲染器（永远成功）。"""
-    from app.infra.rendering.sprite_renderer import SpriteRenderer
-    return SpriteRenderer(
-        sprite_dir=sprite_dir,
-        fallback_image=fallback_image,
-        window_size=window_size,
-        scale=scale,
-    )
-
-
-def _fallback_sprite(*, sprite_dir, fallback_image, window_size, scale,
-                     reason: str) -> PetRenderer:
-    """统一的回落路径：记日志 + 交给 sprite 渲染器。
-
-    回落本身就是「live2d 这条路已经不可用」的结论，顺手通知外层清掉启动守卫，
-    否则下次启动会误以为上一次是崩在 live2d 上。
-    """
-    log.warning("Live2D 不可用（%s）；回落到 sprite 渲染", reason)
-    notify_live2d_healthy()
-    return _create_sprite(sprite_dir=sprite_dir, fallback_image=fallback_image,
-                          window_size=window_size, scale=scale)
-
-
-def _try_create_live2d(*, sprite_dir, fallback_image, window_size, scale,
-                       live2d_model_dir, live2d_hide_watermark=True,
-                       live2d_random_exp_cfg=None, live2d_max_fps=30,
-                       live2d_idle_fps=12, live2d_scene_dir=None) -> PetRenderer:
-    """尝试创建 Live2D 渲染器；失败 fallback 到 sprite（本函数永不向上抛）。"""
-    if not live2d_model_dir:
-        return _fallback_sprite(
-            sprite_dir=sprite_dir, fallback_image=fallback_image,
-            window_size=window_size, scale=scale,
-            reason="renderer=live2d 但未配置 pet.live2d.model_dir")
-    if not live2d_model_dir.is_dir():
-        return _fallback_sprite(
-            sprite_dir=sprite_dir, fallback_image=fallback_image,
-            window_size=window_size, scale=scale,
-            reason=f"模型目录不存在: {live2d_model_dir}")
-    # 检查 model3.json 是否存在
-    candidates = list(live2d_model_dir.glob("*.model3.json"))
-    if not candidates:
-        return _fallback_sprite(
-            sprite_dir=sprite_dir, fallback_image=fallback_image,
-            window_size=window_size, scale=scale,
-            reason=f"模型目录没有 model3.json: {live2d_model_dir}")
-
-    # 顺序约束（在 import PyQtWebEngine 之前就判断）：没有 QApplication 就绝不碰
-    # WebEngine —— 那种情况下实例化它会直接把进程带走，Python 拦不住。
+def create_renderer(*, window_size, scale=1.0, live2d_model_dir=None,
+                    live2d_hide_watermark=True, live2d_random_exp_cfg=None,
+                    live2d_max_fps=30, live2d_idle_fps=12,
+                    live2d_scene_dir=None) -> PetRenderer:
+    model = Path(live2d_model_dir) if live2d_model_dir else None
+    if model is None or not model.is_dir() or not any(model.glob("*.model3.json")):
+        raise Live2DUnavailable("请选择含有 *.model3.json 的有效 Live2D 模型目录")
     if not _qapp_ready():
-        return _fallback_sprite(
-            sprite_dir=sprite_dir, fallback_image=fallback_image,
-            window_size=window_size, scale=scale,
-            reason="QApplication 尚未创建，禁止实例化 QWebEngine")
-
+        raise Live2DUnavailable("QApplication 尚未创建，无法加载 Live2D")
     try:
         from app.infra.rendering.live2d_renderer import Live2DRenderer, _WEB_ENGINE_AVAILABLE
-    except ImportError as e:
-        return _fallback_sprite(
-            sprite_dir=sprite_dir, fallback_image=fallback_image,
-            window_size=window_size, scale=scale,
-            reason=f"Live2DRenderer import 失败: {e}")
-
+    except ImportError as exc:
+        raise Live2DUnavailable("Live2D 依赖缺失，请安装 PyQtWebEngine") from exc
     if not _WEB_ENGINE_AVAILABLE:
-        return _fallback_sprite(
-            sprite_dir=sprite_dir, fallback_image=fallback_image,
-            window_size=window_size, scale=scale,
-            reason="PyQtWebEngine 不可用（pip install PyQtWebEngine 后可启用 Live2D）")
-
-    # 崩溃点之前的最后一行落盘打点：下一次原生崩溃时，crash.log 里这条就是线索
+        raise Live2DUnavailable("Live2D 需要 PyQtWebEngine，请安装后重试")
     _mark_crash_context("live2d:construct")
     renderer = None
     try:
-        renderer = Live2DRenderer(
-            model_dir=live2d_model_dir,
-            widget_size=(window_size.width(), window_size.height()),
-            scale=scale,
-            hide_watermark=live2d_hide_watermark,
-            random_exp_cfg=live2d_random_exp_cfg,
-            max_fps=live2d_max_fps,
-            idle_fps=live2d_idle_fps,
-            scene_dir=live2d_scene_dir,
-        )
+        renderer = Live2DRenderer(model_dir=model,
+            widget_size=(window_size.width(), window_size.height()), scale=scale,
+            hide_watermark=live2d_hide_watermark, random_exp_cfg=live2d_random_exp_cfg,
+            max_fps=live2d_max_fps, idle_fps=live2d_idle_fps, scene_dir=live2d_scene_dir)
         if not _renderer_usable(renderer):
-            raise RuntimeError("Live2DRenderer 自检失败（没有可挂载的 widget）")
-        log.info("Live2DRenderer 已创建: %s", live2d_model_dir)
+            raise Live2DUnavailable("Live2D 没有可挂载的显示控件")
         return renderer
-    except Exception as e:  # noqa: BLE001
-        log.exception("Live2DRenderer 创建失败: %s", e)
-        # 半成品要收干净：HTTP 服务线程/占位窗口不能留在进程里
+    except Exception as exc:
         if renderer is not None:
-            try:
-                renderer.shutdown()
-            except Exception as e2:  # noqa: BLE001
-                log.debug("回收半成品 Live2DRenderer 失败: %s", e2)
-        return _fallback_sprite(
-            sprite_dir=sprite_dir, fallback_image=fallback_image,
-            window_size=window_size, scale=scale,
-            reason=f"创建失败: {type(e).__name__}: {e}")
+            renderer.shutdown()
+        raise Live2DUnavailable(f"Live2D 创建失败：{exc}") from exc
 
 
-__all__ = ["create_renderer", "set_crash_hooks", "notify_live2d_healthy"]
+__all__ = ["create_renderer", "Live2DUnavailable", "set_crash_hooks", "notify_live2d_healthy"]
