@@ -93,7 +93,8 @@ def trace_outcome(thread_id: str, outcome: str, tool: str,
                    feeling_delta: float, food_delta: float,
                    favor_delta: float, exp_delta: float,
                    level_before: int, level_after: int,
-                   success: bool) -> None:
+                   success: bool, *, root_run_id: str = "", reason: str = "",
+                   state_before: dict | None = None, state_after: dict | None = None) -> None:
     """写一行 outcome trace，跟 trace_decision 同文件，schema 不同。
 
     trace 页解析时按 'kind' 字段区分。
@@ -111,6 +112,10 @@ def trace_outcome(thread_id: str, outcome: str, tool: str,
         "level_before": level_before,
         "level_after": level_after,
         "success": success,
+        "root_run_id": root_run_id,
+        "reason": reason,
+        "state_before": state_before,
+        "state_after": state_after,
     }
     try:
         with _LOCK:

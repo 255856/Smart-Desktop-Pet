@@ -1244,40 +1244,6 @@ class LangChainAgent:
         except Exception as e:  # noqa: BLE001
             log.warning("LangChainAgent.set_companion_state 写 registry 失败: %s", e)
 
-    def _fire_outcome(self, outcome: str, tool_name: str = "",
-                      risk: int = 0) -> None:
-        """任务结果反向更新 PetState（如果注入了 state）。
-
-        出错静默（PetState 缺失字段、数值越界等都不应炸 agent 主循环）。
-        """
-        state = getattr(self, "_companion_state", None)
-        if state is None:
-            return
-        try:
-            apply = getattr(state, "apply_outcome", None)
-            if callable(apply):
-                apply(outcome, tool_name, risk_level=risk)
-            else:
-                log.warning(
-                    "LangChainAgent: state %r 没 apply_outcome 方法, 跳过",
-                    type(state).__name__,
-                )
-        except Exception as e:  # noqa: BLE001
-            log.warning(
-                "LangChainAgent: _fire_outcome(%s) 失败: %s", outcome, e,
-            )
-
-    def _finish_run_with_outcome(self, success: bool) -> None:
-        """在 run() 结尾调，通知 PetState 一次 outcome（整体任务结果）。
-
-        走完所有 yield 没异常 → success；走中抛异常 → failure。
-        """
-        outcome = "success" if success else "failure"
-        try:
-            self._fire_outcome(outcome)
-        except Exception:  # noqa: BLE001
-            pass
-
     # -------------------- Plan mode --------------------
     # /plan <request> 走这个方法。语义：
     #   - 跟 run() 用同一个 agent、同一个 thread（共享 checkpoint）
@@ -1669,6 +1635,8 @@ class LangChainAgent:
             finally:
                 if cancel_check and cancel_check():
                     seen.append(AgentEvent("completed", context.run_id, {"status": "cancelled"}))
+                if final:
+                    seen.append(AgentEvent("meta", context.run_id, {"final_text": final}))
                 outcome = reduce_run_outcome(context, seen)
                 if not final:
                     final = "".join(e.payload.get("text", "") for e in seen if e.kind == "text")

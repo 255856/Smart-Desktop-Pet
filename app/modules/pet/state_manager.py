@@ -7,12 +7,16 @@ from __future__ import annotations
 
 import logging
 import time
+import threading
+from collections import deque
+from datetime import datetime
 from pathlib import Path
 
-from app.core.qt.qt_compat import QObject, QTimer, Signal
+from app.core.qt.qt_compat import QObject, QTimer, QThread, Qt, Signal, Slot
 from app.modules.reminders.service import ReminderStore
 from app.core.persistence.save import SaveStore
 from app.modules.pet.state import PetState, is_night
+from app.modules.pet.feedback import FeedbackEvent, StateSnapshot, calculate_feedback
 
 log = logging.getLogger(__name__)
 
@@ -29,6 +33,9 @@ class StateManager(QObject):
     reminder_fired = Signal(str)
     # 信号：mode 切换（由 UI 层接收并切动画）
     mode_changed = Signal(object, object)
+    state_changed = Signal(object)
+    feedback_applied = Signal(object, object, object, object)
+    _feedback_pending = Signal()
 
     def __init__(self, root: Path, cfg, args, parent: QObject | None = None) -> None:
         """
@@ -47,14 +54,18 @@ class StateManager(QObject):
         self._last_food_warn = 0.0
 
         if args.reset_state:
-            self.state = PetState()
+            self.state = PetState.from_config()
             self.save_store.set_state(self.state)
         else:
             self.state = self.save_store.load()
             self.save_store.set_state(self.state)
 
         # 任何 state 改动都触发 mark_dirty → write_on_update 立即写（yaml 配）
-        self.state.on_change = self.save_store.mark_dirty
+        self.state.on_change = self._state_changed
+        self._feedback_queue = deque()
+        self._feedback_lock = threading.Lock()
+        self._feedback_pending.connect(self._drain_feedback, Qt.QueuedConnection)
+        self._snapshot = self.capture_snapshot()
 
         # mode 切换信号转发
         self.state.on_mode_change = self._forward_mode_change
@@ -90,12 +101,91 @@ class StateManager(QObject):
     def on_about_to_quit(self) -> None:
         """退出前最终存档。"""
         log.info("退出前最终存档")
+        self._drain_feedback()
         try:
             self.save_store.write_sync(self.state)
         except Exception as e:  # noqa: BLE001
             log.warning("退出存档失败：%s", e)
         if self._decay_timer.isActive():
             self._decay_timer.stop()
+
+    def capture_snapshot(self) -> StateSnapshot:
+        if QThread.currentThread() != self.thread():
+            raise RuntimeError("状态快照只能在主线程采集")
+        s = self.state
+        q = s.quantize()
+        return StateSnapshot(s.version, time.time(), s.feeling, s.strength_food,
+                             s.likability, s.exp, int(s.level), q["mood"],
+                             q["satiety"], q["favor"], q["level"])
+
+    def latest_snapshot(self) -> StateSnapshot:
+        """工作线程只读取已采集的不可变快照。"""
+        return self._snapshot
+
+    def _state_changed(self):
+        self._snapshot = self.capture_snapshot()
+        if not getattr(self, "_applying_feedback", False):
+            self.save_store.mark_dirty()
+        self.state_changed.emit(self._snapshot)
+
+    def enqueue_feedback(self, event: FeedbackEvent) -> None:
+        with self._feedback_lock:
+            self._feedback_queue.append(event)
+        self._feedback_pending.emit()
+
+    @Slot()
+    def _drain_feedback(self):
+        while True:
+            with self._feedback_lock:
+                if not self._feedback_queue:
+                    break
+                event = self._feedback_queue.popleft()
+            self.apply_feedback(event)
+
+    def apply_feedback(self, event: FeedbackEvent, *, now=None):
+        if QThread.currentThread() != self.thread():
+            raise RuntimeError("反馈只能在主线程应用")
+        from app.core.configuration.companion_config import companion_config as cfg
+        now = time.time() if now is None else now
+        s = self.state
+        delta = calculate_feedback(s, event, cfg, now=now)
+        if delta.reason in ("duplicate", "expired"):
+            return delta
+        before = self.capture_snapshot()
+        ledger = s.feedback_ledger
+        cutoff = now - cfg.feedback_limits.receipt_days * 86400
+        receipts = {k: v for k, v in ledger.get("receipts", {}).items() if v >= cutoff}
+        receipts[event.event_id] = now
+        ledger["receipts"] = receipts
+        today = datetime.fromtimestamp(now).date().isoformat()
+        if ledger.get("day") != today:
+            ledger.update(day=today, daily={})
+        daily = ledger.setdefault("daily", {})
+        ledger["tasks"] = {k: v for k, v in ledger.get("tasks", {}).items()
+                           if now - v < cfg.feedback_limits.task_cooldown_seconds}
+        if delta.reason == "chat":
+            ledger["last_chat"] = now
+            for key, value in (("chat_mood", delta.mood), ("chat_favor", delta.favor)):
+                daily[key] = daily.get(key, 0) + value
+            s._last_interact_ts = now
+        if delta.reason == "task_success":
+            ledger["tasks"][event.task_key] = now
+            daily["task_exp"] = daily.get("task_exp", 0) + delta.exp
+        self._applying_feedback = True
+        try:
+            s.apply_feedback_delta(delta)
+            s._fire_change()
+        finally:
+            self._applying_feedback = False
+        # 回执和状态同一次原子替换；失败仍保留内存回执，后续保存重试不重新加奖。
+        self.save_store._dirty = True
+        try:
+            self.save_store.write_sync(s)
+        except Exception:
+            log.exception("反馈存档失败，等待自动保存重试")
+        self._snapshot = self.capture_snapshot()
+        self.feedback_applied.emit(event, delta, before, self._snapshot)
+        return delta
 
     def state_tick_once(self, is_sleeping: bool = False) -> None:
         """按真实流逝时间推进状态（衰减 + 跨夜）。
@@ -132,6 +222,9 @@ class StateManager(QObject):
         self.state.apply_interact()    # 记录 _last_interact_ts, 心情 +3 / 好感 +2
         # 食物给 exp 算 v23-5 yaml 钩子没动, 沿用旧 +3 (主人没明说, 暂保留)
         self.state.exp = self.state.exp + 3.0
+        self.state._maybe_levelup()
+        self.state._reevaluate_mode()
+        self.state._fire_change()
 
     def _on_decay_tick(self) -> None:
         """6 时间驱动衰减 (每 10 分钟一次, 按真实 dt 算).
@@ -177,6 +270,8 @@ class StateManager(QObject):
             )
         after = (self.state.strength_food, self.state.feeling, self.state.likability)
         if before != after:
+            self.state._reevaluate_mode()
+            self.state._fire_change()
             log.info("时间驱动衰减: hours=%.2f food %.1f→%.1f mood %.1f→%.1f",
                      hours, before[0], after[0], before[1], after[1])
 

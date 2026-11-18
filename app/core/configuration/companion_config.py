@@ -82,9 +82,8 @@ class _HookDeltas:
 class _EventHooks:
     """事件驱动钩子：4 类（task_success/fail + 用户 accept/reject + 喂食/互动）。"""
     task_success: _HookDeltas = field(default_factory=lambda: _HookDeltas(mood=8.0, exp=20.0, favor=1.0))
-    task_failure: _HookDeltas = field(default_factory=lambda: _HookDeltas(mood=-12.0, favor=-3.0))
-    user_rejected: _HookDeltas = field(default_factory=lambda: _HookDeltas(mood=-10.0, favor=-2.0))
-    user_accepted: _HookDeltas = field(default_factory=lambda: _HookDeltas(mood=6.0, favor=3.0))
+    task_failure: _HookDeltas = field(default_factory=lambda: _HookDeltas(mood=-3.0, favor=-0.5))
+    chat: _HookDeltas = field(default_factory=lambda: _HookDeltas(mood=0.5, favor=0.1))
     user_feed: _HookDeltas = field(default_factory=lambda: _HookDeltas(satiety=15.0, mood=5.0))
     user_interact: _HookDeltas = field(default_factory=lambda: _HookDeltas(mood=3.0, favor=2.0))
 
@@ -101,6 +100,16 @@ class _FavorRules:
     low_threshold: float = 30.0
     high_allows_irreversible: bool = False
     low_forces_confirm_medium: bool = True
+
+
+@dataclass(frozen=True)
+class _FeedbackLimits:
+    chat_interval_seconds: float = 60
+    chat_mood_daily: float = 3
+    chat_favor_daily: float = 1
+    task_exp_daily: float = 200
+    task_cooldown_seconds: float = 600
+    receipt_days: int = 7
 
 
 @dataclass(frozen=True)
@@ -145,6 +154,7 @@ class CompanionConfig:
     leveling: _LevelingCfg = field(default_factory=_LevelingCfg)
     time_decay: _TimeDecayCfg = field(default_factory=_TimeDecayCfg)
     event_hooks: _EventHooks = field(default_factory=_EventHooks)
+    feedback_limits: _FeedbackLimits = field(default_factory=_FeedbackLimits)
     favor_rules: _FavorRules = field(default_factory=_FavorRules)
     persistence: _PersistenceCfg = field(default_factory=_PersistenceCfg)
     trace: _TraceCfg = field(default_factory=_TraceCfg)
@@ -261,7 +271,9 @@ def _build_from_dict(d: dict) -> CompanionConfig:
 
     def _hook(name):
         sub = (d.get("event_hooks") or {}).get(name) or {}
-        return _HookDeltas(**_filter_kwargs(_HookDeltas, sub))
+        from dataclasses import asdict
+        defaults = asdict(getattr(_EventHooks(), name))
+        return _HookDeltas(**{**defaults, **_filter_kwargs(_HookDeltas, sub)})
 
     return CompanionConfig(
         satiety=_r("satiety", _Range),
@@ -274,11 +286,11 @@ def _build_from_dict(d: dict) -> CompanionConfig:
         event_hooks=_EventHooks(
             task_success=_hook("task_success"),
             task_failure=_hook("task_failure"),
-            user_rejected=_hook("user_rejected"),
-            user_accepted=_hook("user_accepted"),
+            chat=_hook("chat"),
             user_feed=_hook("user_feed"),
             user_interact=_hook("user_interact"),
         ),
+        feedback_limits=_r("feedback_limits", _FeedbackLimits),
         favor_rules=_r("favor_rules", _FavorRules),
         persistence=_r("persistence", _PersistenceCfg),
         trace=_r("trace", _TraceCfg),

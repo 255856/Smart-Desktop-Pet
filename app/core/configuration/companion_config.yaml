@@ -70,20 +70,11 @@ event_hooks:
     favor: 1
     exp: 20
   task_failure:
-    satiety: 0
-    mood: -12
-    favor: -3
-    exp: 0
-  user_rejected:
-    satiety: 0
-    mood: -10
-    favor: -2
-    exp: 0
-  user_accepted:
-    satiety: 0
-    mood: 6
-    favor: 3
-    exp: 0
+    mood: -3.0
+    favor: -0.5
+  chat:
+    mood: 0.5
+    favor: 0.1
   user_feed:
     satiety: 15
     mood: 5
@@ -529,3 +520,12 @@ output_budget:
     ratio: 0.6            # 思维链占本次预算的比例阈值
     min_tokens: 200       # 少于这么多 token 不停（小额请求别被误杀）
     chars_per_token: 3.5  # 思维链字符数 → token 的粗估系数（实测中位 4.0）
+
+# 真实执行反馈的冷却、配额与回执保留期
+feedback_limits:
+  chat_interval_seconds: 60
+  chat_mood_daily: 3
+  chat_favor_daily: 1
+  task_exp_daily: 200
+  task_cooldown_seconds: 600
+  receipt_days: 7

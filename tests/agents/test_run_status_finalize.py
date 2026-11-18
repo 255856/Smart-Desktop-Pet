@@ -86,15 +86,16 @@ def _parsed(text="唱好啦", emotion=None):
 # 正常回复 → success
 # ---------------------------------------------------------------------------
 
-def test_normal_reply_finishes_run_as_success(tmp_path):
+def test_normal_reply_finishes_run_as_chat(tmp_path):
     rec = _recorder(tmp_path)
     try:
         rid = rec.begin_run("普通对话")
         host = _RunHost(rec, rid)
+        host._runtime_outcome_status = "chat"
         host._finalize_trace_turn(_parsed("在呢，主人~"))
         run = _row(rec, rid)
-        assert run["status"] == "success", run["status"]
-        assert run["finished_at"], "success 但没写 finished_at"
+        assert run["status"] == "chat", run["status"]
+        assert run["finished_at"], "chat 但没写 finished_at"
         assert run["final_answer"] == "在呢，主人~"
         assert host._trace_run_id is None, "收尾之后还挂着 rid（下一轮会被覆盖）"
     finally:

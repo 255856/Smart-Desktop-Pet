@@ -388,25 +388,6 @@ class RiskyToolConfirm:
             log.warning("RiskyToolConfirm: 查表失败, 走 fallback: %s", e)
             return None
 
-    def _fire_companion_reject_outcome(self, tool_name: str) -> None:
-        """工具被 companion（REJECT/REFUSE）拒截 → 反向更新 PetState。
-
-        任务被拒 → 心情下降，调 apply_outcome("rejected")。
-        """
-        state = getattr(self, "_companion_state", None)
-        if state is None:
-            return
-        try:
-            apply = getattr(state, "apply_outcome", None)
-            if callable(apply):
-                from app.agents.tools._risk import risk_for_tool, MEDIUM
-                risk = risk_for_tool(tool_name, default=MEDIUM)
-                apply("rejected", tool_name, risk_level=risk)
-        except Exception as e:  # noqa: BLE001
-            log.warning(
-                "RiskyToolConfirm: companion_reject outcome 失败: %s", e,
-            )
-
     def _fire_blocked(self, tool_call_id: str, tool_name: str, args: Any) -> bool:
         """触发所有拦截回调,任意一个返回 True 即视为确认(放行)。
 
@@ -456,8 +437,6 @@ class RiskyToolConfirm:
                         "HallucinationGuard: 桌宠状态 REJECT/REFUSE 工具 %r (low risk)",
                         tool_name,
                     )
-                    # 拒截后调 outcome="rejected" 反馈 PetState
-                    outer._fire_companion_reject_outcome(tool_name)
                     return ToolMessage(
                         content=json.dumps({
                             "status": (
@@ -491,7 +470,6 @@ class RiskyToolConfirm:
                     tool_name,
                 )
                 # 同上，拒截后调 outcome="rejected" 反馈 PetState
-                outer._fire_companion_reject_outcome(tool_name)
                 return ToolMessage(
                     content=json.dumps({
                         "status": (

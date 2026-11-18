@@ -81,7 +81,7 @@ class SaveStore(QObject):
             self.write_on_update = True
             self.write_min_interval = 5
 
-        self._state: PetState = PetState()
+        self._state: PetState = PetState.from_config()
         self._timer = QTimer(self)
         self._timer.setInterval(self.autosave_seconds * 1000)
         self._timer.timeout.connect(self._on_tick)
@@ -112,7 +112,7 @@ class SaveStore(QObject):
         """读取存档，缺失/损坏时给默认值。"""
         if not self.path.is_file():
             log.info("存档不存在，使用默认状态：%s", self.path)
-            self._state = PetState()
+            self._state = PetState.from_config()
             return self._state
         try:
             raw = self.path.read_text("utf-8")
@@ -124,7 +124,7 @@ class SaveStore(QObject):
             return self._state
         except Exception as e:  # noqa: BLE001
             log.warning("存档损坏：%s，使用默认", e)
-            self._state = PetState()
+            self._state = PetState.from_config()
             return self._state
 
     def write_sync(self, state: PetState) -> None:

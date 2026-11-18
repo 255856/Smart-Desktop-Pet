@@ -1903,94 +1903,6 @@ def test_v12_button_inserts_prefix():
     print("[OK] v12: 多模态按钮自动 insert /<kind> 前缀, 不弹窗")
 
 
-def test_v12_image_command_runs_tool():
-    """输入框直接打 /image <prompt> 走 _handle_command 调真 tool 拿 URL 嵌图。
-    tool fn 返回 URL 后, _render_message 把 markdown image 渲染进 chat_view。
-    """
-    from app.ui.chat_window import ChatWindow
-    from app.core.configuration.config import LLMConfig, CharacterConfig
-    from app.agents.tools._core import ToolRegistry
-
-    cw = ChatWindow(LLMConfig(), CharacterConfig(name='test'),
-                     asr_enabled=False)
-
-    # stub registry 含 generate_image / video / audio, 都返回固定 URL
-    reg = ToolRegistry()
-    _fake_url = "https://example.com/v12_cat.png"
-    from app.agents.tools._core import Tool
-    reg.register(Tool(
-        name="generate_image", description="stub",
-        parameters={"type": "object", "properties": {"prompt": {"type": "string"}}, "required": ["prompt"]},
-        fn=lambda prompt, **kw: _fake_url,
-    ))
-    reg.register(Tool(
-        name="generate_video", description="stub",
-        parameters={"type": "object", "properties": {"prompt": {"type": "string"}}, "required": ["prompt"]},
-        fn=lambda prompt, **kw: "https://example.com/v12_cat.mp4",
-    ))
-    reg.register(Tool(
-        name="generate_audio", description="stub",
-        parameters={"type": "object", "properties": {"prompt": {"type": "string"}}, "required": ["prompt"]},
-        fn=lambda prompt, **kw: "https://example.com/v12_cat.mp3",
-    ))
-    cw.registry = reg
-
-    # /image prompt 走 _handle_command —— QTextBrowser 的 image 是 inline
-    #    resource, 不会出现在 toPlainText() 里; 直接看 history 里的 msg.content。
-    cw.chat_view.clear()
-    cw._handle_command("/image 一只橘猫")
-    import time as _t
-    from PyQt5.QtCore import QCoreApplication
-    _deadline = _t.time() + 3.0
-    while _t.time() < _deadline:
-        QCoreApplication.processEvents()
-        _t.sleep(0.02)
-        # 上一条 message 是 user (/image 一只橘猫), 这条是 assistant 结果
-        if (len(cw.history) >= 2 and cw.history[-1].role == "assistant"
-                and "https://example.com/v12_cat.png" in cw.history[-1].content):
-            break
-    assert cw.history[-1].role == "assistant", (
-        f"/image 后应有一条 assistant msg。 history: {cw.history}"
-    )
-    msg1 = cw.history[-1].content
-    assert "https://example.com/v12_cat.png" in msg1, (
-        f"/image 应把 URL 写到 msg.content。 实际: {msg1!r}"
-    )
-    assert "橘猫" in msg1, "/image 应把 prompt 写入 markdown alt"
-
-    # /video 同样（等异步完成）
-    _base_len = len(cw.history)
-    cw._handle_command("/video 猫走路")
-    _deadline = _t.time() + 3.0
-    while _t.time() < _deadline:
-        QCoreApplication.processEvents()
-        _t.sleep(0.02)
-        if (len(cw.history) > _base_len + 1
-                and cw.history[-1].role == "assistant"
-                and "https://example.com/v12_cat.mp4" in cw.history[-1].content):
-            break
-    msg2 = cw.history[-1].content
-    assert "https://example.com/v12_cat.mp4" in msg2, (
-        f"/video 应写 URL。 实际: {msg2!r}"
-    )
-
-    # /audio 同样（等异步完成）
-    _base_len = len(cw.history)
-    cw._handle_command("/audio 猫叫声")
-    _deadline = _t.time() + 3.0
-    while _t.time() < _deadline:
-        QCoreApplication.processEvents()
-        _t.sleep(0.02)
-        if (len(cw.history) > _base_len + 1
-                and cw.history[-1].role == "assistant"
-                and "https://example.com/v12_cat.mp3" in cw.history[-1].content):
-            break
-    msg3 = cw.history[-1].content
-    assert "https://example.com/v12_cat.mp3" in msg3, (
-        f"/audio 应写 URL。 实际: {msg3!r}"
-    )
-
-    print("[OK] v12: /image /video /audio 命令调真 tool 拿 URL 嵌图")
 
 
 def test_v12_run_multimodal_no_tool_raises():
@@ -2137,44 +2049,6 @@ def test_v12_no_api_command_in_handle_command():
     print("[OK] v12 AST 守卫: /api 段 + multimodal_router import + _active_api 字段全删干净")
 
 
-def test_v12_handle_command_supports_image_video_audio():
-    """_handle_command 加 /image /video /audio 三个命令, 走 _run_multimodal_action。"""
-    from app.ui.chat_window import ChatWindow
-    from app.core.configuration.config import LLMConfig, CharacterConfig
-    from app.agents.tools._core import ToolRegistry
-
-    cw = ChatWindow(LLMConfig(), CharacterConfig(name='test'),
-                     asr_enabled=False)
-    reg = ToolRegistry()
-    from app.agents.tools._core import Tool
-    reg.register(Tool(
-        name="generate_image", description="stub",
-        parameters={"type": "object", "properties": {"prompt": {"type": "string"}}, "required": ["prompt"]},
-        fn=lambda prompt, **kw: "https://example.com/i.png",
-    ))
-    cw.registry = reg
-
-    cw.chat_view.clear()
-    cw._handle_command("/image 猫")
-    # 切回主线程时 _on_multimodal_result 才把 result 写进 history。
-    # 同步等异步完成 (tool.fn 是 lambda 同步返回, invokeMethod 跨线程
-    # 调度到主线程的事件循环里执行)。
-    import time as _t
-    from PyQt5.QtCore import QCoreApplication
-    _deadline = _t.time() + 3.0
-    while _t.time() < _deadline:
-        QCoreApplication.processEvents()
-        _t.sleep(0.02)
-        # user message 存盘 + 异步 tool 结果都写进 history 后,
-        # history[-2] 是 user 消息 (/image 猫), history[-1] 是 multimodal 结果
-        if (len(cw.history) >= 2 and "https://example.com/i.png" in cw.history[-1].content):
-            break
-    msg = cw.history[-1].content
-    assert "https://example.com/i.png" in msg, (
-        f"/image 命令应把 URL 写到 msg.content。 实际: {msg!r}"
-    )
-
-    print("[OK] v12: /image /video /audio 命令段在 _handle_command")
 
 
 def test_v12_multimodal_setup_config_injected_from_cfg_path():
@@ -3144,65 +3018,6 @@ def test_v20_anchor_clicked_img_open_routes_to_popup():
 
     print("[OK] v20: _on_chat_anchor_clicked img-open 路由正确")
 
-def test_v25_ast_guard_multimodal_trace_decision_not_gated():
-    """chat_window._run_multimodal_action 里 trace_decision 调用不能被 if state is not None 守住。
-
-    AST 守卫: 看 _run_multimodal_action 函数体里 trace_decision 调用是否
-    被一个 if state is not None (或类似 condition) 直接包住.
-    """
-    import ast as _ast
-    src_path = (Path(__file__).resolve().parents[2]
-                / "app" / "ui" / "chat_window" / "__init__.py")
-    src = src_path.read_text(encoding="utf-8")
-    tree = _ast.parse(src)
-    for node in _ast.walk(tree):
-        if (not isinstance(node, _ast.FunctionDef)
-                or node.name != "_run_multimodal_action"):
-            continue
-        body_src = ' '.join(_ast.dump(s) for s in node.body)
-        # 必须有 trace_decision 调用
-        assert "trace_decision" in body_src, (
-            "_run_multimodal_action 必须调 trace_decision 一次, "
-            "multimodal 路径决策可观察性靠这条 trace"
-        )
-        # 看每个 If 节点, 找出包 trace_decision 的 if 条件, 不能是
-        # state is not None 这种 (会随主程序启动状态而跳过 trace)
-        for sub in _ast.walk(node):
-            if not isinstance(sub, _ast.If):
-                continue
-            inner = ' '.join(_ast.dump(s) for s in sub.body)
-            if "trace_decision" not in inner:
-                continue
-            test_src = _ast.dump(sub.test)
-            # 禁掉的 gate 形态: state is not None / state is not None
-            # / state is None 取反 / lc_agent 非空 (取反 / 正向均可, 但
-            # 都不能完全 skip trace_decision 这一侧)
-            assert "state" not in test_src or " is None" not in test_src, (
-                "v25 regression: _run_multimodal_action.trace_decision 不能 "
-                f"被 state is not None 这种条件 gate 住. 守卫 AST: {test_src}"
-            )
-            assert "companion_state" not in test_src, (
-                "v25 regression: trace_decision 不能被 companion_state "
-                "条件 gate 住. 守卫 AST: " + test_src
-            )
-        # multimodal_path source 字符串也必须在 (dashboard / 调试可识别)
-        # AST dump 不直接展示字符串字面量, 走一遍 Constant 节点 value 字段
-        # 比字面量匹配可靠.
-        def _collect_string_consts(n: "_ast.AST") -> list[str]:
-            out: list[str] = []
-            if isinstance(n, _ast.Constant) and isinstance(n.value, str):
-                out.append(n.value)
-            for child in _ast.iter_child_nodes(n):
-                out.extend(_collect_string_consts(child))
-            return out
-        all_strings = _collect_string_consts(node)
-        assert "multimodal_path" in all_strings, (
-            "_run_multimodal_action 写 trace_decision 必须 source='multimodal_path'. "
-            f"函数体内出现过的字符串常量: {all_strings}"
-        )
-        print("[OK] v25 AST 守卫: multimodal trace_decision 不再 gate 在 state 上")
-        return
-    raise AssertionError("_run_multimodal_action 函数未找到")
 
 
 def test_v25_ast_guard_trace_decision_signature_has_favor():
@@ -4165,3 +3980,26 @@ def test_table_ragged_rows_are_padded_to_header_width():
     for row in rows:
         assert row.count("<td>") + row.count("<th>") == 3, row
     print("[OK] 表格行列不齐时按表头补齐")
+
+
+def test_media_commands_use_shared_chat_execution(monkeypatch):
+    from app.ui.chat_window import ChatWindow
+    from app.core.configuration.config import LLMConfig, CharacterConfig
+    from app.agents.tools._core import ToolRegistry, Tool
+    cw = ChatWindow(LLMConfig(), CharacterConfig(name="test"), asr_enabled=False)
+    reg = ToolRegistry()
+    direct_calls, sent = [], []
+    for kind in ("image", "video", "audio"):
+        reg.register(Tool(name=f"generate_{kind}", description="stub",
+                          parameters={"type": "object", "properties": {}},
+                          fn=lambda **kw: direct_calls.append(kw)))
+    cw.registry = reg
+    monkeypatch.setattr(cw, "_quick_send", sent.append)
+    for kind in ("image", "video", "audio"):
+        cw._handle_command(f"/{kind} 一只猫")
+        assert f"generate_{kind}" in sent[-1] and "一只猫" in sent[-1]
+    assert direct_calls == []
+    cw._generating = True
+    cw._handle_command("/image 忙碌时")
+    assert len(sent) == 3
+    cw.close()

@@ -1,8 +1,6 @@
 """数值权重 yaml 化 + 好感维度进决策表 测试。"""
 from __future__ import annotations
 
-import json
-from pathlib import Path
 
 import pytest
 
@@ -11,122 +9,6 @@ from app.agents.prompting.companion_policy import (
     lookup_decision, Decision, RULES_TABLE, quantize_state
 )
 from app.core.configuration.companion_config import companion_config
-from app.agents.memory._companion_log import read_recent
-
-
-# ---- apply_outcome 走 yaml ----
-
-def test_apply_outcome_success_matches_yaml():
-    """成功事件: 心情 +8, 好感 +1, 经验 +20 (日志.txt)."""
-    s = PetState(feeling=70, strength_food=80, exp=0, level=1, likability=50)
-    s.apply_outcome("success", tool_name="test_tool", risk_level=2)
-    assert s.feeling == 78
-    assert s.likability == 51
-    assert s.exp == 20
-    assert s.level == 1    # 20 EXP 还不够升级
-
-
-def test_apply_outcome_failure_matches_yaml():
-    """失败事件: 心情 -12, 好感 -3."""
-    s = PetState(feeling=70, likability=50)
-    s.apply_outcome("failure")
-    assert s.feeling == 58
-    assert s.likability == 47
-
-
-def test_apply_outcome_rejected_matches_yaml():
-    """拒绝事件: 心情 -10, 好感 -2."""
-    s = PetState(feeling=70, likability=50)
-    s.apply_outcome("rejected")
-    assert s.feeling == 60
-    assert s.likability == 48
-
-
-def test_apply_outcome_accepted_matches_yaml():
-    """采纳事件: 心情 +6, 好感 +3."""
-    s = PetState(feeling=70, likability=50)
-    s.apply_outcome("accepted")
-    assert s.feeling == 76
-    assert s.likability == 53
-
-
-def test_apply_outcome_unknown_outcome_is_silent():
-    """未知 outcome_type 静默, 不抛不改 state."""
-    s = PetState(feeling=70, likability=50)
-    s.apply_outcome("bogus_outcome")
-    assert s.feeling == 70
-    assert s.likability == 50
-
-
-def test_apply_outcome_clamps_to_range():
-    """数值钳到合法范围 [min, max]."""
-    s = PetState(feeling=98, likability=99)
-    s.apply_outcome("success")   # +8 mood, +1 favor
-    assert s.feeling == 100    # 钳到 max
-    assert s.likability == 100  # 钳到 max
-
-    s2 = PetState(feeling=2, likability=3)
-    s2.apply_outcome("failure")  # -12 mood, -3 favor
-    assert s2.feeling == 0      # 钳到 min
-    assert s2.likability == 0   # 钳到 min
-
-
-# ---- 升级公式 ----
-
-def test_level_up_uses_yaml_formula():
-    """升级公式 100 * level^1.5, 走 yaml leveling.
-
-    主人方案: exp >= 100 * level^1.5 才能升到 level.
-      lv 2 需 100 * 2^1.5 ≈ 282.8 EXP → exp=283 升级
-      lv 3 需 100 * 3^1.5 ≈ 519.6 EXP → exp=520 升级
-    """
-    # lv 1 → 2: exp=282 < 282.8, 不升级; exp=283 ≥ 282.8, 升级
-    s = PetState(exp=262, level=1)
-    s.apply_outcome("success")   # exp=262+20=282, 不升级
-    assert s.level == 1
-    assert s.exp == 282
-
-    s.exp = 263
-    s.apply_outcome("success")   # exp=263+20=283 ≥ 282.8, 升级
-    assert s.level == 2
-
-    # lv 2 → 3: exp=499+20=519 < 519.6, 不升级; exp=500+20=520 ≥ 519.6, 升级
-    s2 = PetState(exp=499, level=2)
-    s2.apply_outcome("success")  # 不升级
-    assert s2.level == 2
-
-    s2.exp = 500
-    s2.apply_outcome("success")  # 升级
-    assert s2.level == 3
-
-
-def test_level_max_capped():
-    """等级上限 10, 不溢出。"""
-    s = PetState(exp=100000, level=10)
-    s.apply_outcome("success")
-    assert s.level == 10    # 已经在 max
-
-
-# ---- trace_outcome ----
-
-def test_apply_outcome_writes_trace(tmp_path, monkeypatch):
-    """apply_outcome 调 trace_outcome 写盘。"""
-    # 把 trace log 路径换到 tmp
-    import app.agents.memory._companion_log as log_mod
-    monkeypatch.setattr(log_mod, "_default_log_path", lambda: tmp_path / "trace.log")
-
-    s = PetState(feeling=70, strength_food=80, likability=50, level=1)
-    s.apply_outcome("success", tool_name="set_volume", risk_level=2)
-
-    records = read_recent(limit=10, kind="outcome")
-    assert len(records) >= 1
-    r = records[-1]
-    assert r["outcome"] == "success"
-    assert r["tool"] == "set_volume"
-    assert r["feeling_delta"] == pytest.approx(8.0)
-    assert r["favor_delta"] == pytest.approx(1.0)
-    assert r["exp_delta"] == pytest.approx(20.0)
-    assert r["success"] is True
 
 
 # ---- apply_feed / apply_interact ----

@@ -74,15 +74,12 @@ def test_event_hooks_default_values_match_log():
     assert h.task_success.exp == 20
     assert h.task_success.favor == 1
     # 任务失败: 心情 -12, 好感 -3
-    assert h.task_failure.mood == -12
-    assert h.task_failure.favor == -3
+    assert h.task_failure.mood == -3
+    assert h.task_failure.favor == -0.5
     # 用户拒绝: 心情 -10, 好感 -2
-    assert h.user_rejected.mood == -10
-    assert h.user_rejected.favor == -2
-    # 用户采纳: 心情 +6, 好感 +3
-    assert h.user_accepted.mood == 6
-    assert h.user_accepted.favor == 3
-    # 用户喂食: 饱食 +15, 心情 +5
+    assert h.chat.mood == 0.5
+    assert h.chat.favor == 0.1
+
     assert h.user_feed.satiety == 15
     assert h.user_feed.mood == 5
     # 用户互动: 心情 +3, 好感 +2
@@ -94,8 +91,7 @@ def test_event_hooks_types_are_dataclass():
     """event_hooks 子字段必须是 _HookDeltas 实例 (不是 dict)。"""
     from app.core.configuration.companion_config import companion_config, _HookDeltas
 
-    for hook_name in ["task_success", "task_failure", "user_rejected",
-                      "user_accepted", "user_feed", "user_interact"]:
+    for hook_name in ["task_success", "task_failure", "chat", "user_feed", "user_interact"]:
         hook = getattr(companion_config.event_hooks, hook_name)
         assert isinstance(hook, _HookDeltas), \
             f"{hook_name} 应该是 _HookDeltas, 实际是 {type(hook).__name__}"

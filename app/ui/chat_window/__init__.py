@@ -484,12 +484,13 @@ class ChatWindow(QWidget, VoiceJobActions, ToolRendering, ReplyStream, ChatVoice
                  state_provider: Optional[Callable[[], Any]] = None,
                  # 工具解锁:返回当前桌宠等级的回调。
                  # 给 None 时所有工具全部可见 (兼容旧版)。
-                 level_provider: Optional[Callable[[], int]] = None):
+                 level_provider: Optional[Callable[[], int]] = None,
+                 runtime_service=None):
         super().__init__(parent)
         self.llm_cfg = llm_cfg
         self.char_cfg = char_cfg
         from app.modules.chat.runtime_service import ChatRuntimeService
-        self.runtime_service = ChatRuntimeService()
+        self.runtime_service = runtime_service or ChatRuntimeService()
         # 把 cwd 加进沙箱白名单,允许 chat 里说「在项目下搜 YY」能跑通
         try:
             from app.agents.tools import _filesearch
@@ -2129,6 +2130,7 @@ class ChatWindow(QWidget, VoiceJobActions, ToolRendering, ReplyStream, ChatVoice
         产物渲染为单独一张「计划」卡片,不写进 history / chat_store,保持主对话流干净。
         """
         self._lc_agent = self._create_chat_agent(self.char_cfg.persona)
+        self._runtime_outcome_status = None
         self._generating = True
         self._set_composer_busy(True)
         self.thinking_started.emit()
@@ -2796,186 +2798,19 @@ class ChatWindow(QWidget, VoiceJobActions, ToolRendering, ReplyStream, ChatVoice
         self.input_edit.setTextCursor(cursor)
 
     def _run_multimodal_action(self, kind: str, prompt: str) -> None:
-        """/image /video /audio 命令的真正干活入口。
-
-        走 self.registry.get(f"generate_{kind}") 调 tool, 拿 URL, 嵌图。
-        registry 不可用 / tool 没注册时, 弹清晰提示。
-        tool.fn 放后台 worker thread 调, 不阻塞 chat_window 主线程,
-        后台用 QMetaObject.invokeMethod + QueuedConnection 跨线程切回主线程渲染。
-        """
-        labels = {"image": "生成图片", "video": "生成视频",
-                  "audio": "生成音频"}
-        label = labels.get(kind, kind)
+        """快捷生成与普通对话使用同一权限、预算、工具和结果链路。"""
         prompt = (prompt or "").strip()
         if not prompt:
-            self._render_message(Message(
-                role="assistant",
-                content=f"用法: /{kind} <prompt>   (例: /{kind} 一只橘猫趴在窗台)"
-            ))
+            self._append_system_msg(f"用法: /{kind} <prompt>")
             return
-
-        # 先存 user message —— 关窗后不丢
-        user_text = f"/{kind} {prompt}"
-        user_msg = Message(role="user", content=user_text)
-        self.history.append(user_msg)
-        self._trim_history()
-        try:
-            self.chat_store.add("user", user_text)
-        except Exception:
-            log.exception("chat_store.add user failed (multimodal %s)", kind)
-        self._render_message(user_msg)
-
-        if not hasattr(self, "registry") or self.registry is None:
-            self._render_message(Message(
-                role="assistant",
-                content=(
-                    f"{label} 需要 agent tool registry。当前 chat 没接 tool registry，"
-                    f"无法调 `generate_{kind}`。"
-                ),
-            ))
+        if self._generating:
+            self._refuse_when_busy()
             return
-        tool_name = f"generate_{kind}"
-        tool = self.registry.get(tool_name)
-        if tool is None:
-            self._render_message(Message(
-                role="assistant",
-                content=(
-                    f"{label}：当前 tool registry 没注册 `{tool_name}`。\n\n"
-                    f"接入方法: 确认 `app/agents/tools/_multimodal.py` 已被 load "
-                    f"且在 `setup_config` 里注入了 config.yaml multimodal 段。"
-                ),
-            ))
+        name = f"generate_{kind}"
+        if self.registry is None or self.registry.get(name) is None:
+            self._append_system_msg(f"当前 tool registry 未注册 {name}，请检查 config.yaml 的多模态配置。")
             return
-
-        # 调 tool 前查桌宠决策(companion_policy 4 维查表)
-        # 即使 state=None 也要写 trace_decision 让 multimodal 行为可观察
-        # 默认 fallback:sat/mood/level/favor = "MID",决策降级 ALLOW
-        risk_int = 2  # 默认 MEDIUM fallback
-        try:
-            from app.agents.tools._risk import risk_for_tool
-            risk_int = risk_for_tool(tool_name, default=2)
-        except Exception:
-            pass
-        decision = "ALLOW"
-        sat_q = mood_q = level_q = favor_q = "MID"
-        try:
-            lc_agent = getattr(self, "_lc_agent", None)
-            state = getattr(lc_agent, "_companion_state", None) if lc_agent else None
-            if state is not None:
-                from app.agents.prompting.companion_policy import lookup_decision
-                decision = lookup_decision(state, tool_name)
-                q = state.quantize()
-                sat_q = q.get("satiety", "MID")
-                mood_q = q.get("mood", "MID")
-                level_q = q.get("level", "MID")
-                favor_q = q.get("favor", "MID")
-            # 写 trace_decision (无论 state 是否拿到, 都落一行 —— multimodal 行为可观察)
-            from app.agents.memory._companion_log import trace_decision
-            thread_id = getattr(lc_agent, "thread_id", "default") if lc_agent else "default"
-            trace_decision(
-                thread_id=thread_id,
-                tool=tool_name,
-                risk=risk_int,
-                decision=decision,
-                sat=sat_q,
-                mood=mood_q,
-                level=level_q,
-                favor=favor_q,
-                source="multimodal_path",
-            )
-            # REJECT/REFUSE 直接弹 assistant 消息, 不调 tool
-            if decision in ("REJECT", "REFUSE"):
-                cn = {"REJECT": "永久拒绝", "REFUSE": "本轮拒绝"}.get(decision, decision)
-                self._render_message(Message(
-                    role="assistant",
-                    content=f"{label} 被桌宠{cn} (心情/好感/状态不允许). prompt={prompt[:40]}"
-                ))
-                return
-        except Exception as e:  # noqa: BLE001
-            log.debug("multimodal 决策查表失败, 默认放行: %s", e)
-
-        # tool 放后台 worker thread, 不阻塞 chat_window 主线程
-        self._append_system_msg(f"已发出{label}请求, 等模型回...")
-        from PyQt5.QtCore import QMetaObject, Qt as _Qt, Q_ARG
-        import threading
-
-        def _worker():
-            try:
-                _result = tool.fn(prompt=prompt)
-                _exc: Optional[Exception] = None
-            except Exception as _e:
-                _result = None
-                _exc = _e
-            # 跨线程切回主线程（Qt 控件线程安全）
-            QMetaObject.invokeMethod(
-                self, "_on_multimodal_result", _Qt.QueuedConnection,
-                Q_ARG(str, kind), Q_ARG(str, label),
-                Q_ARG(str, prompt), Q_ARG(object, _result), Q_ARG(object, _exc),
-                Q_ARG(int, risk_int), Q_ARG(str, decision),
-            )
-
-        threading.Thread(target=_worker, daemon=True).start()
-
-    @pyqtSlot(str, str, str, object, object, int, str)
-    def _on_multimodal_result(
-        self, kind: str, label: str, prompt: str,
-        result: object, exc: Optional[Exception],
-        risk_int: int = 2, decision: str = "ALLOW",
-    ) -> None:
-        """worker 完成后跨线程切回主线程 → 渲染结果到 chat。"""
-        if exc is not None:
-            log.exception("multimodal %s tool failed", kind)
-            self._render_message(Message(
-                role="assistant", content=f"{label} 调用失败: {exc}"))
-            try:
-                lc_agent = getattr(self, "_lc_agent", None)
-                if lc_agent is not None:
-                    lc_agent._fire_outcome("failure", f"generate_{kind}", risk=risk_int)
-            except Exception:  # noqa: BLE001
-                pass
-            return
-
-        url: Optional[str] = None
-        if isinstance(result, str):
-            url = result
-        elif isinstance(result, dict):
-            url = result.get("url") or result.get("image_url") or result.get("video_url")
-        if not url:
-            self._render_message(Message(
-                role="assistant",
-                content=f"{label} 工具没返回 URL，原始结果: `{result!r}`"))
-            try:
-                lc_agent = getattr(self, "_lc_agent", None)
-                if lc_agent is not None:
-                    lc_agent._fire_outcome("failure", f"generate_{kind}", risk=risk_int)
-            except Exception:  # noqa: BLE001
-                pass
-            return
-
-        # 渲染成 img-open:KEY 锚点 (点击放大原图,不擦白 chat_view)
-        # url 既可能是 file:/// 本地路径,也可能是 http(s):// 远程
-        import hashlib as _hashlib
-        key = _hashlib.sha1(url.encode("utf-8")).hexdigest()[:10]
-        self._img_open_map[key] = url
-        kind_cn = {"image": "图片", "video": "视频", "audio": "音频"}.get(kind, kind)
-        announce = f"{label}已生成 (决策: {decision}, 风险等级: {risk_int})\n"
-        content = f"{announce}![{kind_cn}: {prompt}]({url})"
-        msg = Message(role="assistant", content=content, tools=[(f"generate_{kind}", "", "")])
-        self.history.append(msg)
-        self._trim_history()
-        try:
-            self.chat_store.add("assistant", content)
-        except Exception:
-            log.exception("chat_store.add failed (multimodal %s)", kind)
-        self._render_message(msg)
-
-        # 走 yaml 钩子 + trace_outcome,让 multimodal 路径跟主 LangChain run 一样被养成系统感知
-        try:
-            lc_agent = getattr(self, "_lc_agent", None)
-            if lc_agent is not None:
-                lc_agent._fire_outcome("success", f"generate_{kind}", risk=risk_int)
-        except Exception:  # noqa: BLE001
-            log.debug("multimodal _fire_outcome failed", exc_info=True)
+        self._quick_send(f"请使用 {name} 工具生成{kind}，内容：{prompt}")
 
     def _init_asr(self) -> None:
         if self.asr is not None or not self.asr_enabled or not self.char_cfg.voice_service_enabled or not asr_available():
@@ -4095,6 +3930,8 @@ class ChatWindow(QWidget, VoiceJobActions, ToolRendering, ReplyStream, ChatVoice
             kind: "plan" | "reflection" | "meta" | "thought" | "exec"
             payload: 事件载荷
         """
+        if kind == "completed":
+            self._runtime_outcome_status = payload.get("status", "unknown")
         # AgentLoop 把 LLM API 返回的 usage 字典当作 meta 事件透传过来
         # (event="usage", 含 prompt_tokens / completion_tokens / total_tokens / got_real)
         # 累加到 self._accum_tokens, 状态栏用真实值显示 (替代旧 "字符/4" 估算)
@@ -4308,7 +4145,7 @@ class ChatWindow(QWidget, VoiceJobActions, ToolRendering, ReplyStream, ChatVoice
             return
         pending = self._trace_pending_voice()
         if not pending:
-            self._end_trace_run("success", text)
+            self._end_trace_run(getattr(self, "_runtime_outcome_status", None) or "unknown", text)
             return
         # 这一轮**还有后台合成在跑**（mcp_voice_sing / speak 是两段式：先回一句
         # 「我去唱」，音频在后台慢慢合）→ 状态先记「进行中」，把 rid 登记到

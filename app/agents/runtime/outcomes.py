@@ -17,9 +17,11 @@ class RunOutcome:
 
 
 def reduce_run_outcome(context: RunContext, events: list[AgentEvent]) -> RunOutcome:
+    events = [e for e in events if e.run_id == context.run_id
+              or e.payload.get("root_run_id") == context.root_run_id]
     results = [dict(e.payload) for e in events if e.kind == "tool"]
     errors = [e.payload for e in events if e.kind == "error"]
-    explicit = [e.payload.get("status") for e in events if e.kind == "completed"]
+    explicit = [e.payload.get("status") for e in events if e.kind in ("completed", "confirmation")]
     statuses = {r.get("status", "unknown") for r in results}
     overrides = {
         "cancelled": "cancelled", "cancel": "cancelled",
@@ -28,9 +30,17 @@ def reduce_run_outcome(context: RunContext, events: list[AgentEvent]) -> RunOutc
         "blocked": "blocked_by_policy", "denied": "blocked_by_policy",
         "blocked_by_policy": "blocked_by_policy",
     }
-    for status in (*explicit, *(r.get("status") for r in results), *(e.get("status") for e in errors)):
-        if status in overrides:
-            return RunOutcome(context.root_run_id, overrides[status], tuple(results), str(status))
+    all_statuses = [*explicit, *(r.get("status") for r in results), *(e.get("status") for e in errors)]
+    # 取消优先；确认已恢复后不保留中途暂停状态。
+    for status in ("cancelled", "cancel", "rejected_by_user", "rejected", "blocked_by_policy", "blocked", "denied"):
+        if status in all_statuses:
+            return RunOutcome(context.root_run_id, overrides[status], tuple(results), status)
+    pending = [e for e in events if e.kind == "confirmation" and e.payload.get("status") == "awaiting_confirmation"]
+    if ("awaiting_confirmation" in all_statuses and not pending) or any(
+        not any(r.get("tool_call_id") == e.payload.get("tool_call_id") for r in results)
+        for e in pending
+    ):
+        return RunOutcome(context.root_run_id, "awaiting_confirmation", tuple(results))
     if errors:
         return RunOutcome(context.root_run_id, "provider_error", tuple(results),
                           str(errors[-1].get("message", "模型请求失败")))
@@ -40,12 +50,17 @@ def reduce_run_outcome(context: RunContext, events: list[AgentEvent]) -> RunOutc
                 and (not r.get("tool_call_id") or r["tool_call_id"] not in recovered)]
     if failures:
         status = "partial" if "ok" in statuses else "failure"
-    elif "unknown" in statuses:
+    elif statuses - {"ok", "error"} or any(not r.get("tool_name") for r in results):
         status = "unknown"
-    elif results and statuses == {"ok"}:
+    elif results and all(r.get("status") == "ok" or (
+        r.get("status") == "error" and r.get("tool_call_id") in recovered
+    ) for r in results):
         status = "success"
-    else:
+    elif any(str(e.payload.get("text", e.payload.get("final_text", ""))).strip()
+             for e in events if e.kind in ("text", "meta", "completed")):
         status = "chat"
+    else:
+        status = "unknown"
     return RunOutcome(context.root_run_id, status, tuple(results))
 
 
@@ -66,7 +81,9 @@ def to_feedback(outcome: RunOutcome, context: RunContext) -> FeedbackEvent:
             kind = "task_failure"
     import hashlib
     import json
-    evidence = [(r.get("tool_name"), r.get("args_digest")) for r in outcome.tool_results]
+    evidence = sorted({(str(r.get("tool_name", "")), str(r.get("args_digest", "")))
+                       for r in outcome.tool_results if r.get("status") == "ok"
+                       and r.get("tool_name") not in _PET_ONLY_TOOLS})
     task_key = hashlib.sha256(json.dumps(evidence, sort_keys=True).encode()).hexdigest()
     return FeedbackEvent(f"{context.root_run_id}:feedback", context.root_run_id,
                          kind, task_key, time.time())

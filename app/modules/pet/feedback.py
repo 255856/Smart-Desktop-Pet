@@ -2,6 +2,40 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+from datetime import datetime
+
+
+def calculate_feedback(state, event: "FeedbackEvent", cfg, *, now: float) -> "FeedbackDelta":
+    """纯计算；配额和回执由状态管理器在同一次存档中更新。"""
+    ledger = state.feedback_ledger
+    limits = cfg.feedback_limits
+    if event.event_id in ledger.get("receipts", {}):
+        return FeedbackDelta(reason="duplicate")
+    if event.occurred_at < now - limits.receipt_days * 86400 or event.occurred_at > now + 60:
+        return FeedbackDelta(reason="expired")
+    today = datetime.fromtimestamp(now).date().isoformat()
+    daily = ledger.get("daily", {}) if ledger.get("day") == today else {}
+    if event.kind == "chat":
+        last = ledger.get("last_chat")
+        if last is not None and now - last < limits.chat_interval_seconds:
+            return FeedbackDelta(reason="chat_cooldown")
+        hook = cfg.event_hooks.chat
+        return FeedbackDelta(
+            mood=min(hook.mood, max(0, limits.chat_mood_daily - daily.get("chat_mood", 0))),
+            favor=min(hook.favor, max(0, limits.chat_favor_daily - daily.get("chat_favor", 0))),
+            reason="chat")
+    if event.kind == "task_success":
+        last = ledger.get("tasks", {}).get(event.task_key)
+        if last is not None and now - last < limits.task_cooldown_seconds:
+            return FeedbackDelta(reason="task_cooldown")
+        hook = cfg.event_hooks.task_success
+        return FeedbackDelta(hook.mood, hook.satiety, hook.favor,
+                             min(hook.exp, max(0, limits.task_exp_daily - daily.get("task_exp", 0))),
+                             "task_success")
+    if event.kind == "task_failure":
+        hook = cfg.event_hooks.task_failure
+        return FeedbackDelta(hook.mood, hook.satiety, hook.favor, 0, "task_failure")
+    return FeedbackDelta(reason="neutral")
 
 
 @dataclass(frozen=True)

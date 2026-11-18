@@ -6,9 +6,12 @@ from dataclasses import asdict, dataclass, field
 import threading
 from concurrent.futures import ThreadPoolExecutor
 import uuid
+import logging
 
 from app.agents.runtime.events import AgentEvent, RunContext
 from app.agents.runtime.request_budget import RequestBudget
+
+log = logging.getLogger(__name__)
 
 
 @dataclass
@@ -42,6 +45,8 @@ class ChatRuntimeService:
                 raise RuntimeError("聊天服务已经关闭")
             key = (thread_id, request_id)
             if key in self._requests:
+                if self._requests[key] not in self._runs:
+                    raise RuntimeError("该请求已过期，请查询历史；不会重复执行")
                 return self._runs[self._requests[key]], False
             if thread_id in self._active_threads or len(self._active_threads) >= self._max_active:
                 raise RuntimeError("当前会话正在回复，请稍后再试")
@@ -95,8 +100,6 @@ class ChatRuntimeService:
         try:
             agent.run_sync_streaming(messages, context=record.context,
                                      cancel_check=cancelled, on_event=emit, plan=plan)
-            if self.feedback and not plan:
-                self.feedback(record.context, record.events)
         except Exception as exc:
             if record.status == "running":
                 status = "cancelled" if cancelled() else "provider_error"
@@ -105,9 +108,17 @@ class ChatRuntimeService:
                 emit(AgentEvent("completed", record.context.run_id,
                                 {"status": status, "text": record.text}))
         finally:
+            if self.feedback and not plan and record.status != "awaiting_confirmation":
+                try:
+                    self.feedback(record.context, tuple(record.events))
+                except Exception:
+                    log.exception("请求结果反馈投递失败")
             with self._lock:
                 self._active_threads.discard(record.context.thread_id)
-            agent.close()
+            try:
+                agent.close()
+            except Exception:
+                log.exception("请求资源关闭失败")
 
     def submit(self, thread_id: str, text: str, *, request_id: str, on_event) -> str:
         if not self.agent_factory:

@@ -69,6 +69,13 @@ class UIController(QObject):
         self.cfg = cfg
         self.state_mgr = state_mgr
         self.state = state_mgr.state
+        from app.modules.chat.runtime_service import ChatRuntimeService
+        from app.agents.runtime.outcomes import reduce_run_outcome, to_feedback
+        self.runtime_service = ChatRuntimeService(
+            snapshot_provider=state_mgr.latest_snapshot,
+            feedback=lambda context, events: state_mgr.enqueue_feedback(
+                to_feedback(reduce_run_outcome(context, list(events)), context)))
+        state_mgr.feedback_applied.connect(self._on_feedback_applied)
         self.pet = pet
         self.tts = tts
         self.brain = brain
@@ -323,26 +330,7 @@ class UIController(QObject):
                     continue
                 setattr(self.state, attr, float(val))
             self.state.normalize()
-            # 同步给 LangChainAgent（策略层 + 反馈层 + confirm_ctrl）
-            cw = self._chat_window
-            if cw is not None:
-                lc = getattr(cw, "_lc_agent", None)
-                if lc is not None and hasattr(lc, "set_companion_state"):
-                    try:
-                        lc.set_companion_state(self.state)
-                    except Exception as e:  # noqa: BLE001
-                        log.warning(
-                            "sync to LangChainAgent failed: %s", e)
-                # 同步给 LangChainAgent 的 confirm_ctrl
-                ctrl = getattr(lc, "_confirm_ctrl", None) if lc else None
-                if ctrl is not None:
-                    ctrl.set_companion_state(self.state)
-            # 触发 on_change 让 pet/Live2D 同步（走 _combined → mark_dirty）
-            try:
-                if self.state.on_change:
-                    self.state.on_change()
-            except Exception:  # noqa: BLE001
-                pass
+            self.state._fire_change()
             # 立即写盘（不走 5s 防抖）
             try:
                 if self.state_mgr is not None and self.state_mgr.save_store is not None:
@@ -702,6 +690,20 @@ class UIController(QObject):
             except Exception as e:  # noqa: BLE001
                 log.warning("桌宠动作播放失败：%s", e)
 
+    def _on_feedback_applied(self, event, delta, before, after):
+        from dataclasses import asdict
+        try:
+            from app.agents.memory._companion_log import trace_outcome
+            trace_outcome(
+                thread_id=event.root_run_id, outcome=event.kind, tool="",
+                feeling_delta=after.mood-before.mood, food_delta=after.satiety-before.satiety,
+                favor_delta=after.favor-before.favor, exp_delta=after.exp-before.exp,
+                level_before=before.level, level_after=after.level,
+                success=event.kind == "task_success", root_run_id=event.root_run_id,
+                reason=delta.reason, state_before=asdict(before), state_after=asdict(after))
+        except Exception:
+            log.exception("反馈追踪写入失败")
+
     def _on_proactive_remark(self, text: str) -> None:
         """主动发言回调。"""
         log.info("主动发言：%s", text)
@@ -960,6 +962,7 @@ class UIController(QObject):
                 skills_dir=str(getattr(self.brain, "skills_dir", "") or ""),
                 # state_provider: 每次拉最新 state，dev mode 改值能反映到新 agent
                 state_provider=lambda: self.state_mgr.state,
+                runtime_service=self.runtime_service,
                 # level_provider: 返回当前桌宠等级,LLM 工具列表按等级过滤
                 level_provider=lambda: int(getattr(self.state_mgr.state, "level", 1) or 1),
             )
@@ -2048,6 +2051,11 @@ class UIController(QObject):
         except Exception:  # noqa: BLE001
             log.debug("  App ref 清理跳过", exc_info=True)
 
+        # 先停止请求，再排空已接受的反馈并最终存档。
+        try:
+            self.runtime_service.close()
+        except Exception:
+            log.exception("聊天服务关闭失败")
         # 状态最终存档
         try:
             self.state_mgr.on_about_to_quit()

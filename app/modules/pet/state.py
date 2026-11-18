@@ -29,6 +29,10 @@ class Mode(str, Enum):
 
 @dataclass
 class PetState:
+    version: int = 0
+    feedback_ledger: dict = field(default_factory=dict)
+    _change_signature: dict = field(default_factory=dict, repr=False)
+
     strength: float = 100.0
     strength_food: float = 100.0
     strength_drink: float = 100.0
@@ -88,6 +92,13 @@ class PetState:
     on_mode_change: Optional[Callable[[Mode, Mode], None]] = None
     on_change: Optional[Callable[[], None]] = None
     on_level_up: Optional[Callable[[int], None]] = None
+
+    def __post_init__(self):
+        self._remember_signature()
+
+    def _remember_signature(self):
+        self._change_signature = {k: v for k, v in self.to_dict().items()
+                                  if k not in ("version", "feedback_ledger")}
 
     @property
     def likability_max(self) -> float:
@@ -183,96 +194,23 @@ class PetState:
             return "HIGH"
         return "MID"
 
-    # 反馈层闭环：任务执行结果反作用于 PetState
+    @classmethod
+    def from_config(cls, cfg=None) -> "PetState":
+        if cfg is None:
+            from app.core.configuration.companion_config import companion_config
+            cfg = companion_config
+        return cls(strength_food=cfg.satiety.initial, feeling=cfg.mood.initial,
+                   likability=cfg.favor.initial, level=int(cfg.level.initial))
 
-    def apply_outcome(self, outcome_type: str, tool_name: str = "",
-                      risk_level: int = 0) -> None:
-        """任务结果如何更新 PetState（per-run 颗粒）。
-
-        outcome_type：
-          - "success":  任务跑通   → 心情 +, 经验 +, 好感 +
-          - "failure":  任务失败   → 心情 -, 好感 -
-          - "rejected": 主人拒绝   → 心情 -, 好感 -
-          - "accepted": 主人采纳   → 心情 +, 好感 +
-
-        数值权重走 companion_config.event_hooks.{outcome_type}。
-        未知 outcome_type 静默。喂食 / 互动走 apply_feed / apply_interact。
-
-        升级：经验值增加后自动调 _maybe_levelup()，公式
-            exp_to_next(level) = base * (level ** exp)
-        走 companion_config.leveling.{base, exp}。
-        """
-        # 延迟导入避免循环：companion_config 在 app.core，state 在 app.modules.pet
-        from app.core.configuration.companion_config import companion_config
-        cfg = companion_config
-
-        # outcome_type → yaml 钩子字段（兼容旧字符串，新 yaml 字段名）
-        key_map = {
-            "success":  "task_success",
-            "failure":  "task_failure",
-            "rejected": "user_rejected",
-            "accepted": "user_accepted",
-        }
-        yaml_key = key_map.get(outcome_type)
-        if yaml_key is None:
-            log.debug("PetState.apply_outcome: 未知 outcome_type=%r, 跳过", outcome_type)
-            return
-        hook = getattr(cfg.event_hooks, yaml_key)
-
-        before = (
-            round(self.feeling, 3),
-            round(self.strength_food, 3),
-            round(self.likability, 3),
-            round(self.exp, 3),
-            self.level,
-        )
-
-        # 4 维数值分别钳到合法范围
-        if hook.satiety:
-            self.strength_food = cfg.satiety.clamp(self.strength_food + hook.satiety)
-        if hook.mood:
-            self.feeling = cfg.mood.clamp(self.feeling + hook.mood)
-        if hook.favor:
-            self.likability = cfg.favor.clamp(self.likability + hook.favor)
-        if hook.exp:
-            self.exp = max(0.0, self.exp + hook.exp)
-            # 升级检查走自定义公式 (覆盖原 cal_level 的 sqrt 公式)
-            new_level = self._level_for_exp(self.exp, cfg.leveling)
-            if new_level > self.level:
-                old_level = self.level
-                self.level = min(cfg.leveling.max_level, new_level)
-                log.info("PetState 升级: Lv.%d → Lv.%d (exp=%.1f)",
-                         old_level, self.level, self.exp)
-                if self.on_level_up is not None:
-                    try:
-                        self.on_level_up(self.level)
-                    except Exception as e:  # noqa: BLE001
-                        log.warning("on_level_up 回调异常: %s", e)
-
-        log.debug(
-            "PetState.apply_outcome: %s tool=%s → "
-            "(feeling=%.1f, food=%.1f, fav=%.1f, exp=%.1f, lv=%d)",
-            outcome_type, tool_name,
-            self.feeling, self.strength_food, self.likability, self.exp, self.level,
-        )
-
-        # trace_outcome 写盘 (主人在 trace 页能直接看 Δ)
-        try:
-            from app.agents.memory._companion_log import trace_outcome
-            trace_outcome(
-                thread_id=getattr(self, "_owner_thread_id", None) or "default",
-                outcome=outcome_type,
-                tool=tool_name or "",
-                feeling_delta=round(self.feeling - before[0], 3),
-                food_delta=round(self.strength_food - before[1], 3),
-                favor_delta=round(self.likability - before[2], 3),
-                exp_delta=round(self.exp - before[3], 3),
-                level_before=before[4],
-                level_after=self.level,
-                success=(outcome_type == "success"),
-            )
-        except Exception:  # noqa: BLE001
-            pass    # trace 失败不影响主流程
+    def apply_feedback_delta(self, delta) -> None:
+        """数值应用不通知；状态管理器在更新回执后一并通知和保存。"""
+        from app.core.configuration.companion_config import companion_config as cfg
+        self.feeling = cfg.mood.clamp(self.feeling + delta.mood)
+        self.strength_food = cfg.satiety.clamp(self.strength_food + delta.satiety)
+        self.likability = cfg.favor.clamp(self.likability + delta.favor)
+        self.exp = max(0, self.exp + delta.exp)
+        self._maybe_levelup()
+        self._reevaluate_mode()
 
     def _level_for_exp(self, exp: float, leveling) -> int:
         """升级公式：反解 exp_to_next(level) = base * (level ** exp)。
@@ -699,6 +637,11 @@ class PetState:
                     log.warning("on_level_up 回调异常：%s", e)
 
     def _fire_change(self) -> None:
+        before = self._change_signature
+        self._remember_signature()
+        if before == self._change_signature:
+            return
+        self.version += 1
         if self.on_change is not None:
             try:
                 self.on_change()
@@ -707,7 +650,9 @@ class PetState:
 
     def to_dict(self) -> dict:
         return {
-            "v": 3,
+            "v": 4,
+            "version": self.version,
+            "feedback_ledger": self.feedback_ledger,
             "strength": self.strength,
             "strength_food": self.strength_food,
             "strength_drink": self.strength_drink,
@@ -738,7 +683,9 @@ class PetState:
     @classmethod
     def from_dict(cls, d: dict) -> "PetState":
         v = d.get("v", 1)
-        s = cls()
+        s = cls.from_config()
+        s.version = max(0, int(d.get("version", 0)))
+        s.feedback_ledger = dict(d.get("feedback_ledger") or {})
         for k in ("strength", "strength_food", "strength_drink",
                   "feeling", "health", "money", "exp", "level",
                   "likability", "store_strength", "store_strength_food",
@@ -783,6 +730,7 @@ class PetState:
         if v < 3:
             log.info("存档 v=%d 已升级到 v3（含 level 保存 + 平衡数值）", v)
         s.normalize()
+        s._remember_signature()
         return s
 
     def stats_summary(self) -> str:
