@@ -510,10 +510,60 @@ def test_werewolf_bubbles_and_dead_seat_meet_contrast(qapp):
 # ---------------------------------------------------------------------------
 
 
-def _css_rules(css: str):
-    """把 CSS 拆成 (选择器, 声明块)，供结构判断用（不做精确字符串匹配）。"""
-    for match in re.finditer(r"([^{}]+)\{([^{}]*)\}", css):
-        yield match.group(1).strip(), match.group(2)
+def _strip_css_comments(css: str) -> str:
+    """剥掉 CSS 注释。
+
+    不剥的话，注释里残留的选择器会被当成真规则：规则删了、注释还留着，
+    护栏就假绿。
+    """
+    return re.sub(r"/\*.*?\*/", "", css, flags=re.S)
+
+
+def _read_css_block(css: str, start: int):
+    """读 start 之后第一个 "{" 对应的块，返回 (块内容, 结束下标)。"""
+    depth = 1
+    out = []
+    i = start
+    while i < len(css):
+        ch = css[i]
+        if ch == "{":
+            depth += 1
+        elif ch == "}":
+            depth -= 1
+            if depth == 0:
+                return "".join(out), i + 1
+        out.append(ch)
+        i += 1
+    return "".join(out), len(css)
+
+
+def _css_rules(css: str, in_media: bool = False):
+    """把 CSS 拆成 (选择器, 声明块, 是否在 @media/@supports 条件块里)。
+
+    顶层规则 in_media=False；@media(max-width:...) 里的规则 in_media=True ——
+    窄屏才生效的规则不算全局规则。
+    """
+    css = _strip_css_comments(css)
+    buf = []
+    i = 0
+    while i < len(css):
+        ch = css[i]
+        if ch == "{":
+            selector = "".join(buf).strip()
+            buf = []
+            body, i = _read_css_block(css, i + 1)
+            if selector.startswith("@"):
+                nested = selector.lower().startswith(("@media", "@supports", "@container"))
+                yield from _css_rules(body, in_media or nested)
+            else:
+                yield selector, body, in_media
+            continue
+        if ch == "}":
+            buf = []
+            i += 1
+            continue
+        buf.append(ch)
+        i += 1
 
 
 def _html_css(html: str) -> str:
@@ -545,18 +595,33 @@ def _has_class_token(selector: str, name: str) -> bool:
     return re.search(r"\." + re.escape(name) + r"(?![\w-])", selector) is not None
 
 
+def _matches_stats_container(selector: str) -> bool:
+    """选择器有没有命中概览卡容器。
+
+    容器同时带 class="stats" 和 id="stats"（dashboard.html:791），
+    两种写法都要认：只认 class 的话，规则改写成 #stats 就成了假红。
+    """
+    if _has_class_token(selector, "stats"):
+        return True
+    return re.search(r"#" + re.escape("stats") + r"(?![\w-])", selector) is not None
+
+
 def _stat_card_hidden_rules(css: str):
     """找「.stats 容器里第 5 个起的概览卡要藏掉」的规则。
 
     Task 5 复审：等价写法会假红卡 CI → 改成结构化判定
     （依据：progress.md 第 29 行「Task 5 re-review residuals」第 5 条）。
-    判定口径 = 命中 .stats 容器 + 命中第 5 个子元素 + display:none，
+    判定口径 = 命中概览卡容器 + 命中第 5 个子元素 + display:none，
     所以 .stats .stat:nth-child(n+5)、.stats>div:nth-child(n+5)、
     .stats div:nth-child(n+5)、.stats .stat:nth-of-type(n+5)、DISPLAY:NONE 都算命中。
+    容器同时有 id="stats"，写成 #stats 也要算命中（等价写法不假红）；
+    @media 里的规则只在窄屏生效，不算全局 4 卡规则。
     """
     rules = []
-    for selector, body in _css_rules(css):
-        if not _has_class_token(selector, "stats"):
+    for selector, body, in_media in _css_rules(css):
+        if in_media:
+            continue
+        if not _matches_stats_container(selector):
             continue
         if not re.search(r":nth-(?:child|of-type)\(\s*n\s*\+\s*5\s*\)", selector):
             continue
@@ -573,12 +638,14 @@ def _runs_view_hidden_rules(css: str):
     （依据：progress.md 第 29 行「Task 5 re-review residuals」第 6 条）。
     """
     rules = []
-    for selector, body in _css_rules(css):
+    for selector, body, in_media in _css_rules(css):
+        if in_media:
+            continue
         if not re.search(r"body\[data-view\]", selector):
             continue
         if not re.search(r":not\(\s*\[data-view\s*=\s*[\"']runs[\"']\s*\]\s*\)", selector):
             continue
-        if not _has_class_token(selector, "stats"):
+        if not _matches_stats_container(selector):
             continue
         if not re.search(r"display\s*:\s*none", body, re.I):
             continue
@@ -632,7 +699,8 @@ def test_overview_cards_show_only_first_four():
     规则挪进 dashboard.html 的内联 <style> 也不算丢。
     """
     hidden_rules = _stat_card_hidden_rules(_console_css())
-    assert hidden_rules, "没有规则藏掉第 5 张起的概览卡，页面会显示全部 8 张"
+    assert hidden_rules, ("没有规则藏掉第 5 张起的概览卡，页面会显示全部 8 张"
+                              "（@media 里的窄屏规则不算全局规则）")
 
 
 def test_overview_cards_only_show_on_the_runs_view():
@@ -641,7 +709,8 @@ def test_overview_cards_only_show_on_the_runs_view():
     规则挪进 companion.css 也不能丢，所以两处 CSS 一起扫。
     """
     hidden_rules = _runs_view_hidden_rules(_console_css())
-    assert hidden_rules, "概览只在会话记录页出现的规则不能丢"
+    assert hidden_rules, ("概览只在会话记录页出现的规则不能丢"
+                              "（@media 里的窄屏规则不算全局规则）")
 
 
 # ---------------------------------------------------------------------------
@@ -685,6 +754,8 @@ def test_run_list_keeps_scroll_position():
     assert len(scroll_at) >= 2, "滚动位置要一读一写，只有一处说明没写回去"
     assert scroll_at[0] < inner_at[0], "得先记住滚动位置再换列表内容"
     assert scroll_at[-1] > inner_at[-1], "换完内容再把滚动位置写回去"
+
+
 # ---------------------------------------------------------------------------
 # 邮件：加载失败要上顶栏（P0-6）
 # ---------------------------------------------------------------------------
@@ -821,4 +892,27 @@ def test_mail_notice_is_not_silent_when_the_target_is_missing():
     js = _mail_js()
     block = _mail_handler(js, "function mailNotice(", "function mailErrorText(")
     assert "console.warn" in block, "落点元素缺失时要 console.warn，不能静默 return"
+
+def test_stat_card_guard_survives_equivalent_writings():
+    """护栏既不能被等价写法卡红，也不能被注释和 @media 骗绿。
+
+    Task 6 复审留的 3 条 Minor：
+      1. 容器同时带 id="stats"（dashboard.html:791），写成 #stats 也要算命中；
+      2. 注释里残留的选择器不算规则（规则删了、注释还在 → 不能假绿）；
+      3. @media(max-width:760px) 里的规则只在窄屏生效，不算全局 4 卡规则。
+    """
+    assert _stat_card_hidden_rules("#stats .stat:nth-child(n+5){display:none}"), \
+        "id 形式的等价写法也该命中"
+    # 规则被整条注释掉（规则删了、注释还留着）：旧解析器把注释里的 {} 当成规则
+    assert not _stat_card_hidden_rules(
+        "/* .stats .stat:nth-child(n+5){display:none} */"), \
+        "注释掉的规则被当成了真规则"
+    # 注释并进下一条规则的选择器：下一条带 display:none 时同样会假绿
+    assert not _stat_card_hidden_rules(
+        "/* .stats .stat:nth-child(n+5) */\n.other{display:none}"), \
+        "注释里的选择器被并进了下一条规则"
+    assert not _stat_card_hidden_rules(
+        "@media(max-width:760px){.stats .stat:nth-child(n+5){display:none}}"), \
+        "窄屏才生效的规则被当成了全局规则"
+
 
