@@ -24,9 +24,6 @@ log = logging.getLogger(__name__)
 _FEED_MAX_H = 330
 _FEED_MIN_H = 120
 
-ROLE_EMOJI = {"wolf": "🐺", "seer": "🔮", "witch": "🧪", "hunter": "🏹",
-              "villager": "👤"}
-
 # 界面 chrome 一律写令牌名（@token），由主题按当前配色解析，两个主题都跟得住。
 #
 # 语义色板（区分角色用，不属于 chrome）：
@@ -156,7 +153,7 @@ class _CardDialog(QDialog):
         t.setObjectName("dlg_title")
         hl.addWidget(t)
         hl.addStretch(1)
-        x = QLabel("✕")
+        x = QLabel("关闭")
         x.setObjectName("dlg_x")
         x.mousePressEvent = lambda _e: self.reject()
         hl.addWidget(x)
@@ -236,7 +233,7 @@ class WerewolfWindow(QDialog):
         hl.setSpacing(8)
         tb = QVBoxLayout()
         tb.setSpacing(1)
-        t = QLabel("🎭 狼人杀")
+        t = QLabel("狼人杀")
         t.setObjectName("titlebar_title")
         sub = QLabel(f"{self.pet_name} 主持 · 标准 9 人局 · 3狼/预言家/女巫/猎人/3平民")
         sub.setObjectName("titlebar_subtitle")
@@ -251,7 +248,7 @@ class WerewolfWindow(QDialog):
         hl.addWidget(btn_voice)
         btn_close = QToolButton()
         btn_close.setObjectName("win_btn_close")
-        btn_close.setText("✕")
+        btn_close.setText("关闭")
         btn_close.clicked.connect(self.close)
         hl.addWidget(btn_close)
         cl.addWidget(header)
@@ -327,7 +324,7 @@ class WerewolfWindow(QDialog):
         # 最小尺寸：保证操作区（固定 86px）不会被挤出窗口。
         # 布局真实下限是 646×587（座位框自然高 67px），这里放宽到 560×520：
         # 620 在 1366×768@125%（可用 614）上装不下，520 时底部按钮仍在窗内；
-        # 代价是拖到 587 以下时座位框被压扁（67px → 44px），座位文字会裁掉。
+        # 代价是拖到 587 以下时座位框被压扁（67px 压成 44px），座位文字会裁掉。
         self.setMinimumSize(560, 520)
 
     def _make_seat(self, seat: int) -> QFrame:
@@ -419,7 +416,7 @@ class WerewolfWindow(QDialog):
         self._clear_action()
         self.action_box.setFixedHeight(86)
         self._append_message(
-            "host", f"🎤 {self.pet_name}（上帝）",
+            "host", f"{self.pet_name}（上帝）",
             "欢迎来到狼人杀！天黑闭眼、白天发言投票，准备好了就点「开始游戏」吧～")
         hint = QLabel("标准 9 人局：3 狼人 · 预言家 · 女巫 · 猎人 · 3 平民。\n"
                       "你是其中一名玩家，其余 8 位由 AI 扮演，桌宠当上帝主持。")
@@ -467,24 +464,23 @@ class WerewolfWindow(QDialog):
 
     # ------------------------------------------------------------ 导演信号
     def _on_your_role(self, role: str) -> None:
-        emoji = ROLE_EMOJI.get(role, "")
-        self.role_lbl.setText(f"你的身份：{emoji} {ROLE_LABEL.get(role, role)}")
+        self.role_lbl.setText(f"你的身份：{ROLE_LABEL.get(role, role)}")
         self.role_lbl.setStyleSheet(
             "font-weight: 800; font-size: 11pt; color: "
             + ("@danger" if role == "wolf" else "@role-accent") + ";")
 
     def _on_host(self, text: str) -> None:
-        self._append_message("host", f"🎤 {self.pet_name}（上帝）", text)
+        self._append_message("host", f"{self.pet_name}（上帝）", text)
         self.host_spoke.emit(text, self._voice_cfg.get("host", ""))
 
     def _on_speech(self, seat: int, name: str, text: str, kind: str) -> None:
         if kind == "last_words":
-            self._append_message("plain", f"🕯️ {name}（{seat}号）遗言", text,
+            self._append_message("plain", f"{name}（{seat}号）遗言", text,
                                  color="@sub")
         else:
             tag = "（你）" if seat == 0 else f"（{seat}号）"
             color = "@accent" if seat == 0 else "@text"
-            self._append_message("plain", f"💬 {name}{tag}", text, color=color)
+            self._append_message("plain", f"{name}{tag}", text, color=color)
         # NPC 发言按配音音色朗读（seat=0 是玩家自己，不朗读）
         if seat != 0:
             voice = self._voice_cfg.get(str(seat), "")
@@ -492,11 +488,11 @@ class WerewolfWindow(QDialog):
                 self.speak_line.emit(text, voice)
 
     def _on_private(self, text: str) -> None:
-        self._append_message("private", "🌙 夜晚（仅你可见）", text)
+        self._append_message("private", "夜晚（仅你可见）", text)
 
     def _on_wolf_chat(self, seat: int, name: str, text: str) -> None:
         tag = "（你）" if seat == 0 else f"（{seat}号）"
-        self._append_message("wolf", f"🐺 {name}{tag} · 狼频道", text)
+        self._append_message("wolf", f"{name}{tag} · 狼频道", text)
 
     @staticmethod
     def _fmt_clock(seconds: int) -> str:
@@ -508,7 +504,7 @@ class WerewolfWindow(QDialog):
         if seconds and seconds > 0:
             self.timer_lbl.setStyleSheet(
                 "font-weight: 700; font-size: 10pt; color: @amber;")
-            self.timer_lbl.setText(f"⏱ {self._fmt_clock(seconds)}")
+            self.timer_lbl.setText(f"倒计时 {self._fmt_clock(seconds)}")
         else:
             self.timer_lbl.setText("")
 
@@ -519,9 +515,9 @@ class WerewolfWindow(QDialog):
         self.timer_lbl.setStyleSheet(
             "font-weight: 700; font-size: 10pt; color: @sub;")
         if seconds and seconds > 0:
-            self.timer_lbl.setText(f"⏳ {self._fmt_clock(seconds)}")
+            self.timer_lbl.setText(f"等待 {self._fmt_clock(seconds)}")
         else:
-            self.timer_lbl.setText("⏳ 请稍候…")
+            self.timer_lbl.setText("请稍候…")
 
     def _on_state(self, view: dict) -> None:
         self._last_view = view
@@ -533,11 +529,11 @@ class WerewolfWindow(QDialog):
             frame = self._seats[seat]
             name_lbl, role_lbl, top_lbl = self._seat_role[seat]
             sheriff = view.get("sheriff")
-            name_lbl.setText(("👑 " if seat == sheriff else "") + s["name"])
+            name_lbl.setText(("警长 " if seat == sheriff else "") + s["name"])
             obj = "seat"
             if not s["alive"]:
                 obj = "seat_dead"
-                top_lbl.setText(f"{seat}号 · 💀")
+                top_lbl.setText(f"{seat}号 · 已阵亡")
                 name_lbl.setStyleSheet("font-weight: 700; font-size: 10pt; color: @text;")
             else:
                 top_lbl.setText(f"{seat}号")
@@ -546,7 +542,7 @@ class WerewolfWindow(QDialog):
                 obj = "seat_dead" if not s["alive"] else "seat_me"
             role_txt = ""
             if s["role"]:
-                role_txt = f"{ROLE_EMOJI.get(s['role'], '')}{ROLE_LABEL[s['role']]}"
+                role_txt = ROLE_LABEL[s['role']]
             role_lbl.setText(role_txt)
             frame.setObjectName(obj)
             frame.style().unpolish(frame)
@@ -558,7 +554,7 @@ class WerewolfWindow(QDialog):
             "last_words": ("留一句遗言…", "请留一句遗言"),
             "campaign_speech": ("发表你的竞选演说…", "发表竞选演说"),
             "pk_speech": ("发表 PK 演说…", "发表 PK 演说"),
-            "wolf_chat": ("在狼频道和队友讨论…", "🐺 狼频道（仅狼可见）"),
+            "wolf_chat": ("在狼频道和队友讨论…", "狼频道（仅狼可见）"),
         }
         if kind in input_kinds:
             ph, default_hint = input_kinds[kind]
@@ -569,16 +565,16 @@ class WerewolfWindow(QDialog):
             self._set_run_sheriff()
         elif kind == "transfer_badge":
             seats = [x for x in (options or []) if isinstance(x, int)]
-            self._set_targets("👑 警徽移交给谁？", seats,
+            self._set_targets("警徽移交给谁？", seats,
                               allow_skip=True, skip_text="撕掉警徽",
                               skip_payload="tear")
         else:
             labels = {
-                "wolf_kill": "🌙 你是狼人，选择今晚击杀目标",
-                "seer_check": "🔮 你是预言家，选择查验目标",
-                "vote": "🗳️ 选择你的投票对象",
-                "vote_sheriff": "👑 把警徽投给哪位参选者？",
-                "hunter": "🏹 你是猎人，选择开枪带走的目标（可放弃）",
+                "wolf_kill": "你是狼人，选择今晚击杀目标",
+                "seer_check": "你是预言家，选择查验目标",
+                "vote": "选择你的投票对象",
+                "vote_sheriff": "把警徽投给哪位参选者？",
+                "hunter": "你是猎人，选择开枪带走的目标（可放弃）",
             }
             skip_text = {"vote": "弃票", "vote_sheriff": "弃票",
                          "hunter": "放弃开枪"}
@@ -589,9 +585,9 @@ class WerewolfWindow(QDialog):
     def _set_run_sheriff(self) -> None:
         self._clear_action()
         self.action_box.setFixedHeight(48)
-        self.phase_lbl.setText("👑 是否竞选警长？")
+        self.phase_lbl.setText("是否竞选警长？")
         row = QHBoxLayout()
-        b1 = QPushButton("🙋 举手竞选")
+        b1 = QPushButton("举手竞选")
         b1.setObjectName("primary_btn")
         b1.clicked.connect(lambda: self._submit({"run": True}))
         b2 = QPushButton("不参选")
@@ -603,7 +599,7 @@ class WerewolfWindow(QDialog):
         self.action_layout.addLayout(row)
 
     def _on_failed(self, err: str) -> None:
-        self._append_message("host", "⚠️ 出错了", err)
+        self._append_message("host", "出错了", err)
         self._set_wait("对局中断，可关闭后重新开始。")
 
     def _on_game_over(self, result: dict) -> None:
@@ -612,11 +608,11 @@ class WerewolfWindow(QDialog):
         winner = result.get("winner")
         won = result.get("player_won")
         role = result.get("player_role", "")
-        title = "🎉 你的阵营获胜！" if won else "😿 你的阵营失败了"
+        title = "你的阵营获胜！" if won else "你的阵营失败了"
         camp = "狼人" if winner == "wolves" else "好人"
         text = (f"{title}\n你是{ROLE_LABEL.get(role, role)}，"
                 f"本局共 {result.get('days', 0)} 天，{camp}阵营获胜。")
-        self._append_message("host", "🏁 游戏结束", text)
+        self._append_message("host", "游戏结束", text)
         view = getattr(self, "_last_view", None)
         if view:
             parts = []
@@ -624,9 +620,9 @@ class WerewolfWindow(QDialog):
                 r = s.get("role")
                 if r:
                     parts.append(f"{s['seat']}号{s['name']}"
-                                 f"（{ROLE_EMOJI.get(r, '')}{ROLE_LABEL.get(r, r)}）")
+                                 f"（{ROLE_LABEL.get(r, r)}）")
             if parts:
-                self._append_message("host", "🔎 身份揭晓", "、".join(parts))
+                self._append_message("host", "身份揭晓", "、".join(parts))
         self.game_finished.emit(result)
         self._clear_action()
         self.action_box.setFixedHeight(88)
@@ -675,7 +671,7 @@ class WerewolfWindow(QDialog):
     def _set_wait(self, text: str) -> None:
         self._clear_action()
         self.action_box.setFixedHeight(48)
-        lbl = QLabel("⏳ " + text)
+        lbl = QLabel(text)
         lbl.setAlignment(Qt.AlignmentFlag.AlignCenter)
         lbl.setStyleSheet("color: @sub; font-size: 10pt;")
         self.action_layout.addWidget(lbl)
@@ -736,17 +732,17 @@ class WerewolfWindow(QDialog):
     def _set_witch(self, opt: dict) -> None:
         self._clear_action()
         self.action_box.setFixedHeight(50)
-        self.phase_lbl.setText("🧪 你是女巫（一夜最多用一瓶药）")
+        self.phase_lbl.setText("你是女巫（一夜最多用一瓶药）")
         row = QHBoxLayout()
         killed = opt.get("killed")
         if opt.get("can_save") and killed is not None:
-            bsave = QPushButton(f"💊 用解药救 {killed}号")
+            bsave = QPushButton(f"用解药救 {killed}号")
             bsave.setObjectName("primary_btn")
             bsave.clicked.connect(
                 lambda: self._submit({"action": "save"}))
             row.addWidget(bsave)
         if opt.get("can_poison"):
-            bpoison = QPushButton("☠️ 使用毒药")
+            bpoison = QPushButton("使用毒药")
             bpoison.setObjectName("danger_btn")
             bpoison.clicked.connect(
                 lambda: self._set_targets("选择毒药目标（不能毒自己）",

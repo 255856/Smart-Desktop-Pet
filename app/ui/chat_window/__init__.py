@@ -1460,7 +1460,7 @@ class ChatWindow(QWidget, VoiceJobActions, ToolRendering, ReplyStream, ChatVoice
         self._status_label_mem = QLabel("mem: 0 MB")
         for _lb in (self._status_label_token, self._status_label_cpu, self._status_label_mem):
             _lb.setStyleSheet(
-                "color:#8e8e93;font-size:8.5pt;padding:0 6px;"
+                "color:@sub;font-size:8.5pt;padding:0 6px;"
                 "background:transparent;border:none;"
             )
         # 累计 token 数 (lightweight backend 走 LLMClient.chat_stream_events 时,
@@ -3146,7 +3146,9 @@ class ChatWindow(QWidget, VoiceJobActions, ToolRendering, ReplyStream, ChatVoice
             return
         self._mic_busy = True
         self.mic_btn.setText("录音中…")
-        self.mic_btn.setStyleSheet("background-color: #ffcccc;")
+        # 录音态用语义令牌：红底 + 主题底色文字，两个主题都够对比度，
+        # 跟常态底色也拉得开（浅 5.49:1 / 深 7.08:1，一眼看出在录音）
+        self.mic_btn.setStyleSheet("background-color: @red; color: @bg;")
         self.asr.start_recording()
 
     def _on_mic_released(self) -> None:

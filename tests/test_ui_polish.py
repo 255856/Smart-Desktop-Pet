@@ -1780,6 +1780,156 @@ def test_rendered_user_bubble_has_no_percentage_width(qapp):
         f"渲染出来的气泡还带百分比宽度：{html[:200]}"
 
 
+# ---------------------------------------------------------------------------
+# Task 14：配色与文案收尾（本地配色副本清零 + 游戏窗去表情符号）
+# ---------------------------------------------------------------------------
+
+#: Task 14 收口的文件
+TASK14_FILES = (
+    "app/ui/pet_panel.py",
+    "app/ui/chat_window/history_dialog.py",
+    "app/ui/widgets/file_dialog.py",
+    "app/ui/chat_window/__init__.py",
+)
+
+#: ui_style 顶部那批颜色常量：QSS 里写令牌名，不做常量回填
+#: （按色值反查会取错令牌 —— 同一个色值可能对应语义完全不同的令牌）
+UI_STYLE_COLOR_CONSTANTS = (
+    "ACCENT", "ACCENT_LT", "ACCENT_DK", "ACCENT_BG", "TEXT", "TEXT_SUB",
+    "CARD", "CARD_GRAD", "BORDER", "DANGER",
+)
+
+#: 这批本地写死色值要清掉（Tailwind 灰蓝 / 旧 iOS 灰 / 录音高亮粉）
+TASK14_BANNED_HEX = (
+    "#fbfafd", "#eceaf5", "#3d3d50", "#8a8a9c", "#a8a8b8", "#8e8e93", "#ffcccc",
+)
+
+#: 表情符号 / 装饰符号的码点区间。中文标点与 CJK 不在这些区间里，不会误伤。
+EMOJI_RANGES = (
+    (0x1F000, 0x1FAFF),   # 表情与象形符号
+    (0x2600, 0x27BF),     # 杂项符号 + 装饰符号（✓ ✕ • ♡ ⚠ ☠ ♟）
+    (0x2190, 0x21FF),     # 箭头
+    (0x2B00, 0x2BFF),     # 杂项符号与箭头
+    (0x2300, 0x23FF),     # 杂项技术符号（⏱ ⏳）
+    (0x2460, 0x24FF),     # 带圈数字
+    (0x25A0, 0x25FF),     # 几何图形
+)
+
+
+def _symbol_hits(text: str):
+    """返回文本里出现的表情 / 装饰符号（去重、按码位排序）。"""
+    return sorted({ch for ch in text
+                   if any(lo <= ord(ch) <= hi for lo, hi in EMOJI_RANGES)})
+
+
+def test_task14_no_ui_style_color_constant_backfill():
+    """QSS 里不许再回填 ui_style 的颜色常量：按色值反查会取错令牌。"""
+    for rel in TASK14_FILES:
+        src = (ROOT / rel).read_text("utf-8")
+        for name in UI_STYLE_COLOR_CONSTANTS:
+            assert not re.search(r"\{ui_style\.%s\b" % name, src), \
+                f"{rel} 里还有 {{ui_style.{name}}} 常量回填"
+
+
+def test_task14_no_local_chrome_hex():
+    """这批写死色值要清掉，换成令牌名。"""
+    for rel in TASK14_FILES:
+        src = (ROOT / rel).read_text("utf-8").lower()
+        for color in TASK14_BANNED_HEX:
+            assert color not in src, f"{rel} 里还留着写死色 {color}"
+
+
+def test_task14_pet_panel_and_history_use_token_names():
+    """桌宠面板与会话历史窗的皮肤走令牌名。"""
+    panel = (ROOT / "app/ui/pet_panel.py").read_text("utf-8")
+    for token in ("@sub", "@accent", "@accent-bg", "@accent-lt", "@text"):
+        assert token in panel, f"桌宠面板皮肤里没有 {token}"
+    history = (ROOT / "app/ui/chat_window/history_dialog.py").read_text("utf-8")
+    assert "background:@card" in history.replace(" ", ""), \
+        "会话历史窗的对话框底色要写令牌名"
+
+
+def test_task14_rich_text_uses_runtime_token():
+    """富文本 HTML 不认 @令牌：那种地方必须运行时取实色。"""
+    for rel in ("app/ui/chat_window/history_dialog.py",
+                "app/ui/widgets/file_dialog.py"):
+        src = (ROOT / rel).read_text("utf-8")
+        assert "current_token" in src, f"{rel} 的富文本没有走 current_token"
+
+
+def test_task14_file_dialog_qss_uses_tokens():
+    """文件操作窗的 QSS 部分走令牌名。"""
+    src = (ROOT / "app/ui/widgets/file_dialog.py").read_text("utf-8")
+    for token in ("@card", "@card-border", "@sub", "@faint"):
+        assert token in src, f"文件操作窗皮肤里没有 {token}"
+
+
+def test_game_windows_have_no_emoji_or_symbols():
+    """三个游戏窗里不许再出现表情符号 / 装饰符号。"""
+    for name in ("gomoku_window.py", "xiangqi_window.py", "werewolf_window.py"):
+        src = (ROOT / "app/ui/games" / name).read_text("utf-8")
+        hits = _symbol_hits(src)
+        assert not hits, f"{name} 里还有表情符号：{hits}"
+
+
+def test_werewolf_roles_keep_chinese_names():
+    """去掉角色表情之后，角色身份还得一眼认得出。"""
+    from app.modules.games.werewolf import ROLE_LABEL
+
+    for role in ("wolf", "seer", "witch", "hunter", "villager"):
+        assert ROLE_LABEL.get(role), f"缺少角色中文名：{role}"
+    src = (ROOT / "app/ui/games/werewolf_window.py").read_text("utf-8")
+    assert "ROLE_EMOJI" not in src, "角色表情字典还在"
+    assert "ROLE_LABEL" in src, "座位角色名要改用中文角色名"
+
+
+def test_werewolf_seat_role_label_shows_chinese_role_name(qapp):
+    """座位上的角色标签要显示中文角色名（不是空的，也不是表情符号）。"""
+    from app.ui.games.werewolf_window import WerewolfWindow
+
+    win = WerewolfWindow()
+    win.show()
+    qapp.processEvents()
+    try:
+        win._on_state({
+            "day": 1, "self_seat": 0, "sheriff": None,
+            "seats": [{"seat": i, "name": f"玩家{i}", "alive": True,
+                       "role": "wolf" if i == 0 else "villager"}
+                      for i in range(9)],
+        })
+        qapp.processEvents()
+        role_txt = win._seat_role[0][1].text()
+        assert "狼人" in role_txt, f"0 号座位的角色标签没有中文角色名：{role_txt!r}"
+        assert not _symbol_hits(role_txt), role_txt
+
+        win._on_your_role("seer")
+        assert "预言家" in win.role_lbl.text(), win.role_lbl.text()
+        assert not _symbol_hits(win.role_lbl.text()), win.role_lbl.text()
+    finally:
+        win.close()
+        win.deleteLater()
+
+
+def test_recording_button_uses_semantic_token():
+    """录音高亮改用语义令牌，不再写死粉色。"""
+    src = (ROOT / "app/ui/chat_window/__init__.py").read_text("utf-8")
+    assert "@red" in src, "录音按钮没有走语义令牌"
+    assert "background-color: #ffcccc" not in src
+
+
+def test_recording_button_state_is_distinguishable():
+    """录音态底色跟常态底色要差得开（≥ 3:1），按钮文字也要看得清。"""
+    from app.core.qt.ui_theme import DARK, LIGHT
+
+    for table in (LIGHT, DARK):
+        ratio = _contrast_ratio(table["red"], table["card"])
+        assert ratio >= 3.0, (
+            f"录音态底色 {table['red']} 压常态底色 {table['card']} 只有 {ratio:.2f}:1")
+        text_ratio = _contrast_ratio(table["bg"], table["red"])
+        assert text_ratio >= 4.5, (
+            f"录音态文字 {table['bg']} 压底色 {table['red']} 只有 {text_ratio:.2f}:1")
+
+
 
 
 

@@ -21,15 +21,15 @@ class PetPanel(QWidget):
         self.setWindowTitle("桌宠面板")
         self.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground)
         self.resize(404, 560)
-        self.setStyleSheet(ui_style.DIALOG_QSS + ui_style.WINDOW_CARD_QSS + f"""
+        self.setStyleSheet(ui_style.DIALOG_QSS + ui_style.WINDOW_CARD_QSS + """
             QWidget#pet_panel QPushButton {{ font-size:9pt; padding:9px 8px; border-radius:9px; }}
             QTabWidget::pane {{ border:0; background:transparent; }}
             QTabBar::tab {{ background:transparent; border:0; border-bottom:2px solid transparent;
-                color:{ui_style.TEXT_SUB}; padding:10px 14px; margin:0; border-radius:0; }}
-            QTabBar::tab:selected {{ background:transparent; color:{ui_style.ACCENT};
-                border-bottom-color:{ui_style.ACCENT}; }}
-            QPushButton:checked {{ background:{ui_style.ACCENT_BG}; color:{ui_style.ACCENT};
-                border-color:{ui_style.ACCENT_LT}; }}
+                color:@sub; padding:10px 14px; margin:0; border-radius:0; }}
+            QTabBar::tab:selected {{ background:transparent; color:@accent;
+                border-bottom-color:@accent; }}
+            QPushButton:checked {{ background:@accent-bg; color:@accent;
+                border-color:@accent-lt; }}
         """)
         layout = QVBoxLayout(self)
         layout.setContentsMargins(6, 6, 6, 6)
@@ -43,12 +43,12 @@ class PetPanel(QWidget):
         mark = QLabel("♡")
         mark.setAlignment(Qt.AlignmentFlag.AlignCenter)
         mark.setFixedSize(38, 38)
-        mark.setStyleSheet(f"background:{ui_style.ACCENT_BG};color:{ui_style.ACCENT};border-radius:11px;font-size:20pt;")
+        mark.setStyleSheet("background:@accent-bg;color:@accent;border-radius:11px;font-size:20pt;")
         header.addWidget(mark)
         self.title = QLabel()
         self.title.setMinimumWidth(0)
         self.title.setWordWrap(True)
-        self.title.setStyleSheet(f"font-size:15pt;font-weight:600;color:{ui_style.TEXT};")
+        self.title.setStyleSheet("font-size:15pt;font-weight:600;color:@text;")
         header.addWidget(self.title, 1)
         close = QPushButton("×")
         close.setObjectName("ghost_btn")
@@ -59,7 +59,7 @@ class PetPanel(QWidget):
         body.addLayout(header)
         self.summary = QLabel()
         self.summary.setWordWrap(True)
-        self.summary.setStyleSheet(f"color:{ui_style.TEXT_SUB};font-size:9pt;")
+        self.summary.setStyleSheet("color:@sub;font-size:9pt;")
         body.addWidget(self.summary)
         self.tabs = QTabWidget()
         self.tabs.setAccessibleName("桌宠面板分类")
@@ -123,7 +123,7 @@ class PetPanel(QWidget):
     def _label(layout, text):
         label = QLabel(text)
         label.setWordWrap(True)
-        label.setStyleSheet(f"color:{ui_style.TEXT_SUB};font-size:9pt;")
+        label.setStyleSheet("color:@sub;font-size:9pt;")
         layout.addWidget(label)
         return label
 

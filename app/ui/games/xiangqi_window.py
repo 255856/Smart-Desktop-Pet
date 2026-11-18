@@ -22,7 +22,7 @@ from app.modules.games.xiangqi import (
 
 log = logging.getLogger(__name__)
 
-# 难度 → 中文 / 金币奖励
+# 难度到中文名的映射 / 金币奖励
 DIFF_LABEL = {"easy": "简单", "normal": "普通", "hard": "困难"}
 REWARDS = {
     "easy":   {"win": 10, "draw": 3, "lose": 0},
@@ -600,7 +600,7 @@ class XiangqiWindow(QDialog):
         hl.setSpacing(8)
         tb = QVBoxLayout()
         tb.setSpacing(1)
-        t = QLabel("♟️ 中国象棋")
+        t = QLabel("中国象棋")
         t.setObjectName("titlebar_title")
         sub = QLabel("和桌宠对弈 · 你执红先手")
         sub.setObjectName("titlebar_subtitle")
@@ -610,7 +610,7 @@ class XiangqiWindow(QDialog):
         hl.addStretch(1)
         btn_close = QToolButton()
         btn_close.setObjectName("win_btn_close")
-        btn_close.setText("✕")
+        btn_close.setText("关闭")
         btn_close.clicked.connect(self.close)
         hl.addWidget(btn_close)
         cl.addWidget(header)
@@ -625,7 +625,7 @@ class XiangqiWindow(QDialog):
         # 信息行：金币 / 今日剩余 / 难度
         info = QHBoxLayout()
         info.setSpacing(10)
-        self.money_lbl = QLabel("💰 0")
+        self.money_lbl = QLabel("金币 0")
         self.money_lbl.setObjectName("money_lbl")
         info.addWidget(self.money_lbl)
         self.remain_lbl = QLabel("今日可赚 100")
@@ -786,7 +786,7 @@ class XiangqiWindow(QDialog):
             return
         piece = self.game.piece_at(r, c)
         selected = self.board._selected
-        # 情形 A：未选中 → 选己子
+        # 情形 A：未选中，选自己的子
         if selected is None:
             if piece != EMPTY and piece > 0:        # 红方
                 self.board._selected = (r, c)
@@ -796,11 +796,11 @@ class XiangqiWindow(QDialog):
                 ]
                 self.board.update()
             return
-        # 情形 B：再次点击同一子 → 取消选择
+        # 情形 B：再次点击同一子，取消选择
         if selected == (r, c):
             self.board.clear_selection()
             return
-        # 情形 C：点击己方另一子 → 切换选择
+        # 情形 C：点击己方另一子，切换选择
         if piece != EMPTY and piece > 0:
             self.board._selected = (r, c)
             self.board._legal_targets = [
@@ -814,7 +814,7 @@ class XiangqiWindow(QDialog):
             self._play_move(selected[0], selected[1], r, c)
             self.board.clear_selection()
             return
-        # 其他：空点击 → 取消选择
+        # 其他：空点击，取消选择
         self.board.clear_selection()
 
     def _play_move(self, fr: int, fc: int, tr: int, tc: int) -> None:
@@ -850,7 +850,7 @@ class XiangqiWindow(QDialog):
         self._ai_timer.start(delay)
 
     def _comment_after_player(self) -> None:
-        """玩家走完一步 → 桌宠插嘴。基于局势（AI 被将军 / 闲棋）选话术。
+        """玩家走完一步，桌宠插嘴。基于局势（AI 被将军 / 闲棋）选话术。
 
         注:「玩家送将」在合法棋里不可能发生（is_legal 会拒绝送将/飞将的
         走法），所以不需要也无法检测那个分支。
@@ -942,7 +942,7 @@ class XiangqiWindow(QDialog):
         """轮到 AI 落子。
 
         AI 的 alpha-beta 搜索是纯 CPU 的（深度 3 约 1 秒、深度 4 约 14 秒），
-        原来直接在 GUI 线程跑 → 棋盘和桌宠整个冻住。
+        原来直接在 GUI 线程跑，棋盘和桌宠整个冻住。
         现在丢到子线程：子线程在**局面副本**上搜（不跟 GUI 线程抢同一个
         XiangqiGame），搜完用信号回主线程落子。
         """
@@ -1008,7 +1008,7 @@ class XiangqiWindow(QDialog):
         self.board.set_interactive(True)
         self.turn_lbl.setObjectName("turn_lbl")
         self.turn_lbl.setStyleSheet("")
-        # 如果轮到红方且被将 → 红框高亮 + 标题提示
+        # 如果轮到红方且被将，红框高亮 + 标题提示
         self._update_check_highlight()
         in_player_check = self.game.in_check(RED)
         if in_player_check:
@@ -1077,7 +1077,7 @@ class XiangqiWindow(QDialog):
         elif force == "stalemate":
             result, text, obj = "stalemate", "和棋，势均力敌～", "result_draw"
         elif self.game.winner == RED:
-            result, text, obj = "win", "🎉 你赢了！", "result_win"
+            result, text, obj = "win", "你赢了！", "result_win"
         elif self.game.winner == BLACK:
             result, text, obj = "lose", "桌宠赢啦～再接再厉", "result_lose"
         elif force == "resign":
@@ -1097,7 +1097,7 @@ class XiangqiWindow(QDialog):
 
     # ------------------------------------------------------------ 控制器回调
     def set_wallet(self, money: float, remaining: float) -> None:
-        self.money_lbl.setText(f"💰 {money:.0f}")
+        self.money_lbl.setText(f"金币 {money:.0f}")
         self.remain_lbl.setText(f"今日可赚 {remaining:.0f}")
 
     def show_reward(self, amount: float, capped: bool) -> None:
@@ -1110,7 +1110,7 @@ class XiangqiWindow(QDialog):
         self.reward_lbl.show()
 
     def _update_history(self) -> None:
-        """右侧走法记录：每两步一组（红 → 黑），最近 12 组。"""
+        """右侧走法记录：每两步一组（红方、黑方），最近 12 组。"""
         hist = self.game.history
         if not hist:
             self.history_lbl.setText("")

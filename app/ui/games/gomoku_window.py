@@ -26,7 +26,7 @@ log = logging.getLogger(__name__)
 # 实测约 280px，这里留一点余量，矮屏上棋盘才不会把底部按钮顶出屏幕
 _CHROME_H = 300
 
-# 难度 → 中文 / 金币奖励
+# 难度到中文名的映射 / 金币奖励
 DIFF_LABEL = {"easy": "简单", "normal": "普通", "hard": "困难"}
 REWARDS = {
     "easy":   {"win": 10, "draw": 3, "lose": 0},
@@ -331,7 +331,7 @@ class GomokuWindow(QDialog):
         hl.setSpacing(8)
         tb = QVBoxLayout()
         tb.setSpacing(1)
-        t = QLabel("🎮 五子棋")
+        t = QLabel("五子棋")
         t.setObjectName("titlebar_title")
         sub = QLabel("和桌宠对弈 · 你执黑先手")
         sub.setObjectName("titlebar_subtitle")
@@ -341,7 +341,7 @@ class GomokuWindow(QDialog):
         hl.addStretch(1)
         btn_close = QToolButton()
         btn_close.setObjectName("win_btn_close")
-        btn_close.setText("✕")
+        btn_close.setText("关闭")
         btn_close.clicked.connect(self.close)
         hl.addWidget(btn_close)
         cl.addWidget(header)
@@ -356,7 +356,7 @@ class GomokuWindow(QDialog):
         # 信息行：金币 / 今日剩余 / 难度
         info = QHBoxLayout()
         info.setSpacing(10)
-        self.money_lbl = QLabel("💰 0")
+        self.money_lbl = QLabel("金币 0")
         self.money_lbl.setObjectName("money_lbl")
         info.addWidget(self.money_lbl)
         self.remain_lbl = QLabel("今日可赚 100")
@@ -546,7 +546,7 @@ class GomokuWindow(QDialog):
         if force == "giveup":
             result, text, obj = "giveup", "你认输了，再来一局吧～", "result_lose"
         elif self.game.winner == BLACK:
-            result, text, obj = "win", "🎉 你赢了！", "result_win"
+            result, text, obj = "win", "你赢了！", "result_win"
         elif self.game.winner == WHITE:
             result, text, obj = "lose", "桌宠赢啦～再接再厉", "result_lose"
         else:
@@ -567,7 +567,7 @@ class GomokuWindow(QDialog):
     # ------------------------------------------------------------ 控制器回调
     def set_wallet(self, money: float, remaining: float) -> None:
         """更新顶部金币与今日可赚额度。"""
-        self.money_lbl.setText(f"💰 {money:.0f}")
+        self.money_lbl.setText(f"金币 {money:.0f}")
         self.remain_lbl.setText(f"今日可赚 {remaining:.0f}")
 
     def show_reward(self, amount: float, capped: bool) -> None:

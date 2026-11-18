@@ -7,9 +7,10 @@ from pathlib import Path
 from typing import Optional
 
 from app.core.qt.qt_compat import (
-    QFrame, QHBoxLayout, QLabel, QPushButton,
+    QApplication, QFrame, QHBoxLayout, QLabel, QPushButton,
     Qt, QVBoxLayout, QWidget,
 )
+from app.core.qt.ui_theme import current_token
 from app.ui.widgets.dialog_shell import FramelessDialog
 
 log = logging.getLogger(__name__)
@@ -203,7 +204,7 @@ class FileOperationDialog(FramelessDialog):
         card = QFrame()
         card.setObjectName("file_info_card")
         card.setStyleSheet(
-            "QFrame#file_info_card { background: #fbfafd; border: 1px solid #eceaf5;"
+            "QFrame#file_info_card { background: @card; border: 1px solid @card-border;"
             " border-radius: 12px; }")
         card.setMinimumHeight(84)
         ch = QHBoxLayout(card)
@@ -221,12 +222,15 @@ class FileOperationDialog(FramelessDialog):
         col.setSpacing(3)
         # 三行信息放一个富文本 label 里 —— 三个独立 QLabel 在窄布局里会被压扁叠字
         import html as _html
+        # 富文本 HTML 不认 @令牌（QSS 才解析），这里运行时取实色
+        title_color = current_token("text", QApplication.instance())
+        sub_color = current_token("sub", QApplication.instance())
         info = QLabel(
-            f"<span style='font-size:11pt; font-weight:600; color:#3d3d50;'>"
+            f"<span style='font-size:11pt; font-weight:600; color:{title_color};'>"
             f"{_html.escape(self.file_path.name)}</span><br/>"
-            f"<span style='font-size:9pt; color:#8a8a9c;'>"
+            f"<span style='font-size:9pt; color:{sub_color};'>"
             f"{_html.escape(_elide_middle(str(self.file_path.parent), 46))}</span><br/>"
-            f"<span style='font-size:9pt; color:#8a8a9c;'>"
+            f"<span style='font-size:9pt; color:{sub_color};'>"
             f"{_html.escape(self._meta_text())}</span>")
         info.setTextFormat(Qt.TextFormat.RichText)
         info.setToolTip(str(self.file_path))
@@ -242,7 +246,7 @@ class FileOperationDialog(FramelessDialog):
         if self._conversions:
             cap = QLabel("转换为")
             cap.setStyleSheet(
-                "font-size: 9pt; color: #8a8a9c; background: transparent;")
+                "font-size: 9pt; color: @sub; background: transparent;")
             body.addWidget(cap)
             chip_row = QHBoxLayout()
             chip_row.setSpacing(6)
@@ -260,12 +264,12 @@ class FileOperationDialog(FramelessDialog):
             body.addLayout(chip_row)
             note = QLabel("转换会生成副本, 原文件保留")
             note.setStyleSheet(
-                "font-size: 8pt; color: #a8a8b8; background: transparent;")
+                "font-size: 8pt; color: @faint; background: transparent;")
             body.addWidget(note)
         else:
             hint = QLabel("该格式暂不支持转换")
             hint.setStyleSheet(
-                "font-size: 9pt; color: #a8a8b8; background: transparent;")
+                "font-size: 9pt; color: @faint; background: transparent;")
             body.addWidget(hint)
 
         body.addStretch(1)
