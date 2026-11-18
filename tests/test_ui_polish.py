@@ -521,6 +521,71 @@ def _html_css(html: str) -> str:
     return "\n".join(re.findall(r"<style[^>]*>(.*?)</style>", html, re.S))
 
 
+def _console_css() -> str:
+    """控制台的两处 CSS 一起返回：外部样式表 + dashboard.html 的内联 <style>。
+
+    Task 5 复审：等价写法会假红卡 CI → 改成结构化判定
+    （依据：progress.md 第 29 行「Task 5 re-review residuals」第 5、6 条）。
+    规则写在 companion.css 还是内联 <style> 里都不该让护栏假红，所以两处都扫。
+    """
+    static = ROOT / "app/modules/console/static"
+    html = (static / "dashboard.html").read_text("utf-8")
+    return "\n".join([
+        (static / "companion.css").read_text("utf-8"),
+        _html_css(html),
+    ])
+
+
+def _has_class_token(selector: str, name: str) -> bool:
+    """选择器里有没有这个 class token。
+
+    不能用子串匹配：.stats-grid 是另一个 class，不该被 .stats 命中，
+    否则容器改名后护栏会假绿。
+    """
+    return re.search(r"\." + re.escape(name) + r"(?![\w-])", selector) is not None
+
+
+def _stat_card_hidden_rules(css: str):
+    """找「.stats 容器里第 5 个起的概览卡要藏掉」的规则。
+
+    Task 5 复审：等价写法会假红卡 CI → 改成结构化判定
+    （依据：progress.md 第 29 行「Task 5 re-review residuals」第 5 条）。
+    判定口径 = 命中 .stats 容器 + 命中第 5 个子元素 + display:none，
+    所以 .stats .stat:nth-child(n+5)、.stats>div:nth-child(n+5)、
+    .stats div:nth-child(n+5)、.stats .stat:nth-of-type(n+5)、DISPLAY:NONE 都算命中。
+    """
+    rules = []
+    for selector, body in _css_rules(css):
+        if not _has_class_token(selector, "stats"):
+            continue
+        if not re.search(r":nth-(?:child|of-type)\(\s*n\s*\+\s*5\s*\)", selector):
+            continue
+        if not re.search(r"display\s*:\s*none", body, re.I):
+            continue
+        rules.append(selector)
+    return rules
+
+
+def _runs_view_hidden_rules(css: str):
+    """找「概览条只在会话记录页出现、其余视图藏掉」的规则。
+
+    Task 5 复审：规则挪进 companion.css 会假红 → 两处 CSS 一起扫
+    （依据：progress.md 第 29 行「Task 5 re-review residuals」第 6 条）。
+    """
+    rules = []
+    for selector, body in _css_rules(css):
+        if not re.search(r"body\[data-view\]", selector):
+            continue
+        if not re.search(r":not\(\s*\[data-view\s*=\s*[\"']runs[\"']\s*\]\s*\)", selector):
+            continue
+        if not _has_class_token(selector, "stats"):
+            continue
+        if not re.search(r"display\s*:\s*none", body, re.I):
+            continue
+        rules.append(selector)
+    return rules
+
+
 def _tag_attrs(tag: str):
     """取标签的属性名集合（不带值的 hidden 这类也要认出来）。"""
     body = re.sub(r"^<[A-Za-z][-\w:]*", "", tag).rstrip(">").rstrip("/")
@@ -563,28 +628,19 @@ def test_overview_cards_show_only_first_four():
     """会话记录页只展示前 4 张概览卡，第 5 张起要被 CSS 藏掉。
 
     这是 11-04 有意的取舍（运行指标不上首屏），不是可以随手删掉的遗留规则，
-    所以这里断言"规则存在"。按选择器 + 声明做结构判断，不做精确字符串匹配。
+    所以这里断言"规则存在"。按结构判断，不做精确字符串匹配：等价写法都算命中，
+    规则挪进 dashboard.html 的内联 <style> 也不算丢。
     """
-    css = (ROOT / "app/modules/console/static/companion.css").read_text("utf-8")
-    hidden_rules = [
-        selector for selector, body in _css_rules(css)
-        if re.search(r"\.stat(?![\w-])", selector)
-        and re.search(r":nth-child\(\s*n\s*\+\s*5\s*\)", selector)
-        and re.search(r"display\s*:\s*none", body)
-    ]
+    hidden_rules = _stat_card_hidden_rules(_console_css())
     assert hidden_rules, "没有规则藏掉第 5 张起的概览卡，页面会显示全部 8 张"
 
 
 def test_overview_cards_only_show_on_the_runs_view():
-    """概览只在会话记录页出现：其余视图要把概览条整体藏掉。"""
-    html = (ROOT / "app/modules/console/static/dashboard.html").read_text("utf-8")
-    hidden_rules = [
-        selector for selector, body in _css_rules(_html_css(html))
-        if re.search(r"body\[data-view\]", selector)
-        and re.search(r":not\(\s*\[data-view\s*=\s*[\"']runs[\"']\s*\]\s*\)", selector)
-        and re.search(r"\.stats(?![\w-])", selector)
-        and re.search(r"display\s*:\s*none", body)
-    ]
+    """概览只在会话记录页出现：其余视图要把概览条整体藏掉。
+
+    规则挪进 companion.css 也不能丢，所以两处 CSS 一起扫。
+    """
+    hidden_rules = _runs_view_hidden_rules(_console_css())
     assert hidden_rules, "概览只在会话记录页出现的规则不能丢"
 
 
