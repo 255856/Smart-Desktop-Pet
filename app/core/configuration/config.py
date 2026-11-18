@@ -8,7 +8,7 @@ from pathlib import Path
 from typing import Any, List, Optional
 
 import yaml
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel, ConfigDict, Field
 from pydantic_settings import BaseSettings
 
 log = logging.getLogger(__name__)
@@ -112,7 +112,11 @@ class LangChainConfig(BaseModel):
     checkpoint_db: str = "data/langchain_checkpoints.db"
     checkpoint_keep: int = 32
     checkpoint_max_bytes: int = 8 * 1024 * 1024
-    max_iterations: int = 10          # Agent 最大步数
+    max_iterations: int = 10          # 图递归步数与实际请求/工具次数分开
+    max_model_requests: int = Field(default=12, ge=0)
+    max_tool_calls: int = Field(default=24, ge=0)
+    tool_budget_seconds: float = Field(default=120.0, ge=0)
+    max_subtasks: int = Field(default=2, ge=0)
     return_intermediate_steps: bool = False  # 是否返回中间步骤
 
 

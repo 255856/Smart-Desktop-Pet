@@ -35,6 +35,8 @@ favor:                 # 好感 (主人 2026-10-16 用好感替换信任度)
   initial: 50
 
 quantize:
+  level_mid: 5
+  level_high: 8
   low_below: 33        # <33 → LOW
   mid_below: 67        # <67 → MID, 否则 HIGH
   hysteresis_low_to_mid: 40    # prev=LOW 时涨到 40 才回 MID (防抖)
@@ -85,15 +87,6 @@ event_hooks:
     mood: 3
     favor: 2
     exp: 0
-
-# 好感维度额外规则 (主人 2026-10-16 加, 替换 trust)
-# 当桌宠好感 ≥ high_threshold 时主人长期信任, 高风险工具可额外 ALLOW
-# 当桌宠好感 < low_threshold 时未建立信任关系, 任意 MEDIUM+ 都需 CONFIRM
-favor_rules:
-  high_threshold: 80
-  low_threshold: 30
-  high_allows_irreversible: false    # 即使好感 ≥80, 不可逆仍 confirm (不可逆就是不可逆)
-  low_forces_confirm_medium: true    # 好感 <30 时, MEDIUM 也 confirm
 
 # 数值持久化
 persistence:

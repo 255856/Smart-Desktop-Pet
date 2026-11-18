@@ -26,6 +26,37 @@ from app.core.qt import owner_notice
 ROOT = Path(__file__).resolve().parents[2]
 
 
+def test_atomic_shared_tool_subtask_limits_and_state_scaling():
+    from concurrent.futures import ThreadPoolExecutor
+    from app.agents.runtime.request_budget import RequestBudget, RequestBudgetExceeded
+    from app.modules.pet.state import PetState
+    from app.modules.pet.feedback import StateSnapshot
+    budget = RequestBudget(max_tool_calls=10, max_subtasks=2)
+    snapshot = StateSnapshot.from_state(PetState(feeling=20, level=1))
+    budget.apply_policy(snapshot)
+    assert budget.max_tool_calls == 6 and budget.max_requests == 7
+    budget.apply_policy(StateSnapshot.from_state(PetState(level=10)))
+    assert budget.max_tool_calls == 6
+    def claim(_):
+        try:
+            ticket = budget.begin_tool("calculate")
+            budget.finish_tool(ticket)
+            return 1
+        except RequestBudgetExceeded:
+            return 0
+    with ThreadPoolExecutor(max_workers=8) as pool:
+        assert sum(pool.map(claim, range(50))) == 6
+    subtasks = RequestBudget(max_subtasks=1)
+    subtasks.finish_tool(subtasks.begin_tool("Task"))
+    with pytest.raises(RequestBudgetExceeded):
+        subtasks.begin_tool("Task")
+    zero = RequestBudget(max_requests=0, max_tool_calls=0, max_subtasks=0, tool_budget_seconds=0)
+    zero.apply_policy(snapshot)
+    assert zero.max_requests == zero.max_tool_calls == zero.max_subtasks == 0
+    with pytest.raises(RequestBudgetExceeded):
+        zero.begin_tool("calculate")
+
+
 def _usage(prompt=100, completion=10, hit=0, miss=100, write=0):
     return {
         "prompt_tokens": prompt,

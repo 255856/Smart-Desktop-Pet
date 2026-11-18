@@ -457,6 +457,14 @@ def wrap_tool_fn(name: str, fn: Callable[..., Any],
     """
     def _guarded(**kwargs) -> str:
         limit = TOOL_CALL_TIMEOUT_SECONDS if timeout is None else timeout
+        from app.agents.runtime.request_budget import current_request_budget
+        budget = current_request_budget.get()
+        if budget is not None:
+            remaining = min(budget.remaining, budget.tool_remaining)
+            if remaining <= 0:
+                text = "工具预算已用尽，未执行工具。"
+                return (text, {"status": "blocked", "content": text}) if return_artifact else text
+            limit = min(limit, remaining) if limit and limit > 0 else remaining
         value, error, timed_out = _call_tool_with_timeout(fn, kwargs, limit)
         if timed_out:
             log.warning("工具 %s 超时（%s）", name, _fmt_tool_seconds(limit))
@@ -911,6 +919,18 @@ class ToolRegistry:
             return ToolResult("error",
                               f"错误：{name} 参数不符合 Schema：{errors[0].message}",
                               error_code="bad_args")
+        from app.agents.runtime.events import current_run_context, current_tool_grant, args_digest
+        from app.agents.runtime.request_budget import RequestBudgetExceeded
+        context = current_run_context.get()
+        ticket = None
+        if context is not None:
+            grant = current_tool_grant.get()
+            if not grant or grant[0] != context.root_run_id or grant[2:] != (name, args_digest(args)):
+                return ToolResult("denied", "错误：工具没有通过本次请求的执行授权。", error_code="missing_grant")
+            try:
+                ticket = context.budget.begin_tool(name)
+            except RequestBudgetExceeded as exc:
+                return ToolResult("blocked", str(exc), error_code="budget_exhausted")
         try:
             raw = tool.fn(**args)
         except TypeError as e:
@@ -926,6 +946,9 @@ class ToolRegistry:
         except Exception as e:  # noqa: BLE001
             log.exception("工具 %s 执行失败", name)
             return ToolResult("error", f"错误：{e}", error_code="tool_error")
+        finally:
+            if ticket is not None:
+                context.budget.finish_tool(ticket)
         if isinstance(raw, ToolResult):
             data, truncated = trim_tool_result(raw.data)
             return ToolResult(raw.status, data, raw.truncated or truncated,
@@ -965,6 +988,10 @@ def set_tool_filter_level_provider(fn) -> None:
 
 def _get_current_tool_level() -> int:
     """读注入的等级读取器,异常 / 越界时钳到 1..10。"""
+    from app.agents.runtime.events import current_run_context
+    ctx = current_run_context.get()
+    if ctx and ctx.snapshot:
+        return ctx.snapshot.level
     try:
         lvl = int(_TOOL_LEVEL_PROVIDER())
     except Exception:  # noqa: BLE001

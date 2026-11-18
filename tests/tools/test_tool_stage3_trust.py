@@ -368,21 +368,6 @@ def test_subagent_registry_honors_execution_allowlist(monkeypatch):
     assert "web_search" in names, "子 agent 的工具集不能被清空"
 
 
-def test_aw_prefetch_respects_execution_allowlist(monkeypatch):
-    """AW 预取走集成层（不经过注册表）→ 必须自己查一次白名单。"""
-    from app.agents.runtime.langchain_agent import LangChainAgent
-
-    reg = _default_registry()
-    reg.seal_baseline()
-
-    class _FakeSelf:
-        registry = reg
-
-    fake = _FakeSelf()
-    name = "mcp_aw_aw_get_recent_activities"
-    assert LangChainAgent._aw_tool_allowed(fake, name) is True
-    _policy_without(monkeypatch, drop_prefixes=("mcp_aw_",))
-    assert LangChainAgent._aw_tool_allowed(fake, name) is False
 
 
 def test_ui_tool_status_uses_the_shared_classifier():

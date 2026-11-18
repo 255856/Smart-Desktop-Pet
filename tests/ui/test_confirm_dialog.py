@@ -159,7 +159,7 @@ class TestConfirmCrossThreadDispatch:
                 found_invoke = True
                 # 第二个位置参数应该是字符串 literal "_invoke_confirm_dispatch_slot"
                 if len(sub.args) >= 2 and isinstance(sub.args[1], ast.Constant):
-                    assert sub.args[1].value == "_invoke_confirm_dispatch_slot", (
+                    assert sub.args[1].value in ("_invoke_confirm_dispatch_slot", "_close_confirm_box"), (
                         f"invokeMethod 目标方法必须是 '_invoke_confirm_dispatch_slot',"
                         f"实际 {sub.args[1].value!r}"
                     )

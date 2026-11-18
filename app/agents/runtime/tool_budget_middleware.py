@@ -97,12 +97,19 @@ class ToolPhaseBudget:
 
         @wrap_tool_call
         async def _budget_gate(request, handler):
+            from app.agents.runtime.request_budget import current_request_budget
+            root = current_request_budget.get()
             tc = getattr(request, "tool_call", None) or {}
             tool_name = tc.get("name") if isinstance(tc, dict) else ""
             tool_call_id = tc.get("id") if isinstance(tc, dict) else ""
-            if outer.budget_seconds <= 0:
+            if root is not None:
+                if root.tool_remaining <= 0:
+                    import json
+                    return ToolMessage(content=json.dumps({"status": "blocked", "message": "工具预算已用尽"}),
+                                       tool_call_id=tool_call_id or "", name=tool_name or "")
+            elif outer.budget_seconds <= 0:
                 return await handler(request)          # 没设预算 = 不拦
-            if outer.exhausted or outer.remaining() <= 0:
+            if root is None and (outer.exhausted or outer.remaining() <= 0):
                 outer.exhausted = True
                 outer.blocked += 1
                 log.info("整轮工具预算已用尽（%.0f 秒），挡住 %s",
@@ -125,13 +132,10 @@ class ToolPhaseBudget:
                 room = outer.max_chars - outer.chars_used
                 if room <= 0:
                     outer.chars_trimmed += 1
-                    return ToolMessage(
-                        content=("（整轮工具结果已超字符预算（%d 字），"
+                    result.content = ("（整轮工具结果已超字符预算（%d 字），"
                                  "这条不再展开；请用已有信息回答。）"
-                                 % outer.max_chars),
-                        tool_call_id=tool_call_id or "",
-                        name=tool_name or "",
-                    )
+                                 % outer.max_chars)
+                    return result
                 if len(content) > room:
                     outer.chars_trimmed += 1
                     content = _fit_one(content, room)

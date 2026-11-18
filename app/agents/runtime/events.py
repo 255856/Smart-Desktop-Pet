@@ -30,3 +30,12 @@ class AgentEvent:
 
 
 current_run_context: ContextVar[RunContext | None] = ContextVar("run_context", default=None)
+current_event_sink: ContextVar[Any] = ContextVar("run_event_sink", default=None)
+current_tool_grant: ContextVar[tuple | None] = ContextVar("tool_grant", default=None)
+
+
+def args_digest(args) -> str:
+    import hashlib
+    import json
+    return hashlib.sha256(json.dumps(args, ensure_ascii=False, sort_keys=True,
+                                     separators=(",", ":")).encode()).hexdigest()

@@ -46,7 +46,8 @@ def test_feedback_notifies_once_and_replay_survives_restart(manager):
 
 def test_chat_and_task_quotas_cooldown_and_day_rollover(manager):
     mgr = manager
-    now = time.time()
+    import datetime
+    now = datetime.datetime(2026, 11, 18, 12).timestamp()
     for i in range(12):
         mgr.apply_feedback(event("chat", now=now+i*61, rid=f"chat{i}"), now=now+i*61)
     assert mgr.state.exp == 0

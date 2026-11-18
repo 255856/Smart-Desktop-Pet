@@ -20,6 +20,14 @@ class RequestBudget:
     requests: int = 0
     force_attempts: int = 0
     tokens: int = 0
+    max_tool_calls: int = 24
+    tool_budget_seconds: float = 120.0
+    max_subtasks: int = 2
+    tool_calls: int = 0
+    subtasks: int = 0
+    tool_seconds: float = 0.0
+    policy_applied: bool = False
+    _active_tools: dict = field(default_factory=dict, repr=False)
     reasons: list[str] = field(default_factory=list)
 
     _lock: threading.RLock = field(default_factory=threading.RLock, repr=False, compare=False)
@@ -47,6 +55,53 @@ class RequestBudget:
             self.requests += 1
             self.force_attempts += int(force)
             self.reasons.append(reason)
+
+    def apply_policy(self, snapshot, limits=None):
+        from types import SimpleNamespace
+        from app.agents.prompting.companion_policy import build_budget_policy
+        with self._lock:
+            if self.policy_applied:
+                return
+            if limits is not None:
+                self.max_requests = min(self.max_requests, limits.max_model_requests)
+                self.max_tool_calls = min(self.max_tool_calls, limits.max_tool_calls)
+                self.tool_budget_seconds = min(self.tool_budget_seconds, limits.tool_budget_seconds)
+                self.max_subtasks = min(self.max_subtasks, limits.max_subtasks)
+            policy = build_budget_policy(snapshot, SimpleNamespace(
+                max_requests=self.max_requests, max_tool_calls=self.max_tool_calls,
+                tool_budget_seconds=self.tool_budget_seconds, max_subtasks=self.max_subtasks))
+            for key in ("max_requests", "max_tool_calls", "tool_budget_seconds", "max_subtasks"):
+                setattr(self, key, getattr(policy, key))
+            self.policy_applied = True
+            self.reasons.append(policy.reason)
+
+    @property
+    def tool_remaining(self):
+        with self._lock:
+            active = sum(time.monotonic() - started for started in self._active_tools.values())
+            return max(0.0, self.tool_budget_seconds - self.tool_seconds - active)
+
+    def begin_tool(self, name):
+        """确认完成后原子扣次数；等待确认不计工具执行时间。"""
+        import uuid
+        with self._lock:
+            if (self.remaining <= 0 or self.tool_calls >= self.max_tool_calls
+                    or self.tool_remaining <= 0 or self.requests >= self.max_requests):
+                raise RequestBudgetExceeded("工具预算已用尽，使用已有结果结束本轮。")
+            if name == "Task" and self.subtasks >= self.max_subtasks:
+                raise RequestBudgetExceeded("子任务预算已用尽。")
+            self.tool_calls += 1
+            self.subtasks += int(name == "Task")
+            ticket = uuid.uuid4().hex
+            if name != "Task":
+                self._active_tools[ticket] = time.monotonic()
+            return ticket
+
+    def finish_tool(self, ticket):
+        with self._lock:
+            started = self._active_tools.pop(ticket, None)
+            if started is not None:
+                self.tool_seconds += max(0, time.monotonic() - started)
 
 
 current_request_budget: ContextVar[RequestBudget | None] = ContextVar(

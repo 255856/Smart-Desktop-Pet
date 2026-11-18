@@ -189,3 +189,8 @@ __all__ = [
     "RISK_LABELS", "RISK_RATIONALE",
     "TOOL_RISK_LEVEL", "risk_for_tool", "is_risky", "RISK_NAME", "risk_name",
 ]
+
+
+def requires_confirmation(name: str) -> bool:
+    """基础确认要求不会因情绪、好感或等级而取消。"""
+    return name in DANGEROUS_TOOLS or risk_for_tool(name) >= HIGH

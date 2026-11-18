@@ -2967,8 +2967,8 @@ class ChatWindow(QWidget, VoiceJobActions, ToolRendering, ReplyStream, ChatVoice
         """
         # 嵌套防御（防弹窗套弹窗）
         if getattr(self, "_confirm_in_progress", False):
-            log.warning("嵌套危险工具确认，自动通过（避免套弹窗）")
-            return True
+            log.warning("已有工具正在等待确认，本次保持不执行")
+            return None
         # 走进了本 callback 就是高风险工具,统一弹窗,不区分 DANGEROUS_TOOLS vs _RISKY_TOOLS
 
         # 解析参数（子线程做，没 Qt 依赖）
@@ -3008,10 +3008,11 @@ class ChatWindow(QWidget, VoiceJobActions, ToolRendering, ReplyStream, ChatVoice
                         int(_CONFIRM_TIMEOUT_S))
             self._confirm_in_progress = False
             # close 必须在主线程执行
-            QTimer.singleShot(0, self._close_confirm_box)
+            QMetaObject.invokeMethod(self, "_close_confirm_box", _Qt.QueuedConnection)
             return None      # None = 超时，区别于 False（用户明确拒绝）
         return result["ok"]
 
+    @pyqtSlot()
     def _close_confirm_box(self) -> None:
         """主线程槽：关掉可能还开着的确认弹窗（超时兜底）。"""
         box = getattr(self, "_confirm_box", None)

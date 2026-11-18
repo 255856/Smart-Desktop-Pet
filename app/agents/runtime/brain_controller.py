@@ -968,7 +968,6 @@ class BrainController(QObject):
     def create_agent(self, *, thread_id="default", persona=None):
         """唯一 Agent 工厂；无工具模式仍使用相同 LangChain 执行入口。"""
         from app.agents.runtime.langchain_agent import LangChainAgent
-        from app.agents.runtime.langchain_config import LangChainAgentConfig
         from app.agents.tools import ToolRegistry
         cfg = self.cfg.brain.langchain
         return LangChainAgent(
@@ -976,12 +975,7 @@ class BrainController(QObject):
             persona=persona if persona is not None else self.cfg.character.persona + "\n\n" + self.chat_context(),
             thread_id=thread_id, cwd=str(self.root), memory_store=self.memory,
             skills_dir=str(self.skills_dir),
-            cfg=LangChainAgentConfig(
-                enable_checkpointer=cfg.enable_checkpointer,
-                checkpoint_db=str(self.root / cfg.checkpoint_db),
-                max_iterations=cfg.max_iterations,
-                checkpoint_keep=cfg.checkpoint_keep,
-                checkpoint_max_bytes=cfg.checkpoint_max_bytes))
+            cfg=cfg.model_copy(update={"checkpoint_db": str(self.root / cfg.checkpoint_db)}))
 
     # ---------------------------------------------------------- MCP 外挂工具
     def _setup_mcp(self, root: Path, cfg) -> None:

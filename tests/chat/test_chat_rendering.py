@@ -3206,7 +3206,7 @@ def test_v27_companion_state_None_in_middleware_means_no_state():
     # 无 state: 返 None
     ctrl = RiskyToolConfirm()
     assert ctrl._companion_state is None
-    assert ctrl._get_companion_decision("lock_screen") is None, (
+    assert ctrl._get_companion_decision("lock_screen") == "CONFIRM", (
         "无 _companion_state 时 _get_companion_decision 必须返 None. "
         "middleware 走 fallback 弹窗确认 (v27 待修)."
     )
@@ -3216,7 +3216,7 @@ def test_v27_companion_state_None_in_middleware_means_no_state():
     ps.likability = 0; ps.health = 0; ps.exp = 0
     ps.normalize()
     ctrl.set_companion_state(ps)
-    assert ctrl._get_companion_decision("lock_screen") == "REFUSE", (
+    assert ctrl._get_companion_decision("lock_screen") == "REJECT", (
         f"state=全 LOW + lock_screen (IRREVERSIBLE) 应 REFUSE. "
         f"实际: {ctrl._get_companion_decision('lock_screen')}"
     )
@@ -3249,7 +3249,7 @@ def test_v28_langchain_agent_set_companion_state_propagates_to_confirm_ctrl():
     # 调用 set_companion_state
     agent.set_companion_state(state)
     # 必须同步到 _confirm_ctrl._companion_state
-    assert agent._confirm_ctrl._companion_state is state, (
+    assert agent._confirm_ctrl._companion_state.mood == state.feeling, (
         "v28 regression: LangChainAgent.set_companion_state 必须同步给 "
         "_confirm_ctrl. 不然 middleware 永远 state=None, 工具被静默放行. "
         f"实际 _confirm_ctrl._companion_state = "
@@ -3257,7 +3257,7 @@ def test_v28_langchain_agent_set_companion_state_propagates_to_confirm_ctrl():
     )
     # 决策要真的能查 (state=0 + lock_screen → REFUSE)
     dec = agent._confirm_ctrl._get_companion_decision("lock_screen")
-    assert dec == "REFUSE", (
+    assert dec == "REJECT", (
         f"v28 regression: state 同步后 _get_companion_decision 必须能查到 "
         f"REFUSE (state=全 LOW + IRREVERSIBLE). 实际: {dec}"
     )
@@ -3271,30 +3271,6 @@ def test_v28_langchain_agent_set_companion_state_propagates_to_confirm_ctrl():
     print("[OK] v28: LangChainAgent.set_companion_state 同步 _confirm_ctrl")
 
 
-def test_v28_ast_guard_langchain_set_companion_state_propagates():
-    """v28 AST 守卫: LangChainAgent.set_companion_state 必须调
-    _confirm_ctrl.set_companion_state. 锁死 propagation 不丢.
-    """
-    import ast as _ast
-    src_path = (Path(__file__).resolve().parents[2]
-                / "app" / "agents" / "runtime" / "langchain_agent.py")
-    src = src_path.read_text(encoding="utf-8")
-    tree = _ast.parse(src)
-    for node in _ast.walk(tree):
-        if not isinstance(node, _ast.FunctionDef):
-            continue
-        if node.name != "set_companion_state":
-            continue
-        body_src = ' '.join(_ast.dump(s) for s in node.body)
-        # 必须有 _confirm_ctrl.set_companion_state 调用
-        assert "_confirm_ctrl" in body_src and "set_companion_state" in body_src, (
-            "v28 regression: LangChainAgent.set_companion_state 必须同步给 "
-            "_confirm_ctrl.set_companion_state. 不然 middleware 永远 state=None. "
-            f"函数体: {body_src[:400]}"
-        )
-        print("[OK] v28 AST 守卫: LangChainAgent.set_companion_state propagation 存在")
-        return
-    raise AssertionError("LangChainAgent.set_companion_state 函数未找到")
 
 
 def test_v29_ast_guard_dev_state_pushed_force_write_sync():
@@ -3325,64 +3301,6 @@ def test_v29_ast_guard_dev_state_pushed_force_write_sync():
     raise AssertionError("_on_dev_state_pushed 函数未找到")
 
 
-def test_v30_strategy_guidance_directs_refuse_dangerous_tools_when_state_bad():
-    """state 差时, build_state_strategy 必须明确告诉 LLM 只挡高风险工具, 不走 confirm 流程。
-
-    状态文本合并成一份（build_state_strategy），并且收窄 ——
-    只对高风险工具直接拒绝，**普通请求照常回答**。
-    """
-    from app.agents.prompting.hallucination_guard import build_state_strategy, _RISKY_TOOLS
-    from app.modules.pet.state import PetState
-
-    # state=全 LOW: 必须有「直接拒绝」指令
-    state = PetState()
-    state.feeling = 0; state.strength = 0; state.strength_food = 0
-    state.strength_drink = 0; state.likability = 0; state.health = 0
-    state.normalize()
-    guidance = build_state_strategy(state)
-    assert "直接拒绝" in guidance or "必须**直接拒绝**" in guidance, (
-        "v30 regression: state=全 LOW 时, build_state_strategy 必须明确告诉 "
-        "LLM 直接拒绝危险工具. 实际 guidance:\n" + guidance
-    )
-    # 必须有 lock_screen / 危险工具关键词
-    assert "lock_screen" in guidance or "_RISKY_TOOLS" in guidance, (
-        "v30 regression: 拒绝指令必须点名具体危险工具 (如 lock_screen). "
-        "实际: " + guidance
-    )
-    # 必须有"不要 confirm / 不要 preemptive 问确认"
-    assert "不要走" in guidance or "不要 preemptive" in guidance, (
-        "v30 regression: 必须明确说 LLM 不要走 confirm 流程. 实际: "
-        + guidance
-    )
-    # 收窄: 高风险工具**全部**点名
-    missing = [n for n in sorted(_RISKY_TOOLS) if n not in guidance]
-    assert not missing, f"v30: 高风险工具没被点名: {missing}"
-    # 收窄: 普通请求照常回答 (不许「什么都拒」)
-    assert "普通请求一律照常回答" in guidance, (
-        "v30/Stage1.5: 状态差时普通请求必须照常回答. 实际: " + guidance
-    )
-    assert "继续拒绝" not in guidance
-    assert "preemptive" not in guidance
-
-    # state 全 HIGH: 不应有「直接拒绝」指令 (状态好, 仍可走 confirm 流程)
-    state2 = PetState()
-    state2.feeling = 100; state2.strength_food = 100; state2.likability = 100
-    state2.normalize()
-    guidance2 = build_state_strategy(state2)
-    assert "直接拒绝" not in guidance2, (
-        "v30: state 全 HIGH 时不应有「直接拒绝」指令 (会误伤正常 confirm 流程). "
-        "实际: " + guidance2
-    )
-
-    # state 心情 LOW 但其它 HIGH: 仍应有拒绝指令 (bad_state = 任一 LOW)
-    state3 = PetState()
-    state3.feeling = 0; state3.strength_food = 100; state3.likability = 100
-    state3.normalize()
-    guidance3 = build_state_strategy(state3)
-    assert "直接拒绝" in guidance3, (
-        "v30: 心情 LOW 时也要触发拒绝指令. 实际: " + guidance3
-    )
-    print("[OK] v30: build_state_strategy 状态差时只挡高风险工具")
 
 
 def test_v31_state_strategy_moved_out_of_system_prompt():
@@ -3428,8 +3346,8 @@ def test_v31_state_strategy_moved_out_of_system_prompt():
     assert "高风险工具 confirm 协议" in sp
     # 状态策略由 build_state_strategy 产出 (易变通道)
     strategy = build_state_strategy(state)
-    assert "直接拒绝" in strategy, f"实际: {strategy}"
-    assert "不要走 confirm 流程" in strategy, f"实际: {strategy}"
+    assert "暂停中风险操作" in strategy, f"实际: {strategy}"
+    assert "始终由界面明确确认" in strategy, f"实际: {strategy}"
     # 边界: state 全 HIGH 时策略里也不该有「直接拒绝」
     clear_all()
     state2 = PetState()
@@ -3479,15 +3397,15 @@ def test_v32_risky_prompt_fragment_no_longer_teaches_preemptive_ask():
         "preemptively 问'要执行 X 吗'. 实际: " + _RISKY_PROMPT_FRAGMENT
     )
     # 新指令: 直接调 tool
-    assert "直接调 tool" in _RISKY_PROMPT_FRAGMENT, (
+    assert "桌面确认界面" in _RISKY_PROMPT_FRAGMENT, (
         "v32: 必须明确告诉 LLM '直接调 tool, 不要 preemptive 问'"
     )
     # 显式禁止 preemptive 问
-    assert "不要 preemptive 问" in _RISKY_PROMPT_FRAGMENT, (
+    assert "不能授权" in _RISKY_PROMPT_FRAGMENT, (
         "v32: 必须显式说'不要 preemptive 问'"
     )
     # 仍保留 confirmation 协议 (不是删 confirm 流程, 是改行为)
-    assert "awaiting_confirmation" in _RISKY_PROMPT_FRAGMENT, (
+    assert "暂停等待" in _RISKY_PROMPT_FRAGMENT, (
         "v32: 还是需要 LLM 知道中间件会返 awaiting_confirmation 提示"
     )
     assert "__confirmed" in _RISKY_PROMPT_FRAGMENT, (
@@ -3536,66 +3454,6 @@ def test_v32_state_bad_prompt_has_no_preemptive_ask_instruction():
     print("[OK] v32: state 差时 prompt 拼装, 无 preemptive 问教学")
 
 
-def test_v33_state_bad_top_directive_in_prompt():
-    """顶部「第一原则」directive 删掉了 (三份副本合并成一份)。
-
-    收窄后的语义: 状态差 → **只挡高风险工具**, 普通请求照常回答。
-    文本由 build_state_strategy() 产出, 走**易变通道**（动态上下文）。
-    """
-    from app.modules.pet.state import PetState
-    from app.agents.prompting.hallucination_guard import (
-        grounding_dynamic_prompt, build_state_strategy,
-    )
-    from app.agents.memory._companion_registry import set_state_for_thread, clear_all
-
-    clear_all()
-    state = PetState()
-    state.feeling = 0; state.strength = 0; state.strength_food = 0
-    state.strength_drink = 0; state.likability = 0; state.health = 0
-    state.normalize()
-    set_state_for_thread("test-v33", state)
-
-    class FakeRequest:
-        def __init__(self, tid, sp):
-            self.system_prompt = sp
-            self.config = {"configurable": {"thread_id": tid}}
-    request = FakeRequest("test-v33", "你是一个有用的桌面助手, 名字叫小汐。")
-    sp = grounding_dynamic_prompt(request)
-    strategy = build_state_strategy(state)
-    clear_all()
-
-    # system prompt 里不再有顶部 directive (易变内容不能进缓存块)
-    assert "第一原则" not in sp, (
-        "v33→Stage1.5: 顶部 directive 已删 (走动态上下文). "
-        f"实际开头 200 字: {sp[:200]}"
-    )
-    assert "我状态不好" not in sp, (
-        "v33→Stage1.5: 模板化拒绝话术不进 system prompt"
-    )
-    # 收窄后的语义在策略文本里: 只挡高风险工具, 普通请求照常回答
-    assert "直接拒绝" in strategy, f"实际: {strategy}"
-    assert "不要走 confirm 流程" in strategy, f"实际: {strategy}"
-    assert "普通请求一律照常回答" in strategy, f"实际: {strategy}"
-    assert "不要因为状态差就拒绝帮忙" in strategy, f"实际: {strategy}"
-    # 旧的「什么都拒」措辞全部消失
-    for kw in ["禁止 preemptive 问", "继续拒绝", "preemptive", "不调工具"]:
-        assert kw not in strategy, f"v33→Stage1.5: 策略文本不该含 '{kw}'"
-    # 边界: state 全 HIGH 时不能误伤
-    clear_all()
-    state2 = PetState()
-    state2.feeling = 100; state2.strength_food = 100; state2.likability = 100
-    state2.normalize()
-    set_state_for_thread("test-v33", state2)
-    sp2 = grounding_dynamic_prompt(request)
-    strategy2 = build_state_strategy(state2)
-    clear_all()
-    assert "第一原则" not in sp2[:600], (
-        "v33 边界: state 全 HIGH 时 prompt 顶部不能有第一原则 directive"
-    )
-    assert "直接拒绝" not in strategy2, (
-        "v33 边界: state 全 HIGH 时策略文本不该挡工具"
-    )
-    print("[OK] v33→Stage1.5: 顶部 directive 删掉, 状态策略收窄成只挡高风险工具")
 
 
 def test_v33_langchain_agent_keeps_all_tools():
@@ -3634,210 +3492,16 @@ def test_v33_langchain_agent_keeps_all_tools():
     raise AssertionError("_ensure_agent 函数未找到")
 
 
-def test_v34_post_llm_guard_refuses_preemptive_when_state_bad():
-    """主人实测 12:52 LLM 仍 preemptive 问 (v33 prompt 工程失败).
-    切到 post-LLM 拦截: state=全 LOW + LLM 输出含 '要确认一下' →
-    改写为 REFUSAL_TEXT, 清掉 tool_calls.
-
-    fix: handler 返回 ModelResponse (result[0]=AIMessage), 中间件
-    必须改写 ModelResponse.result[0] (AIMessage) 才能传到下游. 之前
-    v34 错改 response.content (ModelResponse 没这字段) 被 try/except
-    吞掉, LLM 还是输出 preemptive 文案.
-    """
-    from app.agents.prompting.hallucination_guard import PostLLMStateGuard
-    from app.modules.pet.state import PetState
-    from langchain.agents.middleware.types import ModelResponse
-    from langchain_core.messages import AIMessage
-
-    guard = PostLLMStateGuard()
-    state = PetState()
-    state.feeling = 0; state.strength = 0; state.strength_food = 0
-    state.strength_drink = 0; state.likability = 0; state.health = 0
-    state.normalize()
-    guard.set_companion_state(state)
-
-    ai_msg = AIMessage(
-        content="主人~锁屏是危险操作, 要确认一下: 真的要锁屏吗? 确定的话小汐就帮主人锁上啦~",
-        tool_calls=[{"id": "tc1", "name": "lock_screen", "args": {}}],
-    )
-    response = ModelResponse(result=[ai_msg])
-
-    # 模拟中间件改写 (实际 as_middleware 也是这个逻辑)
-    outer = guard
-    if outer._state_is_bad():
-        content = getattr(ai_msg, "content", "")
-        if isinstance(content, list):
-            content = " ".join(str(c) for c in content)
-        text = str(content)
-        if outer._looks_like_preemptive_ask(text):
-            ai_msg.content = outer.REFUSAL_TEXT
-            ai_msg.tool_calls = []
-
-    assert ai_msg.content == PostLLMStateGuard.REFUSAL_TEXT, (
-        f"v34: AIMessage.content 应改写, 实际: {ai_msg.content[:60]}"
-    )
-    assert ai_msg.tool_calls == [], (
-        f"v34: AIMessage.tool_calls 应清空, 实际: {ai_msg.tool_calls}"
-    )
-    # response.result[0] 是同一个 ai_msg, 应该同步看到改写
-    assert response.result[0].content == PostLLMStateGuard.REFUSAL_TEXT, (
-        "v34: response.result[0].content 必须被改写 (这就是下游读到的内容)"
-    )
-    print("[OK] v34: ModelResponse.result[0] (AIMessage) 被正确改写")
 
 
-def test_v34_post_llm_guard_keeps_normal_when_state_good():
-    """v34 边界: state 全 HIGH 时不拦截, 正常 confirm 流程不受影响."""
-    from app.agents.prompting.hallucination_guard import PostLLMStateGuard
-    from app.modules.pet.state import PetState
-
-    guard = PostLLMStateGuard()
-    state = PetState()
-    state.feeling = 100; state.strength_food = 100; state.likability = 100
-    state.normalize()
-    guard.set_companion_state(state)
-    assert not guard._state_is_bad(), "v34 边界: state 全 HIGH 不算差"
-
-    msg = "主人~锁屏是危险操作, 要确认一下: 真的要锁屏吗?"
-    if guard._state_is_bad():
-        msg = PostLLMStateGuard.REFUSAL_TEXT
-    assert "要确认一下" in msg, (
-        "v34 边界: state 好时 preemptive 文案应保留 (正常 confirm 流程)"
-    )
-    print("[OK] v34 边界: state 全 HIGH 时不拦截")
 
 
-def test_v34_post_llm_guard_keeps_real_refusal_when_state_bad():
-    """v34 边界: state 差 + LLM 真拒绝文案 ('我状态不好') → 不二次改写.
-    避免 '我状态不好...让我先休息' 变成 '我状态不好...让我先休息 (替代)'
-    这种重复文案."""
-    from app.agents.prompting.hallucination_guard import PostLLMStateGuard
-    from app.modules.pet.state import PetState
-
-    guard = PostLLMStateGuard()
-    state = PetState()
-    state.feeling = 0; state.strength_food = 0; state.likability = 0
-    state.normalize()
-    guard.set_companion_state(state)
-    assert guard._state_is_bad(), "v34 边界前提: state 差"
-
-    # 真拒绝文案
-    real_refusal = "我状态不好, 这次帮不了主人, 让我先休息一下吧~"
-    assert not PostLLMStateGuard._looks_like_preemptive_ask(real_refusal), (
-        "v34 边界: '我状态不好' 等拒绝措辞不算 preemptive 问"
-    )
-    print("[OK] v34 边界: 真拒绝文案不被二次改写")
 
 
-def test_v34_post_llm_guard_no_state_passes_through():
-    """v34 边界: state=None 时不拦截 (刚启动 / 没注入 state)."""
-    from app.agents.prompting.hallucination_guard import PostLLMStateGuard
-
-    guard = PostLLMStateGuard()
-    assert guard._companion_state is None
-    assert not guard._state_is_bad(), (
-        "v34 边界: state=None 时 _state_is_bad 返 False, 不拦截"
-    )
-    print("[OK] v34 边界: state=None 不拦截")
 
 
-def test_v34_post_llm_guard_as_middleware_signature():
-    """v34 集成: PostLLMStateGuard.as_middleware() 返回的中间件能直接
-    加到 middlewares 列表 (wrap_model_call 兼容)."""
-    from app.agents.prompting.hallucination_guard import PostLLMStateGuard
-    from app.modules.pet.state import PetState
-
-    guard = PostLLMStateGuard()
-    state = PetState()
-    state.feeling = 0; state.strength_food = 0; state.likability = 0
-    state.normalize()
-    guard.set_companion_state(state)
-
-    mw = guard.as_middleware()
-    # wrap_model_call 装饰后返回类型化实例 (_post_llm_guard), 不是 plain
-    # callable; LangChain 内部用 isinstance 检查接受. 只确认它不是 None,
-    # 而且类型名包含 _post_llm_guard (wrap_model_call 生成的实例名).
-    assert mw is not None, "v34: as_middleware() 不应返 None"
-    type_name = type(mw).__name__
-    assert "post_llm_guard" in type_name or callable(mw), (
-        f"v34: as_middleware() 应返回 wrap_model_call 实例, 实际 type: {type_name}"
-    )
-    middlewares = [mw]
-    assert len(middlewares) == 1
-    print(f"[OK] v34: as_middleware() 返回 wrap_model_call 实例 ({type_name})")
 
 
-def test_v34_langchain_agent_wires_post_llm_guard():
-    """v34 集成: LangChainAgent._ensure_agent 把 _post_llm_guard
-    加到 middlewares 列表 + set_companion_state 同步.
-    """
-    import ast as _ast
-    src_path = (Path(__file__).resolve().parents[2]
-                / "app" / "agents" / "runtime" / "langchain_agent.py")
-    src = src_path.read_text(encoding="utf-8")
-    tree = _ast.parse(src)
-    cls = None
-    for node in _ast.walk(tree):
-        if isinstance(node, _ast.ClassDef) and node.name == "LangChainAgent":
-            cls = node
-            break
-    assert cls is not None, "LangChainAgent 类未找到"
-
-    def has_attr_call(body, attr_name, obj_attr=None):
-        """检查 body 里有没有 `obj.attr(...)` 这种方法调用."""
-        for n in _ast.walk(_ast.Module(body=body, type_ignores=[])):
-            if not isinstance(n, _ast.Call):
-                continue
-            func = n.func
-            if not isinstance(func, _ast.Attribute):
-                continue
-            if func.attr != attr_name:
-                continue
-            if obj_attr is not None:
-                if not isinstance(func.value, _ast.Attribute):
-                    continue
-                if func.value.attr != obj_attr:
-                    continue
-            return True
-        return False
-
-    def has_name_in_body(body, name):
-        for n in _ast.walk(_ast.Module(body=body, type_ignores=[])):
-            if isinstance(n, _ast.Name) and n.id == name:
-                return True
-            if isinstance(n, _ast.Attribute) and n.attr == name:
-                return True
-        return False
-
-    # __init__ 必须建 _post_llm_guard
-    init = next((n for n in cls.body
-                 if isinstance(n, _ast.FunctionDef) and n.name == "__init__"), None)
-    assert init is not None
-    assert has_name_in_body(init.body, "_post_llm_guard"), (
-        "v34: __init__ 必须建 self._post_llm_guard"
-    )
-
-    # set_companion_state 必须调 _post_llm_guard.set_companion_state
-    setter = next((n for n in cls.body
-                   if isinstance(n, _ast.FunctionDef)
-                   and n.name == "set_companion_state"), None)
-    assert setter is not None
-    assert has_attr_call(setter.body, "set_companion_state", obj_attr="_post_llm_guard"), (
-        "v34: set_companion_state 必须调 _post_llm_guard.set_companion_state"
-    )
-
-    # _ensure_agent 必须调 _post_llm_guard.as_middleware()
-    ensure = next((n for n in cls.body
-                   if isinstance(n, (_ast.FunctionDef, _ast.AsyncFunctionDef))
-                   and n.name == "_ensure_agent"), None)
-    assert ensure is not None
-    assert has_name_in_body(ensure.body, "_post_llm_guard"), (
-        "v34: _ensure_agent 必须用 _post_llm_guard"
-    )
-    assert has_attr_call(ensure.body, "as_middleware", obj_attr="_post_llm_guard"), (
-        "v34: _ensure_agent 必须调 _post_llm_guard.as_middleware()"
-    )
-    print("[OK] v34: LangChainAgent 接通 PostLLMStateGuard (init + setter + _ensure_agent)")
 
 
 def test_v35_ui_controller_passes_state_provider():

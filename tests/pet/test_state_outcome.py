@@ -36,11 +36,11 @@ def test_quantize_level_three_levels():
     assert ps.quantize_level() == "LOW"
     ps.level = 5
     assert ps.quantize_level() == "MID"
-    ps.level = 14
+    ps.level = 7
     assert ps.quantize_level() == "MID"
-    ps.level = 15
+    ps.level = 8
     assert ps.quantize_level() == "HIGH"
-    ps.level = 30
+    ps.level = 10
     assert ps.quantize_level() == "HIGH"
     print("[OK] quantize_level: 1-4/5-14/15+ 区间正确")
 

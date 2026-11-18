@@ -59,9 +59,8 @@ def test_default_yaml_loads():
     # 时间衰减
     assert companion_config.time_decay.satiety_per_hour == pytest.approx(-0.833)
 
-    # 好感阈值
-    assert companion_config.favor_rules.high_threshold == 80
-    assert companion_config.favor_rules.low_threshold == 30
+    assert companion_config.quantize.level_mid == 5
+    assert companion_config.quantize.level_high == 8
 
 
 def test_event_hooks_default_values_match_log():
@@ -112,8 +111,8 @@ def test_user_yaml_overrides_default(monkeypatch, tmp_path):
     user_yaml = _write_user_yaml(tmp_path, """
 satiety:
   initial: 50
-favor_rules:
-  high_threshold: 90
+quantize:
+  level_high: 9
 event_hooks:
   task_success:
     mood: 100
@@ -124,8 +123,8 @@ event_hooks:
 
     assert cfg.satiety.initial == 50                # 覆盖
     assert cfg.mood.initial == 70                   # 走默认 (yaml 没写)
-    assert cfg.favor_rules.high_threshold == 90     # 覆盖
-    assert cfg.favor_rules.low_threshold == 30      # 走默认
+    assert cfg.quantize.level_high == 9
+    assert cfg.quantize.low_below == 33
     assert cfg.event_hooks.task_success.mood == 100 # 覆盖
     assert cfg.event_hooks.task_success.exp == 20   # 走默认
 

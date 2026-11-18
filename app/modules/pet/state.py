@@ -31,6 +31,7 @@ class Mode(str, Enum):
 class PetState:
     version: int = 0
     feedback_ledger: dict = field(default_factory=dict)
+    _bands: dict = field(default_factory=dict, repr=False)
     _change_signature: dict = field(default_factory=dict, repr=False)
 
     strength: float = 100.0
@@ -98,7 +99,7 @@ class PetState:
 
     def _remember_signature(self):
         self._change_signature = {k: v for k, v in self.to_dict().items()
-                                  if k not in ("version", "feedback_ledger")}
+                                  if k not in ("version", "feedback_ledger", "bands")}
 
     @property
     def likability_max(self) -> float:
@@ -113,86 +114,41 @@ class PetState:
 
     @staticmethod
     def _quantize(value: float, hi: float = 100.0, prev: str = "MID") -> str:
-        """通用 0..hi 三档离散化 (LOW / MID / HIGH), 带 hysteresis。
-
-        prev 是上一档:
-          - prev=LOW 时, 必须涨到 40 才回 MID (避免 33/35 边界抖动)
-          - prev=HIGH 时, 必须跌到 60 才回 MID
-        prev 默认 MID 用于首次量化 (没历史)。
-        """
-        if prev == "LOW":
-            return "MID" if value >= 40.0 else "LOW"
-        if prev == "HIGH":
-            return "MID" if value <= 60.0 else "HIGH"
-        # prev == MID: 标准三档
-        third = hi / 3.0
-        if value < third:
-            return "LOW"
-        if value > 2 * third:
-            return "HIGH"
-        return "MID"
-
-    def quantize_mood(self, prev: str = "MID") -> str:
-        """feeling 离散化: <33 LOW, 33-67 MID, >67 HIGH, hysteresis 复用 prev。"""
-        return self._quantize(self.feeling, hi=100.0, prev=prev)
-
-    def quantize_satiety(self, prev: str = "MID") -> str:
-        """strength_food 离散化 (桌宠"饿不饿"信号)。"""
-        return self._quantize(self.strength_food, hi=100.0, prev=prev)
-
-    def quantize_level(self, prev: str = "MID") -> str:
-        """level 离散化: 1-4 LOW, 5-14 MID, 15+ HIGH (论文区间)。
-
-        等级离散化跟数值离散化不同, 范围不固定, 用区间判定而不是 1/3。
-        """
-        if prev == "LOW" and self.level >= 5:
-            prev = "MID"
-        if prev == "HIGH" and self.level <= 14:
-            prev = "MID"
-        if prev == "MID":
-            if self.level < 5:
-                return "LOW"
-            if self.level >= 15:
-                return "HIGH"
-        return "MID"
-
-    def quantize(self, prev_state: "Optional[dict[str, str]]" = None) -> dict[str, str]:
-        """一次性返回 {mood, satiety, level, favor} 四档离散化结果。
-
-        prev_state 用来做 hysteresis 记忆，比如上一轮 mood 是 HIGH，
-        这次注入后还是 60 → 不立刻掉到 MID。
-        """
-        prev_state = prev_state or {}
-        return {
-            "mood": self.quantize_mood(prev_state.get("mood", "MID")),
-            "satiety": self.quantize_satiety(prev_state.get("satiety", "MID")),
-            "level": self.quantize_level(prev_state.get("level", "MID")),
-            "favor": self.quantize_favor(prev_state.get("favor", "MID")),
-        }
-
-    def quantize_favor(self, prev: str = "MID") -> str:
-        """likability 离散化，阈值走 companion_config.quantize。"""
         from app.core.configuration.companion_config import companion_config
         cfg = companion_config.quantize
-        return self._quantize_with_cfg(self.likability, hi=100.0, prev=prev, cfg=cfg)
-
-    def _quantize_with_cfg(self, value: float, hi: float, prev: str, cfg) -> str:
-        """走 yaml 配置的量化（阈值 + hysteresis）。"""
-        lo = float(cfg.low_below)
-        mid = float(cfg.mid_below)
-        h_lo = float(cfg.hysteresis_low_to_mid)
-        h_hi = float(cfg.hysteresis_high_to_mid)
-
-        if prev == "LOW":
-            return "MID" if value >= h_lo else "LOW"
-        if prev == "HIGH":
-            return "MID" if value <= h_hi else "HIGH"
-        # prev == MID
-        if value < lo:
+        value = value * 100 / hi
+        # 跨两档直接到目标；防抖只作用于相邻档。
+        if prev == "LOW" and value < cfg.hysteresis_low_to_mid:
             return "LOW"
-        if value > mid:
+        if prev == "HIGH" and value > cfg.hysteresis_high_to_mid:
             return "HIGH"
-        return "MID"
+        if value < cfg.low_below:
+            return "LOW"
+        return "HIGH" if value >= cfg.mid_below else "MID"
+
+    def quantize_mood(self, prev: str = "MID") -> str:
+        return self._quantize(self.feeling, prev=prev)
+
+    def quantize_satiety(self, prev: str = "MID") -> str:
+        return self._quantize(self.strength_food, prev=prev)
+
+    def quantize_favor(self, prev: str = "MID") -> str:
+        return self._quantize(self.likability, prev=prev)
+
+    def quantize_level(self, prev: str = "MID") -> str:
+        from app.core.configuration.companion_config import companion_config
+        q = companion_config.quantize
+        return "LOW" if self.level < q.level_mid else ("HIGH" if self.level >= q.level_high else "MID")
+
+    def quantize(self, prev_state=None) -> dict[str, str]:
+        previous = self._bands if prev_state is None else prev_state
+        bands = {"mood": self.quantize_mood(previous.get("mood", "MID")),
+                 "satiety": self.quantize_satiety(previous.get("satiety", "MID")),
+                 "favor": self.quantize_favor(previous.get("favor", "MID")),
+                 "level": self.quantize_level()}
+        if prev_state is None:
+            self._bands = bands
+        return bands
 
     @classmethod
     def from_config(cls, cfg=None) -> "PetState":
@@ -652,6 +608,7 @@ class PetState:
         return {
             "v": 4,
             "version": self.version,
+            "bands": dict(self._bands),
             "feedback_ledger": self.feedback_ledger,
             "strength": self.strength,
             "strength_food": self.strength_food,
@@ -684,6 +641,7 @@ class PetState:
     def from_dict(cls, d: dict) -> "PetState":
         v = d.get("v", 1)
         s = cls.from_config()
+        s._bands = {k: v for k, v in (d.get("bands") or {}).items() if v in ("LOW", "MID", "HIGH")}
         s.version = max(0, int(d.get("version", 0)))
         s.feedback_ledger = dict(d.get("feedback_ledger") or {})
         for k in ("strength", "strength_food", "strength_drink",

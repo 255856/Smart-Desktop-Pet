@@ -52,6 +52,32 @@ class StateSnapshot:
     favor_band: str
     level_band: str
 
+    @property
+    def strength_food(self):
+        return self.satiety
+
+    @property
+    def feeling(self):
+        return self.mood
+
+    @property
+    def likability(self):
+        return self.favor
+
+    def stats_summary(self):
+        return (f"Lv.{self.level} 饱食{self.satiety:.0f} 心情{self.mood:.0f} "
+                f"好感{self.favor:.0f} 经验{self.exp:.0f} 状态版本{self.version}")
+
+    @classmethod
+    def from_state(cls, state):
+        import time
+        if isinstance(state, cls):
+            return state
+        q = state.quantize()
+        return cls(state.version, time.time(), state.feeling, state.strength_food,
+                   state.likability, state.exp, int(state.level), q["mood"],
+                   q["satiety"], q["favor"], q["level"])
+
     def quantize(self) -> dict[str, str]:
         return {"mood": self.mood_band, "satiety": self.satiety_band,
                 "favor": self.favor_band, "level": self.level_band}

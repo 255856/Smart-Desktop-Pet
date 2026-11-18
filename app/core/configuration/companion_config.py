@@ -39,6 +39,8 @@ class _Range:
 @dataclass(frozen=True)
 class _QuantizeBand:
     """量化阈值。"""
+    level_mid: int = 5
+    level_high: int = 8
     low_below: float = 33.0    # <low_below → LOW
     mid_below: float = 67.0    # <mid_below → MID, 否则 HIGH
     hysteresis_low_to_mid: float = 40.0  # prev=LOW → 涨到这值才回 MID
@@ -86,20 +88,6 @@ class _EventHooks:
     chat: _HookDeltas = field(default_factory=lambda: _HookDeltas(mood=0.5, favor=0.1))
     user_feed: _HookDeltas = field(default_factory=lambda: _HookDeltas(satiety=15.0, mood=5.0))
     user_interact: _HookDeltas = field(default_factory=lambda: _HookDeltas(mood=3.0, favor=2.0))
-
-
-@dataclass(frozen=True)
-class _FavorRules:
-    """好感维度额外决策规则。
-
-    - high_favor (≥ high_threshold) → 高风险工具可额外 ALLOW（主人长期信任）
-    - low_favor  (< low_threshold)  → 任意 MEDIUM+ 工具都走 CONFIRM（桌宠
-                                       没建立信任关系，不要放行）
-    """
-    high_threshold: float = 80.0
-    low_threshold: float = 30.0
-    high_allows_irreversible: bool = False
-    low_forces_confirm_medium: bool = True
 
 
 @dataclass(frozen=True)
@@ -155,7 +143,6 @@ class CompanionConfig:
     time_decay: _TimeDecayCfg = field(default_factory=_TimeDecayCfg)
     event_hooks: _EventHooks = field(default_factory=_EventHooks)
     feedback_limits: _FeedbackLimits = field(default_factory=_FeedbackLimits)
-    favor_rules: _FavorRules = field(default_factory=_FavorRules)
     persistence: _PersistenceCfg = field(default_factory=_PersistenceCfg)
     trace: _TraceCfg = field(default_factory=_TraceCfg)
     tool_unlock: _ToolUnlockCfg = field(default_factory=_ToolUnlockCfg)
@@ -291,7 +278,6 @@ def _build_from_dict(d: dict) -> CompanionConfig:
             user_interact=_hook("user_interact"),
         ),
         feedback_limits=_r("feedback_limits", _FeedbackLimits),
-        favor_rules=_r("favor_rules", _FavorRules),
         persistence=_r("persistence", _PersistenceCfg),
         trace=_r("trace", _TraceCfg),
         tool_unlock=_tool_unlock(),
@@ -333,7 +319,7 @@ companion_config: CompanionConfig = load_companion_config()
 
 __all__ = [
     "CompanionConfig", "_Range", "_QuantizeBand", "_LevelingCfg",
-    "_TimeDecayCfg", "_HookDeltas", "_EventHooks", "_FavorRules",
+    "_TimeDecayCfg", "_HookDeltas", "_EventHooks",
     "_PersistenceCfg", "_TraceCfg",
     "load_companion_config", "_reset_cache_for_tests",
 ]

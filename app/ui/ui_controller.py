@@ -929,7 +929,6 @@ class UIController(QObject):
         if cw is None or not cw.isVisible():
             # 创建 trace recorder（聊天每次会写一条 run 到 SQLite，Dashboard 显示）
             from app.agents.runtime.trace import TraceRecorder
-            from app.agents.runtime.langchain_config import LangChainAgentConfig
             trace = TraceRecorder(self.root / "data" / "traces.db")
             # 上一个进程留下的 status=running 行只有这里能判死（见 trace.py
             # reclaim_orphan_runs）：不判的话控制台永远显示「进行中」
@@ -945,12 +944,8 @@ class UIController(QObject):
                 registry=self.brain.tool_registry,
                 context_provider=self.brain.chat_context,
                 trace_recorder=trace,
-                langchain_cfg=LangChainAgentConfig(
-                    enable_checkpointer=self.cfg.brain.langchain.enable_checkpointer,
-                    checkpoint_db=str(self.root / self.cfg.brain.langchain.checkpoint_db),
-                    max_iterations=self.cfg.brain.langchain.max_iterations,
-                    return_intermediate_steps=self.cfg.brain.langchain.return_intermediate_steps,
-                ),
+                langchain_cfg=self.cfg.brain.langchain.model_copy(
+                        update={"checkpoint_db": str(self.root / self.cfg.brain.langchain.checkpoint_db)}),
                 tts=self.tts,
                 memory_store=self.brain.memory,
                 chat_cfg=self.cfg.chat,

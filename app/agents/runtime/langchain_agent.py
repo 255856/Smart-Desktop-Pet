@@ -483,13 +483,6 @@ class LangChainAgent:
         except Exception as e:  # noqa: BLE001
             log.warning("RiskyToolConfirm 初始化失败: %s", e)
             self._confirm_ctrl = None
-        # post-LLM 拦截器：状态差时改写 preemptive 问文案
-        try:
-            from app.agents.prompting.hallucination_guard import PostLLMStateGuard
-            self._post_llm_guard: Optional[PostLLMStateGuard] = PostLLMStateGuard()
-        except Exception as e:  # noqa: BLE001
-            log.warning("PostLLMStateGuard 初始化失败: %s", e)
-            self._post_llm_guard = None
         self._checkpointer_cm: Optional[Any] = None
         self._checkpointer: Optional[Any] = None
         self._model: Optional[Any] = None
@@ -546,7 +539,7 @@ class LangChainAgent:
         parent_self = self
 
         def factory(task_str: str, kwargs: dict) -> str:
-            from app.agents.runtime.request_budget import current_request_budget, current_request_cancel
+            from app.agents.runtime.request_budget import RequestBudget, current_request_budget, current_request_cancel
             cancel = current_request_cancel.get() or parent_self.cancel_check
             budget = current_request_budget.get()
             if cancel and cancel():
@@ -566,37 +559,34 @@ class LangChainAgent:
                 level_getter=parent_self.level_getter,
                 cancel_check=cancel,
             )
-            async def _run():
-                events: list[str] = []
-                try:
-                    async with aclosing(sub.run(
-                        [{"role": "user", "content": task_str}],
-                    )) as stream:
-                        async for ev in stream:
-                            if ev[0] == "text":
-                                events.append(ev[1])
-                            elif ev[0] == "error":
-                                return f"错误：子任务失败：{ev[1]}"
-                            elif ev[0] == "done":
-                                return ev[1] if ev[1] else "".join(events)
-                    return "".join(events)
-                finally:
-                    # 释放 checkpointer 连接（避免 SQLite 句柄泄漏）
-                    try:
-                        await sub._release_checkpointer()
-                    except Exception:
-                        pass
-
+            from app.agents.runtime.events import RunContext, current_run_context, current_event_sink
+            parent = current_run_context.get()
+            rid = _uuid.uuid4().hex
+            child_context = RunContext(rid, parent.root_run_id if parent else rid,
+                                       sub.thread_id, budget or RequestBudget(), origin="subagent",
+                                       parent_run_id=parent.run_id if parent else "isolated",
+                                       snapshot=parent.snapshot if parent else getattr(parent_self, "_companion_state", None))
+            sink = current_event_sink.get()
+            final = {}
+            def event(ev):
+                if ev.kind == "completed":
+                    final.update(ev.payload)
+                if sink and ev.kind in ("tool", "meta", "confirmation"):
+                    sink(ev)
             try:
-                return parent_self._get_loop().run_coro(
-                    _run(), timeout=budget.remaining if budget is not None else 300,
-                    cancel_check=cancel,
-                )
+                sub.run_sync_streaming([{"role": "user", "content": task_str}],
+                                       context=child_context, cancel_check=cancel,
+                                       on_event=event, timeout=budget.remaining if budget else 300)
+                if final.get("status") in ("provider_error", "failure", "blocked_by_policy", "cancelled", "unknown"):
+                    return f"错误：子任务未完成（{final.get('status')}）。"
+                return final.get("text", "")
             except TimeoutError:
                 return "错误：子任务超时，已请求取消。"
-            except Exception as e:  # noqa: BLE001
-                log.exception("sub-agent 失败")
-                return f"错误：子任务失败：{e}"
+            except Exception as exc:
+                log.exception("子任务失败")
+                return f"错误：子任务失败：{exc}"
+            finally:
+                sub.close()
 
         return factory
 
@@ -692,6 +682,7 @@ class LangChainAgent:
             log.warning("清理臃肿 checkpoint 失败: %s", e)
 
     async def aclose(self) -> None:
+        self.set_companion_state(None)
         await self._release_checkpointer()
         model, self._model = self._model, None
         if model is not None:
@@ -793,9 +784,6 @@ class LangChainAgent:
             middlewares = list(std_mws)
             if self._confirm_ctrl is not None:
                 middlewares.append(self._confirm_ctrl.as_middleware())
-            # post-LLM 拦截器：状态差时改写 preemptive 问文案，加在最后
-            if getattr(self, "_post_llm_guard", None) is not None:
-                middlewares.append(self._post_llm_guard.as_middleware())
             # **整轮工具预算**（预算在 standard 路径上也生效）
             # 工具是 LangGraph 的 ToolNode 内部调的，只能用 middleware 拦。
             try:
@@ -803,10 +791,9 @@ class LangChainAgent:
                 self._tool_budget = ToolPhaseBudget()
                 middlewares.append(self._tool_budget.as_middleware())
             except Exception as e:  # noqa: BLE001
-                log.warning("整轮工具预算中间件加载失败: %s", e)
+                raise RuntimeError("工具预算中间件初始化失败") from e
         except Exception as e:  # noqa: BLE001
-            log.warning("HallucinationGuard 加载失败,降级无 middleware: %s", e)
-            middlewares = []
+            raise RuntimeError("工具权限中间件初始化失败，已停止执行") from e
 
         from app.agents.runtime.request_budget import model_budget_middleware
         middlewares.append(model_budget_middleware())
@@ -886,72 +873,6 @@ class LangChainAgent:
 
 
 
-    def _aw_tool_allowed(self, oai_name: str) -> bool:
-        """预取用的 aw 工具（mcp_aw_<tool>）是否还在执行期白名单里。
-
-        预取走的是 app.core.integrations.activitywatch（集成层，**不经过注册表**），
-        工具层那道白名单闸拦不到它 —— 这里手动查一次：
-        用户把 mcp_aw_ 前缀从白名单里去掉 = 不许碰活动记录，那就真的不碰。
-        """
-        try:
-            allowed, _why = self.registry._allowlist_allows(oai_name, capture=False)
-        except Exception:  # noqa: BLE001
-            return True    # 查不了就别拦（别因为一次异常把功能整个掐掉）
-        return bool(allowed)
-
-    async def _call_aw(self, tool_name: str, args: dict) -> list:
-        """直接调 aw_* 工具，同步返 LangChain message 序列。
-
-        用 app.core.integrations.activitywatch 调（不走 MCP，同步快），失败返 [] 不影响流程。
-        """
-        import uuid as _uuid
-        # 白名单闸：预取不经过注册表，工具层那道闸拦不到它 —— 这里补一道。
-        oai_name = "mcp_aw_" + tool_name
-        if not self._aw_tool_allowed(oai_name):
-            log.info("AW 预取跳过：%s 不在执行期白名单里", oai_name)
-            return []
-        try:
-            from app.core.integrations.activitywatch import (
-                get_recent_activities_summary,
-                get_current_window_one_liner,
-            )
-        except Exception as e:
-            log.debug("_call_aw import failed: %s", e)
-            return []
-        try:
-            # ActivityWatch 客户端是同步 urllib（内部 3 次阻塞 urlopen，
-            # 超时 2+4+6 秒）。这里是 async 函数，直接调会把这个持久 loop
-            # 整个卡住 —— 该 loop 上所有 agent 操作/工具调用/流式输出一起等。
-            # 丢到线程池里跑，loop 不被阻塞。
-            if tool_name == "aw_get_recent_activities":
-                content = await asyncio.to_thread(
-                    get_recent_activities_summary,
-                    minutes=int(args.get("minutes", 30)),
-                    limit=int(args.get("limit", 15)),
-                )
-            elif tool_name == "aw_get_current_window":
-                content = await asyncio.to_thread(get_current_window_one_liner)
-            else:
-                return []
-        except Exception as e:
-            log.debug("_call_aw call failed for %s: %s", tool_name, e)
-            return []
-        if content is None:
-            content = f"(aw-server 未运行或 watcher 没装)"
-        tool_call_id = f"prefetch_{_uuid.uuid4().hex[:10]}"
-        # 创建对应 oai function name（ToOpenAI 用的命名: mcp_<server>_<tool>）
-        oai_name = f"mcp_aw_{tool_name}"
-        ai_msg = AIMessage(
-            content="",
-            tool_calls=[{
-                "id": tool_call_id,
-                "name": oai_name,
-                "args": args,
-            }],
-        )
-        tool_msg = ToolMessage(content=content, tool_call_id=tool_call_id)
-        return [ai_msg, tool_msg]
-
     async def run(self, messages, cancel_check=None):
         from app.agents.prompting.intent import current_action_intent, detect_action_intent, count_request_actions
         text = next((m.get("content", "") for m in reversed(messages) if m.get("role") == "user"), "")
@@ -974,6 +895,7 @@ class LangChainAgent:
             from app.agents.runtime.request_budget import RequestBudget, current_request_budget, current_request_cancel
             from app.agents.tools._subagent import current_subagent_factory
             budget = current_request_budget.get() or RequestBudget()
+            budget.apply_policy(getattr(self, "_companion_state", None), self.cfg)
             token = current_request_budget.set(budget)
             factory_token = current_subagent_factory.set(getattr(self, "_subagent_factory", None))
             upstream_cancel = current_request_cancel.get()
@@ -1034,7 +956,9 @@ class LangChainAgent:
         # 整块作废（实测缓存命中率 98.9% → 1.5%）。
         # chat_window 已经插过的话这里是幂等 no-op；直接调 LangChainAgent 的
         # 路径（例如 task 子 agent）由这里兜底补上时间。
-        from app.agents.prompting.prompt_layer import (inject_dynamic_context)
+        from app.agents.prompting.prompt_layer import inject_dynamic_context, is_dynamic_context
+        if getattr(self, "_companion_state", None) is not None:
+            messages = [m for m in messages if not is_dynamic_context(m)]
         # 本轮主人说的话 = 召回长期记忆的 query（易变通道里带上「你记得的事」）
         query = ""
         for m in reversed(messages or []):
@@ -1082,6 +1006,10 @@ class LangChainAgent:
         except asyncio.CancelledError:
             raise
         except Exception as e:  # noqa: BLE001
+            from app.agents.runtime.request_budget import RequestBudgetExceeded
+            if isinstance(e, RequestBudgetExceeded):
+                yield ("budget_exhausted", str(e))
+                return
             log.exception("LangChainAgent 失败")
             yield ("error", str(e))
 
@@ -1206,6 +1134,10 @@ class LangChainAgent:
 
     def _current_level(self) -> int:
         """读当前桌宠等级,无 level_getter 时按 Lv10 处理 (全部可见)。"""
+        from app.agents.runtime.events import current_run_context
+        ctx = current_run_context.get()
+        if ctx and ctx.snapshot:
+            return ctx.snapshot.level
         if self.level_getter is None:
             return 10
         try:
@@ -1220,6 +1152,8 @@ class LangChainAgent:
         同步给 RiskyToolConfirm / PostLLMStateGuard 和 _companion_registry，
         pet_state=None 解除同步（主线程关闭 / 测试 cleanup）。
         """
+        from app.modules.pet.feedback import StateSnapshot
+        pet_state = StateSnapshot.from_state(pet_state) if pet_state is not None else None
         self._companion_state = pet_state
         # 同步给 RiskyToolConfirm（中间件查表路径）
         if getattr(self, "_confirm_ctrl", None) is not None:
@@ -1227,12 +1161,6 @@ class LangChainAgent:
                 self._confirm_ctrl.set_companion_state(pet_state)
             except Exception as e:  # noqa: BLE001
                 log.warning("LangChainAgent.set_companion_state 同步 _confirm_ctrl 失败: %s", e)
-        # 同步给 PostLLMStateGuard
-        if getattr(self, "_post_llm_guard", None) is not None:
-            try:
-                self._post_llm_guard.set_companion_state(pet_state)
-            except Exception as e:  # noqa: BLE001
-                log.warning("LangChainAgent.set_companion_state 同步 _post_llm_guard 失败: %s", e)
         try:
             from app.agents.memory._companion_registry import (
                 set_state_for_thread, clear_state_for_thread,
@@ -1467,14 +1395,13 @@ class LangChainAgent:
                             import json as _json
                             parsed = _json.loads(result)
                             if isinstance(parsed, dict) and parsed.get("status") in (
-                                "awaiting_confirmation", "rejected",
+                                "awaiting_confirmation", "rejected", "blocked", "cancelled",
                             ):
                                 tc_id = getattr(chunk, "tool_call_id", "") or ""
                                 args_view = parsed.get("args") or {}
                                 yield ("tool", name, _json.dumps(args_view, ensure_ascii=False),
-                                       result, parsed["status"])
-                                yield ("confirm_needed", tc_id, name, args_view)
-                                continue
+                                       result, parsed["status"], {"tool_call_id": tc_id})
+                                return
                         except (ValueError, TypeError):
                             pass  # 普通工具结果,走默认路径
                         # LangChain 自己判失败（参数 schema 校验不过等）→ 内容是
@@ -1578,7 +1505,7 @@ class LangChainAgent:
         from dataclasses import asdict
         import json
         import uuid
-        from app.agents.runtime.events import AgentEvent, RunContext, current_run_context
+        from app.agents.runtime.events import AgentEvent, RunContext, current_run_context, current_event_sink
         from app.agents.runtime.request_budget import RequestBudget, current_request_budget
         from app.agents.runtime.outcomes import reduce_run_outcome
         rid = uuid.uuid4().hex
@@ -1586,16 +1513,25 @@ class LangChainAgent:
             rid, rid, self.thread_id, RequestBudget(timeout_s=timeout),
             origin="background" if plan else "user")
 
+        context.budget.apply_policy(context.snapshot, self.cfg)
+        if context.snapshot is not None:
+            self.set_companion_state(context.snapshot)
+
         async def drive():
             ctx_token = current_run_context.set(context)
             budget_token = current_request_budget.set(context.budget)
             seen = []
             final = ""
             def emit(kind, payload):
-                event = AgentEvent(kind, context.run_id, payload)
+                forward(AgentEvent(kind, context.run_id, payload))
+            def forward(event):
+                from dataclasses import replace
+                event = replace(event, payload={**event.payload, "root_run_id": context.root_run_id,
+                                                "parent_run_id": event.payload.get("parent_run_id", context.parent_run_id)})
                 seen.append(event)
                 if on_event:
                     on_event(event)
+            sink_token = current_event_sink.set(forward)
             try:
                 iterator = self.plan(messages, cancel_check=cancel_check) if plan else self.run(messages, cancel_check=cancel_check)
                 async with aclosing(iterator) as stream:
@@ -1619,6 +1555,8 @@ class LangChainAgent:
                             emit("confirmation", {"tool_call_id": parts[0],
                                  "tool_name": parts[1], "args": parts[2],
                                  "status": "awaiting_confirmation"})
+                        elif kind == "budget_exhausted":
+                            emit("error", {"status": "blocked", "message": str(parts[0])})
                         elif kind == "error":
                             message = str(parts[0])
                             emit("error", {"message": message,
@@ -1644,6 +1582,7 @@ class LangChainAgent:
                                    "outcome": asdict(outcome)})
                 current_request_budget.reset(budget_token)
                 current_run_context.reset(ctx_token)
+                current_event_sink.reset(sink_token)
         self._get_loop().run_coro(drive(), timeout=timeout,
                                   cancel_check=cancel_check or self.cancel_check)
 
