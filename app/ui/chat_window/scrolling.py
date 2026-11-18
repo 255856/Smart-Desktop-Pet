@@ -14,8 +14,8 @@ class LatestMessageButton(QObject):
         self.button.setCursor(Qt.CursorShape.PointingHandCursor)
         self.button.setFixedSize(36, 36)
         self.button.setStyleSheet(
-            "QToolButton{background:palette(base);color:palette(text);border:1px solid #b7b7c4;"
-            "border-radius:18px;font-size:22px;}QToolButton:hover{background:#eee7f5;}")
+            "QToolButton{background:palette(base);color:palette(text);border:1px solid @border;"
+            "border-radius:18px;font-size:22px;}QToolButton:hover{background:@accent-bg;}")
         self.button.clicked.connect(self.jump)
         view.viewport().installEventFilter(self)
         bar = view.verticalScrollBar()

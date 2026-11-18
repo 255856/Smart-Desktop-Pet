@@ -94,8 +94,8 @@ class _DangerConfirmDialog(QDialog):
         self._yes_btn.setMinimumHeight(34)
         self._yes_btn.setStyleSheet(
             "QPushButton{background:@danger;color:@bg;border:none;border-radius:6px;font-weight:600;}"
-            "QPushButton:hover{border:1px solid @bg;}"
-            "QPushButton:pressed{border:1px solid @text;}"
+            "QPushButton:hover{background:@danger-d;}"
+            "QPushButton:pressed{background:@danger-d;}"
         )
         self._yes_btn.clicked.connect(self._on_yes)
         btn_row.addWidget(self._yes_btn)

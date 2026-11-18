@@ -15,17 +15,16 @@ from app.core.qt.qt_compat import (
     QSize, QSizePolicy, QToolTip, QVBoxLayout, QWidget, Qt, Signal,
     event_global_pos, event_local_pos,
 )
-from app.core.qt.ui_theme import DARK, LIGHT
+from app.core.qt.ui_theme import current_token
 
 
-def _token_color(name: str) -> str:
-    """令牌名 → 当前主题的色值。
+def _token(name: str) -> str:
+    """令牌名 → 当前主题色值。
 
-    QPainter 直接画色值，不能写 @令牌（只有 QSS 能解析），所以这里按当前主题取一次。
+    QPainter 直接画色值，不能写 @令牌（只有 QSS 能解析），所以这里解析一次；
+    取值统一走 app.core.qt.ui_theme.current_token，别再自己抄一份主题表。
     """
-    app = QApplication.instance()
-    dark = bool(app is not None and app.property("petTheme") == "dark")
-    return (DARK if dark else LIGHT).get(name, "#000000")
+    return current_token(name, QApplication.instance())
 
 
 # ---------------------------------------------------------------- FlowLayout
@@ -122,14 +121,16 @@ class FlowLayout(QLayout):
 
 
 # ---------------------------------------------------------------- 风险配色
-# 语义色板：五档风险色要互相区分（令牌表里没有对应的一组），不参与 chrome 收口。
+# 工具风险档：六档各一个令牌（risk-*），两个主题下压 chip 底色（@surface）
+# 都 ≥ 4.5:1（旧的写死色在深色下只有 2.5~3.6:1）。
+# 等级不只靠颜色：图例有中文标签，chip 的 tooltip 也带「风险：xxx」。
 _RISK_COLOR = {
-    "SAFE": "#2f8f1e",
-    "LOW": "#1f6fc4",
-    "MEDIUM": "#b8860b",
-    "HIGH": "#c2521a",
-    "IRREVERSIBLE": "#c02626",
-    "UNKNOWN": "#7a7a8c",
+    "SAFE": "risk-safe",
+    "LOW": "risk-low",
+    "MEDIUM": "risk-medium",
+    "HIGH": "risk-high",
+    "IRREVERSIBLE": "risk-irreversible",
+    "UNKNOWN": "risk-unknown",
 }
 _RISK_LABEL = {
     "SAFE": "只读",
@@ -142,7 +143,8 @@ _RISK_LABEL = {
 
 
 def _risk_color(risk: str) -> str:
-    return _RISK_COLOR.get(risk, _RISK_COLOR["UNKNOWN"])
+    """风险等级 → 令牌名（带 @，直接塞进 QSS 由主题解析）。"""
+    return "@" + _RISK_COLOR.get(risk, _RISK_COLOR["UNKNOWN"])
 
 
 def _risk_label(risk: str) -> str:
@@ -225,9 +227,9 @@ class LevelTimeline(QWidget):
 
         # 轴线：已解锁段实色，锁定段浅灰
         cur_x = self._px[min(max(self._cur_index(), 0), n - 1)]
-        p.setPen(QPen(QColor(_token_color("green")), 3))
+        p.setPen(QPen(QColor(_token("green")), 3))
         p.drawLine(self._px[0], y_ax, cur_x, y_ax)
-        p.setPen(QPen(QColor(_token_color("line")), 3))
+        p.setPen(QPen(QColor(_token("line")), 3))
         p.drawLine(cur_x, y_ax, self._px[-1], y_ax)
 
         base = self.font()
@@ -236,9 +238,9 @@ class LevelTimeline(QWidget):
             dot_c, txt_c, halo_c = self._STATE_STYLE.get(
                 state, self._STATE_STYLE["locked"])
             # QPainter 直接画色值，@令牌要先解析成实色
-            dot_c = _token_color(dot_c)
-            txt_c = _token_color(txt_c)
-            halo_c = _token_color(halo_c)
+            dot_c = _token(dot_c)
+            txt_c = _token(txt_c)
+            halo_c = _token(halo_c)
             above = (i % 2 == 0)          # Lv.1 / Lv.3 / … 在轴上方
             is_current = (state == "current")
 
@@ -252,11 +254,11 @@ class LevelTimeline(QWidget):
             r = 8 if is_current else 5
             p.setPen(QPen(QColor(dot_c), 3 if is_current else 2))
             p.setBrush(QBrush(QColor(dot_c if state == "done"
-                                    else _token_color("dialog-surface"))))
+                                    else _token("dialog-surface"))))
             p.drawEllipse(x - r, y_ax - r, r * 2, r * 2)
             if state == "done":
                 p.setPen(Qt.PenStyle.NoPen)
-                p.setBrush(QBrush(QColor(_token_color("dialog-surface"))))
+                p.setBrush(QBrush(QColor(_token("dialog-surface"))))
                 p.drawEllipse(x - 2, y_ax - 2, 4, 4)
 
             # 引线

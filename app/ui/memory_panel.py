@@ -91,10 +91,10 @@ QPushButton {{
 }}
 QPushButton:hover {{ border-color: @accent-lt; color: @accent-d; background: @accent-bg; }}
 QPushButton#add_btn {{
-    background: qlineargradient(x1:0, y1:0, x2:1, y2:1, stop:0 #a78bfa, stop:1 {ui_style.ACCENT});
-    color: #fff; border: none; padding: 7px 22px; border-radius: 10px;
+    background: @accent;
+    color: @bg; border: none; padding: 7px 22px; border-radius: 10px;
 }}
-QPushButton#add_btn:hover {{ background: qlineargradient(x1:0, y1:0, x2:1, y2:1, stop:0 #9a7ef8, stop:1 {ui_style.ACCENT_DK}); }}
+QPushButton#add_btn:hover {{ background: @accent-d; }}
 QPushButton#del_btn {{
     background: transparent; border: none; color: @faint;
     font-size: 13pt; font-weight: 700; padding: 2px 8px;
@@ -110,8 +110,7 @@ QFrame#mem_row {{
 }}
 QFrame#mem_row:hover {{ border-color: @accent-lt; background: @surface-hover; }}
 QFrame#add_card {{
-    background: qlineargradient(x1:0, y1:0, x2:1, y2:1,
-        stop:0 {ui_style.ACCENT_BG}, stop:1 #fdf4fb);
+    background: @accent-bg;
     border: 1.5px dashed @accent-lt;
     border-radius: 14px;
 }}

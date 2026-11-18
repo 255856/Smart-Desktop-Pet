@@ -931,18 +931,26 @@ def split_reply_sentences(text: str, max_chars: int = 200,
 # ---------------------------------------------------------------------------
 
 #: 语音条上播放图标的内联 SVG（转成 data URL 塞进 <img>）
+#: 填充色用 {fill} 占位：生成 data URL 时按当前主题解析成实色（accent-d）。
 VOICE_PLAY_ICON_SVG = (
     '<svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" '
     'viewBox="0 0 14 14">'
-    '<path d="M3.5 2.2 L11.6 7 L3.5 11.8 Z" fill="#4f46e5"/>'
+    '<path d="M3.5 2.2 L11.6 7 L3.5 11.8 Z" fill="{fill}"/>'
     "</svg>"
 )
 
 
 def voice_play_icon_data_url() -> str:
-    """播放图标的 data URL（内联 SVG，不依赖外部文件）。"""
+    """播放图标的 data URL（内联 SVG，不依赖外部文件）。
+
+    填充色跟当前主题走（accent-d），不再是写死的靛蓝副本。
+    """
     import base64 as _b64
-    b64 = _b64.b64encode(VOICE_PLAY_ICON_SVG.encode("utf-8")).decode("ascii")
+    from app.core.qt.qt_compat import QApplication
+    from app.core.qt.ui_theme import current_token
+    fill = current_token("accent-d", QApplication.instance())
+    svg = VOICE_PLAY_ICON_SVG.format(fill=fill)
+    b64 = _b64.b64encode(svg.encode("utf-8")).decode("ascii")
     return "data:image/svg+xml;base64," + b64
 
 

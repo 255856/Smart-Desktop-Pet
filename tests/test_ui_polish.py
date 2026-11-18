@@ -920,36 +920,109 @@ def test_stat_card_guard_survives_equivalent_writings():
 # ---------------------------------------------------------------------------
 
 
+#: 本轮（含修复轮 1）清掉的旧配色副本：旧紫渐变 + Tailwind 灰蓝 + 各窗口本地副本
+OLD_PALETTE = (
+    # 简报 Step 1 的 13 个
+    "#a78bfa", "#7c6cf0", "#9a7ef8", "#6a58e0", "#6d28d9", "#ede9fe",
+    "#c4b5fd", "#4a3d6e", "#e0dfe8", "#faf8ff",
+    "#e5e7eb", "#1f2937", "#b91c1c",
+    # 修复轮 1：头像窗灰紫、tooltip 调色板、头像渐变、语音条、滚动按钮、风险色板
+    "#9a9aac", "#7a7a8c", "#e89aae", "#f9a8d4", "#ec6aa9",
+    "#60a5fa", "#3b6cf0", "#e0e7ff", "#4338ca", "#4f46e5",
+    "#b7b7c4", "#eee7f5", "#fdf4fb", "#5a4a36", "#ebe3d6",
+    "#475569", "#2f8f1e", "#1f6fc4", "#b8860b", "#c2521a", "#c02626",
+    "#5aa845", "#8a5a08", "#8f8f9e", "#3a9e5c", "#e8a33d",
+    # Live2D 场景窗的旧浅色 chrome
+    "#e3e1f0", "#eceaf5", "#fbfbfe", "#e0e0ee", "#d5d2e6", "#c9c5e0",
+    # 各窗口按钮的旧浅色态
+    "#f3c6cf", "#fdeef1", "#c9b8bd", "#efe4e7", "#faf6f7",
+    "#b3b3c2", "#f5f5fa", "#e8e8f0", "#fff5f8", "#2c2c38",
+)
+
+#: 记忆分类色（语义色板）：留在原地是故意的，扫描时要放过
+MEMORY_CATEGORY_KEEP = (
+    "#be185d", "#fce7f3", "#fbcfe8", "#1d4ed8", "#dbeafe", "#bfdbfe",
+    "#b45309", "#fef3c7", "#fde68a", "#047857", "#d1fae5", "#a7f3d0",
+    "#6d28d9", "#ede9fe", "#ddd6fe", "#0e7490", "#cffafe", "#a5f3fc",
+    "#475569", "#f1f5f9", "#e2e8f0",
+)
+
+#: 本轮收口的全部文件 → 该文件里允许保留的语义色（空 = 不许留旧配色）
+COLLECTED_FILES = {
+    "app/ui/games/gomoku_window.py": (),
+    "app/ui/games/xiangqi_window.py": (),
+    "app/ui/games/werewolf_window.py": (),
+    "app/ui/chat_window/tool_unlock_dialog.py": (),
+    "app/ui/chat_window/confirm_dialog.py": (),
+    "app/ui/chat_window/command_completer.py": (),
+    "app/ui/chat_window/avatar_picker.py": (),
+    "app/ui/chat_window/chrome.py": (),
+    "app/ui/chat_window/voice.py": (),
+    "app/ui/chat_window/utils.py": (),
+    "app/ui/chat_window/scrolling.py": (),
+    "app/ui/chat_window/__init__.py": (),
+    "app/ui/memory_panel.py": MEMORY_CATEGORY_KEEP,
+    "app/ui/live2d_scene_dialog.py": (),
+}
+
+
 def test_no_purple_or_tailwind_palette_left_in_ui():
-    banned = ("#a78bfa", "#7c6cf0", "#9a7ef8", "#6a58e0", "#6d28d9", "#ede9fe",
-              "#c4b5fd", "#4a3d6e", "#e0dfe8", "#faf8ff",
-              "#e5e7eb", "#1f2937", "#b91c1c")
-    targets = [
-        "app/ui/games/gomoku_window.py", "app/ui/games/xiangqi_window.py",
-        "app/ui/chat_window/tool_unlock_dialog.py",
-        "app/ui/chat_window/confirm_dialog.py",
-        "app/ui/chat_window/command_completer.py",
-        "app/ui/chat_window/avatar_picker.py",
-    ]
-    for rel in targets:
+    """本轮收口的文件里不能再有旧紫 / Tailwind 灰蓝 / 各窗口本地副本色。
+
+    文件清单覆盖本轮所有收口文件（修复轮 1 补齐）：清单只列一部分时，
+    测试名会比它实际检查的范围宽，看着绿其实没测到。
+    """
+    for rel, keep in COLLECTED_FILES.items():
         src = (ROOT / rel).read_text("utf-8").lower()
-        for color in banned:
+        for color in OLD_PALETTE:
+            if color in keep:
+                continue
             assert color not in src, f"{rel} 还留着 {color}"
 
 
-def test_extra_task8_files_have_no_old_palette_left():
-    """狼人杀窗口与聊天窗附件条也在本次收口范围里，同样不能留旧紫色。"""
-    banned = ("#a78bfa", "#7c6cf0", "#9a7ef8", "#6a58e0", "#6d28d9", "#ede9fe",
-              "#c4b5fd", "#4a3d6e", "#e0dfe8", "#faf8ff",
-              "#e5e7eb", "#1f2937", "#b91c1c")
-    targets = [
-        "app/ui/games/werewolf_window.py",
-        "app/ui/chat_window/__init__.py",
-    ]
-    for rel in targets:
-        src = (ROOT / rel).read_text("utf-8").lower()
-        for color in banned:
-            assert color not in src, f"{rel} 还留着 {color}"
+def test_current_token_resolves_and_rejects_unknown():
+    """公共 helper：按当前主题取令牌色值；令牌名写错要报错，不能静默回退成黑色。"""
+    from app.core.qt.ui_theme import DARK, LIGHT, current_token
+
+    assert current_token("accent", dark=False) == LIGHT["accent"]
+    assert current_token("accent", dark=True) == DARK["accent"]
+    with pytest.raises(KeyError):
+        current_token("no-such-token", dark=False)
+
+
+def test_risk_tokens_meet_contrast_on_chip_background():
+    """六档风险色压 chip 底色（@surface），两个主题都要 ≥ 4.5:1。
+
+    旧的写死色在深色下只有 2.5~3.6:1，最差的「危险」档几乎看不见。
+    """
+    from app.core.qt.ui_theme import DARK, LIGHT
+
+    for key in ("risk-safe", "risk-low", "risk-medium", "risk-high",
+                "risk-irreversible", "risk-unknown"):
+        for table in (LIGHT, DARK):
+            ratio = _contrast_ratio(table[key], table["surface"])
+            assert ratio >= 4.5, (
+                f"{key} {table[key]} 压 chip 底色 {table['surface']} 只有 {ratio:.2f}:1")
+
+
+def test_danger_d_token_meets_contrast_with_bg_text():
+    """危险按钮 hover 档（danger-d）：底色配 @bg 文字，两个主题都要够。"""
+    from app.core.qt.ui_theme import DARK, LIGHT
+
+    for table in (LIGHT, DARK):
+        ratio = _contrast_ratio(table["bg"], table["danger-d"])
+        assert ratio >= 4.5, (
+            f"{table['danger-d']} 压文字 {table['bg']} 只有 {ratio:.2f}:1")
+
+
+def test_confirm_dialog_hover_changes_background_not_border():
+    """「允许执行」的悬停反馈要改底色，不能加边框（加边框会让内容位移 1px）。"""
+    src = (ROOT / "app/ui/chat_window/confirm_dialog.py").read_text("utf-8")
+    assert "background:@danger-d" in src, "危险按钮的悬停没换成底色变化"
+    start = src.index("self._yes_btn.setStyleSheet(")
+    end = src.index("self._yes_btn.clicked", start)
+    button_qss = src[start:end]
+    assert "border:1px solid" not in button_qss, "危险按钮又加了描边（会让内容位移）"
 
 
 def test_role_accent_token_is_unique_and_disjoint():

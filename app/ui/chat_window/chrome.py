@@ -4,8 +4,9 @@ from __future__ import annotations
 from typing import TYPE_CHECKING
 
 from app.core.qt.qt_compat import (
-    QCursor, QEvent, QObject, QToolTip,
+    QApplication, QCursor, QEvent, QObject, QToolTip,
 )
+from app.core.qt.ui_theme import current_token
 from app.ui.widgets.window_drag import TitleBarDrag
 
 if TYPE_CHECKING:
@@ -28,13 +29,13 @@ class _AvatarHoverHook(QObject):
     不吞事件 (返回 False) —— 让 _TitleBarDrag 仍然能拖动标题栏。
     """
 
-    # 调色板: 跟 setting/chat 窗口的 mood 色带 (ui_style.MOOD_*) 保持一致
-    _BAR_FULL = "#e89aae"   # 樱粉 (accent)
-    _BAR_EMPTY = "#ebe3d6"   # 浅米 (border)
-    _LABEL = "#5a4a36"
-    _DIM = "#9a9aac"
-    _GOOD = "#5aa845"
-    _WARN = "#c2521a"
+    # 调色板: 令牌名 —— 生成 tooltip 的 HTML 时按当前主题解析成实色
+    _BAR_FULL = "accent"      # 进度条已填的格子
+    _BAR_EMPTY = "border"     # 进度条空的格子
+    _LABEL = "text"           # 主标签
+    _DIM = "sub"              # 次要信息（数值、状态）
+    _GOOD = "green"           # 心情好
+    _WARN = "amber"           # 心情低落
 
     def __init__(self, chat_window: "ChatWindow"):
         super().__init__(chat_window)
@@ -58,10 +59,16 @@ class _AvatarHoverHook(QObject):
             q = state.quantize()
         except Exception:  # noqa: BLE001
             q = {}
+        app = QApplication.instance()
+        bar_full = current_token(self._BAR_FULL, app)
+        bar_empty = current_token(self._BAR_EMPTY, app)
+        label = current_token(self._LABEL, app)
+        dim = current_token(self._DIM, app)
+        good = current_token(self._GOOD, app)
+        warn = current_token(self._WARN, app)
         mood = q.get("mood", "MID")
         mood_text = {"LOW": "低落", "MID": "一般", "HIGH": "开心"}.get(mood, "一般")
-        mood_color = {"LOW": self._WARN, "MID": self._DIM, "HIGH": self._GOOD}.get(
-            mood, self._DIM)
+        mood_color = {"LOW": warn, "MID": dim, "HIGH": good}.get(mood, dim)
         name = self._get_name()
         try:
             lv = state.cal_level()
@@ -77,11 +84,11 @@ class _AvatarHoverHook(QObject):
             filled = int(round(pct / 100.0 * n))
             full = "■" * filled
             empty = "□" * (n - filled)
-            # 已填部分用 accent 粉, 空用浅米
-            full_color = color or self._BAR_FULL
+            # 已填部分用 accent 色, 空用 border 色
+            full_color = color or bar_full
             return (
                 f"<font color='{full_color}'>{full}</font>"
-                f"<font color='{self._BAR_EMPTY}'>{empty}</font>")
+                f"<font color='{bar_empty}'>{empty}</font>")
 
         try:
             liking_max = int(state.likability_max)
@@ -92,20 +99,20 @@ class _AvatarHoverHook(QObject):
 
         # 用 <br> 换行; <small> 给副标题/副信息小字号
         rows = [
-            f"<b style='color:#5a4a36'>{name}</b>"
-            f"  <span style='color:{self._LABEL}'>Lv.{lv}</span>"
-            f"  <span style='color:{self._LABEL}'>金币 {money}</span>",
+            f"<b style='color:{label}'>{name}</b>"
+            f"  <span style='color:{label}'>Lv.{lv}</span>"
+            f"  <span style='color:{label}'>金币 {money}</span>",
             f"<small style='color:{mood_color}'>心情 {mood_text}</small>",
             f"体力 {bar(state.strength)} "
-            f"<small style='color:{self._DIM}'>{int(state.strength)}/100</small>",
+            f"<small style='color:{dim}'>{int(state.strength)}/100</small>",
             f"饱食 {bar(state.strength_food)} "
-            f"<small style='color:{self._DIM}'>{int(state.strength_food)}/100</small>",
+            f"<small style='color:{dim}'>{int(state.strength_food)}/100</small>",
             f"饮水 {bar(state.strength_drink)} "
-            f"<small style='color:{self._DIM}'>{int(state.strength_drink)}/100</small>",
+            f"<small style='color:{dim}'>{int(state.strength_drink)}/100</small>",
             f"健康 {bar(state.health)} "
-            f"<small style='color:{self._DIM}'>{int(state.health)}/100</small>",
+            f"<small style='color:{dim}'>{int(state.health)}/100</small>",
             f"好感 {bar(liking / max(1, liking_max) * 100)} "
-            f"<small style='color:{self._DIM}'>{liking}/{liking_max}</small>",
+            f"<small style='color:{dim}'>{liking}/{liking_max}</small>",
         ]
         return "<br>".join(rows)
 

@@ -22,27 +22,27 @@ _SCENE_QSS = f"""
 QWidget {{
     font-family: {ui_style.FONT};
     font-size: 10pt;
-    color: {ui_style.TEXT};
+    color: @text;
 }}
 QDialog {{ background: transparent; }}
 QLineEdit, QSpinBox, QComboBox {{
-    background: #ffffff;
-    border: 1.5px solid #e3e1f0;
+    background: @input-bg;
+    border: 1.5px solid @field-border;
     border-radius: 10px;
     padding: 6px 10px;
     font-size: 10pt;
-    color: {ui_style.TEXT};
-    selection-background-color: #c4b5fd;
+    color: @text;
+    selection-background-color: @accent-bg;
 }}
-QLineEdit:focus, QSpinBox:focus, QComboBox:hover {{ border-color: {ui_style.ACCENT_LT}; }}
+QLineEdit:focus, QSpinBox:focus, QComboBox:hover {{ border-color: @accent-lt; }}
 QComboBox QAbstractItemView {{
-    background: #fff; border: 1px solid #e3e1f0;
-    selection-background-color: {ui_style.ACCENT_BG};
-    selection-color: {ui_style.ACCENT_DK}; outline: none;
+    background: @input-bg; border: 1px solid @line;
+    selection-background-color: @accent-bg;
+    selection-color: @accent-d; outline: none;
 }}
 QGroupBox {{
-    background: #fbfbfe;
-    border: 1px solid #eceaf5;
+    background: @surface-sunken;
+    border: 1px solid @line;
     border-radius: 12px;
     margin-top: 14px;
     padding: 10px 10px 8px 10px;
@@ -52,30 +52,30 @@ QGroupBox {{
 QGroupBox::title {{
     subcontrol-origin: margin;
     left: 12px; padding: 0 6px;
-    color: {ui_style.ACCENT_DK};
+    color: @accent-d;
 }}
 QCheckBox {{ spacing: 6px; font-size: 9pt; padding: 3px 2px; }}
 QCheckBox::indicator {{ width: 16px; height: 16px; border-radius: 5px;
-    border: 1.5px solid #c9c5e0; background: #fff; }}
-QCheckBox::indicator:checked {{ background: {ui_style.ACCENT}; border-color: {ui_style.ACCENT}; }}
+    border: 1.5px solid @line; background: @input-bg; }}
+QCheckBox::indicator:checked {{ background: @accent; border-color: @accent; }}
 QPushButton {{
-    background: #ffffff;
-    border: 1.5px solid #e0e0ee;
+    background: @input-bg;
+    border: 1.5px solid @field-border;
     border-radius: 10px;
     padding: 7px 16px;
     font-weight: 600;
     font-size: 9pt;
 }}
-QPushButton:hover {{ border-color: {ui_style.ACCENT_LT}; color: {ui_style.ACCENT_DK}; background: {ui_style.ACCENT_BG}; }}
+QPushButton:hover {{ border-color: @accent-lt; color: @accent-d; background: @accent-bg; }}
 QPushButton#primary_btn {{
-    background: qlineargradient(x1:0, y1:0, x2:1, y2:1, stop:0 #a78bfa, stop:1 #7c6cf0);
-    color: #fff; border: none; padding: 7px 22px;
+    background: @accent;
+    color: @bg; border: none; padding: 7px 22px;
 }}
-QPushButton#primary_btn:hover {{ background: qlineargradient(x1:0, y1:0, x2:1, y2:1, stop:0 #9a7ef8, stop:1 #6a58e0); }}
-QPushButton#danger_btn {{ color: {ui_style.DANGER}; border-color: #f3c6cf; }}
-QPushButton#danger_btn:hover {{ background: #fdeef1; border-color: {ui_style.DANGER}; }}
+QPushButton#primary_btn:hover {{ background: @accent-d; }}
+QPushButton#danger_btn {{ color: @danger; border-color: @danger; }}
+QPushButton#danger_btn:hover {{ background: @red-bg; border-color: @danger; }}
 QScrollBar:vertical {{ background: transparent; width: 6px; margin: 2px; }}
-QScrollBar::handle:vertical {{ background: #d5d2e6; border-radius: 3px; min-height: 30px; }}
+QScrollBar::handle:vertical {{ background: @border; border-radius: 3px; min-height: 30px; }}
 QScrollBar::add-line:vertical, QScrollBar::sub-line:vertical {{ height: 0; }}
 """
 

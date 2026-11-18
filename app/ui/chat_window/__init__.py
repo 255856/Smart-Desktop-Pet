@@ -12,6 +12,18 @@ import time
 from pathlib import Path
 from typing import Any, Callable, Optional
 
+
+def _theme_color(name: str) -> str:
+    """令牌名 → 当前主题色值。
+
+    QPainter 直接画色值，不能写 @令牌（只有 QSS 能解析）；取值统一走
+    app.core.qt.ui_theme.current_token，别在界面里再抄一份主题表。
+    """
+    from app.core.qt.qt_compat import QApplication
+    from app.core.qt.ui_theme import current_token
+    return current_token(name, QApplication.instance())
+
+
 #: 模型这一轮没给出文字、但确实跑了工具时，**界面**替它补的一句。
 #: 只在工具真的成了时才成立 —— 工具失败时这句是假的（主人以为成功了），
 #: 渲染层会按工具真实状态换成诚实的说法（落库的原文不动）。
@@ -899,8 +911,8 @@ class ChatWindow(QWidget, VoiceJobActions, ToolRendering, ReplyStream, ChatVoice
             self._draw_avatar_from_pixmap(p, src, size)
         else:
             grad = QLinearGradient(0, 0, size, size)
-            grad.setColorAt(0.0, QColor("#f9a8d4"))
-            grad.setColorAt(1.0, QColor("#ec6aa9"))
+            grad.setColorAt(0.0, QColor(_theme_color("accent-lt")))
+            grad.setColorAt(1.0, QColor(_theme_color("accent")))
             p.setBrush(grad)
             p.drawEllipse(0, 0, size, size)
             self._draw_avatar_char(p, (self.char_cfg.name or "宠")[:1], size)
@@ -929,16 +941,13 @@ class ChatWindow(QWidget, VoiceJobActions, ToolRendering, ReplyStream, ChatVoice
                 self._draw_avatar_from_pixmap(p, src, size)
             else:
                 grad = QLinearGradient(0, 0, size, size)
-                grad.setColorAt(0.0, QColor("#f9a8d4"))
-                grad.setColorAt(1.0, QColor("#ec6aa9"))
+                grad.setColorAt(0.0, QColor(_theme_color("accent-lt")))
+                grad.setColorAt(1.0, QColor(_theme_color("accent")))
                 p.setBrush(grad)
                 p.drawEllipse(0, 0, size, size)
                 self._draw_avatar_char(p, (self.char_cfg.name or "宠")[:1], size)
         else:
-            grad = QLinearGradient(0, 0, size, size)
-            grad.setColorAt(0.0, QColor("#60a5fa"))
-            grad.setColorAt(1.0, QColor("#3b6cf0"))
-            p.setBrush(grad)
+            p.setBrush(QColor(_theme_color("blue")))
             p.drawEllipse(0, 0, size, size)
             self._draw_avatar_char(p, "我", size)
         p.end()
@@ -978,13 +987,13 @@ class ChatWindow(QWidget, VoiceJobActions, ToolRendering, ReplyStream, ChatVoice
 
     @staticmethod
     def _draw_avatar_char(p: QPainter, ch: str, size: int) -> None:
-        """在圆形头像中央画白色加粗字符。"""
+        """在圆形头像中央画加粗字符（颜色跟主题走，别写死白）。"""
         from app.core.qt.qt_compat import QFont
         f = QFont("Microsoft YaHei UI")
         f.setPixelSize(max(12, int(size * 0.5)))
         f.setBold(True)
         p.setFont(f)
-        p.setPen(QColor(255, 255, 255))
+        p.setPen(QColor(_theme_color("bg")))
         p.drawText(QRect(0, 0, size, size),
                    Qt.AlignmentFlag.AlignCenter, ch)
 
@@ -1513,7 +1522,7 @@ class ChatWindow(QWidget, VoiceJobActions, ToolRendering, ReplyStream, ChatVoice
         bottom_row.addWidget(self.mic_btn)
 
         self.input_status = QLabel()
-        self.input_status.setStyleSheet(f"color:{ui_style.TEXT_SUB};font-size:8pt;")
+        self.input_status.setStyleSheet("color:@sub;font-size:8pt;")
         self.input_edit.textChanged.connect(self._update_input_count)
         bottom_row.addWidget(self.input_status)
         bottom_row.addStretch()
@@ -1540,7 +1549,7 @@ class ChatWindow(QWidget, VoiceJobActions, ToolRendering, ReplyStream, ChatVoice
         details_layout.setContentsMargins(16, 4, 16, 4)
         details_label = QLabel(self._status_text())
         details_label.setWordWrap(True)
-        details_label.setStyleSheet(f"color:{ui_style.TEXT_SUB};font-size:9pt;")
+        details_label.setStyleSheet("color:@sub;font-size:9pt;")
         details_layout.addWidget(details_label)
         resources = QHBoxLayout()
         for label in (self._status_label_token, self._status_label_cpu, self._status_label_mem):
@@ -2810,7 +2819,7 @@ class ChatWindow(QWidget, VoiceJobActions, ToolRendering, ReplyStream, ChatVoice
                                Qt.TransformationMode.SmoothTransformation))
         else:
             thumb.setText("附件")
-            thumb.setStyleSheet("font-size: 26pt; color: @accent-lt;")
+            thumb.setStyleSheet("font-size: 26pt; color: @accent;")
         thumb.setFixedSize(72, 56)
         bl.addWidget(thumb)
         # 文件名 (最多 10 字符, 超过截断)

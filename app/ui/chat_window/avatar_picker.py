@@ -105,7 +105,7 @@ class AvatarPickerDialog(FramelessDialog):
         files = _list_avatar_pngs(folder)
         if not files:
             empty = QLabel(empty_msg)
-            empty.setStyleSheet("color: #9a9aac; font-size: 9pt;")
+            empty.setStyleSheet("color: @sub; font-size: 9pt;")
             empty.setAlignment(Qt.AlignmentFlag.AlignCenter)
             outer.addWidget(empty, 1)
         else:
@@ -130,7 +130,7 @@ class AvatarPickerDialog(FramelessDialog):
             row.addStretch(1)
             # 提示当前选中
             self._selected_label = QLabel(self._current_status_text())
-            self._selected_label.setStyleSheet("color: #7a7a8c; font-size: 9pt;")
+            self._selected_label.setStyleSheet("color: @sub; font-size: 9pt;")
             row.addWidget(self._selected_label)
             outer.addLayout(row)
         else:
@@ -138,7 +138,7 @@ class AvatarPickerDialog(FramelessDialog):
             row = QHBoxLayout()
             row.addStretch(1)
             self._selected_label = QLabel(self._current_status_text())
-            self._selected_label.setStyleSheet("color: #7a7a8c; font-size: 9pt;")
+            self._selected_label.setStyleSheet("color: @sub; font-size: 9pt;")
             row.addWidget(self._selected_label)
             outer.addLayout(row)
 

@@ -13,6 +13,13 @@ from .utils import (_VOICE_JOB_SUFFIX, _VOICE_KIND, _voice_meta_settings,
 log = logging.getLogger(__name__)
 
 
+def _theme_color(name: str) -> str:
+    """令牌名 → 当前主题色值（富文本格式要实色，不能写 @令牌）。"""
+    from app.core.qt.qt_compat import QApplication
+    from app.core.qt.ui_theme import current_token
+    return current_token(name, QApplication.instance())
+
+
 def _job_time_value(value) -> float:
     """任务 json 里的一个时间字段 → epoch 秒；读不懂返回 0.0。
 
@@ -253,8 +260,8 @@ class ChatVoice:
                         if playing:
                             # 记下原样，放完原样换回去（别把按钮底色弄丢）
                             self._voice_saved_fmt = fmt
-                            fmt.setBackground(QBrush(QColor("#e0e7ff")))
-                            fmt.setForeground(QBrush(QColor("#4338ca")))
+                            fmt.setBackground(QBrush(QColor(_theme_color("accent-bg"))))
+                            fmt.setForeground(QBrush(QColor(_theme_color("accent-d"))))
                         else:
                             saved = getattr(self, "_voice_saved_fmt", None)
                             if saved is not None:

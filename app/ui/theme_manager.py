@@ -5,7 +5,7 @@ import re
 import sys
 
 from app.core.qt.qt_compat import QApplication, QColor, QEvent, QObject, QTextCursor, QTimer, QWidget
-from app.core.qt.ui_theme import DARK, LIGHT
+from app.core.qt.ui_theme import DARK, LIGHT, current_token
 
 
 def _value_index() -> dict:
@@ -91,8 +91,10 @@ class ThemeManager(QObject):
 
     def _token_color(self, match):
         """把 @令牌名 换成本主题的色值；令牌不存在就原样保留。"""
-        tokens = DARK if self.dark else LIGHT
-        return tokens.get(match.group(1), match[0])
+        try:
+            return current_token(match.group(1), self.app, dark=self.dark)
+        except KeyError:
+            return match[0]
 
     def translate(self, stylesheet):
         # 令牌占位符先解析：浅色模式也要解析（QSS 没有变量，只能在这里换成实色）。
