@@ -10,7 +10,7 @@ PLAN.md「已知遗留问题 1」：前缀缓存**命中时**能覆盖 99.5% 的
 
 这个脚本是「把原因量出来」的那把尺子：
 
-  * 走**生产请求路径**（app/agents/llm/llm_client.py 的 LLMClient.chat_stream_events），
+  * 走**生产请求路径**（app/agents/llm/provider.py 的 LangChainModelProvider.stream），
     请求形状与线上逐字节一致：system 段 +（可选）易变 user 段 + 主人原话，
     stream=True + stream_options.include_usage；
   * 每条请求记：prompt_tokens / cached_tokens（provider 原始 usage 里的
@@ -349,8 +349,8 @@ def format_table(records: list[dict], label: str = "") -> str:
 # --------------------------------------------------------------------------
 
 async def _run(args, cfg, records: list[dict], unique_tag: str = "") -> None:
-    from app.agents.llm.llm_client import (LLMClient)
-    import app.agents.llm.llm_client as llm_client
+    from app.agents.llm.provider import LangChainModelProvider
+    import app.agents.llm.provider as llm_client
 
     # 抓 provider 的**原始** usage（prompt_tokens_details.cached_tokens 等）——
     # 只在内存里，不打印 key，不落盘。
@@ -379,7 +379,7 @@ async def _run(args, cfg, records: list[dict], unique_tag: str = "") -> None:
                                    session_block=(args.session_block == "on"),
                                    pad_chars=args.system_pad_chars,
                                    unique_tag=unique_tag)
-    client = LLMClient(llm_cfg, getattr(cfg.character, "persona", "") or "")
+    client = LangChainModelProvider(llm_cfg, getattr(cfg.character, "persona", "") or "")
     # 用真实拼装出来的 system（生产拼装点），保证跟线上逐字节一致
     client.system_prompt = system_prompt
 
@@ -398,7 +398,7 @@ async def _run(args, cfg, records: list[dict], unique_tag: str = "") -> None:
             else:
                 need_wait = i > 1
             if need_wait and args.gap > 0:
-                time.sleep(args.gap)
+                await asyncio.sleep(args.gap)
             if args.pattern == "burst":
                 group = (i - 1) // max(1, args.burst_size) + 1
 
@@ -440,14 +440,15 @@ async def _run(args, cfg, records: list[dict], unique_tag: str = "") -> None:
             content = ""
             err = ""
             try:
-                async for ev, data in client.chat_stream_events(msgs):
-                    if ev == "finish":
+                async for event in client.stream(msgs):
+                    ev, data = event.kind, event.payload
+                    if ev == "completed":
                         fin = data or {}
                         usage = fin.get("usage") or {}
                         tool_calls = fin.get("tool_calls") or []
-                        content = fin.get("content") or ""
+                        content = fin.get("text") or ""
                     elif ev == "text":
-                        content += str(data)
+                        content += str(data.get("text", ""))
             except Exception as e:  # noqa: BLE001
                 err = f"{type(e).__name__}: {e}"[:200]
             elapsed = time.perf_counter() - start
@@ -486,7 +487,7 @@ async def _run(args, cfg, records: list[dict], unique_tag: str = "") -> None:
                   + (f" ERR={err}" if err else ""), flush=True)
     finally:
         llm_client.normalize_usage = _orig_normalize
-        await client.close()
+        await client.aclose()
 
 
 # --------------------------------------------------------------------------

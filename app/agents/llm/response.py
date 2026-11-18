@@ -16,6 +16,7 @@ class ModelReply:
     usage: dict = field(default_factory=dict)
     finish_reason: str = ""
     tool_calls: tuple[dict, ...] = ()
+    raw_text: str = ""
 
 THINK_TAG_START = "<think>"
 

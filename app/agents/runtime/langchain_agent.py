@@ -7,10 +7,7 @@ import logging
 import threading
 from contextlib import aclosing, asynccontextmanager
 from pathlib import Path
-from typing import Any, AsyncIterator, Callable, Optional, TYPE_CHECKING
-
-if TYPE_CHECKING:
-    from langchain_openai import ChatOpenAI
+from typing import Any, AsyncIterator, Callable, Optional
 
 # LangChain / LangGraph（标准后端的核心）
 from langchain_core.messages import (
@@ -602,36 +599,9 @@ class LangChainAgent:
 
         return factory
 
-    def _build_model(self) -> "ChatOpenAI":
-        """OpenAI 兼容协议（DeepSeek / minimax / Ollama / 任何 base_url）。"""
-        # 延迟 import：langchain_openai 实测 1.84 s（见文件头说明）
-        try:
-            from langchain_openai import ChatOpenAI
-        except ImportError as e:  # pragma: no cover
-            raise ImportError("langchain-openai 未安装") from e
-        kwargs = dict(
-            base_url=self.llm_cfg.base_url,
-            api_key=self.llm_cfg.api_key or "EMPTY",     # Ollama 接受任意非空字符串
-            model=self.llm_cfg.model,
-            temperature=self.llm_cfg.temperature,
-            max_tokens=self.llm_cfg.max_tokens,
-            timeout=self.llm_cfg.timeout,
-            # 流式开关跟设置面板走 —— 之前硬编码 True，面板上那个
-            # 「启用流式输出」勾选框点了毫无反应。
-            streaming=bool(getattr(self.llm_cfg, "stream", True)),
-            # 打开 usage 流 — LangChain ChatOpenAI 1.0+ 用 stream_usage 控制。
-            # 没开的话 LangGraph messages 流的 chunk.usage_metadata 全是 None,
-            # 标准后端 chat_window 状态栏 token 永远 0。OpenAI / MiniMax / DeepSeek
-            # 都能返 usage, 老 ollama 不支持时这字段保持 None 不影响。
-            stream_usage=True,
-            # Retry decisions are owned by the shared request budget.
-            max_retries=0,
-        )
-        # 推理强度：OpenAI o1/o3、部分推理模型支持。没设或为空就不传
-        effort = getattr(self.llm_cfg, "reasoning_effort", None)
-        if effort:
-            kwargs["reasoning_effort"] = effort
-        return ChatOpenAI(**kwargs)
+    def _build_model(self):
+        from app.agents.llm.provider import create_model
+        return create_model(self.llm_cfg)
 
     async def _build_checkpointer(self):
         """构建 AsyncSqliteSaver 实例（已 aenter，可直接给 create_agent 用）。

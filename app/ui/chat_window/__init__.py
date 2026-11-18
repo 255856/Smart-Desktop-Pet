@@ -126,6 +126,7 @@ from app.core.configuration.config import (CharacterConfig, LLMConfig, list_char
 from app.core.configuration.api_keys import is_placeholder_key
 from app.agents.llm.response import (ChatMessage)
 from app.agents.llm.llm_client import (LLMClient)
+from app.agents.llm.provider import LangChainModelProvider
 from app.agents.runtime.agent import AgentLoop
 from app.agents.tools._risk import DANGEROUS_TOOLS as DANGEROUS_TOOLS
 # 上下文压缩（摘要并遗忘）—— 阈值 / 保留比例 / 摘要请求
@@ -2351,9 +2352,8 @@ class ChatWindow(QWidget, VoiceJobActions, ToolRendering, ReplyStream, ChatVoice
             summary_cfg = copy(self.llm_cfg)
             summary_cfg.max_tokens = min(1536, max(512, int(self._compaction_settings.summary_max_chars) * 2))
             summary_cfg.temperature = 0.2
-            client = LLMClient(summary_cfg, SUMMARY_PERSONA,
-                               request_timeout_s=self._compaction_settings.summary_timeout_s,
-                               system_prompt_is_complete=True)
+            client = LangChainModelProvider(summary_cfg, SUMMARY_PERSONA,
+                               timeout_s=self._compaction_settings.summary_timeout_s)
             return await summarise_history(client, messages,
                                            self._compaction_settings)
         except Exception as e:  # noqa: BLE001 - 摘要失败不许炸聊天路径
@@ -2362,7 +2362,7 @@ class ChatWindow(QWidget, VoiceJobActions, ToolRendering, ReplyStream, ChatVoice
         finally:
             if client is not None:
                 try:
-                    await client.close()
+                    await client.aclose()
                 except Exception:  # noqa: BLE001
                     pass
 

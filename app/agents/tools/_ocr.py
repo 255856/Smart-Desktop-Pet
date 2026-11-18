@@ -15,13 +15,10 @@
 """
 from __future__ import annotations
 
-import json
 import logging
 import os
 import platform
 import tempfile
-import urllib.error
-import urllib.request
 from pathlib import Path
 
 from ._core import ToolRegistry
@@ -113,89 +110,31 @@ def _ocr(image_path: str) -> str:
 
 # 视觉理解 — 调 MiniMax M3 chat completion 多模态 (image_url data URL)
 def _vision(image_path: str, prompt: str) -> str:
-    """v17 主人实测反馈「识图怎么解决」 — 调 MiniMax M3 多模态 chat completion,
-    把图片 base64 内联到 image_url 字段, 让模型理解图片内容 (主体 / 场景 / 含义)。
-
-    v16 复用 _multimodal._CONFIG, base_url / api_key 从 llm 段共享 (主人 plan 是统一 key)。
-    """
-    # 读图 + base64 内联
-    from app.agents.llm.vision import (
-        image_path_to_data_url,
-        build_multimodal_content,
-    )
+    """识图使用共同模型适配器，继承工具线程中的根预算与取消上下文。"""
+    from app.agents.llm.vision import image_path_to_data_url, build_multimodal_content
+    from app.agents.llm.provider import complete_sync
+    from app.core.configuration.config import LLMConfig
+    from . import _multimodal
     try:
         data_url = image_path_to_data_url(image_path)
-    except FileNotFoundError:
-        return f"错误：图片不存在：{image_path}"
-    except ValueError as e:
-        return f"错误：图片处理失败: {e}"
-
-    # 从 _multimodal._CONFIG 读 base_url / api_key / model
-    #    (v16 复用: llm 段共享, 兜底 multimodal 段)
-    try:
-        from . import _multimodal
-        base_url = _multimodal._cfg("base_url", "").rstrip("/")
-        api_key = _multimodal._cfg("api_key", "")
-        # 视觉用主 chat 用的 M3 model, 跟 chat 保持一致
-        model = _multimodal._cfg("model", "MiniMax-M3")
-    except Exception:  # noqa: BLE001
-        base_url = ""
-        api_key = ""
-        model = "MiniMax-M3"
-
+    except (FileNotFoundError, ValueError) as exc:
+        return f"错误：图片处理失败：{exc}"
+    base_url = _multimodal._cfg("base_url", "")
+    api_key = _multimodal._cfg("api_key", "")
     if not base_url or not api_key:
-        return (
-            "错误：vision 缺 base_url / api_key, 主人去 config.yaml llm 段填。"
-            "（v16 复用 _multimodal 配置）"
-        )
-
-    # POST chat completion with image content
-    url = f"{base_url}/chat/completions"
-    payload = {
-        "model": model,
-        "messages": [
-            {
-                "role": "user",
-                "content": build_multimodal_content(
-                    prompt or "请描述这张图片的内容。",
-                    [data_url],
-                ),
-            }
-        ],
-        "stream": False,
-        "max_tokens": 1024,
-    }
-    headers = {
-        "Authorization": f"Bearer {api_key}",
-        "Content-Type": "application/json",
-    }
-    body = json.dumps(payload).encode("utf-8")
-    req = urllib.request.Request(url, data=body, headers=headers, method="POST")
+        return "错误：识图缺少模型配置，请在设置中填写 llm.base_url 和 llm.api_key。"
+    cfg = LLMConfig(base_url=base_url, api_key=api_key,
+                    model=_multimodal._cfg("model", "MiniMax-M3"), max_tokens=1024,
+                    stream=False, timeout=120)
     try:
-        with urllib.request.urlopen(req, timeout=120) as resp:
-            raw = resp.read().decode("utf-8", errors="replace")
-            obj = json.loads(raw) if raw else {}
-    except urllib.error.HTTPError as e:
-        body_text = e.read().decode("utf-8", errors="replace") if e.fp else ""
-        # 1004 错给清晰 plan key 提示
-        if '"statuscode":1004' in body_text or 'login fail' in body_text.lower():
-            return (
-                "vision 401 鉴权失败 (MiniMax 1004): API key 跟 base_url 不匹配。\n"
-                "  主人用的是 MiniMax Plan 订阅 key (sk-cp- 开头), "
-                "应该走 plan 接入指南里给的 base_url, 不是任意 minimaxi 域都通。\n"
-                "  主人去 MiniMax 后台「套餐详情」找 plan 专属的 base_url, "
-                "填到 config.yaml 的 llm.base_url 字段。"
-            )
-        return f"vision HTTP {e.code}: {body_text[:300]}"
-    except urllib.error.URLError as e:
-        return f"vision 网络错误: {e.reason}"
+        reply = complete_sync(cfg, [{"role": "user", "content": build_multimodal_content(
+            prompt or "请描述这张图片的内容。", [data_url])}])
+        return reply.text.strip() or "错误：模型没有返回图片内容。"
+    except Exception as exc:
+        # SDK 异常可能包含请求内容，面向用户只显示类型与 HTTP 状态。
+        status = getattr(exc, "status_code", None)
+        return f"错误：识图请求失败（HTTP {status}）。" if status else f"错误：识图请求失败（{type(exc).__name__}）。"
 
-    choices = obj.get("choices") or []
-    if not choices:
-        return f"vision 响应里没 choices: {json.dumps(obj)[:300]}"
-    msg = choices[0].get("message") or {}
-    content = msg.get("content") or ""
-    return content.strip() or "(模型没返回内容)"
 
 
 def register(reg: ToolRegistry) -> None:

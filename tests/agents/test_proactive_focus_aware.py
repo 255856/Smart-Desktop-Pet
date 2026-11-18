@@ -9,6 +9,7 @@
 - `_ChatOnceWorker.run()` 在 _prepare 返 (None, None) 时发 done("") 不发 LLM 请求
 """
 from __future__ import annotations
+from types import SimpleNamespace
 
 import asyncio
 import os
@@ -329,29 +330,35 @@ def test_prepare_skips_and_mutes_when_in_meeting():
 def test_prepare_runs_normally_when_not_idle_no_meeting():
     """既不空闲也不开会 → _prepare 不短路, _ChatOnceWorker 应该正常驱动 LLM。"""
     from app.agents.runtime.proactive import _ChatOnceWorker
-    import app.agents.llm.llm_client as llm_mod
+    import app.agents.llm.provider as llm_mod
 
     brain = _make_proactive()
 
-    # 一个返回固定结果的 fake LLMClient
-    class _FakeLLMClient:
-        def __init__(self, cfg, system, request_timeout_s=None):
+    # 一个返回固定结果的 fake LangChainModelProvider
+    class _FakeLangChainModelProvider:
+        def __init__(self, cfg, system, timeout_s=None):
             self.cfg = cfg
             self.system = system
             self.closed = False
 
-        async def chat_once(self, messages):
-            return "主人好, 今天精神不错~"
+        async def __aenter__(self):
+            return self
 
-        async def close(self):
+        async def __aexit__(self, *args):
+            await self.aclose()
+
+        async def complete(self, messages, **kwargs):
+            return SimpleNamespace(text="主人好, 今天精神不错~")
+
+        async def aclose(self):
             self.closed = True
 
     llm_calls = {"n": 0}
-    real_init = llm_mod.LLMClient
+    real_init = llm_mod.LangChainModelProvider
 
-    def fake_init(cfg, system, request_timeout_s=None):
+    def fake_init(cfg, system, timeout_s=None):
         llm_calls["n"] += 1
-        return _FakeLLMClient(cfg, system, request_timeout_s)
+        return _FakeLangChainModelProvider(cfg, system, timeout_s)
 
     def fake_prepare():
         idle = brain._read_idle_minutes()
@@ -371,7 +378,7 @@ def test_prepare_runs_normally_when_not_idle_no_meeting():
     )
     worker.done.connect(lambda text: (done_payload.append(text), done_signal.set()))
 
-    with mock.patch.object(llm_mod, "LLMClient", side_effect=fake_init), \
+    with mock.patch.object(llm_mod, "LangChainModelProvider", side_effect=fake_init), \
          mock.patch(
              "app.core.integrations.activitywatch.get_idle_status",
              return_value=0.0,
@@ -511,7 +518,7 @@ def test_read_screen_excerpt_handles_ocr_exception():
 def test_prepare_injects_screen_excerpt_when_conditions_met():
     """窗口是 VSCode + 距上次 OCR > 5min + AW 不可达（空上下文）→ 注入 OCR 文字。"""
     from app.agents.runtime.proactive import _ChatOnceWorker
-    import app.agents.llm.llm_client as llm_mod
+    import app.agents.llm.provider as llm_mod
 
     brain = _make_proactive()
     # 让 _should_run_ocr_now 一定为 True
@@ -519,21 +526,27 @@ def test_prepare_injects_screen_excerpt_when_conditions_met():
 
     captured_messages = []
 
-    class _FakeLLMClient:
-        def __init__(self, cfg, system, request_timeout_s=None):
+    class _FakeLangChainModelProvider:
+        def __init__(self, cfg, system, timeout_s=None):
             self.cfg = cfg
             self.system = system
 
-        async def chat_once(self, messages):
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, *args):
+            await self.aclose()
+
+        async def complete(self, messages, **kwargs):
             # 把系统提示保存, 我们在外面检查它是否包含 screen_excerpt
             captured_messages.append(self.system)
-            return "主人好~"
+            return SimpleNamespace(text="主人好~")
 
-        async def close(self):
+        async def aclose(self):
             pass
 
-    def fake_init(cfg, system, request_timeout_s=None):
-        return _FakeLLMClient(cfg, system, request_timeout_s)
+    def fake_init(cfg, system, timeout_s=None):
+        return _FakeLangChainModelProvider(cfg, system, timeout_s)
 
     def fake_prepare():
         # 跳过 idle / meeting 短路
@@ -571,7 +584,7 @@ def test_prepare_injects_screen_excerpt_when_conditions_met():
     )
     worker.done.connect(lambda text: (done_payload.append(text), done_signal.set()))
 
-    with mock.patch.object(llm_mod, "LLMClient", side_effect=fake_init), \
+    with mock.patch.object(llm_mod, "LangChainModelProvider", side_effect=fake_init), \
          mock.patch(
              "app.core.integrations.activitywatch.get_idle_status",
              return_value=0.0,

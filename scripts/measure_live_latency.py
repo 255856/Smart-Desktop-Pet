@@ -29,45 +29,20 @@ def _cfg():
 
 
 def measure_llm() -> dict:
-    """真 API：一轮闲聊要多久。"""
-    import urllib.request
-
-    cfg = _cfg()
-    key = (cfg.llm.api_key or "").strip()
-    if not key:
+    """通过生产模型适配器计时。"""
+    from app.agents.llm.provider import complete_sync
+    cfg = _cfg().llm
+    if not (cfg.api_key or "").strip():
         return {"error": "没有 api_key"}
-    payload = {
-        "model": cfg.llm.model,
-        "messages": [
-            {"role": "system", "content": "你是桌面宠物桌宠，说话简短自然。"},
-            {"role": "user", "content": "今天好累啊"},
-        ],
-        "max_tokens": 200,
-        "stream": False,
-    }
-    t0 = time.time()
-    req = urllib.request.Request(
-        cfg.llm.base_url.rstrip("/") + "/chat/completions",
-        data=json.dumps(payload, ensure_ascii=False).encode("utf-8"),
-        headers={"Content-Type": "application/json",
-                 "Authorization": "Bearer " + key},
-    )
+    start = time.perf_counter()
     try:
-        with urllib.request.urlopen(req, timeout=120) as resp:
-            body = json.loads(resp.read().decode("utf-8"))
-    except Exception as e:
-        return {"error": "%s: %s" % (type(e).__name__, str(e)[:120])}
-    dt = time.time() - t0
-    u = body.get("usage") or {}
-    text = ((body.get("choices") or [{}])[0].get("message") or {}).get("content") or ""
-    return {
-        "seconds": round(dt, 2),
-        "model": cfg.llm.model,
-        "prompt_tokens": u.get("prompt_tokens"),
-        "completion_tokens": u.get("completion_tokens"),
-        "cached": (u.get("prompt_tokens_details") or {}).get("cached_tokens"),
-        "reply": text[:60],
-    }
+        reply = complete_sync(cfg.model_copy(update={"stream": False, "max_tokens": 200}),
+                              [{"role": "user", "content": "今天好累啊"}],
+                              "你是桌面宠物，说话简短自然。", timeout_s=120)
+    except Exception as exc:
+        return {"error": type(exc).__name__}
+    return {"seconds": round(time.perf_counter() - start, 2), "model": cfg.model,
+            **reply.usage, "reply": reply.text[:60]}
 
 
 def measure_voice_server() -> dict:

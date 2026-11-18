@@ -152,12 +152,12 @@ class WerewolfDirector(QThread):
         for a in self.agents.values():
             if a.client is not None:
                 try:
-                    await a.client.close()
+                    await a.client.aclose()
                 except Exception:
                     pass
         if self.host.client is not None:
             try:
-                await self.host.client.close()
+                await self.host.client.aclose()
             except Exception:
                 pass
 
@@ -170,15 +170,15 @@ class WerewolfDirector(QThread):
             a.semaphore = sem
         self.host.semaphore = sem
         if self.enable_llm and self.llm_cfg is not None:
-            from app.agents.llm.llm_client import (LLMClient)
+            from app.agents.llm.provider import LangChainModelProvider
             for a in self.agents.values():
-                a.bind_client(LLMClient(
+                a.bind_client(LangChainModelProvider(
                     self.llm_cfg, "",
-                    request_timeout_s=self._chat_timeout_s,
+                    timeout_s=self._chat_timeout_s,
                 ))
-            self.host.bind_client(LLMClient(
+            self.host.bind_client(LangChainModelProvider(
                 self.llm_cfg, self.host._system,
-                request_timeout_s=self._chat_timeout_s,
+                timeout_s=self._chat_timeout_s,
             ))
 
         self._ticker_task = asyncio.ensure_future(self._ticker())

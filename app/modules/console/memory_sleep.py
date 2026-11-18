@@ -312,10 +312,10 @@ class MemorySleepService:
         return load_config(root / "config.yaml").llm
 
     def _chat(self, prompt: str) -> str:
-        from app.agents.llm.response import (ChatMessage)
-        from app.agents.llm.llm_client import (LLMClient)
-        cfg = self._llm_config()
-        client = LLMClient(cfg, SUMMARY_SYSTEM, request_timeout_s=90)
-        return _run_coroutine(
-            client.chat_once([ChatMessage(role="user", content=prompt)])
-        )
+        from app.agents.llm.provider import LangChainModelProvider
+
+        async def generate():
+            async with LangChainModelProvider(self._llm_config(), SUMMARY_SYSTEM, timeout_s=90) as client:
+                reply = await client.complete([{"role": "user", "content": prompt}])
+                return reply.text
+        return _run_coroutine(generate())

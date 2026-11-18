@@ -434,48 +434,24 @@ def _usage_of(obj: dict) -> dict:
 def _ask_one(model: str, api_key: str, base_url: str, system_prompt: str,
              user_text: str, dynamic_context: str, temperature: float,
              max_tokens: int, timeout: int, tools=None) -> tuple:
-    """发一次 chat/completions，返回 (模型**原始**回复, token 用量)。
-
-    消息排布跟生产一致：system + 本轮易变上下文（独立 user 消息）+ 主人原话。
-    """
-    import httpx
-
-    url = base_url.rstrip("/") + "/chat/completions"
-    messages = [{"role": "system", "content": system_prompt}]
+    """统一适配器生成；保留原始文本供输出清洗回归录制。"""
+    from app.agents.llm.provider import complete_sync
+    from app.core.configuration.config import LLMConfig
+    messages = []
     if dynamic_context:
         messages.append({"role": "user", "content": dynamic_context})
     messages.append({"role": "user", "content": user_text})
-    payload = {
-        "model": model,
-        "messages": messages,
-        "temperature": temperature,
-        "max_tokens": max_tokens,
-        "stream": False,
-    }
-    if tools:
-        payload["tools"] = tools
-        payload["tool_choice"] = "auto"
-    headers = {
-        "Authorization": f"Bearer {api_key}",
-        "Content-Type": "application/json",
-    }
-    with httpx.Client(timeout=timeout) as client:
-        resp = client.post(url, json=payload, headers=headers)
-    if resp.status_code != 200:
-        raise RuntimeError(f"HTTP {resp.status_code}: {resp.text[:200]}")
-    obj = resp.json()
-    choices = obj.get("choices") or []
-    if not choices:
-        raise RuntimeError(f"响应里没有 choices：{str(obj)[:200]}")
-    message = choices[0].get("message") or {}
-    content = message.get("content") or ""
-    tool_calls = message.get("tool_calls") or message.get("function_call") or []
-    if isinstance(tool_calls, dict):
-        tool_calls = [tool_calls]
-    content = _with_tool_calls(content, tool_calls)
+    cfg = LLMConfig(model=model, api_key=api_key, base_url=base_url,
+                    temperature=temperature, max_tokens=max_tokens, timeout=timeout,
+                    stream=False)
+    reply = complete_sync(cfg, messages, system_prompt, tools=tools)
+    calls = [{"function": {"name": call.get("name", ""),
+              "arguments": json.dumps(call.get("args", {}), ensure_ascii=False)}}
+             for call in reply.tool_calls]
+    content = _with_tool_calls(reply.raw_text, calls)
     if not content.strip():
         raise RuntimeError("模型返回了空回复")
-    return content, _usage_of(obj)
+    return content, {**reply.usage, "cached_tokens": reply.usage.get("cache_hit_tokens", 0)}
 
 
 def main(argv=None) -> int:

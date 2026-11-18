@@ -15,6 +15,7 @@
   - 摘要器用注入的假实现（ChatWindow._compaction_summariser）
 """
 from __future__ import annotations
+from types import SimpleNamespace
 
 import asyncio
 import os
@@ -203,11 +204,12 @@ def test_a2_retained_16_percent_is_verbatim(qapp):
 
 
 def test_a2_real_summariser_path_goes_through_llm_client(qapp, monkeypatch):
-    """生产路径（不打网络）：摘要器走真 LLMClient，只把 chat_once 换成假货。
+    """生产路径（不打网络）：摘要器走真 LLMClient，只把 complete 换成假货。
 
     覆盖「注入点之外的」那条路 —— 真上线时跑的就是它。
     """
-    from app.agents.llm import llm_client as lc_mod
+    from app.agents.llm import provider as lc_mod
+    from app.agents.llm.response import ModelReply
     from app.agents.prompting import prompt_layer
 
     calls: dict = {}
@@ -215,14 +217,14 @@ def test_a2_real_summariser_path_goes_through_llm_client(qapp, monkeypatch):
     monkeypatch.setattr(prompt_layer, "_self_block_provider",
                         lambda: unrelated_reads.append(True) or ["", ""])
 
-    async def _fake_chat_once(self, messages):
+    async def _fake_complete(self, messages):
         calls["messages"] = list(messages)
         calls["system_prompt"] = self.system_prompt
         calls["max_tokens"] = self.cfg.max_tokens
-        calls["timeout"] = self._request_timeout_s
-        return "这是真摘要器写出来的摘要。"
+        calls["timeout"] = self.timeout_s
+        return ModelReply("这是真摘要器写出来的摘要。")
 
-    monkeypatch.setattr(lc_mod.LLMClient, "chat_once", _fake_chat_once)
+    monkeypatch.setattr(lc_mod.LangChainModelProvider, "complete", _fake_complete)
 
     cw = _make_window()
     cw.history = _messages(40)
@@ -339,17 +341,17 @@ def test_a3_summarise_history_never_raises():
     messages = [Message(role="user", content="你好")]
 
     class _Boom:
-        async def chat_once(self, msgs):
+        async def complete(self, msgs):
             raise RuntimeError("网络断了")
 
     class _Empty:
-        async def chat_once(self, msgs):
-            return "   "
+        async def complete(self, msgs):
+            return SimpleNamespace(text="   ")
 
     class _Slow:
-        async def chat_once(self, msgs):
+        async def complete(self, msgs):
             await asyncio.sleep(5)
-            return "太慢了"
+            return SimpleNamespace(text="太慢了")
 
     fast = CompactionSettings(summary_timeout_s=0.05)
     assert asyncio.run(summarise_history(_Boom(), messages)) == ""

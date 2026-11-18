@@ -315,7 +315,7 @@ async def summarise_history(client: Any, messages: Sequence[Any],
             content=SUMMARY_INSTRUCTION.format(transcript=transcript),
         )]
         raw = await asyncio.wait_for(
-            client.chat_once(req),
+            client.complete(req),
             timeout=timeout,
         )
     except asyncio.TimeoutError:
@@ -326,7 +326,7 @@ async def summarise_history(client: Any, messages: Sequence[Any],
         log.warning("上下文压缩：摘要请求失败（%s，输入 %d 字符，耗时 %.1fs）",
                     type(e).__name__, len(transcript), time.monotonic() - started)
         return ""
-    text = (raw or "").strip()
+    text = (raw.text or "").strip()
     if not text:
         log.warning("上下文压缩：摘要结果是空的")
         return ""

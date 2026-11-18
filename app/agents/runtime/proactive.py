@@ -175,41 +175,29 @@ class _ChatOnceWorker(QThread):
         self._cancelled.set()
 
     def run(self) -> None:
-        client = None
         try:
-            if self._prepare is not None:
-                system_prompt, messages = self._prepare()
-            else:
-                system_prompt, messages = self.system_prompt, self.messages
-            # _prepare 返 (None, None) = 跳过本轮（主人不在场 / 在会议）
-            if system_prompt is None and messages is None:
+            prepared = self._prepare() if self._prepare else (self.system_prompt, self.messages)
+            system_prompt, messages = prepared
+            if (system_prompt is None and messages is None) or self._cancelled.is_set():
                 self.done.emit("")
                 return
-            loop = asyncio.new_event_loop()
-            asyncio.set_event_loop(loop)
-            from app.agents.llm.llm_client import (LLMClient)
-            client = LLMClient(self.llm_cfg, system_prompt,
-                               request_timeout_s=self.request_timeout_s)
 
-            async def drive() -> str:
-                if self._cancelled.is_set():
-                    return ""
-                return await client.chat_once(messages)
+            async def drive():
+                from app.agents.llm.provider import LangChainModelProvider
+                from app.agents.prompting.prompt_layer import _build_full_system_prompt
+                async with LangChainModelProvider(
+                    self.llm_cfg, _build_full_system_prompt(system_prompt),
+                    timeout_s=self.request_timeout_s,
+                ) as client:
+                    reply = await client.complete(messages, cancel_check=self._cancelled.is_set)
+                    return reply.text
 
-            text = loop.run_until_complete(drive())
-            self.done.emit(text)
-        except Exception as e:  # noqa: BLE001
-            self.failed.emit(f"{e!r}")
-        finally:
-            if client is not None:
-                try:
-                    loop.run_until_complete(client.close())
-                except Exception:
-                    pass
-            try:
-                loop.close()
-            except Exception:
-                pass
+            text = asyncio.run(drive())
+            self.done.emit("" if self._cancelled.is_set() else text)
+        except asyncio.CancelledError:
+            self.done.emit("")
+        except Exception as exc:
+            self.failed.emit(f"{exc!r}")
 
 
 def _get_time_context(now) -> str:
