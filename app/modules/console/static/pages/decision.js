@@ -23,6 +23,10 @@ function renderDecision(c){
     return '<article class="behavior-item"><time>'+esc(fmtTime(d.ts))+'</time>'
       + '<h3>'+esc(TOOL_NAME[action]||action)+'</h3><p>'+esc(d.reason||"这条记录没有附加原因。")+'</p>'
       + '<span class="today-pill">'+esc(d.decision||d.result||"已记录")+'</span>'
+      + (d.root_run_id ? '<p>请求 '+esc(d.root_run_id.slice(0,12))+' · 状态 v'+esc(d.state_version||0)
+        +' · '+esc(d.rule_id||d.decision_source||'')+'</p>' : '')
+      + (d.budget ? '<p>模型 '+esc(d.budget.requests)+'/'+esc(d.budget.max_requests)
+        +' · 工具 '+esc(d.budget.tools)+'/'+esc(d.budget.max_tools)+'</p>' : '')
       + '<details><summary>查看原始记录</summary><pre>'+esc(JSON.stringify(d,null,2))+'</pre></details></article>';
   }).join("")+pagerBar(decs.length,"decision",5,true) : '<div class="hint">还没有决策记录。</div>';
 
@@ -34,7 +38,10 @@ function renderDecision(c){
       + ' · Δ饱食 '+Number(o.food_delta||0).toFixed(1)
       + ' · Δ好感 '+Number(o.favor_delta||0).toFixed(1)
       + ' · ΔEXP '+Number(o.exp_delta||0).toFixed(1)+'</div>'
-      + '<div class="arrow">Lv.'+esc(o.level_before)+'→'+esc(o.level_after)+'</div></div>';
+      + '<div class="arrow">Lv.'+esc(o.level_before)+'→'+esc(o.level_after)+'</div>'
+      + '<div class="body">'+esc(o.reason||o.outcome||'')
+      +' · 请求 '+esc((o.root_run_id||'').slice(0,12))
+      +' · 状态 v'+esc((o.state_before||{}).version||0)+'→v'+esc((o.state_after||{}).version||0)+'</div></div>';
   }).join("")+pagerBar(outs.length,"outcome",15,true) : '<div class="hint">还没有结果记录。</div>';
 
   const cfg=c.config||{};

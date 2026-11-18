@@ -68,7 +68,9 @@ def _append_record(rec: dict) -> None:
 def trace_decision(thread_id: str, tool: str, risk: int, decision: str,
                    sat: str, mood: str, level: str,
                    favor: str = "MID",
-                   source: str = "lookup_decision") -> None:
+                   source: str = "lookup_decision", *, run_id="", root_run_id="",
+                   parent_run_id=None, tool_call_id="", args_digest="", state_version=0,
+                   rule_id="", reason="", snapshot=None, budget=None) -> None:
     """写一行 decision trace 到 log 文件。失败静默。"""
     rec = {
         "ts": time.time(),
@@ -81,6 +83,10 @@ def trace_decision(thread_id: str, tool: str, risk: int, decision: str,
         "level": level,
         "favor": favor,
         "decision_source": source,
+        "schema_version": 2, "run_id": run_id, "root_run_id": root_run_id,
+        "parent_run_id": parent_run_id, "tool_call_id": tool_call_id,
+        "args_digest": args_digest, "state_version": state_version,
+        "rule_id": rule_id, "reason": reason, "snapshot": snapshot, "budget": budget,
     }
     try:
         with _LOCK:
@@ -101,6 +107,7 @@ def trace_outcome(thread_id: str, outcome: str, tool: str,
     """
     rec = {
         "kind": "outcome",
+        "schema_version": 2,
         "ts": time.time(),
         "thread_id": thread_id,
         "outcome": outcome,

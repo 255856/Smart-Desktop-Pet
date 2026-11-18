@@ -66,25 +66,18 @@ def test_read_recent_filtered_by_kind():
         )
 
 
-def test_middleware_call_writes_trace():
-    """中间件 _get_companion_decision 每次查表都写 trace_decision."""
-    path = _default_log_path()
-    size_before = path.stat().st_size if path.is_file() else 0
-
-    ps = PetState()
-    ps.feeling = 20; ps.strength_food = 20
-    ctrl = RiskyToolConfirm()
-    ctrl.set_companion_state(ps)
-
-    n = 3
-    for _ in range(n):
-        ctrl._get_companion_decision("set_brightness")
-
-    size_after = _default_log_path().stat().st_size
-    # 每次查表写 ~120 字节 JSON, 3 次应 ≥ 360 字节增量
-    assert size_after - size_before >= 200, (
-        f"中间件 3 次查表应写 ≥ 200 字节. before={size_before} after={size_after}"
-    )
+def test_trace_correlates_snapshot_rule_and_result(tmp_path, monkeypatch):
+    from app.agents.memory._companion_log import trace_decision, read_recent
+    monkeypatch.setattr(_cl, "_default_log_path", lambda: tmp_path / "trace.jsonl")
+    trace_decision("thread", "set_volume", 2, "CONFIRM", "HIGH", "LOW", "HIGH",
+                   run_id="run", root_run_id="root", tool_call_id="call", args_digest="digest",
+                   state_version=3, rule_id="state_4", reason="低心情需确认",
+                   budget={"requests": 1, "max_requests": 7})
+    record = read_recent(1)[0]
+    assert record["schema_version"] == 2
+    assert (record["root_run_id"], record["tool_call_id"], record["state_version"]) == ("root", "call", 3)
+    assert record["args_digest"] == "digest" and "args" not in record
+    assert record["reason"] == "低心情需确认"
 
 
 def test_trace_json_has_required_fields():

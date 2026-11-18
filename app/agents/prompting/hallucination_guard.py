@@ -296,6 +296,18 @@ class RiskyToolConfirm:
                     old_binding, result = outer._resolved[key]
                     return result if old_binding == binding else stopped("blocked", "工具调用参数已改变，必须重新申请确认。")
             policy = evaluate_tool(ctx.snapshot if ctx and ctx.snapshot else outer._companion_state, name)
+            from app.agents.memory._companion_log import trace_decision
+            from app.agents.tools._risk import risk_for_tool
+            state = ctx.snapshot if ctx and ctx.snapshot else outer._companion_state
+            q = state.quantize() if state else {}
+            trace_decision(thread_id=ctx.thread_id if ctx else "isolated", tool=name,
+                risk=risk_for_tool(name), decision=policy.decision,
+                sat=q.get("satiety", "MID"), mood=q.get("mood", "MID"),
+                level=q.get("level", "MID"), favor=q.get("favor", "MID"),
+                run_id=ctx.run_id if ctx else "", root_run_id=root,
+                parent_run_id=ctx.parent_run_id if ctx else None,
+                tool_call_id=call_id, args_digest=binding[-1], state_version=policy.state_version,
+                rule_id=policy.rule_id, reason=policy.reason)
             if policy.decision in (Decision.REFUSE, Decision.REJECT):
                 return stopped("blocked", policy.reason)
             cancel = current_request_cancel.get()

@@ -96,6 +96,8 @@ class ChatRuntimeService:
                     record.text = str(payload.get("text", record.text))
                     record.status = str(payload.get("status", "unknown"))
             on_event(event)
+            if event.kind in ("tool", "completed"):
+                self._trace(record, event)
 
         try:
             agent.run_sync_streaming(messages, context=record.context,
@@ -149,6 +151,27 @@ class ChatRuntimeService:
     def cancel(self, run_id: str):
         with self._lock:
             self._runs[run_id].cancel.set()
+
+    @staticmethod
+    def _trace(record, event):
+        from app.agents.memory._companion_log import trace_decision
+        ctx, budget = record.context, record.context.budget
+        q = ctx.snapshot.quantize() if ctx.snapshot else {}
+        trace_decision(thread_id=ctx.thread_id, tool=event.payload.get("tool_name", ""),
+            risk=0, decision=event.payload.get("status", "unknown"),
+            sat=q.get("satiety", "MID"), mood=q.get("mood", "MID"),
+            level=q.get("level", "MID"), favor=q.get("favor", "MID"), source=event.kind,
+            run_id=event.run_id, root_run_id=ctx.root_run_id,
+            parent_run_id=event.payload.get("parent_run_id"),
+            tool_call_id=event.payload.get("tool_call_id", ""),
+            args_digest=event.payload.get("args_digest", ""),
+            state_version=ctx.snapshot.version if ctx.snapshot else 0,
+            reason=event.payload.get("outcome", {}).get("reason", "真实执行结果"),
+            snapshot=asdict(ctx.snapshot) if ctx.snapshot else None,
+            budget={"requests": budget.requests, "max_requests": budget.max_requests,
+                    "tools": budget.tool_calls, "max_tools": budget.max_tool_calls,
+                    "tool_seconds": budget.tool_seconds, "tool_limit_seconds": budget.tool_budget_seconds,
+                    "subtasks": budget.subtasks, "max_subtasks": budget.max_subtasks})
 
     def get_run(self, run_id: str) -> dict:
         with self._lock:
