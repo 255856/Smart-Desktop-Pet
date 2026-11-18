@@ -6,36 +6,12 @@
 <title>桌宠智能体控制台</title>
 <style>
   :root{
-    /* 基础面 */
-    --bg:#f7f8fb; --card:#ffffff; --surface:#fff;
-    --surface-sunken:#f4f6fa; --surface-hover:#f5f6fa;
-    --card-border:#e4e9f1; --border:#dfe4ed; --line:#edf0f5;
-    --text:#202635; --text-strong:#293044; --sub:#5f6a7d; --faint:#8995af;
-    /* 品牌强调（蓝） */
-    --accent:#4d6bfe; --accent-d:#405de5; --accent-bg:#edf1ff; --accent-lt:#c8d4ff;
-    /* 语义状态 */
-    --green:#168467; --green-bg:#eaf7f1;
-    --red:#bd3b3b; --red-bg:#fff0ed;
-    --amber:#b47720; --amber-bg:#fff8ee;
-    --blue:#4d6bfe; --blue-bg:#edf1ff;
-    --shadow:0 1px 2px rgba(23,45,81,.04),0 10px 28px rgba(23,45,81,.05);
-    --shadow-sm:0 1px 2px rgba(23,45,81,.05);
-    --topbar-bg:rgba(255,255,255,.82);
+    /* 配色真源是 /static/theme.css（app/core/qt/ui_theme.py 的令牌表），
+       同优先级下它后加载会盖掉这里的同名变量 —— 这里只留它不提供的：
+       骨架屏高光色（只有这一处定义过，删了渐变就成了空值）。 */
     --skeleton-hi:#e9edf4;
   }
   :root[data-theme="dark"]{
-    --bg:#0f1218; --card:#171b24; --surface:#1a1f2a;
-    --surface-sunken:#131722; --surface-hover:#1e2431;
-    --card-border:#262c3a; --border:#2a3140; --line:#232a37;
-    --text:#dfe4ee; --text-strong:#eef2f9; --sub:#9aa5b8; --faint:#6b7689;
-    --accent:#7c93ff; --accent-d:#8fa4ff; --accent-bg:#232c4d; --accent-lt:#3a4a7a;
-    --green:#3dd68c; --green-bg:#15352a;
-    --red:#f27b6a; --red-bg:#3a2020;
-    --amber:#e0a94e; --amber-bg:#3a2f1c;
-    --blue:#7c93ff; --blue-bg:#232c4d;
-    --shadow:0 1px 2px rgba(0,0,0,.35),0 10px 28px rgba(0,0,0,.4);
-    --shadow-sm:0 1px 2px rgba(0,0,0,.35);
-    --topbar-bg:rgba(17,20,28,.8);
     --skeleton-hi:#2a3140;
   }
   *{box-sizing:border-box;}
@@ -199,7 +175,7 @@
   .answer{background:var(--surface-sunken);border:1px solid var(--line);
     border-radius:13px;padding:16px 18px;line-height:1.7;font-size:13.5px;white-space:pre-wrap;
     word-break:break-word;}
-  .answer.error{background:var(--red-bg);border-color:#f5c6c6;color:#b42318;}
+  .answer.error{background:var(--red-bg);border-color:var(--red-bg);color:var(--red);}
   .answer strong{color:var(--text-strong);}
   .answer code{background:#e9ecf3;color:#40465a;border-radius:4px;padding:1px 6px;font-size:12.5px;}
   .answer pre{background:#232a3d;color:#e5e7eb;padding:10px 12px;border-radius:9px;overflow-x:auto;
@@ -267,9 +243,9 @@
   /* 通用块 */
   .hint{font-size:12.5px;color:var(--sub);background:var(--surface-sunken);border:1px dashed var(--border);
     border-radius:10px;padding:10px 13px;}
-  .hint.warn{background:var(--red-bg);border-color:#f5c6c6;color:#b42318;}
-  .hint.ok{background:var(--green-bg);border-color:#bfe8d5;color:#0a7c45;}
-  .hint.amber{background:var(--amber-bg);border-color:#f6ddb0;color:#9a6418;}
+  .hint.warn{background:var(--red-bg);border-color:var(--red-bg);color:var(--red);}
+  .hint.ok{background:var(--green-bg);border-color:var(--green-bg);color:var(--green);}
+  .hint.amber{background:var(--amber-bg);border-color:var(--amber-bg);color:var(--amber-d);}
   .grid2{display:grid;grid-template-columns:repeat(auto-fill,minmax(320px,1fr));gap:14px;}
   .grid3{display:grid;grid-template-columns:repeat(auto-fill,minmax(230px,1fr));gap:12px;}
   .kpi{background:var(--card);border:1px solid var(--card-border);border-radius:13px;padding:13px 15px;
@@ -394,11 +370,11 @@
   .bar-row{display:flex;align-items:center;gap:12px;margin-bottom:12px;}
   .bar-row .name{width:170px;flex:none;font-size:13px;font-weight:600;}
   .bar-row .track{flex:1;height:22px;background:var(--surface-sunken);border:1px solid var(--line);border-radius:7px;overflow:hidden;}
-  .bar-row .fill{height:100%;border-radius:6px;background:linear-gradient(90deg,#6aa0ff,#4d6bfe);
-    display:flex;align-items:center;justify-content:flex-end;color:#fff;font-size:11px;font-weight:700;
+  .bar-row .fill{height:100%;border-radius:6px;background:linear-gradient(90deg,var(--accent-lt),var(--accent));
+    display:flex;align-items:center;justify-content:flex-end;color:var(--bg);font-size:11px;font-weight:700;
     padding-right:8px;min-width:26px;transition:width .5s;}
-  .error-banner{background:var(--red-bg);border:1px solid #f5c6c6;border-radius:12px;padding:12px 15px;
-    color:#b42318;font-size:13px;line-height:1.6;white-space:pre-wrap;word-break:break-word;
+  .error-banner{background:var(--red-bg);border:1px solid var(--red-bg);border-radius:12px;padding:12px 15px;
+    color:var(--red);font-size:13px;line-height:1.6;white-space:pre-wrap;word-break:break-word;
     display:flex;gap:10px;align-items:flex-start;}
 
   /* 表格 */
@@ -458,9 +434,9 @@
   .cs-row .fill.level{background:linear-gradient(90deg,#60a5fa,#3b82f6);}
   .cs-row .fill.exp_to_next{background:linear-gradient(90deg,#cbd5e1,#94a3b8);}
   .qtag{display:inline-block;padding:2px 8px;border-radius:5px;font-size:11px;font-weight:600;margin-left:6px;}
-  .qtag.LOW{background:var(--red-bg);color:#b42318;}
-  .qtag.MID{background:var(--amber-bg);color:#9a6418;}
-  .qtag.HIGH{background:var(--green-bg);color:#0a7c45;}
+  .qtag.LOW{background:var(--red-bg);color:var(--red);}
+  .qtag.MID{background:var(--amber-bg);color:var(--amber-d);}
+  .qtag.HIGH{background:var(--green-bg);color:var(--green);}
   .trace-row{display:grid;grid-template-columns:62px 1fr auto;gap:10px;align-items:center;
     padding:6px 8px;border-radius:7px;margin-bottom:4px;font-size:12.5px;border-left:3px solid var(--accent);}
   .trace-row.decision{border-left-color:var(--blue);background:var(--blue-bg);}
@@ -478,13 +454,13 @@
 
   /* 危险操作区 */
   .danger{border:1.5px dashed var(--red);border-radius:14px;padding:15px 17px;background:var(--red-bg);}
-  .danger h3{margin:0 0 6px;font-size:14px;color:#b42318;}
+  .danger h3{margin:0 0 6px;font-size:14px;color:var(--red);}
   .danger .ops{display:flex;gap:10px;flex-wrap:wrap;margin:12px 0;}
   button.btn{border:1px solid var(--border);background:var(--surface);color:var(--text);border-radius:10px;
     padding:8px 14px;font-size:13px;font-family:inherit;cursor:pointer;transition:.15s;
     white-space:nowrap;flex:none;}
   button.btn:hover{border-color:var(--accent-lt);color:var(--accent-d);background:var(--accent-bg);}
-  button.btn.danger-btn{border-color:#f0b4b4;color:#b42318;background:var(--surface);}
+  button.btn.danger-btn{border-color:var(--red-bg);color:var(--red);background:var(--surface);}
   button.btn.danger-btn:hover{background:var(--red-bg);}
   button.btn[disabled]{opacity:.45;cursor:not-allowed;}
   .switch{display:inline-flex;align-items:center;gap:8px;font-size:12.5px;color:var(--sub);
@@ -564,13 +540,8 @@
 
   ::-webkit-scrollbar{width:9px;height:9px;}
   ::-webkit-scrollbar-track{background:transparent;}
-  ::-webkit-scrollbar-thumb{background:#cdd4e0;border-radius:6px;border:2px solid var(--bg);}
-  ::-webkit-scrollbar-thumb:hover{background:#b3bccb;}
-  @media(max-width:1100px){
-    .stats{grid-template-columns:repeat(2,1fr);}
-    .sessions{grid-template-columns:1fr;}
-    .run-list{max-height:360px;}
-  }
+  ::-webkit-scrollbar-thumb{background:var(--border);border-radius:6px;border:2px solid var(--bg);}
+  ::-webkit-scrollbar-thumb:hover{background:var(--faint);}
   /* ============ 美化：细节打磨 ============ */
   /* 侧边栏激活指示条 */
   .tab{position:relative;}
@@ -614,14 +585,10 @@
   /* 面板微效 */
   .panel{transition:box-shadow .18s ease;}
 
-  /* 深色下修正硬编码语义色 */
-  :root[data-theme="dark"] .answer.error{color:#f2b8a0;border-color:#5a2e2e;}
-  :root[data-theme="dark"] .error-banner{color:#f2b8a0;border-color:#5a2e2e;}
-  :root[data-theme="dark"] button.btn.danger-btn{color:#f2b8a0;border-color:#5a2e2e;}
+  /* 深色下修正硬编码语义色（走令牌的规则两个主题自动适配，不用再单列一份） */
   :root[data-theme="dark"] .answer code{background:#2a3140;color:#cbd5e6;}
   :root[data-theme="dark"] .tl-card.tool .cap{color:#e0a94e;}
   :root[data-theme="dark"] .tl-item.plan .tl-card .cap{color:#60a5fa!important;}
-  :root[data-theme="dark"] .bar-row .fill{background:linear-gradient(90deg,#7aa5ff,#5b7bff);}
   :root[data-theme="dark"] .cs-row .fill.satiety{background:linear-gradient(90deg,#fbbf24,#f59e0b);}
   :root[data-theme="dark"] .cs-row .fill.mood{background:linear-gradient(90deg,#7aa5ff,#5b7bff);}
   :root[data-theme="dark"] .cs-row .fill.exp{background:linear-gradient(90deg,#3ddba2,#12b989);}

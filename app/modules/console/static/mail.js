@@ -17,10 +17,14 @@ function mailErrorText(error,subject){
   const raw=String((error&&error.message)||"");
   // 公共 api() 抛的是「路径 + 状态码」，对用户等于没解释：换成中文，状态码留着
   const apiFail=raw.match(/^\/api\/\S*\s(\d{3})$/);
-  if(apiFail)return subject+"失败（HTTP "+apiFail[1]+"）。";
-  if(error&&error.status)return subject+"失败："+(raw||("HTTP "+error.status));
+  const status=(error&&error.status)?Number(error.status):0;
+  // 服务端原文可能是英文（Internal Server Error），直接甩给用户等于没解释：
+  // 只有中文原文留给用户看，英文的一律换成状态码 + 中文兜底
+  const detail=/[\u4e00-\u9fff]/.test(raw)?raw:"";
+  if(apiFail)return subject+"失败（HTTP "+apiFail[1]+"）。详情见服务端日志。";
+  if(status)return subject+"失败（HTTP "+status+"）。"+(detail||"详情见服务端日志。");
   if(/failed to fetch|networkerror|load failed/i.test(raw))return subject+"失败：无法连接本机邮件服务，请确认邮件服务已启动。";
-  return subject+"失败："+(raw||"未知原因");
+  return subject+"失败："+(detail||"原因未知，详情见服务端日志。");
 }
 function mailUuid(){return crypto.randomUUID?crypto.randomUUID():"xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx".replace(/[xy]/g,c=>{const n=Math.floor(Math.random()*16);return(c==="x"?n:(n&3)|8).toString(16);});}
 async function loadMail(){
@@ -77,9 +81,14 @@ async function openMail(id){
       catch(e){readNotice="正文已打开，但已读状态未保存："+mailErrorText(e,"标记已读");}
     }else if(m.state==="failed")document.getElementById("mailEditFailed").onclick=()=>startMailDraft(null,m);
     MAIL.signature="";await loadMail();
-    // 这条提示要写在同步状态之后：写在前面会被 loadMail 的状态行立刻覆盖
-    if(readNotice&&!document.getElementById("mailStatus").classList.contains("warn"))mailNotice(readNotice);
   }catch(e){if(revision===MAIL.revision)detail.innerHTML='<div class="inbox-empty">'+esc(mailErrorText(e,"读取邮件"))+'<button class="btn" type="button" id="mailReadRetry">重试</button></div>';const retry=document.getElementById("mailReadRetry");if(retry)retry.onclick=()=>openMail(id);}
+  finally{
+    // 这条提示要写在同步状态之后：写在前面会被 loadMail 的状态行立刻覆盖；
+    // 放在 finally 里是怕外层 catch（详情区报错）把提示吞掉 —— 外层失败时
+    // 详情区报取信失败、顶栏报已读没保存，两件事都要让用户知道
+    const statusEl=document.getElementById("mailStatus");
+    if(readNotice&&statusEl&&!statusEl.classList.contains("warn"))mailNotice(readNotice);
+  }
 }
 function mailboxAddress(value){const match=(value||"").match(/<([^<>]+)>/);return(match?match[1]:value||"").trim();}
 function startMailDraft(reply=null,failed=null){
