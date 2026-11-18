@@ -1672,6 +1672,79 @@ def test_avatar_gradient_uses_readable_pair():
         "头像渐变起点不能是 accent-lt（@bg 压它浅色只有 2.35:1）"
     assert '_theme_color("accent-d")' in src, "头像渐变要用 accent → accent-d"
 
+# ---------------------------------------------------------------------------
+# Task 12：托盘菜单收敛
+# ---------------------------------------------------------------------------
+
+
+def test_tray_menu_is_compact_and_has_advanced_submenu():
+    """开发类入口要收进高级子菜单，顶层菜单项不能一长串。"""
+    src = (ROOT / "app/core/qt/tray.py").read_text("utf-8")
+    assert "高级" in src, "开发类入口要收进高级子菜单"
+    assert src.count("menu.addAction(") <= 8, "托盘菜单项还是太多"
+    for action in ("act_trace", "act_memory", "act_demo"):
+        assert f"menu.addAction(self.{action})" not in src, \
+            f"{action} 要收进高级子菜单，不能留在顶层"
+
+
+def test_tray_advanced_submenu_holds_dev_entries(qapp):
+    """高级子菜单里放会话与诊断 / 管理长期记忆 / Live2D Demo 三项。"""
+    from app.core.qt.tray import TrayController
+
+    tray = TrayController("测试托盘")
+    try:
+        menu = tray.tray.contextMenu()
+        top = [action.text() for action in menu.actions() if action.text()]
+        assert "高级" in top, f"顶层菜单没有高级子菜单：{top}"
+        assert len(top) <= 8, f"顶层菜单项还是太多：{top}"
+        submenu = next(action.menu() for action in menu.actions()
+                       if action.text() == "高级")
+        sub = [action.text() for action in submenu.actions() if action.text()]
+        assert sub == ["会话与诊断", "管理长期记忆", "Live2D Demo"], sub
+        for label in ("会话与诊断", "管理长期记忆", "Live2D Demo"):
+            assert label not in top, f"{label} 不该留在顶层菜单"
+    finally:
+        tray.tray.hide()
+
+
+def test_pet_window_reports_visibility_changes(qapp, pet_window):
+    """桌宠显示 / 隐藏要发信号，托盘菜单才知道该灰掉哪一个。"""
+    seen = []
+    pet_window.visibility_changed.connect(seen.append)
+    pet_window.show()
+    qapp.processEvents()
+    pet_window.hide()
+    qapp.processEvents()
+    assert seen == [True, False], f"可见性信号没发对：{seen}"
+
+
+def test_tray_visibility_actions_are_mutually_exclusive(qapp, pet_window):
+    """桌宠可见时只给「隐藏」，不可见时只给「显示」。"""
+    from app.core.qt.qt_compat import QObject
+    from app.core.qt.tray import TrayController
+    from app.ui.ui_controller import UIController
+
+    controller = UIController.__new__(UIController)
+    QObject.__init__(controller)
+    tray = TrayController("测试托盘")
+    controller.tray = tray
+    controller.pet = pet_window
+    try:
+        pet_window.show()
+        qapp.processEvents()
+        controller._refresh_tray_visibility()
+        assert not tray.act_show.isEnabled(), "桌宠显示时「显示桌宠」不该可点"
+        assert tray.act_hide.isEnabled(), "桌宠显示时「隐藏桌宠」该可点"
+
+        pet_window.hide()
+        qapp.processEvents()
+        controller._refresh_tray_visibility()
+        assert tray.act_show.isEnabled(), "桌宠隐藏时「显示桌宠」该可点"
+        assert not tray.act_hide.isEnabled(), "桌宠隐藏时「隐藏桌宠」不该可点"
+    finally:
+        tray.tray.hide()
+
+
 
 
 

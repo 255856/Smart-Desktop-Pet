@@ -92,6 +92,7 @@ def child(run_dir, output):
     pet.companion_snapshot_fn = lambda: {"pet": {"level": 2, "money": 100, "feeling": 80, "strength_food": 75}}
     pet.notification_summary_fn = lambda: {"counts": {"unread": 1}, "items": [{"title": "本地测试提醒"}]}
     events = []
+    tray_state = {}
     checked = [False]
     pet.checkin_status_fn = lambda: checked[0]
     def checkin():
@@ -215,10 +216,30 @@ def child(run_dir, output):
                         target.setFocus()
                 elif action == "status-bar":
                     pet.toggle_status_bar(bool(command["value"]))
+                elif action == "tray-menu":
+                    # 托盘菜单：真在托盘图标位置弹出（截图能看见），互斥走真控制器
+                    from app.core.qt.tray import TrayController
+                    from app.ui.ui_controller import UIController
+                    if "controller" not in tray_state:
+                        controller = UIController.__new__(UIController)
+                        QObject.__init__(controller)
+                        controller.tray = TrayController("界面验收 · 桌面宠物")
+                        controller.pet = pet
+                        controller.pet.visibility_changed.connect(
+                            controller._refresh_tray_visibility)
+                        tray_state["controller"] = controller
+                    controller = tray_state["controller"]
+                    controller._refresh_tray_visibility()
+                    menu = controller.tray.tray.contextMenu()
+                    menu.popup(controller.tray.tray.geometry().bottomLeft())
                 elif action == "capture":
                     for name, window in (("chat", chat), ("pet", pet), ("alarm", alarm), ("panel", getattr(pet, "_companion_panel", None))):
                         if window and window.isVisible():
                             window.grab().save(str(output / (command["value"] + "-" + name + ".png")))
+                    for menu_window in app.topLevelWidgets():
+                        if isinstance(menu_window, QMenu) and menu_window.isVisible():
+                            menu_window.grab().save(
+                                str(output / (command["value"] + "-menu.png")))
                 elif action == "quit":
                     app.quit()
                     return
@@ -250,6 +271,7 @@ def child(run_dir, output):
             if isinstance(window, QMenu) and window.isVisible():
                 for action in window.actions():
                     entry = control(window)
+                    entry["enabled"] = action.isEnabled()
                     p = window.actionGeometry(action).center()
                     entry["pos"] = [p.x(), p.y()]
                     controls["menu:" + action.text()] = entry
@@ -467,6 +489,22 @@ def drive(output):
                 command("capture", "status-light")
                 command("status-bar", False)
                 report.append("桌宠气泡与状态栏浅深两套截图")
+                # 托盘菜单：结构 + 显示/隐藏互斥（真在托盘图标位置弹出并截图）
+                command("tray-menu")
+                wait(lambda s: "menu:高级" in s.get("controls", {}), "托盘菜单没有弹出")
+                menu_controls = {k: v for k, v in state()["controls"].items()
+                                 if k.startswith("menu:") and k != "menu:"}
+                top_items = [k[len("menu:"):] for k in menu_controls]
+                assert len(top_items) <= 8, f"托盘顶层菜单项太多：{top_items}"
+                assert "高级" in top_items, f"托盘菜单没有高级子菜单：{top_items}"
+                assert menu_controls["menu:显示桌宠"]["enabled"] is False, \
+                    "桌宠显示时「显示桌宠」不该可点"
+                assert menu_controls["menu:隐藏桌宠"]["enabled"] is True, \
+                    "桌宠显示时「隐藏桌宠」该可点"
+                command("capture", "tray")
+                keyboard.send_keys("{ESC}")
+                report.append("托盘菜单：顶层 %d 项、高级子菜单、桌宠显示时「显示桌宠」灰掉"
+                              % len(top_items))
                 start = position("chat.title")
                 mouse.press(coords=start)
                 try:

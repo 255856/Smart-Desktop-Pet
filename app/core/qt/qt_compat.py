@@ -50,7 +50,7 @@ try:
         QApplication, QCheckBox, QComboBox, QCompleter, QDoubleSpinBox, QFormLayout, QFrame,
         QGridLayout, QGroupBox, QHBoxLayout, QLabel, QLineEdit, QDialog, QDialogButtonBox,
         QFileDialog, QInputDialog, QLayout, QListWidget, QListWidgetItem, QMenu,
-        QMessageBox, QPlainTextEdit, QProgressBar, QPushButton, QSizePolicy, QSlider,
+        QMessageBox, QPlainTextEdit, QProgressBar, QPushButton, QSizePolicy, QSlider, QStyle,
         QSpinBox, QSplitter, QStatusBar, QSystemTrayIcon, QTabWidget, QTextBrowser,
         QToolButton, QToolTip, QVBoxLayout, QWidget, QGraphicsDropShadowEffect, QScrollArea,
     )
@@ -75,7 +75,7 @@ except ImportError:
         QApplication, QCheckBox, QComboBox, QCompleter, QDoubleSpinBox, QFormLayout, QFrame,
         QGridLayout, QGroupBox, QHBoxLayout, QLabel, QLineEdit, QDialog, QDialogButtonBox,
         QFileDialog, QInputDialog, QLayout, QListWidget, QListWidgetItem, QMenu,
-        QMessageBox, QPlainTextEdit, QProgressBar, QPushButton, QSizePolicy, QSlider,
+        QMessageBox, QPlainTextEdit, QProgressBar, QPushButton, QSizePolicy, QSlider, QStyle,
         QSpinBox, QSplitter, QStatusBar, QSystemTrayIcon, QTabWidget, QTextBrowser,
         QToolButton, QToolTip, QVBoxLayout, QWidget, QGraphicsDropShadowEffect, QScrollArea,
     )
@@ -144,6 +144,7 @@ __all__ = [
     "QHBoxLayout", "QLabel", "QLineEdit", "QDialog", "QDialogButtonBox", "QFileDialog",
     "QInputDialog", "QLayout", "QListWidget", "QListWidgetItem",
     "QMenu", "QMessageBox", "QPlainTextEdit", "QProgressBar", "QPushButton", "QRegion", "QSizePolicy",
+    "QStyle",
     "QSlider", "QSpinBox", "QSplitter", "QStringListModel", "QStatusBar", "QSystemTrayIcon", "QTabWidget",
     "QTextBrowser", "QToolButton", "QToolTip", "QVBoxLayout", "QWidget", "QGraphicsDropShadowEffect",
     "QScrollArea",

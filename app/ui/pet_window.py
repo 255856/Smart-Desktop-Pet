@@ -143,6 +143,9 @@ class PetWindow(QWidget):
 
     status_bar_toggled = Signal(bool)  # True = 显示，False = 隐藏
 
+    # 桌宠显示 / 隐藏（托盘菜单靠它决定「显示桌宠」「隐藏桌宠」哪个该灰掉）
+    visibility_changed = Signal(bool)   # True = 显示，False = 隐藏
+
     # 吃饭（右键菜单触发：播放吃饭动画 + 主程序涨饱食/体力）
     eat_requested = Signal()
     # 选中具体食物（右键「喂食」子菜单）：参数为食物名，由 UIController 应用状态
@@ -844,6 +847,7 @@ class PetWindow(QWidget):
             pause()
         self._suspend_timers()
         super().hideEvent(evt)
+        self.visibility_changed.emit(False)
 
     def showEvent(self, evt) -> None:
         """重新显示时恢复渲染循环 + 常驻定时器。"""
@@ -852,6 +856,7 @@ class PetWindow(QWidget):
             resume()
         self._resume_timers()
         super().showEvent(evt)
+        self.visibility_changed.emit(True)
 
     def changeEvent(self, evt) -> None:
         """主题切换：重画气泡尖角与阴影。

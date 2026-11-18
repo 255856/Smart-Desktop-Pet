@@ -203,6 +203,15 @@ class UIController(QObject):
                 "skipped": prepared["skipped"],
                 "restart": prepared["restart"]}
 
+    def _refresh_tray_visibility(self) -> None:
+        """桌宠可见时只给「隐藏」，不可见时只给「显示」。"""
+        tray = getattr(self, "tray", None)
+        if tray is None:
+            return
+        visible = self.pet.isVisible()
+        tray.act_show.setEnabled(not visible)
+        tray.act_hide.setEnabled(visible)
+
     def _main_call(self, fn, *args, **kwargs):
         """把调用丢回主线程执行（Qt 控件只能主线程碰）。"""
         invoker = getattr(self, "_main_invoker", None)
@@ -228,6 +237,9 @@ class UIController(QObject):
         self.tray.act_demo.triggered.connect(self._open_demo)
         self.tray.act_trace.triggered.connect(self._open_trace)
         self.tray.act_memory.triggered.connect(self._show_memory_popup)
+        # 托盘的「显示桌宠」「隐藏桌宠」按当前可见性互斥
+        self.pet.visibility_changed.connect(self._refresh_tray_visibility)
+        self._refresh_tray_visibility()
 
         self.pet.open_settings_requested.connect(self._show_settings)
         self.pet.retune_ms_requested.connect(self._do_retune_frames)

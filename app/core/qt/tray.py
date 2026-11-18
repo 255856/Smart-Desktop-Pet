@@ -6,7 +6,9 @@ from app.core.paths import app_root
 from pathlib import Path
 from typing import Optional
 
-from app.core.qt.qt_compat import QAction, QIcon, QMenu, QObject, QSystemTrayIcon
+from app.core.qt.qt_compat import (
+    QAction, QApplication, QIcon, QMenu, QObject, QStyle, QSystemTrayIcon,
+)
 from app.ui import ui_style
 
 
@@ -26,25 +28,38 @@ class TrayController(QObject):
         self.act_hide = QAction("隐藏桌宠", menu)
         self.act_chat = QAction("打开聊天", menu)
         self.act_inbox = QAction("收件箱", menu)
-        self.act_console = QAction("控制台...", menu)
+        self.act_console = QAction("控制台…", menu)
         self.act_console.setToolTip("在浏览器打开控制台（设置 / 记忆 / 调试） http://127.0.0.1:8766")
-        self.act_demo = QAction("Live2D Demo", menu)
-        self.act_demo.setToolTip("在浏览器打开本地 Live2D 演示页 http://127.0.0.1:8765")
-        self.act_trace = QAction("会话与诊断", menu)
-        self.act_trace.setToolTip("打开可视化调试控制台 http://127.0.0.1:8766")
-        self.act_memory = QAction("管理长期记忆", menu)
         self.act_quit = QAction("退出", menu)
+
+        # 开发类入口收进高级子菜单：日常菜单只留主人真正常用的几项。
+        # （顶层 7 项：显示 / 隐藏 / 聊天 / 收件箱 / 控制台 / 高级 / 退出）
+        advanced = QMenu("高级", menu)
+        self.act_trace = QAction("会话与诊断", advanced)
+        self.act_trace.setToolTip("打开可视化调试控制台 http://127.0.0.1:8766")
+        self.act_memory = QAction("管理长期记忆", advanced)
+        self.act_demo = QAction("Live2D Demo", advanced)
+        self.act_demo.setToolTip("在浏览器打开本地 Live2D 演示页 http://127.0.0.1:8765")
+        advanced.addAction(self.act_trace)
+        advanced.addAction(self.act_memory)
+        advanced.addAction(self.act_demo)
+
         menu.addAction(self.act_show)
         menu.addAction(self.act_hide)
         menu.addSeparator()
         menu.addAction(self.act_chat)
         menu.addAction(self.act_inbox)
         menu.addAction(self.act_console)
-        menu.addAction(self.act_memory)
-        menu.addAction(self.act_trace)
-        menu.addAction(self.act_demo)
+        menu.addAction(advanced.menuAction())
         menu.addSeparator()
         menu.addAction(self.act_quit)
+
+        # 退出配一个含义正确的系统图标（关闭）。Qt 标准图标里没有信封 / 收件箱，
+        # 剩下的项就不配图标 —— 桌宠精灵图不是「退出」的含义，不能拿来顶替。
+        style = QApplication.style()
+        if style is not None:
+            self.act_quit.setIcon(
+                style.standardIcon(QStyle.StandardPixmap.SP_DialogCloseButton))
 
         ui_style.style_menu(menu)   # 与右键菜单同款圆角卡片皮肤
         self.tray.setContextMenu(menu)
