@@ -184,6 +184,7 @@ main{max-width:1340px;padding:30px 34px 45px}
 @media(prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important;scroll-behavior:auto!important}}
 .mail-toolbar{display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin-bottom:16px}
 .mail-toolbar #mailStatus{flex:1;color:var(--sub);font-size:12px}
+.mail-toolbar #mailStatus.warn{color:var(--red);font-weight:600}
 .mail-account,.mail-compose{padding:24px;margin:16px 0}
 .mail-form{display:grid;gap:16px;max-width:860px}
 .mail-form label{display:grid;gap:6px;font-size:13px;color:var(--sub)}
