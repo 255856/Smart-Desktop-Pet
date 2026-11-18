@@ -587,3 +587,46 @@ def test_overview_cards_only_show_on_the_runs_view():
     ]
     assert hidden_rules, "概览只在会话记录页出现的规则不能丢"
 
+
+# ---------------------------------------------------------------------------
+# 会话记录列表：定时重绘不能抢滚动位置
+# ---------------------------------------------------------------------------
+
+
+def test_run_list_keeps_scroll_position():
+    """会话列表每 5 秒重绘一次，重绘不能把用户拽回顶部。
+
+    之前 renderRunList() 每次都执行 box.scrollTop=0 —— 用户翻到第 3 条，
+    下一次刷新就把他拽回顶部，历史翻不动。收件箱的 renderInboxList() 早就
+    保留了位置，同一个应用两套行为。
+
+    口径：条目集合没变就把原滚动位置写回去；集合变了（换筛选 / 翻页 /
+    新会话插进来）才回到顶部。集合用条目 id 拼签名来判定，不能只看条数。
+
+    判定标准（plan Task 6 Step 1 口径）：不允许「无条件归零」；
+    条件归零（if(!keepScroll) box.scrollTop=0;）本身是合法的；
+    并且要「先记位置 → 换内容 → 再写回」。
+    """
+    html = (ROOT / "app/modules/console/static/dashboard.html").read_text("utf-8")
+    body = html[html.index("function renderRunList()"):]
+    body = body[:body.index("function pickStreamText(")]
+
+    # 无条件归零不能再出现：条件归零（三元或 if）才允许
+    for match in re.finditer(r"box\.scrollTop\s*=\s*0\b", body):
+        start = body.rfind("\n", 0, match.start()) + 1
+        end = body.find("\n", match.end())
+        stmt = body[start:end if end > 0 else len(body)]
+        assert "if(" in stmt or "?" in stmt, \
+            "有无条件归零的滚动位置赋值：%s" % stmt.strip()
+
+    # 签名按条目 id 拼：条数一样但内容换了，也得当成集合变了
+    assert re.search(r"signatureKey\s*=[^;\n]*\.map\(\s*\w+\s*=>\s*\w+\.id\s*\)", body), \
+        "条目集合签名要按条目 id 拼，不能只看条数"
+
+    # 顺序：先记位置 → 再换内容 → 最后写回位置
+    scroll_at = [m.start() for m in re.finditer(r"box\.scrollTop", body)]
+    inner_at = [m.start() for m in re.finditer(r"box\.innerHTML", body)]
+    assert len(scroll_at) >= 2, "滚动位置要一读一写，只有一处说明没写回去"
+    assert scroll_at[0] < inner_at[0], "得先记住滚动位置再换列表内容"
+    assert scroll_at[-1] > inner_at[-1], "换完内容再把滚动位置写回去"
+

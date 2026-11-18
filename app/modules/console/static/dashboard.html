@@ -1257,6 +1257,10 @@ function renderRunList(){
   let list=state.runs;
   if(state.filter!=="all") list=list.filter(r=>runStatus(r)===state.filter);
   if(state.kw) list=list.filter(r=>(r.goal||"").toLowerCase().includes(state.kw));
+  // 刷新别抢滚动位置：先记住当前位置，条目集合没变才写回去。
+  // 显式读+写是为了跨浏览器确定性 —— Chrome 的 scroll anchoring 会顺手把位置
+  // 保住，Safari 没有这套行为，不能赌浏览器兜底。
+  const keepTop=box.scrollTop;
   const pager=$("#runPager");
   if(!list.length){
     box.innerHTML='<div class="empty" style="min-height:200px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:10px;">'
@@ -1264,11 +1268,21 @@ function renderRunList(){
       + ((state.filter!=="all"||state.kw)
           ? '<button type="button" class="btn" onclick="clearRunFilter()">清除筛选</button>' : "")
       + '</div>';
+    box.dataset.listSig="";
     if(pager)pager.innerHTML="";
     return;
   }
   const SIZE=12;
-  box.innerHTML=paged(list,"runs",SIZE).map(function(r){
+  const page=paged(list,"runs",SIZE);
+  // 条目集合变了才回到顶部：集合用「当前页可见条目」的 id 拼签名来判
+  // （翻页 / 换筛选都会变；定时刷新不变，位置才留得住）。带上页码，
+  // 防 id 重复或以后排序变更时签名撞车。
+  // 边角：换筛选后可见条目完全一样时（比如 all 换到 success 而前 12 条恰好
+  // 都是成功的），签名不变 → 保留滚动位置不回顶部；内容没变，这是合理的。
+  const signatureKey=pgState.runs+"|"+page.map(r=>r.id).join(",");
+  const keepScroll=box.dataset.listSig===signatureKey;
+  box.dataset.listSig=signatureKey;
+  box.innerHTML=page.map(function(r){
     const tags=[];
     if(r.tool_calls>0) tags.push('<span class="mini-tag">'+icon("wrench",12)+' '+r.tool_calls+'</span>');
     if(r.total_steps>0) tags.push('<span class="mini-tag">'+icon("zap",12)+' '+r.total_steps+'</span>');
@@ -1277,7 +1291,7 @@ function renderRunList(){
       + '<div class="meta">'+badge(runStatus(r))+'<span class="t">'+timeAgo(r.started_at)+'</span>'+tags.join("")+'</div>'
       + '</div>';
   }).join("");
-  box.scrollTop=0;
+  box.scrollTop=keepScroll?keepTop:0;
   if(pager)pager.innerHTML=pagerBar(list.length,"runs",SIZE);
 }
 
