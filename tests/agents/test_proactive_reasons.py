@@ -12,6 +12,21 @@ owner 报的现象：主动打招呼只会顺着 AW 说话。根因：素材一�
 """
 from __future__ import annotations
 
+
+def test_state_policy_caps_environment_and_hunger_cooldown():
+    from app.agents.prompting.companion_policy import build_proactive_policy
+    from app.modules.pet.state import PetState
+    normal = PetState(feeling=70, strength_food=80, likability=50)
+    low = PetState(feeling=20, strength_food=80)
+    assert build_proactive_policy(normal, {}, now=10000).daily_cap == 6
+    policy = build_proactive_policy(low, {}, now=10000)
+    assert policy.interval_multiplier == 2 and policy.daily_cap == 2
+    for reason in ("disabled", "dnd", "sleeping", "focus", "chatting"):
+        assert not build_proactive_policy(normal, {reason: True}, now=10000).allowed
+    assert not build_proactive_policy(low, {"displayed_today": 2}, now=10000).allowed
+    assert not build_proactive_policy(normal, {"trigger": "hunger", "last_hunger": 9999}, now=10000).allowed
+    assert build_proactive_policy(normal, {"trigger": "hunger", "last_hunger": 2800}, now=10000).allowed
+
 import json
 import os
 import sys

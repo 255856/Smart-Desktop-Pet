@@ -522,3 +522,9 @@ feedback_limits:
   task_exp_daily: 200
   task_cooldown_seconds: 600
   receipt_days: 7
+
+proactive_policy:
+  low_interval_multiplier: 2
+  low_daily_cap: 2
+  daily_cap: 6
+  hunger_cooldown_seconds: 7200

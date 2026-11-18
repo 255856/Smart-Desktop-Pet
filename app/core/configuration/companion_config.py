@@ -101,6 +101,14 @@ class _FeedbackLimits:
 
 
 @dataclass(frozen=True)
+class _ProactivePolicy:
+    low_interval_multiplier: float = 2
+    low_daily_cap: int = 2
+    daily_cap: int = 6
+    hunger_cooldown_seconds: float = 7200
+
+
+@dataclass(frozen=True)
 class _PersistenceCfg:
     """持久化。"""
     file: str = "data/pet_state.json"
@@ -143,6 +151,7 @@ class CompanionConfig:
     time_decay: _TimeDecayCfg = field(default_factory=_TimeDecayCfg)
     event_hooks: _EventHooks = field(default_factory=_EventHooks)
     feedback_limits: _FeedbackLimits = field(default_factory=_FeedbackLimits)
+    proactive_policy: _ProactivePolicy = field(default_factory=_ProactivePolicy)
     persistence: _PersistenceCfg = field(default_factory=_PersistenceCfg)
     trace: _TraceCfg = field(default_factory=_TraceCfg)
     tool_unlock: _ToolUnlockCfg = field(default_factory=_ToolUnlockCfg)
@@ -278,6 +287,7 @@ def _build_from_dict(d: dict) -> CompanionConfig:
             user_interact=_hook("user_interact"),
         ),
         feedback_limits=_r("feedback_limits", _FeedbackLimits),
+        proactive_policy=_r("proactive_policy", _ProactivePolicy),
         persistence=_r("persistence", _PersistenceCfg),
         trace=_r("trace", _TraceCfg),
         tool_unlock=_tool_unlock(),

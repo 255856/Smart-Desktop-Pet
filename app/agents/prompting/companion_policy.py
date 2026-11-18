@@ -102,3 +102,28 @@ def build_budget_policy(snapshot, hard_limits):
     return BudgetPolicy(count("max_requests", 12, 1), count("max_tool_calls", 24),
                         max(0, getattr(hard_limits, "tool_budget_seconds", 120)) * factor,
                         count("max_subtasks", 2), factor, reason)
+
+
+@dataclass(frozen=True)
+class ProactivePolicy:
+    allowed: bool
+    interval_multiplier: float
+    daily_cap: int
+    reason: str
+
+
+def build_proactive_policy(snapshot, environment, *, now: float):
+    from app.core.configuration.companion_config import companion_config
+    cfg = companion_config.proactive_policy
+    q = snapshot.quantize() if snapshot else {}
+    low = q.get("mood") == "LOW" or q.get("satiety") == "LOW"
+    multiplier = max(1, cfg.low_interval_multiplier) if low else 1
+    cap = cfg.low_daily_cap if low else cfg.daily_cap
+    reason = next((key for key in ("disabled", "sleeping", "dnd", "focus", "chatting")
+                   if environment.get(key)), "")
+    if not reason and environment.get("displayed_today", 0) >= cap:
+        reason = "daily_cap"
+    if (not reason and environment.get("trigger") == "hunger"
+            and now - environment.get("last_hunger", float("-inf")) < cfg.hunger_cooldown_seconds):
+        reason = "hunger_cooldown"
+    return ProactivePolicy(not reason, multiplier, cap, reason or ("low_state" if low else "normal"))

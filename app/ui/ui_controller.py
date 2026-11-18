@@ -76,6 +76,7 @@ class UIController(QObject):
             feedback=lambda context, events: state_mgr.enqueue_feedback(
                 to_feedback(reduce_run_outcome(context, list(events)), context)))
         state_mgr.feedback_applied.connect(self._on_feedback_applied)
+        state_mgr.state_changed.connect(self._on_state_expression)
         self.pet = pet
         self.tts = tts
         self.brain = brain
@@ -288,12 +289,18 @@ class UIController(QObject):
         if callable(hide) and hasattr(self.brain, "bubble_cleared"):
             self.brain.bubble_cleared.connect(hide)
         self.brain.remark_ready.connect(self._on_proactive_remark)
+        if self.brain.proactive is not None:
+            self.brain.proactive.environment_provider = self._proactive_environment
         if hasattr(self.brain, "emotion_hint"):
             self.brain.emotion_hint.connect(self._on_proactive_emotion)
 
     #  状态 / 业务
     def _on_food_low(self) -> None:
         """食物过低时弹气泡提醒。"""
+        proactive = getattr(self.brain, "proactive", None)
+        if proactive is None or not proactive._policy("hunger").allowed:
+            return
+        proactive.record_display("hunger")
         self.pet.show_bubble("我饿了喵~ 想吃点东西！")
 
     def _on_reminder_triggered(self, text: str) -> None:
@@ -710,7 +717,17 @@ class UIController(QObject):
         self.pet.show_bubble(text)
         if self.cfg.character.tts_enabled:
             self.tts.speak(text)
-        self.state.on_interact(feeling_gain=1)
+
+    def _on_state_expression(self, snapshot):
+        target = self.pet._map_state_to_emotion(snapshot.quantize())
+        if target:
+            self.pet._animate("set_emotion", target)
+
+    def _proactive_environment(self):
+        cw = getattr(self, "_chat_window", None)
+        return {"dnd": bool(self._setting("notification_quiet", False)),
+                "chatting": bool(cw and getattr(cw, "_generating", False)),
+                "focus": bool(getattr(self, "_focus_active", False))}
 
     def _on_chat_reply_ready(self, text: str, emotion, tts_enabled: bool) -> None:
         """聊天结束回调：触发聊天情绪场景 + 可选 TTS（仅在流式期间没 speak 时才 speak 整段）。"""

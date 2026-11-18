@@ -158,7 +158,7 @@ class _ChatOnceWorker(QThread):
     failed = Signal(str)
 
     def __init__(self, llm_cfg, system_prompt, messages,
-                 request_timeout_s: int | None = None, prepare=None):
+                 request_timeout_s: int | None = None, prepare=None, allowed=None):
         super().__init__()
         # 每次独立构造 LLMClient + httpx.AsyncClient，避免连接绑在已 close 的子 loop 上
         self.llm_cfg = llm_cfg
@@ -169,6 +169,7 @@ class _ChatOnceWorker(QThread):
         # 主动发言用它把阻塞的 ActivityWatch 抓取挪出 GUI 线程
         # （原来是 GUI 线程上最多 6 次 urlopen，超时 2+4+6 秒 → 整只桌宠冻 24 秒）。
         self._prepare = prepare
+        self._allowed = allowed or (lambda: True)
         self._cancelled = threading.Event()
 
     def request_stop(self) -> None:
@@ -178,7 +179,8 @@ class _ChatOnceWorker(QThread):
         try:
             prepared = self._prepare() if self._prepare else (self.system_prompt, self.messages)
             system_prompt, messages = prepared
-            if (system_prompt is None and messages is None) or self._cancelled.is_set():
+            if ((system_prompt is None and messages is None) or self._cancelled.is_set()
+                    or not self._allowed()):
                 self.done.emit("")
                 return
 
@@ -193,7 +195,7 @@ class _ChatOnceWorker(QThread):
                     return reply.text
 
             text = asyncio.run(drive())
-            self.done.emit("" if self._cancelled.is_set() else text)
+            self.done.emit("" if self._cancelled.is_set() or not self._allowed() else text)
         except asyncio.CancelledError:
             self.done.emit("")
         except Exception as exc:
@@ -260,6 +262,9 @@ class ProactiveBrain(QObject):
         self._last_remarks: list[str] = []
         # 最近对话的取法（外部注入）：聊天窗口是独立组件，这里拿不到它的引用
         self.recent_turns_provider = recent_turns_provider
+        self.environment_provider = lambda: {}
+        self._enabled = True
+        self._generation_environment = {}
         # 最近几轮用过的触发理由（别老盯着 AW）
         self._recent_reasons: list[str] = []
         # 闲置 / 会议感知阈值
@@ -282,11 +287,13 @@ class ProactiveBrain(QObject):
                  getattr(aw_cfg, "server_url", ""))
 
     def start(self) -> None:
+        self._enabled = True
         self._schedule()
         # 首次启动触发一次规律聚合 (后台线程, 不阻塞 GUI)
         self._maybe_refresh_routine(force=True)
 
     def stop(self) -> None:
+        self._enabled = False
         if self._timer is not None:
             self._timer.stop()
             self._timer = None
@@ -463,7 +470,8 @@ class ProactiveBrain(QObject):
 
     def _schedule(self) -> None:
         from app.core.qt.qt_compat import QTimer
-        delay_ms = int(random.uniform(self.min_minutes, self.max_minutes) * 60 * 1000)
+        policy = self._policy()
+        delay_ms = int(random.uniform(self.min_minutes, self.max_minutes) * policy.interval_multiplier * 60 * 1000)
         if self._timer is None:
             self._timer = QTimer(self)
             self._timer.setSingleShot(True)
@@ -626,6 +634,8 @@ class ProactiveBrain(QObject):
             pass
         if self._worker is not None and self._worker.isRunning():
             return
+        if not self._policy().allowed:
+            return
         # 陈旧时异步刷新规律 (后台线程, 不阻塞本轮)
         if self.rp is not None and self.rp.is_stale():
             self._maybe_refresh_routine(force=False)
@@ -722,6 +732,9 @@ class ProactiveBrain(QObject):
             messages=[],
             request_timeout_s=self._request_timeout_s,
             prepare=_prepare,
+            allowed=lambda: (self._enabled and not self.is_sleeping()
+                             and not any(self.environment_provider().values())
+                             and not self._is_in_meeting()),
         )
         worker.done.connect(self._on_done)
         worker.failed.connect(
@@ -730,6 +743,8 @@ class ProactiveBrain(QObject):
         worker.start()
 
     def _on_done(self, text: str) -> None:
+        if not self._policy().allowed:
+            return
         text = (text or "").strip()
         if not text or "[skip]" in text:
             return
@@ -740,6 +755,7 @@ class ProactiveBrain(QObject):
         remark = sanitize_text(parsed.text).strip()
         if not remark:
             return
+        self.record_display()
         # 共享 remark 桶 —— 不按人设分桶, 切人设后旧话照样算数
         self._last_remarks.append(remark)
         # 限长: 最多保留 5 句 (但 prompt 只取 -3)
@@ -747,3 +763,31 @@ class ProactiveBrain(QObject):
             self._last_remarks = self._last_remarks[-5:]
         self.emotion_hint.emit(parsed.emotion)
         self.remark_ready.emit(remark)
+
+    def _policy(self, trigger="remark"):
+        from datetime import datetime
+        from app.agents.prompting.companion_policy import build_proactive_policy
+        now = time.time()
+        ledger = getattr(self.state, "feedback_ledger", {})
+        record = ledger.get("proactive", {}) if isinstance(ledger, dict) else {}
+        today = datetime.fromtimestamp(now).date().isoformat()
+        env = dict(self.environment_provider())
+        env.update(disabled=not self._enabled, sleeping=self.is_sleeping(), trigger=trigger,
+                   displayed_today=record.get("count", 0) if record.get("day") == today else 0,
+                   last_hunger=record.get("last_hunger", float("-inf")))
+        return build_proactive_policy(self.state, env, now=now)
+
+    def record_display(self, trigger="remark"):
+        from datetime import datetime
+        now = time.time()
+        ledger = getattr(self.state, "feedback_ledger", None)
+        if not isinstance(ledger, dict):
+            return
+        day = datetime.fromtimestamp(now).date().isoformat()
+        record = ledger.setdefault("proactive", {})
+        count = record.get("count", 0) if record.get("day") == day else 0
+        record.update(day=day, count=count+1)
+        if trigger == "hunger":
+            record["last_hunger"] = now
+        if self.state.on_change:
+            self.state.on_change()
