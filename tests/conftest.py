@@ -178,9 +178,36 @@ def _isolate_repo_data_dir(tmp_path_factory):
         _orig_init(self, data_file, *args, **kwargs)
 
     cs_mod.ChatStore.__init__ = _patched_init
+    # StateManager 的 root 不会传给 SaveStore；未指定 path 时它会按 CWD
+    # 读取真实存档，拍一拍测试随后会把测试时间戳写回用户的 pet_state.json。
+    from app.core.persistence import save as save_mod
+    from app.ui.chat_window import ChatWindow
+    from app.agents.tools import _multimodal
+
+    original_save_init = save_mod.SaveStore.__init__
+    original_uploads = ChatWindow._uploads_dir
+    original_generated_uploads = _multimodal._uploads_dir
+    repo_root = Path(__file__).resolve().parents[1]
+
+    def isolated_save_init(self, path=None, *args, **kwargs):
+        if path is None and Path.cwd().resolve() == repo_root:
+            path = tmp / "pet_state.json"
+        original_save_init(self, path, *args, **kwargs)
+
+    def uploads_dir(*_args):
+        folder = tmp / "assets" / "uploads"
+        folder.mkdir(parents=True, exist_ok=True)
+        return folder
+
+    save_mod.SaveStore.__init__ = isolated_save_init
+    ChatWindow._uploads_dir = uploads_dir
+    _multimodal._uploads_dir = uploads_dir
     try:
         yield
     finally:
+        _multimodal._uploads_dir = original_generated_uploads
+        ChatWindow._uploads_dir = original_uploads
+        save_mod.SaveStore.__init__ = original_save_init
         cs_mod.ChatStore.__init__ = _orig_init
         cl_mod._default_log_path = _orig_log_path
 

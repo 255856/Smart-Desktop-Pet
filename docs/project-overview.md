@@ -701,13 +701,10 @@ ruff check .                             # 静态检查
 | 语音接入 | [tts-integration.md](tts-integration.md) |
 | 活动感知 | [activitywatch-integration.md](activitywatch-integration.md) |
 | 情感系统 | [emotion-system.md](emotion-system.md) |
-| 陪伴策略（创新点 2） | [innovation-2-companion-policy.md](innovation-2-companion-policy.md) |
 | 邮件 | [mail.md](mail.md) |
 | 开发与测试 | [dev-testing.md](dev-testing.md) |
 | 排错 | [troubleshooting.md](troubleshooting.md) |
-| 项目审查记录 | [project-review-2026-11-04.md](project-review-2026-11-04.md) |
-| 性能实测 | [performance-audit-2026-10-20.md](performance-audit-2026-10-20.md) |
-| 与 qq-bridge 对照 | [comparison-with-qq-bridge.md](comparison-with-qq-bridge.md) |
+| 数据初始化 | [data-reset.md](data-reset.md) |
 | 在线 Demo | [demo/](demo/) |
 
 ---

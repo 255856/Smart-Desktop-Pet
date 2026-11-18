@@ -159,7 +159,7 @@ multimodal:
 | `reply_pacing` | 逐句出气泡的间隔（`min_gap_ms` ~ `max_gap_ms`） |
 | `output_budget` | 输出档位预算（`short` / `medium` / `long`，下限 `floor`） |
 
-改数值公式 / 阈值 / 钩子权重全在 yaml 里，不用动代码。详见 [innovation-2-companion-policy.md](innovation-2-companion-policy.md)。
+数值公式、阈值和事件钩子权重在 YAML 中配置。状态如何参与决策见 [情感系统](emotion-system.md)，模块职责见 [架构说明](architecture.md)。
 
 ## MCP servers（mcp_servers.yaml）
 

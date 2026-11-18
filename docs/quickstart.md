@@ -1,4 +1,4 @@
-# 5 分钟跑起来
+# 快速上手
 
 ## 前置
 
@@ -11,12 +11,13 @@
 ## 配 config
 
 ```powershell
-cd E:\study\desktop-pet
-copy config/examples/config.example.yaml config.yaml
+# 在已克隆的项目根目录执行；已有配置请保留
+Copy-Item config/examples/config.example.yaml config.yaml
 # 编辑 config.yaml：填 llm.api_key（或改 base_url 用 Ollama）
 ```
 
-`brain.backend` 默认 `lightweight`（手写 ReAct，零依赖）。想用 LangChain 后端（带创新点 2 决策耦合、post-LLM 拦截器）改成 `standard`。
+`brain.backend` 默认 `lightweight`（手写 ReAct，无需 LangChain）。使用 LangChain 后端时，
+先按依赖说明安装 `requirements/dev.lock`，再改成 `standard`。
 
 ## 启动
 
@@ -28,7 +29,8 @@ python main.py
 
 ## 第一次对话
 
-双击桌宠（或右键 → 「聊天」）→ 输入「你好」→ 流式输出 + 自动朗读 + 头顶气泡同步显示。
+双击桌宠（或右键 → 「聊天」）→ 输入「你好」。开启 `llm.stream` 且模型服务支持流式返回时，
+回复会逐步显示；自动朗读需另外在控制台启用。
 
 无 API Key 也能玩，桌宠用 mock 回复兜底（功能演示完整，但不能调真 LLM）。
 
@@ -65,8 +67,8 @@ pet:
 ## 跑测试
 
 ```powershell
-python -m pytest tests/ -q            # 1270 个测试
-python scripts\verify_features.py     # 82+ 项功能验证
+python -m pytest tests/ -q
+python scripts/verify_features.py --no-gui
 ```
 
 测试覆盖：Agent 循环 / 抗幻觉 3 层 / LangChain 后端 / 创新点 2（量化 / 决策查表 / post-LLM 拦截器 / 状态注入双路径）/ 情绪解析 / 长期记忆 / Live2D / MCP / Dashboard / Trace。
@@ -77,7 +79,8 @@ CI 在 Windows runner 跑（Qt / pywin32 / WMI 亮度 / 电量等都依赖 Windo
 
 - 想让桌宠读你的活动窗口：装 [ActivityWatch](https://activitywatch.net/)，详见 [activitywatch-integration.md](activitywatch-integration.md)
 - 想看 LLM / 工具调用的 trace：跑 Dashboard（`python -m app.modules.console.dashboard`），浏览器开 `http://localhost:8766`
-- 想理解桌宠状态怎么影响 LLM 决策：读 [innovation-2-companion-policy.md](innovation-2-companion-policy.md)
+- 想理解桌宠状态怎么影响 LLM 决策：读 [架构说明](architecture.md) 和 [情感系统](emotion-system.md)
+- 想清空历史重新养一只桌宠：读 [数据初始化](data-reset.md)
 - 想自定义 GPT-SoVITS 音色：参考 [tts-integration.md](tts-integration.md)
 - 想写自己的 Live2D 模型 profile：参考 [live2d-integration.md](live2d-integration.md)
 - 遇到问题：翻 [troubleshooting.md](troubleshooting.md)

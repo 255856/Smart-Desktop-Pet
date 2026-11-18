@@ -47,6 +47,21 @@ cd GPT-SoVITS-v2pro-20250604-nvidia50
 runtime\python.exe api_v2.py -a 127.0.0.1 -p 9880 -c GPT_SoVITS\configs\tts_infer.yaml
 ```
 
+### 复用独立安装
+
+如果已经在其他目录安装 GPT-SoVITS，不必为了桌宠再复制一套整合包。
+先使用该安装的解释器、模型和推理配置启动 `api_v2.py`，再将
+`character.gptsovits_url` 指向它。参考音频路径必须是服务所在机器可读取的路径，
+跨目录使用时建议填绝对路径。
+
+桌宠默认的自动启动入口和 `scripts/windows/start_tts_api.bat` 仍使用项目内整合包；
+外部服务应先启动，默认 9880 端口已被监听时桌宠会复用它。
+MCP 语音工具另读取养成配置中的 `voice.tts_url` / `voice.tts_start_cmd`，
+使用独立安装时请一并设置，避免不同入口启动两套服务。
+
+安装目录占用的是硬盘空间；服务运行并加载模型后才占内存和显存。
+训练目录还可能包含自训权重、数据集和训练断点，不能仅根据目录名判断为可删除副本。
+
 ### 配置
 
 ```yaml

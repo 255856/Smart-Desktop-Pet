@@ -69,7 +69,10 @@ emotions:
 
 `quantize` 走 `app/core/configuration/companion_config.yaml` 的阈值（low_below=33 / mid_below=67 + hysteresis）。
 
-状态差时桌宠表情是 sad，LLM 同时通过 `PostLLMStateGuard` 拒绝高危工具，主人口头说「帮我锁屏」 → 桌宠拒绝 + 表情是 sad，两路信号一致。详见 [innovation-2-companion-policy.md](innovation-2-companion-policy.md) 第 4 节。
+状态会同时影响表情、提示词和工具决策。工具决策由
+`app/agents/prompting/companion_policy.py` 中的 `lookup_decision()` 按状态与风险查表，
+返回放行、确认、拒绝或本轮婉拒；`PostLLMStateGuard` 对模型输出再做检查。
+养成数值和事件反馈权重见 [配置参考](config-reference.md)。
 
 ## 强制输出中文 + 标签
 

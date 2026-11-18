@@ -98,9 +98,6 @@ jobs:
           # 自动生成 custom-models.js 注册表（扫描 gh-pages 上各模型目录的 *.model3.json）
           python3 main/.github/scripts/gen_custom_models.py pages/custom_models _demo/custom-models.js
 
-          # 功能对齐报告（附加静态页）
-          cp main/docs/demo/FEATURE_ALIGNMENT.html _demo/ 2>/dev/null || true
-
           echo "---- _demo 目录结构 ----"
           du -sh _demo
           find _demo -maxdepth 2 -type d | sort

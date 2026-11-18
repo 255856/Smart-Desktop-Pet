@@ -6,6 +6,8 @@ import sys
 import shutil
 import tempfile
 from pathlib import Path
+from urllib.parse import urlsplit
+from urllib.request import url2pathname
 
 import pytest
 
@@ -2566,14 +2568,14 @@ def test_v14_download_to_uploads_data_url_writes_to_uploads():
         assert "assets/uploads/" in out
         assert out.endswith(".png")
         # 文件确实落盘
-        abs_path = Path(out[len("file:///"):])
+        abs_path = Path(url2pathname(urlsplit(out).path))
         assert abs_path.is_file()
         # 内容应是 raw_png
         assert abs_path.read_bytes()[:4] == b"\x89PNG"
     finally:
         # 清理
         try:
-            Path(out[len("file:///"):]).unlink(missing_ok=True)
+            Path(url2pathname(urlsplit(out).path)).unlink(missing_ok=True)
         except (OSError, UnboundLocalError):
             pass
 
@@ -2599,12 +2601,12 @@ def test_v14_download_to_uploads_http_downloads_via_public_stream(monkeypatch):
         )
         assert captured["url"] == "https://example.com/v14.png"
         assert "assets/uploads/" in out
-        abs_path = Path(out[len("file:///"):])
+        abs_path = Path(url2pathname(urlsplit(out).path))
         assert abs_path.is_file()
         assert abs_path.read_bytes() == b"FAKE_HTTP_BODY_v14"
     finally:
         try:
-            Path(out[len("file:///"):]).unlink(missing_ok=True)
+            Path(url2pathname(urlsplit(out).path)).unlink(missing_ok=True)
         except (OSError, UnboundLocalError):
             pass
 

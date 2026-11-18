@@ -617,7 +617,7 @@ DANGEROUS_TOOLS = {"lock_screen", "kill_process", "run_script",
 2. CONFIRM → 弹窗；REJECT → 拒绝 ToolMessage（不调工具）；ALLOW → 放行；REFUSE → 任务级标 failure
 3. `PostLLMStateGuard` 在 LLM 输出后兜底：state 差 + LLM preemptive 问 → 改写 `ModelResponse.result[0].content = REFUSAL_TEXT` + 清 `tool_calls`
 
-`shutdown_computer` 已预留，本版本**未实现**对应工具函数（避免误触发），下一版再加。完整机制详见 [innovation-2-companion-policy.md](innovation-2-companion-policy.md)。
+`shutdown_computer` 已预留，本版本**未实现**对应工具函数。状态如何参与工具决策见 [情感系统](emotion-system.md)。
 
 ---
 

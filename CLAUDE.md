@@ -101,6 +101,9 @@ UI 不许直接 import `app.agents.tools._*` 私有实现，工具目录不许�
   锁文件用 `uv pip compile` 重新生成，不要手改 `.lock`。
 - 提交前跑：`pytest tests/ -q` + `ruff check` + `verify_features.py --no-gui`。
 - 提交信息用一句中文概括这次改了什么（不写「fix:」这类前缀）。
+- `docs/` 会公开到 GitHub，只放项目介绍、使用、配置、架构、部署及维护指南。
+  计划、审查、验收、性能测量原始数据和一次性修复记录统一放
+  `docs/Develop/`（本地忽略，不提交）；公开索引不链接这些本地记录。
 
 ## 别动的东西
 

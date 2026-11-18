@@ -97,6 +97,10 @@ assets/avatars/uploads/
 
 # 运行时数据目录整体忽略（memory/reminders/注册表/缓存等本机数据）
 data/
+# data/ 规则也会匹配维护脚本目录，只放行需要随仓库发布的重置入口
+!/scripts/data/
+/scripts/data/*
+!/scripts/data/reset_project_data.py
 # ZCode 本地会话配置
 .zcode/
 .agents/plans/
@@ -124,8 +128,6 @@ assets/live2d_profiles/
 docs/demo/hiyori_zh-Hans/
 # demo 内置的 Live2D Miara 样例（39MB，本地测试用，不入库；模型放在 gh-pages 分支）
 docs/demo/miara_en/
-# demo 部署过程文档（一次性操作/状态记录，本地保留，不入库）
-docs/demo/DEPLOY.md
 tools/shot_log.txt
 tools/*_log.txt
 
@@ -174,3 +176,6 @@ models/
 /scripts/*_results.json
 
 .pet-backups/
+
+# 开发过程记录仅本地保存；公开 docs/ 只保留项目使用和维护说明
+/docs/Develop/
