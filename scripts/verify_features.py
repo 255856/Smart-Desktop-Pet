@@ -239,9 +239,8 @@ def main(argv=None) -> int:
     print("\n[二] 智能体方向")
 
     # ---- 抗幻觉机制（强制调工具 + 跨步检测 + 重试）----
-    from app.agents.llm.llm_client import (
-        detect_action_intent, _is_tool_choice_unsupported,
-    )
+    from app.agents.prompting.intent import (detect_action_intent)
+    from app.agents.llm.llm_client import (_is_tool_choice_unsupported)
     check("意图识别 detect_action_intent", callable(detect_action_intent))
     check("  · 识别 'open_app'", detect_action_intent("帮我打开 QQ") == "open_app")
     check("  · 识别 'add_reminder'",
@@ -286,7 +285,7 @@ def main(argv=None) -> int:
           or "tool_results" in al_src)
 
     # LLMClient 必须分离 reasoning_content 和 content
-    from app.agents.llm.llm_client import _extract_text_chunk, _extract_reasoning_chunk
+    from app.agents.llm.response import (_extract_text_chunk, _extract_reasoning_chunk)
     check("_extract_text_chunk 只返回 content（不含 reasoning）",
           _extract_text_chunk({"content": "hi", "reasoning_content": "r"}) == "hi")
     check("_extract_text_chunk reasoning 单独存在时返回空",
@@ -407,7 +406,8 @@ def main(argv=None) -> int:
                 print(f"  [LLM] 检测到 Ollama ({len(o['models'])} 个模型)")
                 try:
                     from app.core.configuration.config import LLMConfig
-                    from app.agents.llm.llm_client import LLMClient, ChatMessage
+                    from app.agents.llm.llm_client import (LLMClient)
+                    from app.agents.llm.response import (ChatMessage)
                     pick = next((m for m in o["models"] if "r1" in m), o["models"][0])
                     cfg = LLMConfig(
                         base_url="http://127.0.0.1:11434/v1",

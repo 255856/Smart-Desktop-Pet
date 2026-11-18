@@ -9,7 +9,7 @@ from app.agents.runtime.base import (
     Orchestrator, OrchestratorConfig, ResearchAgent,
     make_dispatch_tool,
 )
-from app.agents.llm.llm_client import LLMClient
+from app.agents.llm.llm_client import (LLMClient)
 from app.agents.tools import Tool, ToolRegistry
 
 

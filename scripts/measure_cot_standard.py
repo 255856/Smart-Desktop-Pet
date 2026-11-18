@@ -221,7 +221,7 @@ def _install_recording_model() -> None:
 
 async def one_run(agent, question: str, turn_ctx: str) -> dict:
     """跑一轮 standard 后端，返回这一轮的全部可观测事实。"""
-    from app.agents.llm.llm_client import is_cot_only_reply
+    from app.agents.llm.response import (is_cot_only_reply)
 
     before = len(_RECORDER.requests)
     events: list[tuple] = []

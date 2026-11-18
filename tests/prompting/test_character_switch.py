@@ -19,7 +19,8 @@ from app.core.configuration.config import (CharacterConfig, list_characters,
                              load_character_entry, load_config,
                              switch_character)
 from app.agents.runtime.agent import AgentLoop, apply_persona_to_client
-from app.agents.llm.llm_client import LLMClient, LLMConfig
+from app.agents.llm.llm_client import (LLMClient)
+from app.core.configuration.config import (LLMConfig)
 
 
 # --------------------------------------------------------------------------

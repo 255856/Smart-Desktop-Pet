@@ -120,7 +120,7 @@ ALLOWLIST: dict[str, dict[str, str]] = {
         "delete_file": "工具本体不存在(仓库里只在 tests/manual/stress_run.py 的危险名清单里出现): "
                        "风险表按 RISK_RATIONALE[4]「文件物理删除」占 IRREVERSIBLE 档",
     },
-    "app/agents/runtime/agent.py DANGEROUS_TOOLS": {
+    "app/agents/tools/_risk.py DANGEROUS_TOOLS": {
         "shutdown_computer": "预留未实现：agent.py 的 DANGEROUS_TOOLS 里留着占位，"
                              "对应工具函数故意没写（docs/tools-reference.md 有说明）",
     },
@@ -294,7 +294,7 @@ def _read_risk_names() -> set:
 
 def _read_dangerous_names() -> set:
     """agent.py 的 DANGEROUS_TOOLS：需要二次确认的危险工具。"""
-    from app.agents.runtime.agent import DANGEROUS_TOOLS
+    from app.agents.tools._risk import DANGEROUS_TOOLS
     return set(DANGEROUS_TOOLS)
 
 
@@ -375,7 +375,7 @@ SOURCE_SPECS: tuple[dict, ...] = (
         "note": "风险表只管内置工具；MCP 工具运行时桥接，不进静态表",
     },
     {
-        "key": "app/agents/runtime/agent.py DANGEROUS_TOOLS",
+        "key": "app/agents/tools/_risk.py DANGEROUS_TOOLS",
         "file": "app/agents/runtime/agent.py",
         "read": _read_dangerous_names,
         "scope": "none",

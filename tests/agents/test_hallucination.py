@@ -11,7 +11,7 @@ from app.core.qt.qt_compat import QApplication
 app = QApplication.instance() or QApplication(sys.argv)
 
 from app.core.configuration.config import CharacterConfig
-from app.agents.llm.llm_client import LLMConfig
+from app.core.configuration.config import (LLMConfig)
 from app.ui.chat_window import ChatWindow, Message
 from app.agents.runtime.brain_controller import BrainController
 

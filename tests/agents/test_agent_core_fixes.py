@@ -160,7 +160,7 @@ def test_checkpoint_maintenance_preserves_interrupt_and_resume(tmp_path):
 
 def test_plan_replaces_history_and_retains_bounded_real_checkpoints(tmp_path):
     from app.agents.runtime.langchain_agent import LangChainAgent, LangChainAgentConfig
-    from app.agents.llm.llm_client import LLMConfig
+    from app.core.configuration.config import (LLMConfig)
     from app.agents.runtime.request_budget import current_request_budget
     from langgraph.checkpoint.sqlite.aio import AsyncSqliteSaver
     from langgraph.graph import START, END, StateGraph, MessagesState
@@ -203,7 +203,7 @@ def test_plan_replaces_history_and_retains_bounded_real_checkpoints(tmp_path):
 
 def test_plan_and_run_serialize_and_close_before_retention(monkeypatch):
     from app.agents.runtime.langchain_agent import LangChainAgent, LangChainAgentConfig
-    from app.agents.llm.llm_client import LLMConfig
+    from app.core.configuration.config import (LLMConfig)
     from app.agents.runtime.request_budget import current_request_budget
 
     async def run():
@@ -251,7 +251,7 @@ def test_plan_and_run_serialize_and_close_before_retention(monkeypatch):
 
 def test_plan_early_close_stops_graph_before_checkpoint_maintenance(monkeypatch):
     from app.agents.runtime.langchain_agent import LangChainAgent
-    from app.agents.llm.llm_client import LLMConfig
+    from app.core.configuration.config import (LLMConfig)
     from langchain_core.messages import AIMessageChunk
     closed = []
 
@@ -284,7 +284,7 @@ def test_plan_early_close_stops_graph_before_checkpoint_maintenance(monkeypatch)
 
 
 def test_transport_deadline_closes_stalled_stream():
-    from app.agents.llm.llm_client import LLMClient
+    from app.agents.llm.llm_client import (LLMClient)
     from app.agents.runtime.request_budget import RequestBudget, current_request_budget, RequestBudgetExceeded
     closed = []
     client = LLMClient.__new__(LLMClient)
@@ -509,7 +509,7 @@ def test_backends_reject_same_raw_invalid_values(value):
 
 def test_long_stream_has_bounded_full_scans_and_preserves_final_text():
     from app.ui.chat_window import ChatWindow
-    from app.agents.llm.llm_client import sanitize_text
+    from app.agents.llm.response import (sanitize_text)
     text = "这是一段中文说明。" * 1800
     window = NS(llm_cfg=NS(stream=True), _current_bot_msg=NS(content=""), _streaming_raw="", _san_len=0, _SAN_STEP=32,
                 _streaming_san="", trace=None, _note_turn_progress=lambda: None,

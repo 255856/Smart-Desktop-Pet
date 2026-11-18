@@ -187,7 +187,7 @@ class _ChatOnceWorker(QThread):
                 return
             loop = asyncio.new_event_loop()
             asyncio.set_event_loop(loop)
-            from app.agents.llm.llm_client import LLMClient
+            from app.agents.llm.llm_client import (LLMClient)
             client = LLMClient(self.llm_cfg, system_prompt,
                                request_timeout_s=self.request_timeout_s)
 
@@ -597,7 +597,7 @@ class ProactiveBrain(QObject):
         单独拆出来是为了能离线测：不用真的调模型，就能检查
         「这一轮选了哪个理由」「提示词里有没有那条引导」。
         """
-        from app.agents.llm.llm_client import ChatMessage
+        from app.agents.llm.response import (ChatMessage)
         focus = list(context.get("focus") or [])
         focus_rules = ""
         for i, key in enumerate(focus):
@@ -746,7 +746,7 @@ class ProactiveBrain(QObject):
         if not text or "[skip]" in text:
             return
         from app.modules.voice.character import parse_reply
-        from app.agents.llm.llm_client import sanitize_text
+        from app.agents.llm.response import (sanitize_text)
         parsed = parse_reply(text)
         # 剥掉推理模型漏到正文的 CoT / 规则复读 / 英文思考
         remark = sanitize_text(parsed.text).strip()

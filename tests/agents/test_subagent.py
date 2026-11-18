@@ -123,7 +123,7 @@ class TestTaskInvocation:
 class TestLangChainAgentIntegration:
     def test_init_sets_factory(self):
         from app.agents.runtime.langchain_agent import LangChainAgent, LangChainAgentConfig
-        from app.agents.llm.llm_client import LLMConfig
+        from app.core.configuration.config import (LLMConfig)
         from app.agents.tools import ToolRegistry
 
         agent = LangChainAgent(
@@ -139,7 +139,7 @@ class TestLangChainAgentIntegration:
     def test_init_factory_returns_string_for_task(self):
         """factory 被 LangChainAgent 装上后,传 task 给它会得到字符串结果。"""
         from app.agents.runtime.langchain_agent import LangChainAgent, LangChainAgentConfig
-        from app.agents.llm.llm_client import LLMConfig
+        from app.core.configuration.config import (LLMConfig)
         from app.agents.tools import ToolRegistry
 
         agent = LangChainAgent(
@@ -165,7 +165,7 @@ class TestLangChainAgentIntegration:
     def test_build_subagent_registry_excludes_task_and_risky(self):
         from app.agents.runtime.langchain_agent import LangChainAgent, LangChainAgentConfig
         from app.agents.prompting.hallucination_guard import _RISKY_TOOLS
-        from app.agents.llm.llm_client import LLMConfig
+        from app.core.configuration.config import (LLMConfig)
         from app.agents.tools import Tool, ToolRegistry
 
         reg = ToolRegistry()
@@ -191,7 +191,7 @@ class TestLangChainAgentIntegration:
 
     def test_build_subagent_registry_removes_task(self):
         from app.agents.runtime.langchain_agent import LangChainAgent, LangChainAgentConfig
-        from app.agents.llm.llm_client import LLMConfig
+        from app.core.configuration.config import (LLMConfig)
         from app.agents.tools import Tool, ToolRegistry
 
         reg = ToolRegistry()

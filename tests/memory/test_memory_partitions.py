@@ -490,7 +490,7 @@ def test_backend_parity_still_holds_with_the_new_blocks(parts):
     _seed_partitions(parts)
     from app.agents.runtime.agent import AgentLoop
     from app.agents.runtime.langchain_agent import LangChainAgent
-    from app.agents.llm.llm_client import LLMConfig
+    from app.core.configuration.config import (LLMConfig)
 
     class _Reg:
         def names(self, level=None):

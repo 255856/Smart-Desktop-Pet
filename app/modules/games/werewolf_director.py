@@ -170,7 +170,7 @@ class WerewolfDirector(QThread):
             a.semaphore = sem
         self.host.semaphore = sem
         if self.enable_llm and self.llm_cfg is not None:
-            from app.agents.llm.llm_client import LLMClient
+            from app.agents.llm.llm_client import (LLMClient)
             for a in self.agents.values():
                 a.bind_client(LLMClient(
                     self.llm_cfg, "",

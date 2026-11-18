@@ -22,13 +22,8 @@ from langchain_core.messages import (
 )
 from langchain_core.tools import StructuredTool
 
-from app.agents.llm.llm_client import (
-    LLMConfig,
-    ThinkBlockFilter,
-    build_usage_event,
-    normalize_usage,
-    sanitize_text,
-)
+from app.core.configuration.config import (LLMConfig)
+from app.agents.llm.response import (ThinkBlockFilter, build_usage_event, normalize_usage, sanitize_text)
 from app.agents.llm.token_ledger import next_request_index, record_usage
 from app.agents.tool_schema import tool_to_args_schema
 from app.agents.prompting.prompt_layer import (build_dynamic_block, build_system_prompt,
@@ -1085,7 +1080,7 @@ class LangChainAgent:
         else:
             last_user_for_intent = ""
         try:
-            from app.agents.llm.llm_client import detect_action_intent
+            from app.agents.prompting.intent import (detect_action_intent)
             intent = detect_action_intent(last_user_for_intent) if last_user_for_intent else None
         except Exception:
             intent = None
@@ -1109,7 +1104,7 @@ class LangChainAgent:
         # 整块作废（实测缓存命中率 98.9% → 1.5%）。
         # chat_window 已经插过的话这里是幂等 no-op；直接调 LangChainAgent 的
         # 路径（例如 task 子 agent）由这里兜底补上时间。
-        from app.agents.llm.llm_client import inject_dynamic_context
+        from app.agents.prompting.prompt_layer import (inject_dynamic_context)
         # 本轮主人说的话 = 召回长期记忆的 query（易变通道里带上「你记得的事」）
         query = ""
         for m in reversed(messages or []):

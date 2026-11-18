@@ -13,11 +13,8 @@ from pathlib import Path
 
 import httpx
 
-from app.agents.llm.llm_client import (
-    ChatMessage,
-    LLMClient,
-    UsageEvent,
-)
+from app.agents.llm.response import (ChatMessage, UsageEvent)
+from app.agents.llm.llm_client import (LLMClient)
 from app.core.configuration.config import LLMConfig
 
 

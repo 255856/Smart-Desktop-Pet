@@ -2127,7 +2127,7 @@ def test_v12_kickoff_uses_msg_skill_not_session_skill():
     captured = {}
     real_client_init = None
     try:
-        from app.agents.llm.llm_client import LLMClient
+        from app.agents.llm.llm_client import (LLMClient)
         real_client_init = LLMClient.__init__
         def _spy(self, cfg, system_prompt, *a, **kw):
             captured["system_prompt"] = system_prompt

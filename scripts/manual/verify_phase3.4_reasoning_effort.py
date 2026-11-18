@@ -20,8 +20,9 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(
     os.path.dirname(os.path.abspath(__file__)))))
 
 from app.agents.runtime.langchain_agent import LangChainAgent, LangChainAgentConfig
-from app.agents.llm.llm_client import LLMClient, ChatMessage
-from app.agents.llm.llm_client import LLMConfig
+from app.agents.llm.llm_client import (LLMClient)
+from app.agents.llm.response import (ChatMessage)
+from app.core.configuration.config import (LLMConfig)
 from app.core.configuration.config import LLMConfig as CoreLLMConfig
 from app.agents.tools import ToolRegistry
 

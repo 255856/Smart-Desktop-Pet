@@ -5,11 +5,7 @@
 """
 from __future__ import annotations
 
-from app.agents.llm.llm_client import (
-    UsageEvent,
-    build_usage_event,
-    normalize_usage,
-)
+from app.agents.llm.response import (UsageEvent, build_usage_event, normalize_usage)
 
 BUCKET_KEYS = {
     "prompt_tokens",

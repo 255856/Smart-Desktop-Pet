@@ -103,7 +103,8 @@ def _prompts(brain, *, auto_load_skills=None) -> tuple:
 
     from app.agents.runtime.agent import AgentLoop
     from app.agents.runtime.langchain_agent import LangChainAgent
-    from app.agents.llm.llm_client import LLMClient, LLMConfig
+    from app.agents.llm.llm_client import (LLMClient)
+    from app.core.configuration.config import (LLMConfig)
 
     llm = LLMConfig(api_key="sk-test", model="test-model", stream=False)
     persona = "你是小汐，住在主人桌面上的桌宠。" + "\n\n" + brain.chat_context()
@@ -172,7 +173,7 @@ def test_explicit_auto_load_skills_still_injects_the_skill(brain):
 def test_manual_activation_still_injects_the_skill():
     """A2-2：主人手动 /skills/poem 激活路径照旧注入。"""
     from app.core.configuration.config import CharacterConfig
-    from app.agents.llm.llm_client import LLMConfig
+    from app.core.configuration.config import (LLMConfig)
     from app.ui.chat_window import ChatWindow
 
     llm_cfg = LLMConfig(model="test", api_key="test",

@@ -238,7 +238,7 @@ def build_system_prompt(cfg, mode: str = "production",
 
 def build_dynamic_context(query: str) -> str:
     """本轮易变上下文（时间戳那条独立 user 消息）—— 生产同一个函数。"""
-    from app.agents.llm.llm_client import build_dynamic_context as _bdc
+    from app.agents.prompting.prompt_layer import (build_dynamic_context as _bdc)
     return _bdc(state=None, now=None, query=query)
 
 
@@ -349,7 +349,7 @@ def format_table(records: list[dict], label: str = "") -> str:
 # --------------------------------------------------------------------------
 
 async def _run(args, cfg, records: list[dict], unique_tag: str = "") -> None:
-    from app.agents.llm.llm_client import LLMClient
+    from app.agents.llm.llm_client import (LLMClient)
     import app.agents.llm.llm_client as llm_client
 
     # 抓 provider 的**原始** usage（prompt_tokens_details.cached_tokens 等）——

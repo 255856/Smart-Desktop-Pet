@@ -77,7 +77,7 @@ def test_build_messages_production_shape():
     # 主人原话逐字节不变（意图判定读的是它）
     assert msgs[-1]["content"] == "今天天气怎么样？"
     # 易变段带时间戳，且在主人原话**前面**
-    from app.agents.llm.llm_client import DYNAMIC_CONTEXT_HEADER
+    from app.agents.prompting.prompt_layer import (DYNAMIC_CONTEXT_HEADER)
     assert msgs[0]["content"].startswith(DYNAMIC_CONTEXT_HEADER)
     assert "当前时间" in msgs[0]["content"]
 

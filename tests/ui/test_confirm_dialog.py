@@ -23,7 +23,7 @@ class TestConfirmDangerousTool:
 
     def test_dangerous_tool_set_passed_to_agent(self):
         """真正需要确认的工具必须都在 DANGEROUS_TOOLS 里。"""
-        from app.agents.runtime.agent import DANGEROUS_TOOLS
+        from app.agents.tools._risk import DANGEROUS_TOOLS
         for k in _DANGEROUS_LABELS:
             if k in ("open_app", "open_website"):
                 continue  # 已有意移出，见下方回归测试
@@ -35,7 +35,7 @@ class TestConfirmDangerousTool:
 
         这两个是桌宠最高频、零破坏性的操作，列为危险工具会导致每次都要过弹窗。
         """
-        from app.agents.runtime.agent import DANGEROUS_TOOLS
+        from app.agents.tools._risk import DANGEROUS_TOOLS
         assert "open_app" not in DANGEROUS_TOOLS
         assert "open_website" not in DANGEROUS_TOOLS
         # 真正有破坏性的必须仍在
@@ -55,7 +55,7 @@ class TestDangerousToolsIntegration:
     def test_agent_loop_skips_when_no_confirm(self):
         """无 confirm_tool 时危险工具直接执行（不卡死）。"""
         from app.agents.runtime.agent import AgentLoop
-        from app.agents.llm.llm_client import LLMClient
+        from app.agents.llm.llm_client import (LLMClient)
         from app.core.configuration.config import LLMConfig
         from app.agents.tools import ToolRegistry, Tool
 
@@ -73,7 +73,7 @@ class TestDangerousToolsIntegration:
         """非危险工具：confirm_tool 不应被调，直接放行。"""
         import asyncio
         from app.agents.runtime.agent import AgentLoop
-        from app.agents.llm.llm_client import LLMClient
+        from app.agents.llm.llm_client import (LLMClient)
         from app.core.configuration.config import LLMConfig
         from app.agents.tools import ToolRegistry, Tool
 
@@ -98,7 +98,7 @@ class TestDangerousToolsIntegration:
         """危险工具 + 拒绝 → 返回错误字符串（不执行）。"""
         import asyncio
         from app.agents.runtime.agent import AgentLoop
-        from app.agents.llm.llm_client import LLMClient
+        from app.agents.llm.llm_client import (LLMClient)
         from app.core.configuration.config import LLMConfig
         from app.agents.tools import ToolRegistry, Tool
 
@@ -164,7 +164,7 @@ class TestConfirmBypassRegression:
         """存在至少一个『在 _RISKY_TOOLS 但不在 DANGEROUS_TOOLS』的工具。
         这是 Bug 7 旁路能触发的前提条件;一旦两边一致了,这个测试就 obsolete。
         """
-        from app.agents.runtime.agent import DANGEROUS_TOOLS
+        from app.agents.tools._risk import DANGEROUS_TOOLS
         from app.agents.prompting.hallucination_guard import _RISKY_TOOLS
 
         diff = _RISKY_TOOLS - DANGEROUS_TOOLS

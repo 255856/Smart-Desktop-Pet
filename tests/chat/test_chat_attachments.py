@@ -99,7 +99,7 @@ def test_hallucination_cleanup_also_embeds_uploaded_images(window):
 
 
 def test_image_turn_trace_goal_stays_text(window, monkeypatch, tmp_path):
-    from app.agents.llm.llm_client import LLMConfig
+    from app.core.configuration.config import (LLMConfig)
     from app.agents.runtime.trace import TraceRecorder
     from app.ui.chat_window import _StreamWorker
 

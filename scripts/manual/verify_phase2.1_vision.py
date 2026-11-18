@@ -26,8 +26,9 @@ from pathlib import Path
 sys.path.insert(0, os.path.dirname(os.path.dirname(
     os.path.dirname(os.path.abspath(__file__)))))
 
-from app.agents.llm.llm_client import LLMClient, ChatMessage
-from app.agents.llm.llm_client import LLMConfig as LLMConfig
+from app.agents.llm.llm_client import (LLMClient)
+from app.agents.llm.response import (ChatMessage)
+from app.core.configuration.config import (LLMConfig as LLMConfig)
 from app.agents.llm.vision import (
     build_multimodal_content,
     encode_local_images,

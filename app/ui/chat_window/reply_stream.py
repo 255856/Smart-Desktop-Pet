@@ -17,7 +17,7 @@ class ReplyStream:
             self._note_turn_progress()
         if self._current_bot_msg is None:
             return
-        from app.agents.llm.llm_client import sanitize_text
+        from app.agents.llm.response import (sanitize_text)
         # 原始累积（worker 来的 token 已做流式安全清洗）；最终文本以 _on_done(full) 为准
         self._streaming_raw = (self._streaming_raw or "") + tok
         # 流式渲染统一走最终规范：聊天窗也不闪现 CoT / 规则复读 / 英文思考。

@@ -81,7 +81,7 @@ def _make_react(registry, level=LEVEL):
 def _make_standard(registry, level=LEVEL, persona=PERSONA_BLOB):
     """standard 后端（LangChain）。"""
     from app.agents.runtime.langchain_agent import LangChainAgent
-    from app.agents.llm.llm_client import LLMConfig
+    from app.core.configuration.config import (LLMConfig)
     llm = LLMConfig(api_key="sk-test", model="test-model", stream=False)
     return LangChainAgent(llm_cfg=llm, registry=registry, persona=persona,
                           level_getter=lambda: level)
@@ -151,7 +151,8 @@ def test_production_path_system_prompts_are_byte_identical(brain):
     """
     from app.agents.runtime.agent import AgentLoop
     from app.agents.runtime.langchain_agent import LangChainAgent
-    from app.agents.llm.llm_client import LLMClient, LLMConfig
+    from app.agents.llm.llm_client import (LLMClient)
+    from app.core.configuration.config import (LLMConfig)
 
     # 往长期记忆里塞一条 —— 证明记忆块在**两个后端**都在。
     # 长期记忆现在住在独立进程 memory_sidecar 里：HTTP 层换成进程内的假实现
@@ -232,7 +233,8 @@ def test_react_production_client_prompt_matches_standard():
     （工具注册表 + 当前等级只有 ReAct 这边拿得到）。
     """
     from app.agents.runtime.agent import AgentLoop
-    from app.agents.llm.llm_client import LLMClient, LLMConfig
+    from app.agents.llm.llm_client import (LLMClient)
+    from app.core.configuration.config import (LLMConfig)
 
     reg = _FakeRegistry()
     llm = LLMConfig(api_key="sk-test", model="test-model", stream=False)
@@ -367,7 +369,7 @@ def test_state_strategy_only_lives_in_the_volatile_channel():
 
 def test_turn_context_keeps_owner_message_untouched():
     """易变上下文是**独立的 user 消息**，主人的原话保持字节不变。"""
-    from app.agents.llm.llm_client import inject_dynamic_context
+    from app.agents.prompting.prompt_layer import (inject_dynamic_context)
 
     ctx = build_turn_context(now=datetime.datetime(2026, 1, 2, 3, 4, 5))
     msgs = inject_dynamic_context(

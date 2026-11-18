@@ -28,6 +28,12 @@ MEDIUM: int = 2
 HIGH: int = 3
 IRREVERSIBLE: int = 4
 
+# 等级和情绪都不能取消这些原有确认要求。
+DANGEROUS_TOOLS = frozenset({
+    "lock_screen", "kill_process", "run_script", "set_wifi", "set_bluetooth",
+    "shutdown_computer",
+})
+
 # 风险等级的人类可读标签 (注入 prompt 给 LLM 看)
 RISK_LABELS: dict[int, str] = {
     SAFE: "SAFE",

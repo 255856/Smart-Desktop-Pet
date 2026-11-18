@@ -21,7 +21,7 @@ from app.agents.runtime.langchain_agent import LangChainAgent
 
 
 def _make_agent(**kwargs):
-    from app.agents.llm.llm_client import LLMConfig
+    from app.core.configuration.config import (LLMConfig)
     from app.agents.tools import ToolRegistry
 
     defaults = dict(

@@ -135,3 +135,21 @@ def test_v22_feedback_loop_changes_decision_after_failure():
     print(
         f"[OK] v22-2 闭环: {n} 次 failure → feeling {f_initial:.1f} → {ps.feeling:.1f}"
     )
+def test_run_outcome_uses_execution_evidence():
+    from app.agents.runtime.events import AgentEvent, RunContext
+    from app.agents.runtime.outcomes import reduce_run_outcome, to_feedback
+    from app.agents.runtime.request_budget import RequestBudget
+
+    context = RunContext("run", "run", "thread", RequestBudget())
+    success = AgentEvent("tool", "run", {"tool_name": "calculate", "tool_call_id": "one", "status": "ok"})
+    failure = AgentEvent("tool", "run", {"tool_name": "read_file", "tool_call_id": "two", "status": "error"})
+    assert reduce_run_outcome(context, [success]).status == "success"
+    assert reduce_run_outcome(context, [success, failure]).status == "partial"
+    assert reduce_run_outcome(context, [failure]).status == "failure"
+    assert to_feedback(reduce_run_outcome(context, []), context).kind == "chat"
+    for status in ("cancelled", "awaiting_confirmation", "rejected_by_user", "blocked_by_policy"):
+        outcome = reduce_run_outcome(context, [success, AgentEvent("completed", "run", {"status": status})])
+        assert outcome.status == status
+        assert to_feedback(outcome, context).kind == "neutral"
+
+

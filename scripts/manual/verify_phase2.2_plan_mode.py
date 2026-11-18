@@ -25,7 +25,7 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(
 from langchain_core.messages import AIMessageChunk
 
 from app.agents.runtime.langchain_agent import LangChainAgent
-from app.agents.llm.llm_client import LLMConfig
+from app.core.configuration.config import (LLMConfig)
 from app.agents.tools import ToolRegistry
 
 

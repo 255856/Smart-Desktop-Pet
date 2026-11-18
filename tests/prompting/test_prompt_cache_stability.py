@@ -30,11 +30,7 @@ ROOT = Path(__file__).resolve().parents[2]
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
-from app.agents.llm.llm_client import (  # noqa: E402
-    DYNAMIC_CONTEXT_HEADER,
-    build_dynamic_context,
-    inject_dynamic_context,
-)
+from app.agents.prompting.prompt_layer import (DYNAMIC_CONTEXT_HEADER, build_dynamic_context, inject_dynamic_context)
 from tests.support.fake_sidecar import install  # noqa: E402
 from app.agents.prompting.hallucination_guard import grounding_dynamic_prompt  # noqa: E402
 
@@ -143,7 +139,7 @@ def chat_window(qapp):
 
 def test_chat_window_injects_dynamic_context_into_user_message(chat_window):
     """易变上下文作为**独立 user 消息**插在主人本轮发言前面。"""
-    from app.agents.llm.llm_client import ChatMessage
+    from app.agents.llm.response import (ChatMessage)
 
     msgs = [ChatMessage(role="user", content="帮我打开记事本")]
     out = chat_window._inject_dynamic_context(msgs)
@@ -158,7 +154,7 @@ def test_chat_window_injects_dynamic_context_into_user_message(chat_window):
 
 def test_chat_window_dynamic_context_is_injected_only_once(chat_window):
     """重复注入是幂等的：时间不会在同一轮里出现两次。"""
-    from app.agents.llm.llm_client import ChatMessage
+    from app.agents.llm.response import (ChatMessage)
 
     msgs = [ChatMessage(role="user", content="你好")]
     once = chat_window._inject_dynamic_context(msgs)
@@ -242,7 +238,7 @@ def test_real_chat_window_request_carries_time_and_state_exactly_once(
 
 def test_inject_dynamic_context_supports_dict_and_chatmessage():
     """两种消息形状都认（LangChain 走 dict，聊天窗口走 ChatMessage）。"""
-    from app.agents.llm.llm_client import ChatMessage
+    from app.agents.llm.response import (ChatMessage)
 
     ctx = build_dynamic_context()
     dicts = inject_dynamic_context([{"role": "user", "content": "hi"}],
@@ -295,7 +291,7 @@ def test_shared_layer_system_prompt_is_identical_for_two_now_state_pairs():
     """**两个后端的** system 字符串，换 now / state 也必须逐字节相同。"""
     from app.agents.runtime.agent import AgentLoop
     from app.agents.runtime.langchain_agent import LangChainAgent
-    from app.agents.llm.llm_client import LLMConfig
+    from app.core.configuration.config import (LLMConfig)
     from app.agents.prompting.prompt_layer import (
         build_dynamic_block,
         build_system_prompt,
@@ -403,7 +399,7 @@ def test_memory_block_is_not_in_the_final_system_prompt(brain):
     """真实生产路径：最终 system 串里没有记忆块。"""
     from app.agents.runtime.agent import AgentLoop
     from app.agents.runtime.langchain_agent import LangChainAgent
-    from app.agents.llm.llm_client import LLMConfig
+    from app.core.configuration.config import (LLMConfig)
 
     brain.memory.add("主人养了一只叫豆豆的猫", category="fact", importance=0.9)
 

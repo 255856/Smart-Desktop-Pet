@@ -253,7 +253,7 @@ def _react_backend_prompt(cfg, brain, persona_blob: str, level: int) -> str:
     import asyncio
 
     from app.agents.runtime.agent import AgentLoop
-    from app.agents.llm.llm_client import LLMClient
+    from app.agents.llm.llm_client import (LLMClient)
     from app.core.configuration.config import LLMConfig
 
     llm = LLMConfig(api_key=cfg.llm.api_key, model=cfg.llm.model, stream=False)
@@ -572,7 +572,7 @@ def main(argv=None) -> int:
         fragments = _build_fragments(system_prompt, cfg.character.persona)
 
         # 本轮易变上下文（当前时间 / 桌宠实时状态）—— 生产走独立的 user 消息
-        from app.agents.llm.llm_client import build_dynamic_context
+        from app.agents.prompting.prompt_layer import (build_dynamic_context)
         dynamic_context = build_dynamic_context(state=built["state"])
     finally:
         _cleanup_temp_root(tmp_root)

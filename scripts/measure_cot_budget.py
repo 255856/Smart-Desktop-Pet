@@ -194,7 +194,7 @@ def production_visible(raw: str) -> str:
 
     这是**主人真正看到的东西**。
     """
-    from app.agents.llm.llm_client import sanitize_text
+    from app.agents.llm.response import (sanitize_text)
     chunks = [sanitize_text(c, is_final=False) for c in _split_chunks(raw)]
     return sanitize_text("".join(chunks), is_final=True)
 
@@ -269,7 +269,7 @@ async def one_request(client, url: str, headers: dict, model: str,
     det = usage.get("completion_tokens_details") or {}
     # 修复用的判据（app/agents/llm_client.is_cot_only_reply）：
     # 原文里有 think 标签，且 think 块之外没有可见正文。
-    from app.agents.llm.llm_client import is_cot_only_reply
+    from app.agents.llm.response import (is_cot_only_reply)
     # MiniMax 有时把工具调用当正文吐（<invoke ...>），清洗管线会剥掉它 ——
     # 那不是「CoT 吃光预算」，要单独标出来。
     text_tool_call = ("<invoke" in raw) or ("tool_call" in raw)
@@ -330,7 +330,7 @@ async def _run_tier_case(lcfg, prod_prompt, turn_ctx, case, budget, abort,
                          tag: str, phase: str) -> dict:
     """跑一次真 AgentLoop（真 API），记录 token / 答案 / 重问。"""
     from app.agents.runtime.agent import AgentLoop
-    from app.agents.llm.llm_client import LLMClient
+    from app.agents.llm.llm_client import (LLMClient)
 
     class _NoTools:
         def names(self):
@@ -537,7 +537,7 @@ async def run(args) -> int:
         if "P8" in phases:
             print("\n== P8 端到端：真 AgentLoop 跑最容易出问题的长问题 ==")
             from app.agents.runtime.agent import AgentLoop
-            from app.agents.llm.llm_client import LLMClient
+            from app.agents.llm.llm_client import (LLMClient)
             from app.core.configuration.config import LLMConfig
 
             class _NoTools:

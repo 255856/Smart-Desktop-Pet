@@ -10,14 +10,10 @@ import re
 import time
 from typing import AsyncIterator, Callable, Optional
 
-from app.agents.llm.llm_client import (COT_ONLY_RETRY_HINT as _COT_ONLY_RETRY_HINT,
-                                  COT_ONLY_RETRY_MARK as _COT_ONLY_RETRY_MARK,
-                                  COT_ONLY_RETRY_MAX_TOKENS as _COT_ONLY_RETRY_MAX_TOKENS,
-                                  LLMClient, MAX_COT_ONLY_RETRIES as _MAX_COT_ONLY_RETRIES,
-                                  _build_full_system_prompt,
-                                  count_request_actions, detect_action_intent,
-                                  is_low_cjk_reply, resolve_output_budget,
-                                  request_action_parts)
+from app.agents.llm.response import (COT_ONLY_RETRY_HINT as _COT_ONLY_RETRY_HINT, COT_ONLY_RETRY_MARK as _COT_ONLY_RETRY_MARK, COT_ONLY_RETRY_MAX_TOKENS as _COT_ONLY_RETRY_MAX_TOKENS, MAX_COT_ONLY_RETRIES as _MAX_COT_ONLY_RETRIES, is_low_cjk_reply, resolve_output_budget)
+from app.agents.llm.llm_client import (LLMClient)
+from app.agents.prompting.prompt_layer import (_build_full_system_prompt)
+from app.agents.prompting.intent import (count_request_actions, detect_action_intent, request_action_parts)
 from app.agents.prompting.prompt_layer import (build_dynamic_block, build_system_prompt,
                                     build_tool_handbook, load_style_guide)
 from app.agents.runtime.request_budget import (RequestBudget, RequestBudgetExceeded,
@@ -33,8 +29,7 @@ log = logging.getLogger(__name__)
 MAX_TURNS = 6
 
 # 需要用户确认的危险工具集合（不可逆 / 会打断用户 / 可能丢数据）
-DANGEROUS_TOOLS = {"lock_screen", "kill_process", "run_script",
-                   "set_wifi", "set_bluetooth", "shutdown_computer"}
+from app.agents.tools._risk import DANGEROUS_TOOLS
 
 # 连续多少轮纯调工具（无文字）后强制进入 final 阶段
 MAX_CONSECUTIVE_TOOL_ONLY_TURNS = 3
@@ -73,7 +68,7 @@ _THINK_TAG_RE = re.compile(r"</?(?:think|reasoning)>", re.I)
 
 def _sanitize_reply(text: str, grounded_texts: tuple[str, ...] = ()) -> str:
     """ReAct 回复清洗：复用 LLMClient 的清洗（think/emoji/空白/英文 CoT 剥离）。"""
-    from app.agents.llm.llm_client import sanitize_text
+    from app.agents.llm.response import (sanitize_text)
     return sanitize_text(text or "", grounded_texts=grounded_texts)
 
 
@@ -288,24 +283,7 @@ def _as_envelope(result, name: str = "") -> dict:
     return ToolResult(status, text, error_code=code)
 
 
-def _tool_result_state(result) -> str:
-    """工具结果 → 'cancel' / 'fail' / 'ok'（读结构化字段）。
-
-    - 新路径：ToolResult 信封 —— 直接看 status / error_code；
-    - 兼容路径：裸字符串（旧调用方）—— 只认「错误：/失败：」前缀与取消标记。
-    """
-    if isinstance(result, dict):
-        status = result.get("status") or "ok"
-        if status == "ok":
-            return "ok"
-        if result.get("error_code") in _CANCEL_ERROR_CODES:
-            return "cancel"
-        return "fail"
-    r = result or ""
-    if _is_user_cancel(r):
-        return "cancel"
-    status, _code = classify_legacy_result(r)
-    return "ok" if status == "ok" else "fail"
+from app.agents.tools._core import tool_result_state as _tool_result_state
 
 
 def _tool_event_status(env) -> str:
@@ -1164,7 +1142,7 @@ class AgentLoop:
             streamed = ""
             visible_raw = ""
             released_end = 0
-            from app.agents.llm.llm_client import ThinkBlockFilter
+            from app.agents.llm.response import (ThinkBlockFilter)
             think_filter = ThinkBlockFilter()
             if force_final:
                 log.warning(

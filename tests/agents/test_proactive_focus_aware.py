@@ -238,7 +238,7 @@ def test_apply_meeting_auto_mute_minutes_clamps_to_min_1():
 
 def _build_fire_context(brain):
     """模拟 ProactiveBrain._fire 里的 context_base + _prepare 闭包。"""
-    from app.agents.llm.llm_client import ChatMessage
+    from app.agents.llm.response import (ChatMessage)
     # 直接调 _prepare 用的 inner 闭包不容易拿到, 但可以借用 _fire 内部的
     # context_base 重新造一个最小输入, 然后单独验证 _read_idle_minutes
     # 和 _is_in_meeting 两条短路。
@@ -558,7 +558,7 @@ def test_prepare_injects_screen_excerpt_when_conditions_met():
             + (f"\n[screen_excerpt]: {context_extras.get('screen_excerpt', '')}"
                if context_extras.get('screen_excerpt') else "")
         )
-        from app.agents.llm.llm_client import ChatMessage
+        from app.agents.llm.response import (ChatMessage)
         return system, [ChatMessage(role="user", content="dummy")]
 
     done_signal = threading.Event()

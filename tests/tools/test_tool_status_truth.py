@@ -133,7 +133,7 @@ class _SpyClient:
         self.stream_calls: list[dict] = []
         self._responses = list(responses)
         self.system_prompt = ""
-        from app.agents.llm.llm_client import LLMConfig
+        from app.core.configuration.config import (LLMConfig)
         self.cfg = LLMConfig(api_key="test",
                              base_url="http://localhost:1/v1",
                              model="test", stream=True)

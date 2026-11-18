@@ -359,7 +359,7 @@ class TestLangChainAgentConfirmAPI:
 
     def _make_agent(self):
         from app.agents.runtime.langchain_agent import LangChainAgent, LangChainAgentConfig
-        from app.agents.llm.llm_client import LLMConfig
+        from app.core.configuration.config import (LLMConfig)
         from app.agents.tools import ToolRegistry
 
         reg = ToolRegistry()

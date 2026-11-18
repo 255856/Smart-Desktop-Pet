@@ -211,11 +211,7 @@ def test_a5_state_strategy_is_not_in_the_stable_system_prompt():
 
 def test_a5_state_strategy_can_be_injected_into_the_dynamic_context():
     """A5：状态策略**能**进易变通道（每轮动态上下文 = user 消息）。"""
-    from app.agents.llm.llm_client import (
-        DYNAMIC_CONTEXT_HEADER,
-        build_dynamic_context,
-        inject_dynamic_context,
-    )
+    from app.agents.prompting.prompt_layer import (DYNAMIC_CONTEXT_HEADER, build_dynamic_context, inject_dynamic_context)
 
     state = _low_state()
     ctx = build_dynamic_context(state=state)

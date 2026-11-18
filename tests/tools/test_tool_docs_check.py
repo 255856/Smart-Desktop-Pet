@@ -201,7 +201,7 @@ def test_agent_side_name_sources_are_all_covered(script):
     agent_sources = [s["key"] for s in script.SOURCE_SPECS
                      if s["file"] == "app/agents/runtime/agent.py"]
     assert agent_sources == [
-        "app/agents/runtime/agent.py DANGEROUS_TOOLS",
+        "app/agents/tools/_risk.py DANGEROUS_TOOLS",
         "app/agents/runtime/agent.py _INTENT_TOOL_NAMES",
         "app/agents/runtime/agent.py _TOOL_PRETTY",
         "app/agents/runtime/agent.py _INTENT_BLOCKED_TOOLS",

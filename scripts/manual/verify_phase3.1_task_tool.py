@@ -21,7 +21,7 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(
     os.path.dirname(os.path.abspath(__file__)))))
 
 from app.agents.runtime.langchain_agent import LangChainAgent, LangChainAgentConfig
-from app.agents.llm.llm_client import LLMConfig
+from app.core.configuration.config import (LLMConfig)
 from app.agents.prompting.hallucination_guard import _RISKY_TOOLS
 from app.agents.tools import ToolRegistry, Tool, build_default_tools
 

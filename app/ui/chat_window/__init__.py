@@ -124,8 +124,10 @@ from app.modules.voice.character import Emotion, guess_emotion, parse_reply
 from app.core.configuration.config import (CharacterConfig, LLMConfig, list_characters,
                              switch_character as _switch_character)
 from app.core.configuration.api_keys import is_placeholder_key
-from app.agents.llm.llm_client import ChatMessage, LLMClient
-from app.agents.runtime.agent import AgentLoop, DANGEROUS_TOOLS as DANGEROUS_TOOLS
+from app.agents.llm.response import (ChatMessage)
+from app.agents.llm.llm_client import (LLMClient)
+from app.agents.runtime.agent import AgentLoop
+from app.agents.tools._risk import DANGEROUS_TOOLS as DANGEROUS_TOOLS
 # 上下文压缩（摘要并遗忘）—— 阈值 / 保留比例 / 摘要请求
 from app.agents.runtime.compaction import (
     SUMMARY_PERSONA,
@@ -3285,7 +3287,7 @@ class ChatWindow(QWidget, VoiceJobActions, ToolRendering, ReplyStream, ChatVoice
         来源：context_provider 绑着的 BrainController.chat_context_dynamic()
         （只有它手里有桌宠实时状态）；拿不到就退化成「只有时间」。
         """
-        from app.agents.llm.llm_client import build_dynamic_context
+        from app.agents.prompting.prompt_layer import (build_dynamic_context)
         owner = getattr(self.context_provider, "__self__", None)
         for holder in (owner, getattr(owner, "brain", None)):
             fn = getattr(holder, "chat_context_dynamic", None)
@@ -3319,7 +3321,7 @@ class ChatWindow(QWidget, VoiceJobActions, ToolRendering, ReplyStream, ChatVoice
         本轮主人说的话（最后一条 user 消息）作为 query 传下去 ——
         长期记忆块按它召回。
         """
-        from app.agents.llm.llm_client import inject_dynamic_context
+        from app.agents.prompting.prompt_layer import (inject_dynamic_context)
         if not msgs:
             return msgs
         query = ""
@@ -4512,7 +4514,7 @@ class ChatWindow(QWidget, VoiceJobActions, ToolRendering, ReplyStream, ChatVoice
         # 解析 [emotion] 标签
         parsed = parse_reply(full)
         # 最终清洗（每个 chunk 内 sanitize 过，但跨 chunk 的长括号段要等全文）
-        from app.agents.llm.llm_client import sanitize_text
+        from app.agents.llm.response import (sanitize_text)
         parsed.text = sanitize_text(parsed.text, grounded_texts=self._reply_source_texts())
         # 仅在模型真的没标情绪（tag_found=False）时才按关键词兜底
         if not parsed.tag_found:

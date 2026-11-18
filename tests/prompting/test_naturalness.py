@@ -56,11 +56,8 @@ os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
 from app.agents.runtime.agent import (AgentLoop, _EMPTY_REPLY_FALLBACK,  # noqa: E402
                              _EMPTY_REPLY_FALLBACKS)
-from app.agents.llm.llm_client import (  # noqa: E402
-    CHINESE_SYSTEM_SUFFIX,
-    _build_full_system_prompt,
-    sanitize_text,
-)
+from app.agents.prompting.prompt_layer import (CHINESE_SYSTEM_SUFFIX, _build_full_system_prompt)
+from app.agents.llm.response import (sanitize_text)
 
 ROOT = Path(__file__).resolve().parents[2]
 
@@ -698,7 +695,8 @@ def test_live_reply_is_natural():
 
     需同时指定 --run-slow 和 --run-real-models。
     """
-    from app.agents.llm.llm_client import ChatMessage, LLMClient
+    from app.agents.llm.response import (ChatMessage)
+    from app.agents.llm.llm_client import (LLMClient)
     from app.core.configuration.config import load_config
 
     cfg = load_config(str(ROOT / "config.yaml"))

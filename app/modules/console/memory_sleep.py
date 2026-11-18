@@ -312,7 +312,8 @@ class MemorySleepService:
         return load_config(root / "config.yaml").llm
 
     def _chat(self, prompt: str) -> str:
-        from app.agents.llm.llm_client import ChatMessage, LLMClient
+        from app.agents.llm.response import (ChatMessage)
+        from app.agents.llm.llm_client import (LLMClient)
         cfg = self._llm_config()
         client = LLMClient(cfg, SUMMARY_SYSTEM, request_timeout_s=90)
         return _run_coroutine(

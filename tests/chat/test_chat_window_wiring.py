@@ -15,7 +15,7 @@ from app.core.qt.qt_compat import QApplication  # noqa: E402
 _app = QApplication.instance() or QApplication(sys.argv)
 
 from app.core.configuration.config import CharacterConfig  # noqa: E402
-from app.agents.llm.llm_client import LLMConfig  # noqa: E402
+from app.core.configuration.config import (LLMConfig)
 from app.agents.runtime.sessions import SessionStore  # noqa: E402
 
 

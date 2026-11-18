@@ -17,7 +17,7 @@ from pathlib import Path
 from app.core.pet_control import PAT_PART_LABELS
 from app.core.qt.qt_compat import QObject, Signal, is_qobject_alive
 from app.agents.runtime.agent import AgentLoop
-from app.agents.llm.llm_client import LLMClient
+from app.agents.llm.llm_client import (LLMClient)
 from app.agents.memory.memory_client import default_port as memory_sidecar_port
 from app.agents.memory.memory_client import DEFAULT_TIMEOUT as MEMORY_CLIENT_TIMEOUT
 from app.agents.memory.memory_client import MemoryClient
@@ -813,7 +813,7 @@ class BrainController(QObject):
         query: 本轮主人说的话 —— 长期记忆块**按这句话召回**。
         拿不到 query 时记忆块按重要性取（≤ max_inject 条）。
         """
-        from app.agents.llm.llm_client import build_dynamic_context
+        from app.agents.prompting.prompt_layer import (build_dynamic_context)
         return build_dynamic_context(state=self.state, query=query)
 
     @staticmethod
@@ -1016,7 +1016,7 @@ class BrainController(QObject):
                 if not ok:
                     log.warning("MCP：所有 server 启动失败（检查 %s）", servers_file)
                     return
-                from app.agents.runtime.agent import DANGEROUS_TOOLS
+                from app.agents.tools._risk import DANGEROUS_TOOLS
                 bridged = registry.bridge_to(
                     self.tool_registry, dangerous_tools=set(DANGEROUS_TOOLS))
                 # MCP 工具也进基线（白名单里它们按 mcp_aw_ / mcp_fs_ / mcp_voice_ 前缀放行）

@@ -71,7 +71,7 @@ def test_standard_stream_reconstructs_interleaved_tool_arguments():
     from unittest.mock import MagicMock
     from langchain_core.messages import AIMessageChunk, ToolMessage
     from app.agents.runtime.langchain_agent import LangChainAgent, LangChainAgentConfig
-    from app.agents.llm.llm_client import LLMConfig
+    from app.core.configuration.config import (LLMConfig)
     import json
 
     agent = LangChainAgent(LLMConfig(api_key='sk-test', model='test'), ToolRegistry(),
@@ -240,7 +240,7 @@ def test_standard_langchain_level_error_is_reported_as_failure():
     from langchain_core.messages import ToolMessage
 
     from app.agents.runtime.langchain_agent import LangChainAgent, LangChainAgentConfig
-    from app.agents.llm.llm_client import LLMConfig
+    from app.core.configuration.config import (LLMConfig)
 
     reg = _reg(Tool(name="echo", description="回显",
                     parameters={"type": "object", "properties": {

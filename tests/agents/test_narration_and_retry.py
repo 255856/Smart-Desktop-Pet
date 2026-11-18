@@ -20,7 +20,7 @@ import asyncio
 import pytest
 
 from app.agents.runtime.agent import AgentLoop, _MAX_SAME_TOOL_FAIL
-from app.agents.llm.llm_client import sanitize_text
+from app.agents.llm.response import (sanitize_text)
 
 
 # ------------------------------------------------------------------ P11

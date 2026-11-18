@@ -84,7 +84,8 @@ class TestLLMClientReasoningSeparation:
     """LLMClient 必须区分 reasoning_content / reasoning 和 content。"""
 
     def _make_client(self):
-        from app.agents.llm.llm_client import LLMClient, LLMConfig
+        from app.agents.llm.llm_client import (LLMClient)
+        from app.core.configuration.config import (LLMConfig)
         cfg = LLMConfig(
             base_url="http://localhost:1/v1",
             api_key="test", model="test", stream=True, timeout=5,
@@ -187,7 +188,7 @@ class TestLLMClientReasoningSeparation:
 
     def test_extract_text_chunk_only_returns_content(self):
         """_extract_text_chunk 工具函数只返回 content，不返回 reasoning。"""
-        from app.agents.llm.llm_client import _extract_text_chunk, _extract_reasoning_chunk
+        from app.agents.llm.response import (_extract_text_chunk, _extract_reasoning_chunk)
         # 只有 content
         assert _extract_text_chunk({"content": "hi"}) == "hi"
         # 只有 reasoning → 应返回空字符串（这是关键差异）
@@ -212,7 +213,8 @@ class TestNoDoubleBillFallback:
     """流式没拿到 content 时，优先复用已收到的 reasoning，不重发请求。"""
 
     def _make_client(self):
-        from app.agents.llm.llm_client import LLMClient, LLMConfig
+        from app.agents.llm.llm_client import (LLMClient)
+        from app.core.configuration.config import (LLMConfig)
         cfg = LLMConfig(
             base_url="http://localhost:1/v1",
             api_key="test", model="test", stream=True, timeout=5,
@@ -328,7 +330,7 @@ class TestNoDoubleBillFallback:
 
     def test_answer_from_reasoning_prefers_last_paragraph(self):
         """思考痕迹里优先取最后一段（模型习惯把答案写在末尾）。"""
-        from app.agents.llm.llm_client import _answer_from_reasoning
+        from app.agents.llm.response import (_answer_from_reasoning)
         assert _answer_from_reasoning("前面在想\n\n最终答案") == "最终答案"
         assert _answer_from_reasoning("") == ""
         # 没有空行分隔时整段返回
@@ -345,7 +347,8 @@ class TestAgentLoopReasoningEndToEnd:
     def _make_setup(self):
         """构造 SpyClient 模拟推理模型（先 reasoning_content 后 content）。"""
         from app.agents.tools import ToolRegistry, Tool
-        from app.agents.llm.llm_client import LLMClient, LLMConfig
+        from app.agents.llm.llm_client import (LLMClient)
+        from app.core.configuration.config import (LLMConfig)
 
         reg = ToolRegistry()
         reg.register(Tool(
@@ -458,7 +461,8 @@ class TestChatStreamReasoningSeparation:
     """chat_stream（无工具调用路径）也必须分离 reasoning_content。"""
 
     def test_chat_stream_skips_reasoning_field(self):
-        from app.agents.llm.llm_client import LLMClient, LLMConfig
+        from app.agents.llm.llm_client import (LLMClient)
+        from app.core.configuration.config import (LLMConfig)
         cfg = LLMConfig(
             base_url="http://localhost:1/v1",
             api_key="test", model="test", stream=True,
@@ -489,7 +493,8 @@ class TestChatStreamReasoningSeparation:
 
     def test_chat_stream_strips_think_tags_in_content(self):
         """如果模型把 `` 标签直接写在 content 字段里，应被剥掉。"""
-        from app.agents.llm.llm_client import LLMClient, LLMConfig
+        from app.agents.llm.llm_client import (LLMClient)
+        from app.core.configuration.config import (LLMConfig)
         cfg = LLMConfig(
             base_url="http://localhost:1/v1",
             api_key="test", model="test", stream=True,

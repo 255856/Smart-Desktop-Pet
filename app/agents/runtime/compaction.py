@@ -308,7 +308,7 @@ async def summarise_history(client: Any, messages: Sequence[Any],
     started = time.monotonic()
     timeout = float(settings.summary_timeout_s)
     try:
-        from app.agents.llm.llm_client import ChatMessage
+        from app.agents.llm.response import (ChatMessage)
 
         req = [ChatMessage(
             role="user",

@@ -31,7 +31,9 @@ enable_legacy_packages(Path(__file__).resolve().parents[1])
 preload_system_msvc_runtime()
 from app.agents.runtime.agent import AgentLoop
 from app.agents.runtime.langchain_agent import LangChainAgent, convert_tools
-from app.agents.llm.llm_client import LLMClient, LLMConfig, inject_dynamic_context
+from app.agents.llm.llm_client import (LLMClient)
+from app.core.configuration.config import (LLMConfig)
+from app.agents.prompting.prompt_layer import (inject_dynamic_context)
 from app.agents.tools import Tool, ToolRegistry
 from jsonschema import Draft7Validator
 
@@ -352,7 +354,7 @@ async def first_text_latency():
 
 
 def sanitizer_profile():
-    from app.agents.llm.llm_client import sanitize_text
+    from app.agents.llm.response import (sanitize_text)
     text = ("这是一段用于测量流式更新的中文说明，包含空格 和标点。" * 700)[:8192]
     profile = cProfile.Profile()
     profile.enable()

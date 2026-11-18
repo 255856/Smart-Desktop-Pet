@@ -749,3 +749,88 @@ def build_turn_context(*, now=None, state=None, thread_id=None,
     if memory:
         lines.append(memory.strip())
     return "\n".join(lines)
+
+
+def _build_full_system_prompt(persona: str) -> str:
+    """拼装最终 system 字符串（唯一拼装点 = 共享层）。
+
+    这里只拿到「人设 + 上游注入的会话上下文」；中文输出约束 / 说话方式 /
+    任务执行协议 / 防幻觉基线 / 长度策略 / style guide / 项目文档+skills
+    全部由 app.agents.prompting.prompt_layer 统一拼 —— 两个后端因此发出**逐字节相同**
+    system 字符串。
+
+    ⚠️ 工具手册（【工具解锁】等级提示）需要工具注册表 + 当前等级，
+    LLMClient 拿不到 —— ReAct 后端在起跑前用同一套共享层函数重拼一次
+    （见 app/agents/runtime/agent.py 的 AgentLoop.assemble_system_prompt）。
+    """
+    return build_system_prompt(
+        persona=persona or "",
+        style_guide=load_style_guide(),
+        tool_handbook="",
+        dynamic=build_dynamic_block(),
+    )
+
+def build_dynamic_context(state=None, now=None, query: str = "") -> str:
+    """构造本轮易变上下文：当前时间 + 桌宠实时状态 + 状态策略 + 召回的记忆。
+
+    真正的拼装在共享层（app.agents.prompting.prompt_layer.build_turn_context）
+    这里保留旧名 —— brain_controller / chat_window / langchain_agent 都 import 它。
+
+    state: 可选的 PetState（有 stats_summary 就附上实时状态）
+    now:   可选的 datetime（测试用；默认取当前时间）
+    query: 本轮主人说的话（决定召回哪些长期记忆）
+    """
+    return build_turn_context(state=state, now=now, query=query)
+
+def _msg_role(msg) -> str:
+    """取消息的 role —— dict / ChatMessage 两种形状都认。"""
+    if isinstance(msg, dict):
+        return str(msg.get("role") or "")
+    return str(getattr(msg, "role", "") or "")
+
+def _msg_content(msg) -> str:
+    """取消息的 content（字符串化）—— dict / ChatMessage 两种形状都认。"""
+    if isinstance(msg, dict):
+        content = msg.get("content")
+    else:
+        content = getattr(msg, "content", "")
+    return content if isinstance(content, str) else ""
+
+def is_dynamic_context(msg) -> bool:
+    """这条消息是不是「本轮易变上下文」消息。"""
+    return DYNAMIC_CONTEXT_HEADER in _msg_content(msg)
+
+def inject_dynamic_context(messages: list, context: str | None = None,
+                           state=None, query: str = "") -> list:
+    """在最后一条 user 消息**前面**插一条「本轮易变上下文」user 消息。
+
+    - messages 支持 [{role, content}, ...] 和 ChatMessage 两种形状。
+    - 幂等：最后一条 user 消息前面已经是动态上下文 → 什么都不做。
+    - 返回**新** list（不原地改调用方的 list）。
+    """
+    msgs = list(messages or [])
+    if not msgs:
+        return msgs
+    idx = None
+    for i in range(len(msgs) - 1, -1, -1):
+        if _msg_role(msgs[i]) == "user":
+            idx = i
+            break
+    if idx is None:
+        return msgs
+    if idx > 0 and is_dynamic_context(msgs[idx - 1]):
+        return msgs
+    ctx = (context if context is not None
+            else build_dynamic_context(state=state, query=query))
+    if not ctx:
+        return msgs
+    like = msgs[idx]
+    if isinstance(like, dict):
+        new_msg = {"role": "user", "content": ctx}
+    else:
+        try:
+            new_msg = type(like)(role="user", content=ctx)
+        except Exception:  # noqa: BLE001
+            new_msg = {"role": "user", "content": ctx}
+    msgs.insert(idx, new_msg)
+    return msgs

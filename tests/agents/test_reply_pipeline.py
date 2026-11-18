@@ -32,10 +32,7 @@ from app.agents.runtime.agent import (  # noqa: E402
     _EMPTY_REPLY_FALLBACKS,
     _next_empty_reply_fallback,
 )
-from app.agents.llm.llm_client import (  # noqa: E402
-    is_low_cjk_reply,
-    sanitize_text,
-)
+from app.agents.llm.response import (is_low_cjk_reply, sanitize_text)
 
 
 # --------------------------------------------------------------------------

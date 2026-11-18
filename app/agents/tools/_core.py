@@ -256,6 +256,25 @@ def classify_tool_result(name: str, text: str) -> tuple[str, str]:
     return "ok", ""
 
 
+def tool_result_state(result) -> str:
+    """展示层消费结构化状态，不能把未知状态当作执行成功。"""
+    if isinstance(result, dict):
+        status = result.get("status", "unknown")
+        if status == "ok":
+            return "ok"
+        if status in ("cancel", "cancelled") or result.get("error_code") == "user_cancelled":
+            return "cancel"
+        return "fail"
+    raw = str(result or "")
+    if any(marker in raw for marker in (
+        "用户取消", "主人取消", "取消了此操作", "取消了该操作", "已取消操作",
+        "被取消", "取消执行", "用户拒绝", "主人拒绝", "拒绝执行",
+    )):
+        return "cancel"
+    status, _ = classify_legacy_result(raw)
+    return "ok" if status == "ok" else "fail"
+
+
 # ---------------------------------------------------------------------------
 # 3.3 统一裁剪 + 工具阶段预算
 # ---------------------------------------------------------------------------

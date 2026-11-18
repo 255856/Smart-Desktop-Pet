@@ -19,7 +19,7 @@ from typing import Tuple
 #   失败文本没有「错误：」前缀会被显示成「完成」（谎报成功），
 #   成功文本里碰巧出现「错误：」会被显示成「失败」（谎报失败）。
 #   只有拿不到 status 的调用方（老路径 / 只有文本的折叠预览）才回退到文本判定。
-from app.agents.runtime.agent import _tool_result_state
+from app.agents.tools._core import tool_result_state as _tool_result_state
 from app.agents.tools._core import _ERROR_PREFIXES
 
 

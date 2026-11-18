@@ -15,7 +15,7 @@ _app = QApplication.instance() or QApplication(sys.argv)
 
 import pytest  # noqa: E402
 
-from app.agents.llm.llm_client import LLMConfig  # noqa: E402
+from app.core.configuration.config import (LLMConfig)
 from app.core.configuration.config import CharacterConfig  # noqa: E402
 
 

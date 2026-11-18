@@ -397,7 +397,7 @@ def test_countdown_is_hard_blocked_under_alarm_intent():
 def test_countdown_still_available_for_plain_timers():
     """纯计时不能被误伤：「番茄钟 / 计时 3 分钟」不命中闹钟意图，
     应走全量工具集，countdown 照常可用。"""
-    from app.agents.llm.llm_client import detect_action_intent
+    from app.agents.prompting.intent import (detect_action_intent)
     for q in ("煮面计时 3 分钟", "番茄钟 25 分钟", "倒数 60 秒"):
         assert detect_action_intent(q) is None, f"{q!r} 不该被判成闹钟意图"
     agent = AgentLoop(client=None, registry=ToolRegistry())

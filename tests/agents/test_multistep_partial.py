@@ -7,7 +7,7 @@ import asyncio
 import pytest
 
 from app.agents.runtime.agent import AgentLoop
-from app.agents.llm.llm_client import count_request_actions
+from app.agents.prompting.intent import (count_request_actions)
 
 
 # ------------------------------------------------------------ 分句计数
