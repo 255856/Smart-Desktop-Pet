@@ -245,16 +245,14 @@ class TestSharedCheckpointThread:
 # A3：主动搭话的「我最近说了什么」跨人设共享
 # ---------------------------------------------------------------------------
 
-class _FakeState:
-    def stats_summary(self):
-        return "lv1 心情不错"
+from app.modules.pet.state import PetState
 
 
 class TestSharedProactiveRemarks:
     def _brain(self):
         from app.agents.runtime.proactive import ProactiveBrain
         return ProactiveBrain(
-            llm_cfg=_llm_cfg(), persona="你是小汐。", state=_FakeState(),
+            llm_cfg=_llm_cfg(), persona="你是小汐。", state=PetState.from_config(),
             memory=None, char_name="小汐",
         )
 
@@ -287,7 +285,7 @@ class TestSharedProactiveRemarks:
             """替掉真 worker：同步跑 prepare()，把 prompt 抓下来。"""
 
             def __init__(self, llm_cfg, system_prompt, messages,
-                         request_timeout_s=None, prepare=None):
+                         request_timeout_s=None, prepare=None, allowed=None):
                 self.done = _Sig()
                 self.failed = _Sig()
                 self._prepare = prepare

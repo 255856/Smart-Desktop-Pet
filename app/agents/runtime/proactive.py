@@ -160,7 +160,7 @@ class _ChatOnceWorker(QThread):
     def __init__(self, llm_cfg, system_prompt, messages,
                  request_timeout_s: int | None = None, prepare=None, allowed=None):
         super().__init__()
-        # 每次独立构造 LLMClient + httpx.AsyncClient，避免连接绑在已 close 的子 loop 上
+        # 每次独立构造 LangChainModelProvider，避免连接绑在已 close 的子 loop 上
         self.llm_cfg = llm_cfg
         self.system_prompt = system_prompt
         self.messages = messages
@@ -248,7 +248,7 @@ class ProactiveBrain(QObject):
         self.min_minutes = max(2, int(min_minutes))
         self.max_minutes = max(6, self.min_minutes, int(max_minutes))
         self.is_sleeping = is_sleeping or (lambda: False)
-        # 来自 config.yaml 的 chat.request_timeout_s；None 表示让 LLMClient 用 cfg.timeout
+        # 来自 config.yaml 的 chat.request_timeout_s；None 表示让 模型适配器 用 cfg.timeout
         self._request_timeout_s: int | None = (
             chat_cfg.request_timeout_s if chat_cfg is not None else None
         )
@@ -277,7 +277,7 @@ class ProactiveBrain(QObject):
             self.rp = RoutineProfiler(str(_data_dir()))
         except Exception:  # noqa: BLE001
             self.rp = None
-        # worker 每次独立构造 LLMClient（不复用），避免 httpx 连接绑在已 close 的子 loop 上
+        # worker 每次独立构造 模型适配器（不复用），避免 httpx 连接绑在已 close 的子 loop 上
 
     def apply_aw_config(self, aw_cfg) -> None:
         """设置面板 / 热重载改了 AW 配置 — 下一次 _fire 用新配置。无副作用。"""

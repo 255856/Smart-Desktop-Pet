@@ -286,23 +286,34 @@ def test_math_mm_conversion():
 
 
 @pytest.mark.slow
-def test_cancel_countdown_actually_stops_thread():
+def test_cancel_countdown_actually_stops_thread(monkeypatch):
     """cancel_countdown 必须真停掉后台线程。"""
     from app.agents.tools import _timer
+    from app.core.platform import win_alarm
+    import threading
     fired = []
-    _timer.set_say_hook(lambda s: fired.append(s))
+    delivered = threading.Event()
+    def notify(text):
+        fired.append(text)
+        delivered.set()
+    monkeypatch.setattr(_timer, "_global_alarm_hook", None)
+    monkeypatch.setattr(_timer, "_global_say_hook", notify)
+    monkeypatch.setattr(win_alarm, "disarm_key", lambda key: False)
+    active = None
     try:
         cid = _timer._add_countdown(1.2, "应该被取消")
+        thread = _timer._countdown_threads[cid]
         out = _timer.cancel_countdown(cid)
         assert "已取消" in out
-        time.sleep(1.8)
+        assert not thread.is_alive(), "取消返回时等待线程必须已退出"
         assert fired == [], f"取消后仍然触发了：{fired}"
 
-        _timer._add_countdown(0.2, "应该触发")
-        time.sleep(0.8)
-        assert fired, "未取消的倒计时必须能触发"
+        active = _timer._add_countdown(0.02, "应该触发")
+        assert delivered.wait(2), "未取消的倒计时必须能触发"
+        assert fired == ["应该触发"]
     finally:
-        _timer.set_say_hook(None)
+        if active is not None:
+            _timer.cancel_countdown(active)
 
 
 def test_open_file_explorer_sandbox():

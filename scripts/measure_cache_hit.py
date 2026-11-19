@@ -208,7 +208,7 @@ def build_system_prompt(cfg, mode: str = "production",
         block = build_session_block_text()
         if block:
             persona = persona + "\n\n" + block
-        # ReAct / standard 后端会再拼一段【工具解锁】手册（轻量后端不拼）——
+        # Agent 入口会拼一段【工具解锁】手册——
         # 线上默认后端是 standard，这里补上，保证 system 与生产一致。
         try:
             from app.agents.tools import build_default_tools
@@ -244,7 +244,7 @@ def build_dynamic_context(query: str) -> str:
 
 def build_messages(*, user_text: str, dynamic: bool, order: str,
                    tail: str = "", fixed_prefix: str = "") -> list[dict]:
-    """拼这一轮的 messages（system 由 LLMClient 自己加在最前）。
+    """拼这一轮的 messages（system 由 LangChain 适配器添加）。
 
     prod：    [易变段, 主人原话]      —— 生产形状
     dyn-last： [主人原话, 易变段]      —— 易变内容放到最后（对照实验）

@@ -1188,7 +1188,7 @@ class UIController(QObject):
 
     #  模型配置
     def _on_model_config_changed(self, cfg: dict) -> None:
-        """用户修改了模型配置，更新 cfg.llm 并重建 LLMClient。"""
+        """用户修改了模型配置，更新 cfg.llm 并重建模型适配器。"""
         self.cfg.llm.base_url = cfg["base_url"]
         self.cfg.llm.api_key = cfg["api_key"]
         self.cfg.llm.model = cfg["model"]
@@ -1197,7 +1197,7 @@ class UIController(QObject):
         self.cfg.llm.timeout = cfg["timeout"]
         self.cfg.llm.stream = cfg["stream"]
         log.info("模型配置已更新：%s @ %s", cfg["model"], cfg["base_url"])
-        # 通知 brain 重建 proactive 的 LLMClient
+        # 通知 brain 重建 proactive 的模型适配器
         if self.brain.proactive is not None:
             self.brain.proactive.update_llm_config(self.cfg.llm)
             # 面板的「超时时间」也要管主动关心 —— 之前它固定走

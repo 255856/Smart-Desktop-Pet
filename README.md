@@ -13,13 +13,21 @@
 
 | | |
 |---|---|
-| **聊天** | 双后端（LangChain / 自研 ReAct）· 流式回复 · 工具执行详情 · 图片附件、语音条和表情包 |
+| **聊天** | 统一 LangChain / LangGraph· 流式回复 · 工具执行详情 · 图片附件、语音条和表情包 |
 | **记忆** | 独立 sidecar（向量 + BM25 + 精排）· 自我认知 / 价值观 / 程序性分区 |
 | **主动** | 定时冒泡：按记忆 / 最近对话 / 你在做什么 / 自己的念头轮换选话题 |
 | **工具** | 77 个（67 个内置 + 10 个基础 MCP 工具；可额外接入 MCP 服务） |
 | **养成** | 等级 / 心情 / 饱食 / 好感度 —— 状态会真的影响它怎么答你 |
 | **游戏** | 五子棋 / 中国象棋 / 狼人杀 |
 | **控制台** | 今日概览、历史会话、用量与执行追踪、记忆、邮件收发、提醒和设置 |
+
+## 状态自适应闭环
+
+每轮请求冻结心情、饱食、好感和等级快照，同一策略约束工具权限、执行预算及主动搭话。状态只能收紧原有权限，高好感不免除危险操作确认；父子任务共用预算。
+
+执行结果由真实工具证据结算：完整任务成功获得经验，闲聊仅有小额每日限量互动反馈；取消、等待确认、用户拒绝及策略拦截不扣状态。结算回执和配额与状态一起保存，影响下一轮决策。控制台可以追溯状态版本、命中规则、预算和结果。这是可解释的规则机制，离线消融用于验证闭环，不代表已证明真实模型能力或长期用户体验改善。
+
+网页联网聊天使用本地控制台的 [`/demo/`](http://127.0.0.1:8766/demo/)，复用桌面进程的 LangChain 服务。在线演示保留独立离线模拟，并提供跳转到本地入口；浏览器不保存模型密钥，危险操作在桌面确认。
 
 ## 安装与启动
 
@@ -41,14 +49,14 @@ Copy-Item config/examples/config.example.yaml config.yaml
 双击启动入口优先使用 `.venv`；再次启动会唤醒现有桌宠。
 
 启动时会自动启动或复用**记忆服务**（`127.0.0.1:8788`）和
-**控制台**（`http://127.0.0.1:8766`）。默认使用 `lightweight` Agent；
+**控制台**（`http://127.0.0.1:8766`）。Agent 统一使用 LangChain；
 首次启动没有历史数据时，会创建本机存档和数据库。
 
 按需要补充能力：
 
-- **完整开发、LangChain 后端与语义记忆**：安装 `requirements/dev.lock`；语义模型需显式准备，见 [依赖说明](requirements/README.md) 和 [记忆服务](docs/memory-sidecar.md)。缺少语义模型时记忆检索会降级。
+- **开发测试与语义记忆**：安装 `requirements/dev.lock`；语义模型需显式准备，见 [依赖说明](requirements/README.md) 和 [记忆服务](docs/memory-sidecar.md)。缺少语义模型时记忆检索会降级。
 - **语音输入**：安装 `requirements/voice.lock`，并准备 ASR 模型。
-- **Live2D**：运行依赖已包含 WebEngine；另准备模型素材。缺少渲染组件时使用 sprite 回退，见 [Live2D 接入](docs/live2d-integration.md)。
+- **Live2D**：运行依赖已包含 WebEngine；另准备模型素材。模型或渲染不可用时保留托盘、聊天和设置入口，提示选择有效模型，见 [Live2D 接入](docs/live2d-integration.md)。
 - **语音输出与翻唱**：按 [语音接入](docs/tts-integration.md) 配置引擎；GPT-SoVITS、RVC 使用各自的安装环境。
 - **联网搜索**：填写 `brain.tavily_api_key`；留空时尝试 DuckDuckGo。
 - **活动感知与邮件**：分别配置 [ActivityWatch](docs/activitywatch-integration.md) 和控制台的 [邮箱连接](docs/mail.md)。
@@ -63,7 +71,7 @@ Copy-Item config/examples/config.example.yaml config.yaml
 | `character.character_file` | 人设：`characters/xiaoxi.yaml`（小汐）/ `xiaoxiao.yaml`（小晓）/ `dfy.yaml`（大肥鱼） |
 | `brain.tavily_api_key` | 联网搜索用 Tavily |
 | `window.scale` | 桌宠大小 |
-| `brain.backend` | `standard`（LangChain）或 `lightweight`（ReAct） |
+| `brain.langchain.*` | 模型、工具、执行时间和子任务预算上限 |
 | `llm.stream` | 是否启用模型流式输出 |
 
 完整字段见 [配置参考](docs/config-reference.md)。`config.yaml`、`settings.json`、
@@ -114,7 +122,7 @@ app/
   agents/            Agent、模型接口、提示词与工具
   modules/           按功能划分：pet / chat / mail / voice / games / console …
     console/static/  控制台前端，与 FastAPI 后端一起维护
-  infra/             Live2D / sprite 渲染、MCP 等外部适配
+  infra/             Live2D 渲染、MCP 等外部适配
   core/              公共配置、日志、平台设施
   ui/                Qt 窗口和控件
   main.py            桌面应用装配与启动
@@ -168,7 +176,7 @@ python scripts/eval_memory_recall.py      # 记忆召回评测
 
 - **联网搜索**要 Tavily key 才稳（免 key 的 DuckDuckGo 在部分网络下连不通）；
 - **本地 GPT-SoVITS 语音**依赖独立模型服务（默认 :9880）；也可配置 Edge / MiniMax 引擎；
-- **Live2D** 需要 `PyQtWebEngine`；没有就退回 sprite。
+- **Live2D** 需要 `PyQtWebEngine` 与有效模型；加载失败时进入恢复模式，可从设置重新选择。
 
 ## 许可
 

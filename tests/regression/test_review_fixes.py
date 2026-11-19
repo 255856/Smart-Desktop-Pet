@@ -252,7 +252,6 @@ def test_reset_uses_same_defaults_as_initial_values(tmp_path):
     svc = SettingsService(SettingsStore(tmp_path / "settings.json"), cfg)
     expected = svc.values()
     assert expected["voice_service_enabled"] and expected["reminder_sound"] and expected["reminder_speech"]
-    assert expected["frame_ms"] == 50 and expected["motion_idle_s"] == 45
     assert expected["tts_voice"] == "custom-voice" and expected["scale"] == 0.75
     assert all(value is not None for key, value in expected.items() if key in SETTING_SCHEMA)
     svc.update({"voice_service_enabled": False, "reminder_sound": False, "tts_voice": "other"})
@@ -379,8 +378,16 @@ def test_shared_registry_tasks_use_request_owner_when_parents_interleave(monkeyp
 
     async def operation(self, messages, cancel_check=None):
         if self in parents:
-            for _ in range(2):
-                assert await tool.ainvoke({"task": "合成任务"}) == self.persona
+            from langgraph.prebuilt.tool_node import ToolCallRequest
+            from app.agents.prompting.hallucination_guard import RiskyToolConfirm
+            gate = RiskyToolConfirm().as_middleware()
+            for index in range(2):
+                call = {"name": "Task", "args": {"task": "合成任务"}, "id": str(index), "type": "tool_call"}
+                req = ToolCallRequest(tool_call=call,tool=None,state={},runtime=None)
+                async def handler(request):
+                    return await tool.ainvoke(request.tool_call)
+                result = await gate.awrap_tool_call(req, handler)
+                assert result.content == self.persona
         yield "done", self.persona
 
     monkeypatch.setattr(LangChainAgent, "_run", operation)

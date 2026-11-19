@@ -92,13 +92,6 @@ multimodal:
 | `start_minimized` | `false` | 启动时最小化到托盘 |
 | `log_level` | `INFO` | `DEBUG` / `INFO` / `WARNING` / `ERROR` |
 
-## sprite（PNG 帧动画）
-
-| 字段 | 默认 | 说明 |
-|------|------|------|
-| `directory` | `assets/sprites` | 帧动画目录 |
-| `fallback` | `assets/sprites/body_front.png` | 找不到动画时的兜底图 |
-
 ## asr（语音输入）
 
 | 字段 | 默认 | 说明 |
@@ -111,23 +104,18 @@ multimodal:
 
 | 字段 | 默认 | 说明 |
 |------|------|------|
-| `backend` | `lightweight` | `lightweight`（手写 ReAct，零依赖）/ `standard`（LangChain，带创新点 2 决策耦合） |
 | `tools_enabled` | `true` | 允许模型调用工具 |
 | `memory_file` | `data/memory.json` | **已弃用**：长期记忆走后端 sidecar 进程（`app/agents/memory/memory_client.py`，默认 `http://127.0.0.1:8788`，卡片落 `data/memory_sidecar/cards.json`），这个字段现在没人读 |
 | `proactive_enabled` | `true` | 空闲主动搭话 |
 | `proactive_min_minutes` | `25` | 主动搭话随机间隔下限 |
 | `proactive_max_minutes` | `45` | 主动搭话随机间隔上限 |
 | `tavily_api_key` | — | `web_search` 的 Tavily key（留空降级 DuckDuckGo） |
-| `agent.*` | — | V2 Plan-Execute-Reflect 配置（`mode` / `max_turns` / `max_replans` / `reflector_mode`；当前生产代码不读这些字段） |
-| `langchain.*` | — | LangChain 后端参数（`backend=standard` 时生效） |
-
-`backend=standard` 才走创新点 2 全套机制（决策查表 / 状态注入 / post-LLM 拦截器）。`backend=lightweight` 是手写 ReAct，无中间件，无状态耦合。
+| `langchain.*` | — | LangChain 后端参数（`brain.langchain` 是唯一执行配置：`max_model_requests=12`、`max_tool_calls=24`、`tool_budget_seconds=120`、`max_subtasks=2` 为用户硬上限，允许设 0；状态只会收紧。`max_iterations=10` 为图递归限制，不等于请求次数。`enable_checkpointer`、`checkpoint_db` 控制同一 LangGraph 的会话持久化。
 
 ## pet（渲染器）
 
 | 字段 | 默认 | 说明 |
 |------|------|------|
-| `renderer` | `sprite` | `sprite` / `live2d` |
 | `live2d.model_dir` | `""`（代码默认空；示例配置写 `assets/live2d/bingtang/bingtang`） | Live2D 模型根目录 |
 | `live2d.hide_watermark` | `true` | 是否隐藏模型自带水印（公开分发建议保持 `false`） |
 | `live2d.random_expression` | `true` | 挂机随机表情 |
@@ -137,9 +125,9 @@ multimodal:
 
 详细 Live2D 配置见 [live2d-integration.md](live2d-integration.md)。
 
-## companion（创新点 2 决策表）
+## companion（状态自适应配置）
 
-不在 `config.yaml` 里，走独立 yaml `app/core/configuration/companion_config.yaml`：
+不在 `config.yaml` 里，默认读 `app/core/configuration/companion_config.yaml`，本机覆盖保存在 `data/companion_config.yaml`：
 
 | 段 | 作用 |
 |---|---|
@@ -147,8 +135,9 @@ multimodal:
 | `quantize` | 三档离散化阈值（LOW/MID/HIGH 分界 + hysteresis 防抖） |
 | `leveling` | 升级公式 `base * level^exp` |
 | `time_decay` | 时间驱动衰减（每小时减饱食度等） |
-| `event_hooks` | per-run outcome→state 钩子权重（success/failure/rejected/accepted 各自的 mood/satiety/favor/exp 增量） |
-| `favor_rules` | 好感维度额外规则（好感 ≥80 / <30 时对 confirm 的影响） |
+| `event_hooks` | 真实任务成功/失败、有效闲聊及用户照料的增量；拒绝和取消不处罚 |
+| `feedback_limits` | 闲聊冷却、每日互动与任务经验上限、重复任务证据冷却、回执保留天数 |
+| `proactive_policy` | 状态差时的主动间隔系数、每日上限和饥饿提示冷却 |
 | `persistence` | 数值持久化（落 `data/pet_state.json`，写入防抖 5s） |
 | `trace` | 决策 trace 日志（落 `data/companion_log.txt`） |
 | `tool_unlock` | 战令式工具解锁（Lv1 默认解锁 ~35 个基础工具，MCP 工具默认锁到 Lv8） |

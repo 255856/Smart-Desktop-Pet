@@ -5,11 +5,11 @@
 
 | 目录 | 范围 |
 | --- | --- |
-| `agents/`、`prompting/` | 执行循环、预算、追踪、提示词、技能 |
+| `agents/`、`prompting/` | LangChain 事件流、共享预算、追踪、提示词、技能 |
 | `tools/` | 工具注册、参数、安全边界及 MCP |
 | `memory/` | 假模型下的记忆客户端、服务端、索引与持久化 |
 | `chat/`、`pet/`、`ui/`、`rendering/`、`games/` | Qt 界面、桌宠状态、渲染桥和游戏 |
-| `console/`、`mail/`、`reminders/`、`voice/` | 功能模块与接口 |
+| `console/`、`mail/`、`reminders/`、`voice/` | 功能接口、本地聊天 SSE 与取消 |
 | `core/`、`regression/` | 公共设施与跨功能回归 |
 | `integration/` | 真实模型端到端，默认跳过 |
 | `browser/`、`demo/` | 离线 DOM、Live2D 桥接与网页版 demo |
@@ -37,6 +37,9 @@ node --test tests/demo/*.test.js
 
 装好 Node.js 和 `jsdom` 后，常规 pytest 也会执行 `browser/` 的四个离线脚本；缺少依赖会明确跳过。
 Python 依赖安装见 [requirements/README.md](../requirements/README.md)。
+
+模型调用统一使用 LangChain 假模型；状态反馈验证真实工具结果、拒绝中性、冷却与去重。
+旧 Agent、旧 HTTP 客户端和帧动画运行管线的专属测试已移除；Live2D 恢复与保留素材的行为继续覆盖。
 
 新增回归应扩展对应功能文件。只有明显独立的行为才新建文件；复用辅助函数放 `support/`，
 避免从另一个测试模块导入测试函数。优先验证输出、状态和几何行为，避免记录任务号、

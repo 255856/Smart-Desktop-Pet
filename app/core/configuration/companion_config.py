@@ -56,10 +56,6 @@ class _LevelingCfg:
     base: float = 100.0
     exp: float = 1.5
     max_level: int = 10
-    exp_per_success: float = 20.0
-    exp_per_accepted: float = 15.0
-    exp_per_positive_feedback: float = 15.0
-    exp_per_continuous_7d: float = 50.0
 
 
 @dataclass(frozen=True)
@@ -82,7 +78,7 @@ class _HookDeltas:
 
 @dataclass(frozen=True)
 class _EventHooks:
-    """事件驱动钩子：4 类（task_success/fail + 用户 accept/reject + 喂食/互动）。"""
+    """真实任务、有效闲聊及用户照料的反馈增量。"""
     task_success: _HookDeltas = field(default_factory=lambda: _HookDeltas(mood=8.0, exp=20.0, favor=1.0))
     task_failure: _HookDeltas = field(default_factory=lambda: _HookDeltas(mood=-3.0, favor=-0.5))
     chat: _HookDeltas = field(default_factory=lambda: _HookDeltas(mood=0.5, favor=0.1))

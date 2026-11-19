@@ -30,8 +30,8 @@ def verify(output: Path):
     from app.core.configuration.pet_settings import SettingsService
     from app.core.configuration.settings_store import SettingsStore
     from app.modules.console import dashboard
-    from fake_sidecar import FakeSidecar
-    from test_mail import mail_bytes
+    from tests.support.fake_sidecar import FakeSidecar
+    from tests.mail.test_mail import mail_bytes
 
     output.mkdir(parents=True, exist_ok=True)
     checks, errors = [], []

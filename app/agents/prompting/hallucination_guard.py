@@ -1,9 +1,4 @@
-"""LangChain 标准后端的抗幻觉 middleware。
-
-每次模型调用前注入硬规则（不知道就说不知道、工具失败就承认失败），并
-对高风险工具在执行前拦截（HITL 等价）：第一次调用直接拦截返回 sentinel，
-主人确认后模型用 __confirmed=True 重试放行。
-"""
+"""统一权限、状态策略与可信界面确认的 LangChain 中间件。"""
 from __future__ import annotations
 
 import json
@@ -24,20 +19,9 @@ log = logging.getLogger(__name__)
 # _RISKY_TOOLS 从 _risk.TOOL_RISK_LEVEL 派生（≥ LOW），新增/调等级自动同步
 _RISKY_TOOLS = frozenset(name for name in _RISK_TABLE if _is_risky(name))
 
-# 风险表漏掉的真实高风险工具（fail-safe 并集, 不是第二份真相）：
-# shutdown_computer 只在 ReAct 后端注册 (app/agents/runtime/agent.py 的 DANGEROUS_TOOLS)，
-# 没进 TOOL_RISK_LEVEL → 不在 _RISKY_TOOLS 里，RiskyToolConfirm 也不会拦它。
-# 状态差时的拒绝名单取并集，别让这个漏项变成安全缺口；
-# 风险表补齐 shutdown_computer 之后可以删掉这一条。
-_UNRATED_RISKY_TOOLS = frozenset({"shutdown_computer"})
-
-#: 状态差时直接拒绝的工具名单（= 风险表派生的 _RISKY_TOOLS + 漏项并集）
-_REFUSE_WHEN_BAD = frozenset(_RISKY_TOOLS | _UNRATED_RISKY_TOOLS)
-
-
 # 防幻觉基线 + confirm 协议 + 高风险工具清单的**唯一出处**
 # 搬到共享层（app/agents/prompting/prompt_layer.py）—— 最终 system 字符串由共享层拼装，
-# 两个后端必须拿到同一份（且只拿一份）。
+# 所有生成入口使用同一份稳定规则。
 # 这里保留同名常量，老调用方（tests）不用改。
 from app.agents.prompting.prompt_layer import (  # noqa: E402
     anti_hallucination_suffix as _anti_hallucination_suffix,
@@ -46,8 +30,7 @@ from app.agents.prompting.prompt_layer import (  # noqa: E402
 
 _RISKY_PROMPT_FRAGMENT = _risky_prompt_fragment()
 
-# 确认标记键名（注入到 tool args 里）。模型在第二次调用时携带，
-# 中间件检测到就放行并把该字段从 args 里剥掉再执行真实工具。
+# 不可信的模型参数必须剥除，授权只来自绑定调用和参数的界面回执。
 _CONFIRM_KEY = "__confirmed"
 
 
@@ -77,7 +60,7 @@ def build_state_strategy(state) -> str:
 def build_state_strategy_for_thread(thread_id: str) -> str:
     """一行拿到「本轮状态策略文本」= resolve_state + build_state_strategy。
 
-    给共享层用 —— standard / ReAct 两个后端都调这一个函数
+    提示词层与执行闸共用同一个快照
     拿到的文本塞进**每轮动态上下文（user 消息）**，不要进 system prompt。
     """
     from app.agents.memory._companion_registry import get_state_for_thread
@@ -92,9 +75,9 @@ def grounding_dynamic_prompt(request) -> str:
     这里**不能**拼每轮会变的东西 —— system message 落在 MiniMax 的
     前缀缓存**最长公共前缀**的起点，里面每轮变一次（时间戳！状态策略！）后面全部不再匹配
     （实测缓存命中率 98.9% → 1.5%）：
-      - 当前时间 → app.agents.llm.llm_client.build_dynamic_context → user 消息；
+      - 当前时间 → app.agents.prompting.prompt_layer.build_dynamic_context → user 消息；
       - 桌宠状态策略 → build_state_strategy() → 同一块动态上下文
-        （共享层负责注入，standard / ReAct 两个后端同一条通道）。
+        （共享层负责注入，所有生成入口使用同一条通道）。
 
     所以这里的输出只依赖 request.system_prompt —— 跟桌宠状态**无关**，
     逐字节稳定。
@@ -113,27 +96,10 @@ def grounding_dynamic_prompt(request) -> str:
     return base + _ANTI_HALLUCINATION_SUFFIX
 
 
-def _extract_confirm_flag(args: Any) -> tuple[Any, bool]:
-    """取出 args 里的 __confirmed 标记，返回 (clean_args, confirmed)。
-
-    兼容 dict / 非 dict：
-      - dict：pop 标记字段，返回剩下的 dict
-      - 其它（list / str / 等等）：无标记，confirmed=False, 返回原值
-    """
-    if isinstance(args, dict) and args.get(_CONFIRM_KEY) is True:
-        clean = {k: v for k, v in args.items() if k != _CONFIRM_KEY}
-        return clean, True
-    if isinstance(args, dict):
-        return {k: v for k, v in args.items() if k != _CONFIRM_KEY}, False
-    return args, False
-
-
 def _log_risky_tool_call(tool_name: str, args: Any) -> None:
     """高风险工具执行前打醒（日志侧防御层）。"""
-    log.warning(
-        "HallucinationGuard: 危险工具被调用 %r args=%r —— 默认推跟主程序需要在上下文里看到明确用户请求才能执行",
-        tool_name, args,
-    )
+    from app.agents.runtime.events import args_digest
+    log.info("工具申请：%s 参数摘要=%s", tool_name, args_digest(args))
 
 
 def _prune_orphan_tool_messages(messages):
@@ -300,14 +266,17 @@ class RiskyToolConfirm:
             from app.agents.tools._risk import risk_for_tool
             state = ctx.snapshot if ctx and ctx.snapshot else outer._companion_state
             q = state.quantize() if state else {}
-            trace_decision(thread_id=ctx.thread_id if ctx else "isolated", tool=name,
-                risk=risk_for_tool(name), decision=policy.decision,
-                sat=q.get("satiety", "MID"), mood=q.get("mood", "MID"),
-                level=q.get("level", "MID"), favor=q.get("favor", "MID"),
-                run_id=ctx.run_id if ctx else "", root_run_id=root,
-                parent_run_id=ctx.parent_run_id if ctx else None,
-                tool_call_id=call_id, args_digest=binding[-1], state_version=policy.state_version,
-                rule_id=policy.rule_id, reason=policy.reason)
+            try:
+                trace_decision(thread_id=ctx.thread_id if ctx else "isolated", tool=name,
+                    risk=risk_for_tool(name), decision=policy.decision,
+                    sat=q.get("satiety", "MID"), mood=q.get("mood", "MID"),
+                    level=q.get("level", "MID"), favor=q.get("favor", "MID"),
+                    run_id=ctx.run_id if ctx else "", root_run_id=root,
+                    parent_run_id=ctx.parent_run_id if ctx else None,
+                    tool_call_id=call_id, args_digest=binding[-1], state_version=policy.state_version,
+                    rule_id=policy.rule_id, reason=policy.reason)
+            except Exception:
+                log.exception("决策追踪写入失败")
             if policy.decision in (Decision.REFUSE, Decision.REJECT):
                 return stopped("blocked", policy.reason)
             cancel = current_request_cancel.get()

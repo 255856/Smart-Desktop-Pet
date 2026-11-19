@@ -1,18 +1,4 @@
-# 桌宠养成数值配置 (v23-2 创新点 2 数值参数化)
-#
-# 主人 2026-10-16 反馈: 数值 + 范围 + 公式 + 钩子权重都要走 yaml, 不要 hardcode.
-#
-# 用户覆盖路径: data/companion_config.yaml (不提交, 本地调试).
-#
-# 字段说明:
-#   ranges: 各维度 [minimum, maximum, initial]
-#   quantize: 三档离散化阈值 (LOW/MID/HIGH 分界 + hysteresis 防抖)
-#   leveling: 升级公式 base * level^exp
-#   time_decay: 时间驱动衰减 (每小时减饱食度 等)
-#   event_hooks: 事件驱动钩子 (per-run 颗粒, 任务成功/失败 + 用户确认/拒绝 + 喂食/互动)
-#   favor_rules: 好感维度额外规则 (替换原 trust 维度, 主人 2026-10-16 加)
-#   persistence: 数值持久化
-#   trace: trace 日志
+# 桌宠状态、策略和反馈参数；本机覆盖放 data/companion_config.yaml。
 
 satiety:
   minimum: 0
@@ -46,10 +32,6 @@ leveling:
   base: 100
   exp: 1.5             # 升级公式 100 * level^1.5 (主人日志.txt)
   max_level: 10
-  exp_per_success: 20          # 任务成功 +20 EXP (日志.txt)
-  exp_per_accepted: 15         # 采纳 +15 EXP (日志.txt)
-  exp_per_positive_feedback: 15
-  exp_per_continuous_7d: 50    # 连续使用 7 天 +50 EXP (日志.txt)
 
 time_decay:
   satiety_per_hour: -0.833            # 24h -20 折算 per hour
@@ -57,14 +39,7 @@ time_decay:
   mood_low_satiety_extra_per_24h: -5  # 饱食<30 时每 24h 额外扣
   check_interval_seconds: 600         # 主循环检查周期 (10 分钟)
 
-# 事件驱动钩子 (per-run 颗粒, 主人 2026-10-16 选 per-run)
-# 默认值取自 E:\study\日志.txt:
-#   - 任务成功: 心情 +8, 经验 +20, 好感 +1
-#   - 任务失败: 心情 -12, 好感 -3
-#   - 用户拒绝: 心情 -10, 好感 -2
-#   - 用户采纳: 心情 +6, 好感 +3
-#   - 用户喂食: 饱食 +15, 心情 +5
-#   - 用户互动: 心情 +3, 好感 +2
+# 真实任务与闲聊反馈；取消、拒绝、等待和策略拦截保持中性。
 event_hooks:
   task_success:
     satiety: 0

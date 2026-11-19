@@ -57,10 +57,6 @@ app:
   start_minimized: false
   log_level: "INFO"
 
-sprite:
-  directory: "assets/sprites"
-  fallback: "assets/sprites/body_front.png"
-
 # ---- 语音输入（ASR） ----
 # ASR 长按说话——已默认关闭（启动慢、占 ~300MB 内存、每次识别卡主线程）。
 # 想要回语音输入：把 enabled 改 true，并装 sounddevice + faster-whisper。
@@ -71,11 +67,6 @@ asr:
 
 # ---- 智能中枢（工具调用 / 长期记忆 / 主动行为）----
 brain:
-  # Agent 后端选择
-  #   lightweight: 手写 ReAct（Planner + Executor + Reflector），零额外依赖
-  #   standard:    LangChain 1.0+ create_agent + LangGraph SqliteSaver
-  #                （需 pip install langchain langchain-openai langgraph langgraph-checkpoint-sqlite）
-  backend: lightweight
   # 允许模型调用工具：设提醒、记事情、开网页/应用、买东西吃、看状态等
   tools_enabled: true
   # 长期记忆落盘位置（相对项目根目录）
@@ -89,23 +80,20 @@ brain:
   # 也可设环境变量 TAVILY_API_KEY 代替填这里
   tavily_api_key: ""
 
-  # ---- Agent v2 顶层参数（两种 backend 共用）----
-  agent:
-    mode: react              # react = 多步规划；single = 单轮 N 步
-    max_turns: 6             # single 模式的最大轮数
-    max_replans: 2           # react 模式失败后最多重新规划次数
-    reflector_mode: heuristic   # heuristic | llm | off
-
-  # ---- LangChain 标准后端参数（仅 backend=standard 时生效）----
+  # 唯一 LangChain 执行入口，状态策略只收紧以下硬上限
   langchain:
     enable_checkpointer: true     # 是否启用 SqliteSaver 记忆持久化
     checkpoint_db: "data/langchain_checkpoints.db"
+    max_model_requests: 12
+    max_tool_calls: 24
+    tool_budget_seconds: 120
+    max_subtasks: 2
     max_iterations: 10
     return_intermediate_steps: false
 
-# ---- 桌宠渲染器 ----
-#   sprite:  PNG 帧动画（默认，无需额外依赖）
-#   live2d: QWebEngineView + Cubism 4 Web SDK（更流畅，需 pip install PyQtWebEngine）
+# ---- Live2D：缺模型时保留托盘与设置，选择有效模型后重试 ----
+pet:
+  live2d: QWebEngineView + Cubism 4 Web SDK（更流畅，需 pip install PyQtWebEngine）
 # 切换 backend 后重启 app 生效（live2d 不可用时自动 fallback 到 sprite）
 pet:
   renderer: sprite

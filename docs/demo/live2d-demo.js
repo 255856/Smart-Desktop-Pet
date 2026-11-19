@@ -1769,7 +1769,7 @@ function spawnHearts(x, y, count = 5) {
 }
 
 // ============================================================
-// 10. Agent 流程：LLM Function Calling（ReAct） + 无 key 正则路由
+// 10. 聊天入口：本地 LangChain 事件流与独立离线演示
 // ============================================================
 // LLM 输出中的情绪标签（[happy] 等）→ 移出正文并应用到模型表情
 const EMOTION_TAGS = "happy|sad|angry|surprised|sleepy|neutral|talk|joy|smile|laugh|shy|confuse|shock|worry|anger|disgust|love|fun|bored|excited|thinking|greeting";
@@ -1782,7 +1782,7 @@ function toolTraceArgs(args) {
   try { return JSON.stringify(args).slice(0, 90); } catch (e) { return ""; }
 }
 
-// 并发闸门：没有这把锁时，连点 chips 或狂按发送会同时跑多个 ReAct 循环 ——
+// 并发闸门：避免连点 chips 或狂按发送同时提交多轮聊天。
 // chatHistory 的「末条即本条」去重假设被打破（.slice(0,-1) 会切错条目），
 // 流式气泡互相覆盖，LLM 也会拿到错乱的上下文。
 async function handleUserInput(text) {

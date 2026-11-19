@@ -3,7 +3,7 @@
 
 设计要点（"多 Agent"名副其实）：
     - 每个 NPC 是一个独立 WerewolfAgent 实例：独立人格（名字/性格/口头禅）、
-      独立私密记忆、独立 LLMClient（独立 system_prompt 与对话上下文）。
+      独立私密记忆、独立 LangChainModelProvider（独立 system_prompt 与对话上下文）。
     - 狼队夜晚各自独立提名击杀目标并给出理由（狼人频道），由 Director 多数决，
       体现多个 agent 之间的协商。
     - 每个 agent 只接收自己视角内的信息（见 werewolf.WerewolfGame.perspective），
@@ -216,7 +216,7 @@ class WerewolfAgent:
         self.seat = seat
         self.persona = persona
         self.name = persona["name"]
-        self.client = client          # LLMClient（在 Director 的事件循环里创建）
+        self.client = client          # LangChainModelProvider（在 Director 的事件循环里创建）
         self.semaphore = None  # 全局并发限流信号量（Director 注入）
         # 单次 LLM 调用超时（跟 _llm_chat 的默认值一致）
         self._per_call_timeout = 90.0

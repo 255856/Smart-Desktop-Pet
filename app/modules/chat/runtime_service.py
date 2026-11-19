@@ -161,7 +161,7 @@ class ChatRuntimeService:
                     messages.append({"role": "user", "content": text})
                     self._drive(record, agent, messages, on_event)
                     with self._lock:
-                        self._history[thread_id] = (messages + [{"role": "assistant", "content": record.text}])[-40:]
+                        self._history[thread_id] = (messages + ([{"role": "assistant", "content": record.text}] if record.text else []))[-40:]
                         self._history.move_to_end(thread_id)
                         while len(self._history) > 128:
                             self._history.popitem(last=False)

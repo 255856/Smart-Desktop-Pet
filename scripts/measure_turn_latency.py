@@ -45,11 +45,9 @@ def main() -> int:
     from app.core.configuration.config import load_config
     from app.agents.runtime.brain_controller import BrainController
     from app.modules.pet.state import PetState
-    from app.agents.runtime.langchain_agent import LangChainAgent
-    from app.agents.prompting.prompt_layer import build_system_prompt, build_tool_handbook
 
     cfg = load_config(str(ROOT / "config.yaml"))
-    state = PetState()
+    state = PetState.from_config()
     reminders = None
 
     t0 = time.time()
@@ -57,17 +55,9 @@ def main() -> int:
     setup_s = time.time() - t0
     print("[准备] BrainController 就绪 %.1fs（MCP 桥接 + 工具注册表）" % setup_s)
 
-    system_prompt = build_system_prompt(
-        persona=cfg.character.persona,
-        style_guide="",
-        tool_handbook=build_tool_handbook(),
-        dynamic="",
-        backend_ctx={"backend": cfg.brain.backend},
-    )
-
     # MCP 是**后台**启动的 → 等它把工具桥接进来（否则这一轮测不到 MCP 工具）
     t_wait = time.time()
-    while time.time() - t_wait < 30:
+    while cfg.mcp.enabled and time.time() - t_wait < 30:
         names = set(brain.tool_registry.names() or [])
         if any(n.startswith("mcp_") for n in names):
             break
@@ -77,19 +67,12 @@ def main() -> int:
         len([n for n in (brain.tool_registry.names() or []) if n.startswith("mcp_")]),
     ))
 
-    agent = LangChainAgent(
-        llm_cfg=cfg.llm,
-        registry=brain.tool_registry,
-        persona=system_prompt,
-        cfg=getattr(cfg, "langchain", None),
-        cwd=str(ROOT),
-        memory_store=brain.memory_client,
-        level_getter=lambda: 30,
-    )
+    agent = brain.create_agent(thread_id="latency-measure")
+    agent.set_companion_state(state)
 
     msgs = [{"role": "user", "content": args.message}]
     print("[提问] %s" % args.message)
-    print("[开始] %s" % cfg.brain.backend)
+    print("[开始] LangChain")
 
     t0 = time.time()
     first_text = None
@@ -126,14 +109,14 @@ def main() -> int:
         elif kind == "done":
             events.append({"t": round(now, 2), "kind": "done"})
 
+    def consume(event):
+        p = event.payload
+        if event.kind == "text": _handle("text", [p.get("text", "")])
+        elif event.kind == "tool": _handle("tool", [p.get("tool_name", "")])
+        elif event.kind == "completed": _handle("done", [])
+        else: _handle("meta", [p])
     try:
-        if hasattr(agent, "run_sync_streaming"):
-            # standard 后端：**边跑边回调** → 时间轴才是真的
-            agent.run_sync_streaming(
-                msgs, on_event=lambda ev: _handle(ev[0], list(ev[1:])))
-        else:
-            for kind, *payload in agent.run_sync(msgs):
-                _handle(kind, payload)
+        agent.run_sync_streaming(msgs, on_event=consume)
     except Exception as e:  # noqa: BLE001
         print("[异常] %s: %s" % (type(e).__name__, str(e)[:200]))
 
@@ -170,6 +153,7 @@ def main() -> int:
               % (len(_tools), len(_blob), len(_blob) // 2.2))
     print("首次工具  : %s" % ("%.2fs" % first_tool if first_tool else "（没有）"))
     print("整轮总耗时: %.2fs" % total)
+    agent.close()
     try:
         brain.stop_sidecar()
     except Exception:

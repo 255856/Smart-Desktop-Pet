@@ -135,15 +135,15 @@ def test_stream_setting_keeps_current_model_config(controller):
     assert controller.cfg.llm.base_url == "https://current.example/v1"
 
 
-def test_lightweight_chat_opens_without_langchain(controller, tmp_path, monkeypatch):
+def test_chat_opens_before_model_dependencies_are_loaded(controller, tmp_path, monkeypatch):
     import builtins
     from app.agents.runtime.langchain_config import LangChainAgentConfig
     from app.ui import ui_controller
 
     controller.root = tmp_path
     controller._chat_window = None
-    controller.cfg.brain.backend = "lightweight"
-    controller.cfg.brain.langchain.checkpoint_db = "data/checkpoints.db"
+    controller.runtime_service = MagicMock()
+    controller.cfg.brain.langchain = LangChainAgentConfig(checkpoint_db="data/checkpoints.db")
     chat = MagicMock()
     monkeypatch.setattr(ui_controller, "ChatWindow", chat)
     monkeypatch.setattr("app.agents.runtime.trace.TraceRecorder", MagicMock())

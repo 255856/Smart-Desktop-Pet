@@ -531,3 +531,24 @@ def test_apply_settings_changed_has_no_broken_generators():
                 "any(...) 的生成器里用了没绑定的循环变量："
                 f"{ast.dump(gen)[:120]}"
             )
+
+
+def test_runtime_migration_preserves_unknown_accounts_and_model_paths(tmp_path):
+    from app.core.configuration.config import migrate_runtime_config
+    from app.core.configuration.settings_store import SettingsStore
+    raw = {"llm":{"api_key":"secret","model":"custom"},"account":{"token":"private"},
+           "brain":{"backend":"lightweight","agent":{"max_turns":9},"langchain":{"max_tool_calls":3}},
+           "sprite":{"directory":"keep-assets"},"pet":{"renderer":"sprite","live2d":{"model_dir":"custom-model"}}}
+    clean = migrate_runtime_config(raw)
+    assert clean["llm"] == raw["llm"] and clean["account"] == raw["account"]
+    assert clean["pet"]["live2d"] == raw["pet"]["live2d"]
+    assert clean["brain"] == {"langchain":{"max_tool_calls":3}}
+    assert "sprite" not in clean and "renderer" not in clean["pet"]
+    assert raw["brain"]["backend"] == "lightweight"
+    path = tmp_path / "settings.json"
+    path.write_text(json.dumps({"renderer":"sprite","frame_ms":50,"crossfade_enabled":True,
+        "model_api_key":"secret","mail":{"password":"private"},"custom":{"field":1}}),encoding="utf-8")
+    store = SettingsStore(path)
+    assert store.get("frame_ms") is None and store.get("renderer") is None
+    assert store.get("model_api_key") == "secret" and store.get("mail") == {"password":"private"}
+    assert store.get("custom") == {"field":1}

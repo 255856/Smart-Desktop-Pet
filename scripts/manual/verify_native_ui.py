@@ -57,7 +57,6 @@ def child(run_dir, output):
     from app.ui.alarm_window import AlarmWindow
     from app.ui.theme_manager import install_theme
     from app.modules.pet.works import Item, ItemStore
-    from PIL import Image, ImageDraw
 
     QSettings.setDefaultFormat(QSettings.IniFormat)
     QSettings.setPath(QSettings.IniFormat, QSettings.UserScope, str(run_dir / "qt"))
@@ -75,15 +74,6 @@ def child(run_dir, output):
     app.installEventFilter(input_log)
     assert app.platformName() == "windows", app.platformName()
     theme = install_theme("light")
-    image = Image.new("RGBA", (256, 256), (0, 0, 0, 0))
-    draw = ImageDraw.Draw(image)
-    draw.ellipse((25, 25, 230, 230), fill="#efb5bf")
-    draw.ellipse((75, 90, 95, 110), fill="#3b3541")
-    draw.ellipse((160, 90, 180, 110), fill="#3b3541")
-    fallback = run_dir / "pet.png"
-    image.save(fallback)
-    sprites = run_dir / "sprites"
-    sprites.mkdir()
     pet = PetWindow(  scale=.35, always_on_top=False)
     from app.modules.pet.state import PetState
     pet.attach_state(PetState(strength=62.0, strength_food=78.0,
@@ -102,6 +92,20 @@ def child(run_dir, output):
     pet.inbox_requested.connect(lambda: events.append("inbox"))
     pet.game_requested.connect(lambda value: events.append("game:" + value))
     print("Creating native ChatWindow", flush=True)
+    class OfflineAgent:
+        thread_id = "native-isolated"
+        def run_sync_streaming(self, messages, *, context, cancel_check, on_event, plan):
+            from app.agents.runtime.events import AgentEvent
+            for text in ("隔离", "流式回复"):
+                if cancel_check():
+                    break
+                on_event(AgentEvent("text", context.run_id, {"text": text}))
+                time.sleep(.08)
+            on_event(AgentEvent("completed", context.run_id,
+                {"status": "cancelled" if cancel_check() else "chat", "text": "隔离流式回复"}))
+        def close(self):
+            pass
+    ChatWindow._create_chat_agent = lambda self, prompt: OfflineAgent()
     chat = ChatWindow(LLMConfig(base_url="http://127.0.0.1:1/v1", api_key="native-test", timeout=2),
                       CharacterConfig(name="界面验收"),  asr_enabled=False,
                       cfg_path=str(run_dir / "config.yaml"), cwd=str(run_dir),
@@ -244,6 +248,10 @@ def child(run_dir, output):
                             menu_window.grab().save(
                                 str(output / (command["value"] + "-menu.png")))
                 elif action == "quit":
+                    chat._on_stop()
+                    chat.runtime_service.close()
+                    if chat._worker is not None:
+                        chat._worker.wait(3000)
                     app.quit()
                     return
         controls = {}
@@ -308,7 +316,8 @@ def child(run_dir, output):
     for window in app.topLevelWidgets():
         window.close()
     pet._suspend_timers()
-    pet.renderer.shutdown()
+    if pet.renderer is not None:
+        pet.renderer.shutdown()
     pet.deleteLater()
     chat.deleteLater()
     alarm.deleteLater()
@@ -425,10 +434,11 @@ def drive(output):
                 type_text("native-offline-check")
                 wait(lambda s: s.get("draft") == "native-offline-check", "原生键盘输入")
                 click("chat.send")
+                wait(lambda s: "native-offline-check" in s.get("transcript", ""), "发送消息未上屏")
                 wait(lambda s: s.get("history", 0) >= 2 and not s.get("generating"), "离线发送恢复", 35)
                 assert state()["controls"]["chat.send"]["enabled"]
                 assert "native-offline-check" in state()["transcript"]
-                report.append("原生键盘输入、发送、网络失败后恢复发送按钮")
+                report.append("原生键盘输入、流式假回复和完成后恢复发送按钮")
                 click("chat.input")
                 type_text("native-unsent-draft")
                 click("chat.history")

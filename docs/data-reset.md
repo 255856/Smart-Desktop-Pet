@@ -1,7 +1,7 @@
 # 初始化桌宠数据
 
 需要从默认养成状态重新开始时，使用项目自带的离线脚本。
-它直接删除运行数据库及其 WAL/SHM、旧 JSON 存档和记忆索引；下次启动由应用自动建表，
+它直接删除运行数据库及其 WAL/SHM、旧 JSON 存档和记忆索引；邮箱库保留账号表并清空邮件内容和同步进度。下次启动由应用自动建表，
 无需手工清表或执行数据库迁移。删除旧文件也会释放 checkpoint 数据库占用的空间。
 
 ## 使用
@@ -20,7 +20,7 @@ python main.py
 ```
 
 桌宠退出后 GPT-SoVITS 可能仍在后台运行；有服务未停时脚本会报告端口或 PID 并拒绝执行，
-不会替你终止进程。自定义端口的服务也应自行退出。清理期间不要启动控制台或其他后台任务。
+不会替你终止进程。Windows 独立系统提醒任务仍存在时也会停止清理；请按提醒记录核实任务名、启动命令与脚本归属后取消，避免误删其他项目。自定义端口的服务也应自行退出。清理期间不要启动控制台或其他后台任务。
 
 执行前，把需要保留的聊天、邮件、记忆和作品备份到**项目 `data/` 之外**；
 `data/backups/` 也在清理范围内。脚本不自动创建备份，`--apply` 删除的数据无法通过脚本撤销。
@@ -30,13 +30,15 @@ python main.py
 
 | 范围 | 行为 |
 | --- | --- |
-| `data/` | 删除数据库、存档及备份、记忆卡与派生索引、会话、通知、邮件缓存、提醒、用量账本、角色选择、上传头像副本、语音作品和测量产物等运行数据 |
+| `data/` | 删除运行数据库、存档及备份、记忆卡与派生索引、会话、通知、提醒、用量账本、上传头像副本、语音作品和测量产物等运行数据 |
+| `data/mail.db` | 保留邮箱连接配置和加密授权码；清空邮件缓存、发件记录、待通知记录及同步游标，并压缩数据库 |
 | `assets/uploads/`、`assets/avatars/uploads/` | 删除聊天附件、生成图片/视频及用户上传头像 |
 | `assets/tts_cache/`、`app/assets/tts_cache/` | 删除合成语音缓存 |
 | `logs/`、根目录 `crash.log*` | 删除日志和崩溃记录 |
 | 根目录旧 `reminders.json` / `reminders.db*`、`save.json` / `save.bak.json`、`memory.json`、`chat_history.json` | 删除旧版运行存档，避免迁移时重新导入 |
-| `config.yaml`、`settings.json`、`mcp_servers.yaml`、`.env` | 保留 API key、邮箱连接、模型参数及界面偏好等本机配置 |
+| `config.yaml`、`settings.json`、`mcp_servers.yaml`、`.env` | 保留 API key、模型参数及界面偏好；仅清除指向已删除上传头像的失效引用 |
 | `data/companion_config.yaml`、`data/README.md`、`data/.gitkeep` | 保留本地养成参数覆盖和目录说明 |
+| `data/character_selection.yaml`、`data/foods.json`、`data/works.json`、`data/app_registry.json`、`data/live2d_scenes/` | 保留当前角色、自定义食物与工作定义、应用映射及模型场景配置 |
 | `characters/`、`models/`、`voice/`、Live2D 素材、预设头像、GPT-SoVITS 整合包 | 保留角色、模型、参考音频及安装环境 |
 
 初始化后聊天、记忆、养成经验和运行记录从零开始；默认状态及初始数值仍由配置定义。

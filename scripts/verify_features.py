@@ -249,7 +249,7 @@ def main(argv=None) -> int:
     from app.agents.runtime.outcomes import reduce_run_outcome
     from app.agents.runtime.request_budget import RequestBudget
     ctx = RunContext("check", "check", "check", RequestBudget())
-    check("模型完成不冒充任务成功", reduce_run_outcome(ctx, []).status == "chat")
+    check("模型完成不冒充任务成功", reduce_run_outcome(ctx, [AgentEvent("text", "check", {"text": "你好"})]).status == "chat")
     check("工具失败如实结算", reduce_run_outcome(ctx, [AgentEvent("tool", "check", {"status":"error"})]).status == "failure")
     check("用户取消保持中性", reduce_run_outcome(ctx, [AgentEvent("error", "check", {"status":"cancelled"})]).status == "cancelled")
 

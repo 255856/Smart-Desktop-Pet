@@ -301,9 +301,9 @@ def test_volatile_channel_is_the_only_thing_that_changes_with_now_state():
     ctx2 = build_turn_context(now=t2, state=_high_state())
     assert ctx1 != ctx2, "易变上下文必须随时间 / 状态变化"
     assert "桌宠状态策略" in ctx1        # 状态差 → 有策略
-    assert "状态差" in ctx1              # LOW：只挡高风险工具
-    assert "状态好" in ctx2              # HIGH：可以主动建议
-    assert "状态差" not in ctx2
+    assert "预算系数 0.6" in ctx1
+    assert "预算系数 0.8" in ctx2
+    assert "高风险操作始终由界面明确确认" in ctx2
     assert "[当前时间:2026-01-02 03:04:05" in ctx1
     assert "[当前时间:2026-05-06 07:08:09" in ctx2
 

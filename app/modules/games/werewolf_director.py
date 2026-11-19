@@ -2,7 +2,7 @@
 """狼人杀 Director：后台线程里的异步"导演"，驱动完整一局并与 UI 同步。
 
 - 运行在独立 QThread（仿 app/agents/runtime/proactive.py 的 _ChatOnceWorker），
-  在自己的 asyncio 事件循环里为每个 NPC / 主持人创建独立 LLMClient。
+  在自己的 asyncio 事件循环里为每个 NPC / 主持人创建独立 LangChainModelProvider。
 - 确定性规则结算全部交给 WerewolfGame；Agent 只负责台词与决策。
 - 轮到真人玩家时发 request_action 信号并等待 UI 回填（threading.Event，
   用 run_in_executor 等待，不阻塞事件循环）。

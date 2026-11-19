@@ -54,7 +54,7 @@ app/modules/reminders/      提醒服务
 app/modules/voice/    TTS / ASR
 app/modules/games/    小游戏规则
 app/modules/console/  FastAPI 控制台及 static/ 页面（前后端一起）
-app/infra/           MCP、Live2D / sprite 渲染、截图等外部适配
+app/infra/           MCP、Live2D 渲染、截图等外部适配
 app/core/            configuration / platform / network / persistence / qt
 app/ui/              Qt 视图与控制器；widgets、games、chat_window 细分
 app/mcp/             已保存 python -m 命令的兼容入口，不放业务实现
@@ -77,7 +77,7 @@ UI 不许直接 import `app.agents.tools._*` 私有实现，工具目录不许�
    （DNS 全解析、只留公网地址、钉 IP、逐跳校验重定向）。不要用裸
    `urlopen` / `requests.get` 抓用户给的 URL。
 3. **工具风险表是单一真源** —— `app/agents/tools/_risk.py::TOOL_RISK_LEVEL`，
-   危险工具还要在 `app/agents/runtime/agent.py::DANGEROUS_TOOLS` 登记。
+   显式确认要求也在同文件 `DANGEROUS_TOOLS` 登记，统一由 `requires_confirmation` 派生。
    改工具清单要同步 `docs/tools-reference.md` 与
    `.agents/skills/desktop-pet-tool-usage/SKILL.md`（`check_tool_docs.py` 会拦）。
 4. **schema 的值域由工具自己收** —— 工具自己会夹取 / 认多种写法的
@@ -85,7 +85,7 @@ UI 不许直接 import `app.agents.tools._*` 私有实现，工具目录不许�
    这类工具标了 `strict_args=False`，注册表就只校验结构。
    `parameters` 里的 min/max/enum 仍然是**给模型看的提示**，别当运行时约束。
 5. **prompt 组装只有一个入口** —— `app/agents/prompting/prompt_layer.py::build_system_prompt`，
-   两套 agent 后端共用，`tests/prompting/test_backend_parity.py` 锁字节一致。
+   所有 LangChain 生成入口共用；动态状态进本轮上下文，同一请求使用不可变快照。
 6. **`characters/style-guide.md` 逐字不改** —— prompt 里要原样包含。
 7. **工具目录（`app/agents/tools/`）不许 import Qt** ——
    `scripts/check_tool_docs.py` 会断言 import 之后 `sys.modules` 里没有 pyqt/pyside。

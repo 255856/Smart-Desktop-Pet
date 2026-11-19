@@ -6,7 +6,7 @@ config.py / llm_client.py / chat_window.py / proactive.py 各自内联判过
 """
 from __future__ import annotations
 
-# 全部占位符 key：没填真 key 时 LLMClient 直接抛「未配置」而不是发请求被 401
+# 全部占位符 key：没填真 key 时 模型适配器 直接抛「未配置」而不是发请求被 401
 PLACEHOLDER_KEYS: frozenset[str] = frozenset({
     "",
     "PUT-YOUR-API-KEY-HERE",

@@ -109,7 +109,7 @@ current_request_budget: ContextVar[RequestBudget | None] = ContextVar(
 
 
 def model_budget_middleware():
-    """Standard backend shares model-call limits and deadlines with ReAct."""
+    """Enforce shared model-call limits and deadlines in LangChain."""
     import asyncio
     from contextlib import suppress
     from langchain.agents.middleware import wrap_model_call

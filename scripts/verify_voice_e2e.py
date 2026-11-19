@@ -55,7 +55,6 @@ def main() -> int:
         context_provider=brain.chat_context,
         session_store=getattr(brain, 'session_store', None),
         memory_store=getattr(brain, 'memory', None),
-        backend=cfg.brain.backend,
         langchain_cfg=LangChainAgentConfig(
             enable_checkpointer=cfg.brain.langchain.enable_checkpointer,
             checkpoint_db=str(ROOT / cfg.brain.langchain.checkpoint_db),

@@ -1,12 +1,6 @@
 """共享提示词层 —— 最终 system 字符串的**唯一拼装点**。
 
-为什么要有这一层
-----------------
-ReAct（轻量）与 standard（LangChain）两个后端以前**各自**拼 system prompt，
-同一个模型会因后端不同而表现出两套性格 —— 中文输出约束、说话铁律、工具解锁
-提示、项目文档 / skills / 记忆块、防幻觉基线各只在一侧。
-这一层把两边的差异组件全部收进来，两边都调它 ⇒ 两边发出的 system 字符串
-**逐字节相同**（见 tests/test_backend_parity.py）。
+LangChain 工具编排与后台生成共用稳定提示词。每轮时间、状态和召回记忆放入易变上下文，避免污染稳定前缀。
 
 段顺序（固定）
 --------------
@@ -401,7 +395,7 @@ def build_dynamic_block(*, project_docs=None, skills=None,
 # 会话级长期记忆块
 # --------------------------------------------------------------------------
 # BrainController 启动时注册一次「取记忆块」的 provider，两个后端都从这里拿
-# —— ReAct 后端没有 memory_store（它只有聊天窗口拼好的人设 + 会话块），
+# 无记忆存储的调用方只使用明确提供的人设与会话块，
 # standard 后端有。两个后端拿到的必须是**同一份文本**，否则 system prompt
 # 就不可能逐字节相同。
 
@@ -752,17 +746,7 @@ def build_turn_context(*, now=None, state=None, thread_id=None,
 
 
 def _build_full_system_prompt(persona: str) -> str:
-    """拼装最终 system 字符串（唯一拼装点 = 共享层）。
-
-    这里只拿到「人设 + 上游注入的会话上下文」；中文输出约束 / 说话方式 /
-    任务执行协议 / 防幻觉基线 / 长度策略 / style guide / 项目文档+skills
-    全部由 app.agents.prompting.prompt_layer 统一拼 —— 两个后端因此发出**逐字节相同**
-    system 字符串。
-
-    ⚠️ 工具手册（【工具解锁】等级提示）需要工具注册表 + 当前等级，
-    LLMClient 拿不到 —— ReAct 后端在起跑前用同一套共享层函数重拼一次
-    （见 app/agents/runtime/agent.py 的 AgentLoop.assemble_system_prompt）。
-    """
+    """无工具生成的统一提示词入口；工具手册由 Agent 工厂提供。"""
     return build_system_prompt(
         persona=persona or "",
         style_guide=load_style_guide(),

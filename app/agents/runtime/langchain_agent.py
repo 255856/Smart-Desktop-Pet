@@ -108,7 +108,7 @@ def _internal_tool_to_langchain(tool: Tool, registry=None) -> StructuredTool:
     还会把 run_script 的 args 改名成 v__args（撞 BaseTool.args），
     两种调用方式都失败。转换见 app/agents/tool_schema.py。
 
-    调用统一进入 ToolRegistry.execute，使用与 ReAct 一致的原始参数校验、
+    调用统一进入 ToolRegistry.execute，使用统一的原始参数校验、
     白名单/等级与结果信封。wrap_tool_fn 只适配标准后端的文本结果和单次超时。
     """
     if registry is None:
@@ -801,7 +801,7 @@ class LangChainAgent:
         middlewares.append(intent_middleware())
 
         # 最终 system 字符串由**共享层**拼（app/agents/prompting/prompt_layer.py）
-        # ReAct 后端走同一套函数、同一批输入 ⇒ 两个后端逐字节相同。
+        # 提示词与无工具生成使用同一公共层。
         #   人设 + 会话上下文（SKILL / 长期记忆 / 可用工具列表）= self.persona
         #   项目文档 / skills / 风格指南 / 工具手册 / 常量段 = 共享层
         #   防幻觉基线 + confirm 协议：共享层拼一次，grounding middleware 只做幂等透传
@@ -894,8 +894,15 @@ class LangChainAgent:
         async with self._run_lock:
             from app.agents.runtime.request_budget import RequestBudget, current_request_budget, current_request_cancel
             from app.agents.tools._subagent import current_subagent_factory
+            from app.agents.runtime.events import RunContext, current_run_context
+            import uuid
             budget = current_request_budget.get() or RequestBudget()
             budget.apply_policy(getattr(self, "_companion_state", None), self.cfg)
+            context_token = None
+            if current_run_context.get() is None:
+                rid = uuid.uuid4().hex
+                context_token = current_run_context.set(RunContext(rid, rid, self.thread_id, budget,
+                    snapshot=getattr(self, "_companion_state", None)))
             token = current_request_budget.set(budget)
             factory_token = current_subagent_factory.set(getattr(self, "_subagent_factory", None))
             upstream_cancel = current_request_cancel.get()
@@ -912,6 +919,8 @@ class LangChainAgent:
                 current_request_cancel.reset(cancel_token)
                 current_subagent_factory.reset(factory_token)
                 current_request_budget.reset(token)
+                if context_token is not None:
+                    current_run_context.reset(context_token)
                 saver = self._checkpointer
                 if saver is not None and hasattr(saver, "conn"):
                     from app.agents.runtime.checkpoint_maintenance import retain_checkpoints
@@ -1014,9 +1023,7 @@ class LangChainAgent:
             yield ("error", str(e))
 
     # -------------------- 桌宠状态反馈闭环接入 --------------------
-    # 任务结果（success / failure / rejected）反向更新 PetState。
-    # 应用方式：主程序调 set_companion_state(state)，内部所有 task 调用都
-    # 走同一个 agent 实例，set 一次永久生效（除非外部显式调用 set_companion_state(None) 解除）。
+    # 执行只消费冻结快照；结果由应用聊天服务归约并交给主线程结算。
 
     def set_persona(self, persona: str) -> str:
         """运行时换人设：更新 self.persona + 让已编译的 agent 失效。
@@ -1035,9 +1042,7 @@ class LangChainAgent:
     def assemble_system_prompt(self, persona: str | None = None) -> str:
         """standard 后端的 system prompt 组装路径（唯一入口）。
 
-        与 ReAct 后端（agent.AgentLoop.assemble_system_prompt）用**同一套**共享层
-        函数、**同一批**输入 ⇒ 两个后端发给 API 的 system 字符串逐字节相同
-        （见 tests/test_backend_parity.py）。
+        复用公共提示词层，稳定信息进入 system，每轮状态和时间走动态上下文。
 
         - persona: 人设（+ 上游注入的会话上下文：SKILL / 可用工具列表）
         - 项目文档 / skills：走**本 agent 自己的**路径与 store
@@ -1067,7 +1072,7 @@ class LangChainAgent:
     def _load_project_docs(self) -> str:
         """项目级指令（AGENTS.md / CLAUDE.md）+ 额外注入的指令文件。
 
-        没给 cwd 时从**项目根**往上找（与 ReAct 后端同一位置 ⇒ 两边一致）。
+        没给 cwd 时从**项目根**往上找。
         """
         try:
             from app.agents.prompting.project_docs import load_project_docs
@@ -1149,7 +1154,7 @@ class LangChainAgent:
     def set_companion_state(self, pet_state: "Optional[Any]") -> None:
         """注入 / 解除桌宠 PetState。
 
-        同步给 RiskyToolConfirm / PostLLMStateGuard 和 _companion_registry，
+        同步给 RiskyToolConfirm 和 _companion_registry，
         pet_state=None 解除同步（主线程关闭 / 测试 cleanup）。
         """
         from app.modules.pet.feedback import StateSnapshot
@@ -1395,7 +1400,7 @@ class LangChainAgent:
                             import json as _json
                             parsed = _json.loads(result)
                             if isinstance(parsed, dict) and parsed.get("status") in (
-                                "awaiting_confirmation", "rejected", "blocked", "cancelled",
+                                "awaiting_confirmation", "rejected", "blocked", "cancelled", "unknown",
                             ):
                                 tc_id = getattr(chunk, "tool_call_id", "") or ""
                                 args_view = parsed.get("args") or {}
@@ -1511,7 +1516,7 @@ class LangChainAgent:
         rid = uuid.uuid4().hex
         context = context or current_run_context.get() or RunContext(
             rid, rid, self.thread_id, RequestBudget(timeout_s=timeout),
-            origin="background" if plan else "user")
+            origin="background" if plan else "user", snapshot=getattr(self, "_companion_state", None))
 
         context.budget.apply_policy(context.snapshot, self.cfg)
         if context.snapshot is not None:
@@ -1589,18 +1594,23 @@ class LangChainAgent:
     def run_sync(self, messages: list[dict],
                  cancel_check: Optional[Callable[[], bool]] = None,
                  timeout: float = 300.0) -> list[tuple]:
-        """同步版 run：在持久 loop 里跑 async run()，返回所有事件。
-
-        给 _AgentWorker (QThread) 调用 —— 避免在 QThread 里再开新 loop 导致 "Event loop is closed"。
-        """
-        async def collect():
-            out: list[tuple] = []
-            async with aclosing(self.run(messages, cancel_check=cancel_check)) as stream:
-                async for ev in stream:
-                    out.append(ev)
-            return out
-        return LangChainAgent._get_loop().run_coro(collect(), timeout=timeout,
-                                                 cancel_check=cancel_check or self.cancel_check)
+        """评测收集同一事件流，保留命令行测量使用的 tuple 视图。"""
+        out = []
+        def collect(event):
+            p = event.payload
+            if event.kind == "completed":
+                out.append(("done", p.get("text", "")))
+            elif event.kind == "text":
+                out.append(("text", p.get("text", "")))
+            elif event.kind == "tool":
+                out.append(("tool", p.get("tool_name", ""), p.get("args", ""),
+                            p.get("content", ""), p.get("status", "unknown"), p))
+            elif event.kind == "error":
+                out.append(("error", p.get("message", "")))
+            else:
+                out.append(("meta", p))
+        self.run_sync_streaming(messages, cancel_check=cancel_check, timeout=timeout, on_event=collect)
+        return out
 
 
 __all__ = ["LangChainAgent", "LangChainAgentConfig", "convert_tools"]

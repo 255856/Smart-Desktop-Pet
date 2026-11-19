@@ -18,6 +18,14 @@ log = logging.getLogger(__name__)
 #: 连续快速写窗口（秒）—— 1 秒内多次写算连续，跳过 fsync 和 .bak 备份
 _RAPID_WRITE_WINDOW_S = 1.0
 
+OBSOLETE_SETTINGS = frozenset({"renderer", "frame_ms", "lock_first_idle",
+    "motion_idle_s", "motion_walk_s", "motion_decide_s", "crossfade_ms",
+    "agent_backend", "brain_backend", "crossfade_enabled"})
+
+
+def migrate_settings(data):
+    return {key: value for key, value in data.items() if key not in OBSOLETE_SETTINGS}
+
 
 class SettingsStore:
     """轻量 JSON 键值存储，用于持久化用户设置。"""
@@ -37,14 +45,14 @@ class SettingsStore:
                     data = json.loads(self.path.read_text("utf-8"))
                     if not isinstance(data, dict):
                         raise ValueError("设置文件根节点必须是对象")
-                    self._data = data
+                    self._data = migrate_settings(data)
                 except Exception as e:  # noqa: BLE001
                     log.warning("设置加载失败：%s", e)
                     backup = self.path.with_suffix(".bak.json")
                     try:
                         data = json.loads(backup.read_text("utf-8"))
                         if isinstance(data, dict):
-                            self._data = data
+                            self._data = migrate_settings(data)
                     except (OSError, ValueError):
                         pass
                     self.recovery_warning = "设置文件损坏，已读取备份或默认设置；原文件已保留"

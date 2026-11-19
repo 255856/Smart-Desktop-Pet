@@ -4,7 +4,7 @@
 
 | 分类 | 文档 |
 |---|---|
-| **总纲** | [project-overview.md](project-overview.md) —— 完整项目文档：定位、架构、功能详解、技术栈、对外介绍话术 |
+| **总纲** | [project-overview.md](project-overview.md) —— 项目定位、状态反馈机制、功能与运行边界 |
 | **上手** | [quickstart.md](quickstart.md) · [troubleshooting.md](troubleshooting.md) |
 | **架构** | [architecture.md](architecture.md) · [dev-testing.md](dev-testing.md) |
 | **配置与维护** | [config-reference.md](config-reference.md) · [数据初始化](data-reset.md) |

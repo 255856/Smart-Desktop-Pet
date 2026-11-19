@@ -1,21 +1,5 @@
 # -*- coding: utf-8 -*-
-"""**整轮工具预算**（秒）—— 用尽后不再执行新工具，让模型用已有信息收尾。
-
-为什么需要
-----------
-§app/agents/tools/_core.py§ 里有 §TOOL_PHASE_BUDGET_SECONDS§（120 秒），
-但**只有 ReAct 路径真的用它**：§app/agents/runtime/agent.py§ 在整轮工具预算用尽时停止追加新工具。
-**standard（LangChain）后端的工具是 LangGraph 的 ToolNode 内部调用的**，
-我们插不进去 → 那条路上预算形同虚设（一轮工具调用可以无限拖下去）。
-
-这里用 **middleware** 把闸补上：§create_agent§ 已经有 5 个 middleware
-（含一个 confirm 拦截器），我们再加一个 §wrap_tool_call§ 闸 ——
-预算用尽时**不再执行新工具**，返回一条明确的 ToolMessage，
-模型看到后会用已有信息回答主人（而不是继续无限调工具）。
-
-这条路径上工具的**单次**超时与**统一裁剪**已经由
-§app/agents/tools/_core.py::wrap_tool_fn§ 负责（2026-10-31）。
-"""
+"""LangChain 工具时间与结果字符预算；根请求共享计数，耗尽后停止追加执行。"""
 from __future__ import annotations
 
 import logging
@@ -52,7 +36,7 @@ class ToolPhaseBudget:
     def __init__(self, budget_seconds: float = TOOL_PHASE_BUDGET_SECONDS,
                  max_chars: int = TOOL_RESULT_MAX_CHARS) -> None:
         self.budget_seconds = float(budget_seconds or 0)
-        # 整轮工具结果的**字符预算**（跟 ReAct 的 fit_tool_payload 同一口径）：
+        # 整轮工具结果的**字符预算**：
         # standard 后端以前只有单工具裁剪，整轮总量没人管 → 一轮能塞进
         # 几十万字符，把模型上下文顶爆。
         self.max_chars = int(max_chars or 0)
@@ -124,7 +108,7 @@ class ToolPhaseBudget:
                     name=tool_name or "",
                 )
             result = await handler(request)
-            # 整轮工具结果的**字符预算**（跟 ReAct 的 fit_tool_payload 同一口径）：
+            # 整轮工具结果的**字符预算**：
             # standard 后端以前只有单工具裁剪，整轮总量没人管 —— 一轮能塞进
             # 几十万字符，把模型上下文顶爆。
             content = getattr(result, "content", None)

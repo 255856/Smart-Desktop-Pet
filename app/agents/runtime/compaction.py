@@ -261,7 +261,7 @@ def apply_compaction(history: Sequence[Any], plan: CompactionPlan, summary_text:
 # 摘要请求（一次 LLM 调用；**永不抛异常**）
 # ---------------------------------------------------------------------------
 
-#: 摘要器的人设（LLMClient 的 system 串 = 共享层 + 这个人设）
+#: 摘要器的人设（模型适配器的 system 串 = 共享层 + 这个人设）
 SUMMARY_PERSONA = (
     "你是一个对话摘要器：把旧对话压缩成几句话的中文摘要，"
     "让桌宠在上下文被压缩之后还能读懂前面的脉络。"

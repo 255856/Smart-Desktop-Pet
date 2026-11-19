@@ -1,27 +1,4 @@
-# -*- coding: utf-8 -*-
-"""两个后端的最终 system 字符串必须**逐字节相同**。
-
-背景
-----
-ReAct（轻量）与 standard（LangChain）以前**各自**拼 system prompt，
-同一个模型会因后端不同而表现出两套性格（中文输出约束 / 说话铁律 /
-工具解锁 / 项目文档+skills+记忆块 各只在一侧）。
-
-这里锁住的不变量
-----------------
-两个后端的**生产组装函数**产出的 system 字符串逐字节相同
-   （ReAct: agent.AgentLoop.assemble_system_prompt；
-     standard: langchain_agent.LangChainAgent.assemble_system_prompt）；
-ReAct 真正发出去的那条 system 消息（LLMClient.system_prompt，
-   经 AgentLoop 起跑前重拼）与 standard 侧逐字节相同；
-防幻觉基线只出现**一次**（不能两边各拼一遍）；
-characters/style-guide.md **逐字**出现在最终字符串里；
-硬上限「回复 1~3 句」已经不在，换成长度策略；
-状态策略 / 当前时间**只在易变通道**（独立的 user 消息），不进 system prompt。
-
-测试里所有「每轮会变」的值（时间 / 桌宠状态）都是**固定常量** ——
-system prompt 本来就不该含它们。
-"""
+"""稳定提示词、动态上下文及防幻觉基线的生产通道回归。"""
 from __future__ import annotations
 
 import datetime
@@ -50,7 +27,7 @@ PERSONA_BLOB = PERSONA + "\n\n" + MEMORY_BLOCK
 #: 固定等级（工具解锁提示要用）
 LEVEL = 3
 
-#: 固定工具集（两个后端拿到**同一个**注册表）
+#: 固定工具集，用于验证等级过滤后的稳定提示词。
 ALL_TOOLS = ["open_app", "open_website", "web_search", "add_reminder",
              "remember_fact", "lock_screen"]
 VISIBLE_TOOLS = ["open_app", "open_website", "web_search", "add_reminder"]
@@ -71,26 +48,14 @@ class _FakeRegistry:
         return [n for n in self._names if n in self._visible]
 
 
-
-
-def _make_standard(registry, level=LEVEL, persona=PERSONA_BLOB):
-    """standard 后端（LangChain）。"""
+def _make_agent(registry, level=LEVEL, persona=PERSONA_BLOB):
+    """构造唯一的 LangChain 执行入口。"""
     from app.agents.runtime.langchain_agent import LangChainAgent
     from app.core.configuration.config import (LLMConfig)
     llm = LLMConfig(api_key="sk-test", model="test-model", stream=False)
     return LangChainAgent(llm_cfg=llm, registry=registry, persona=persona,
                           level_getter=lambda: level)
 
-
-# --------------------------------------------------------------------------
-# 两个后端的生产组装函数 → 逐字节相同
-# --------------------------------------------------------------------------
-
-
-
-# --------------------------------------------------------------------------
-# 1b) 真·生产路径：BrainController 出来的会话块 → 两个后端
-# --------------------------------------------------------------------------
 
 @pytest.fixture(scope="module")
 def brain(tmp_path_factory):
@@ -104,7 +69,7 @@ def brain(tmp_path_factory):
     from app.modules.pet.state_manager import StateManager
     from app.agents.runtime.brain_controller import BrainController
 
-    tmp = tmp_path_factory.mktemp("brain_parity")
+    tmp = tmp_path_factory.mktemp("brain_prompt_channels")
     skill_dst = tmp / ".agents" / "skills" / "desktop-pet-tool-usage"
     skill_dst.mkdir(parents=True)
     shutil.copy(ROOT / ".agents" / "skills" / "desktop-pet-tool-usage" / "SKILL.md",
@@ -123,8 +88,6 @@ def brain(tmp_path_factory):
     cfg = load_config(tmp / "config.yaml")
     state_mgr = StateManager(tmp, cfg, type("Args", (), {"reset_state": False})())
     return BrainController(tmp, cfg, state_mgr.state, state_mgr.reminders)
-
-
 
 
 def test_memory_block_is_not_in_system_prompt_but_is_in_volatile_channel(brain):
@@ -148,14 +111,6 @@ def test_memory_block_is_not_in_system_prompt_but_is_in_volatile_channel(brain):
     assert ctx_cat != ctx_city, "易变通道必须随 query 变"
 
 
-
-
-# --------------------------------------------------------------------------
-# 防幻觉基线只出现一次
-# --------------------------------------------------------------------------
-
-
-
 def test_grounding_middleware_does_not_duplicate_the_baseline():
     """LangChain 的 grounding middleware 现在是**幂等透传**，不再重复注入。"""
     from app.agents.prompting.hallucination_guard import grounding_dynamic_prompt
@@ -166,16 +121,10 @@ def test_grounding_middleware_does_not_duplicate_the_baseline():
             self.config = {}
 
     reg = _FakeRegistry()
-    sp = _make_standard(reg).assemble_system_prompt(persona=PERSONA_BLOB)
+    sp = _make_agent(reg).assemble_system_prompt(persona=PERSONA_BLOB)
     out = grounding_dynamic_prompt(_Req(sp))
     assert out == sp, "middleware 必须原样透传（不能再拼一遍后缀）"
     assert out.count("【防幻觉基线】") == 1
-
-
-# --------------------------------------------------------------------------
-# style guide 逐字进 prompt
-# --------------------------------------------------------------------------
-
 
 
 def test_missing_style_guide_does_not_break_the_prompt():
@@ -184,20 +133,6 @@ def test_missing_style_guide_does_not_break_the_prompt():
 
     missing = ROOT / "characters" / "__not_exist__.md"
     assert _load(missing) == ""
-
-
-# --------------------------------------------------------------------------
-# 五个组件都在共享层（最终 system 字符串里都要看得到）
-# --------------------------------------------------------------------------
-
-
-
-
-
-# --------------------------------------------------------------------------
-# 易变内容只在 user 消息里（两个后端同一条通道）
-# --------------------------------------------------------------------------
-
 
 
 def test_turn_context_keeps_owner_message_untouched():

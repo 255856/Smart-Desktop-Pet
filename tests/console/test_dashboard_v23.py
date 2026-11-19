@@ -87,8 +87,8 @@ def test_api_companion_config_has_yaml_fields(client):
         f"config 应含 {expected_keys - set(c.keys())}"
     )
     eh = c["event_hooks"]
-    for k in ("task_success", "task_failure", "user_rejected",
-              "user_accepted", "user_feed", "user_interact"):
+    for k in ("task_success", "task_failure", "chat",
+              "user_feed", "user_interact"):
         assert k in eh, f"event_hooks 应含 {k}"
         for dim in ("mood", "favor", "exp", "satiety"):
             assert dim in eh[k], f"{k} 应含 {dim}"

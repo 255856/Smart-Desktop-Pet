@@ -107,7 +107,7 @@ class ASRConfig(BaseModel):
 
 
 class LangChainConfig(BaseModel):
-    """LangChain 标准后端的可选参数。"""
+    """统一 LangChain 执行参数。"""
     enable_checkpointer: bool = True     # 是否启用 SqliteSaver 记忆持久化
     checkpoint_db: str = "data/langchain_checkpoints.db"
     checkpoint_keep: int = 32
@@ -141,7 +141,7 @@ class ChatConfig(BaseModel):
         关闭后气泡更简洁，但主人看不到工具调用历史。默认 True（保持现状）。
     user_avatar_path: 主人头像图片绝对路径(PNG/JPG)。空 = 用默认首字「我」头像。
         文件由 ChatWindow 持久化到 data/avatars/user.png，不入库。
-    bot_avatar_path: 桌宠头像图片绝对路径。空 = 用 assets/icon.ico → 角色首帧回退。
+    bot_avatar_path: 桌宠头像图片绝对路径。空 = 用 assets/icon.ico 回退。
         文件由 ChatWindow 持久化到 data/avatars/bot.png。
     """
     request_timeout_s: int = 20
@@ -166,7 +166,7 @@ class ActivityWatchConfig(BaseModel):
 
 
 class BrainConfig(BaseModel):
-    """智能中枢：工具调用 + 长期记忆 + 主动行为 + Agent 后端选择。"""
+    """智能中枢：工具调用 + 长期记忆 + 主动行为 + 统一 LangChain 执行。"""
     tools_enabled: bool = True
     memory_file: str = "data/memory.json"
     proactive_enabled: bool = True
@@ -500,6 +500,21 @@ def switch_character(cfg: "Config | CharacterConfig", project_root: str | Path,
     return True, msg
 
 
+def migrate_runtime_config(raw: dict) -> dict:
+    """仅移除已废弃的执行/渲染字段，保留未知配置与全部账号值。"""
+    from copy import deepcopy
+    clean = deepcopy(raw)
+    clean.pop("sprite", None)
+    brain = clean.get("brain")
+    if isinstance(brain, dict):
+        brain.pop("backend", None)
+        brain.pop("agent", None)
+    pet = clean.get("pet")
+    if isinstance(pet, dict):
+        pet.pop("renderer", None)
+    return clean
+
+
 def load_config(path: str | Path = "config.yaml") -> Config:
     """读取 YAML 配置（.env 由 BaseSettings 自动加载，环境变量优先级最高）。
 
@@ -519,6 +534,7 @@ def load_config(path: str | Path = "config.yaml") -> Config:
     if p.is_file():
         with p.open("r", encoding="utf-8") as f:
             raw = yaml.safe_load(f) or {}
+    raw = migrate_runtime_config(raw)
 
     cfg = Config(_env_file=os.environ.get("DSH_DOTENV_PATH", ".env") if p.is_file() else None)
     merged = _deep_merge(cfg.model_dump(), raw)

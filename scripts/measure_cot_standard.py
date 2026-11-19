@@ -1,22 +1,7 @@
 # -*- coding: utf-8 -*-
 """测量：standard 后端（LangChain）上的「CoT 吃光 max_tokens」缺陷。
 
-背景
-----
-config.yaml 里 brain.backend=standard —— 生产走的是 LangChain 标准后端
-（app/agents/runtime/langchain_agent.py），**不是**手写 ReAct 那条。
-CoT 预算修复只做在 ReAct 路径（app/agents/llm/llm_client.py +
-app/agents/runtime/agent.py）上，standard 路径完全没碰：
-  · 不认「整轮只有思维链」（CoT 吃光输出预算 → 主人看不到答案）；
-  · 不重问（ReAct 那条有 cot_only_retry 事件）；
-  · 逐块清洗 → **跨块**的思维链会漏进正文。
-
-这个脚本在**真 API**上量 standard 路径，每条记录：
-  · 每次请求的原始输出（思维链 / 正文）；
-  · 主人真正看到的文本（标准后端 yield 的 text 事件）；
-  · 思维链有没有漏进正文；
-  · 触发了几次请求、用了多少 completion token；
-  · 两次请求的 system 消息是否逐字节相同（前缀缓存不失效）。
+通过唯一 LangChain 执行路径观察思维与正文分离、实际请求数、completion token 及缓存。工具使用假执行，数据写入临时目录，真实 API 需要显式 --measure。
 
 用法
 ----

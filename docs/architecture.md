@@ -1,19 +1,19 @@
 # 项目架构
 
-2026-11-17 起按功能组织源码，参考 `Insurance/agent-service` 的 `agents / modules / infra / core`。桌面视图与控制台前端仍在同一仓库，不引入独立前端工程或构建工具。
+源码按 `agents / modules / infra / core` 分层并按功能组织。桌面视图与控制台前端仍在同一仓库，不引入独立前端工程或构建工具。
 
 ```text
 app/
   main.py                  桌面应用装配、生命周期
   agents/
     runtime/               Agent 执行、会话、预算、追踪
-    llm/                   LLM 客户端、价格、用量、视觉
+    llm/                   LangChain 模型适配、价格、用量、视觉
     prompting/             提示词、技能、输出策略
     memory/                记忆客户端与分区
     tools/                 工具注册表、风险规则与实现（不依赖 Qt）
   modules/
     pet/                   PetState、状态管理、物品与养成
-    chat/                  ChatStore、表情包
+    chat/                  应用级 ChatRuntimeService、ChatStore、表情包
     reminders/             提醒服务
     mail/                  content.py / secret.py / service.py / router.py
     appearance/            头像 service.py / router.py
@@ -23,7 +23,7 @@ app/
     console/               FastAPI 控制台及路由、统计读取
       static/              HTML、CSS、JS，与后端一起维护
   infra/
-    rendering/             sprite、Live2D、WebEngine 桥与 SDK
+    rendering/             Live2D、WebEngine 桥与 SDK
     mcp/                   MCP 协议、内置服务
     screenshot.py          系统截图适配
   core/
@@ -47,11 +47,27 @@ scripts/windows/           Windows 辅助启动脚本
 
 `ui / router → agents / service → infra / repository`。`core` 提供公共能力，新增邮件、头像等业务代码放进对应功能模块。跨模块调用公开接口，不从 UI 导入工具私有实现。只为实际需求增加 service、repository、schemas 文件。
 
-Agent 的 lightweight 与 standard 后端继续共用提示词、工具风险表、执行预算和输出过滤。控制台作为独立 FastAPI 进程运行，通过本机控制端口操作桌宠，通过记忆 sidecar 的 HTTP 接口读取记忆；UI 状态修改必须在 Qt 主线程进行。
+唯一的 LangChain / LangGraph 执行入口供桌面与本地网页共用。应用聊天服务由 Qt 进程持有，管理会话、请求去重、不可变状态快照、预算和取消。独立 FastAPI 控制台通过既有回环控制端口提交与查询事件，再以同源 SSE 逐步转发；它不创建第二份 Agent 或 PetState。网页只提交当前消息，不提交工具结果、系统历史或确认标记。
+
+```mermaid
+flowchart LR
+  U[桌面或本地网页] --> S[状态快照与策略]
+  S --> A[LangChain 执行]
+  A --> G[权限与可信确认]
+  G --> T[真实工具结果]
+  T --> F[根请求归约]
+  F --> Q[主线程幂等结算]
+  Q --> P[存档与 Live2D]
+  P --> S
+```
+
+工具注册、白名单、等级和原有权限持续有效，状态只收紧；父子任务共享根预算。结算只依据工具证据，取消和拒绝保持中性，闲聊有冷却与日上限。回执、配额与状态一次原子保存。追踪失败不重发奖励，不宣称外部工具副作用具有事务保证。模型连接与 checkpoint 在所属事件循环创建和关闭。
+
+Live2D 是唯一运行渲染器。无模型或加载失败进入恢复状态，保留托盘、聊天与设置；选择有效模型后重试。`assets/sprites/` 仅作素材保存，不播放帧动画。
 
 控制台的「流式输出」打开时，聊天气泡随着可见文本增量增长，TTS 准备不阻塞文字；关闭时等模型结束后再显示正文。回复仍走同一条最终清洗与持久化路径。聊天窗口的相关代码分别位于 `reply_stream.py`、`voice.py` 和 `rendering.py`。
 
-Live2D 的 Python 渲染器通过本机 HTTP 服务提供桥页面与模型资源，通过 WebChannel 发送回调。头部和眼睛跟踪输入在 motion 更新后、物理计算前写入；眼睛比头部更快跟上目标，物理链继续驱动身体。此次只改渲染逻辑，不改模型、动作文件或贴图。
+Live2D 的 Python 渲染器通过本机 HTTP 服务提供桥页面与模型资源，通过 WebChannel 发送回调。头部和眼睛跟踪输入在 motion 更新后、物理计算前写入；眼睛比头部更快跟上目标，物理链继续驱动身体。渲染平滑与交互优先级在代码中处理，模型、动作和贴图保留原资产。
 
 ## 旧目录映射
 

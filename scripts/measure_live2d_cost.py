@@ -104,9 +104,9 @@ def _pix_diff(pm1, pm2):
 
 
 def _save_shot(pixmap, name):
-    """保存截图到 data/measure（测量证据）。"""
+    """测量截图保存在忽略的测试产物目录。"""
     try:
-        d = Path(__file__).resolve().parent.parent / "data" / "measure"
+        d = Path(__file__).resolve().parent.parent / "tests" / "_artifacts" / "live2d-cost"
         d.mkdir(parents=True, exist_ok=True)
         pixmap.save(str(d / name))
     except Exception:  # noqa: BLE001

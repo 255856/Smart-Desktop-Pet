@@ -2,12 +2,11 @@
 
 ## 概述
 
-桌宠支持两种渲染：PNG 帧动画（sprite）和 Live2D（Cubism 4 + pixi-live2d-display）。Live2D 不可用时自动 fallback sprite。切换方式：
+桌宠运行时仅支持 Live2D（Cubism 4 + pixi-live2d-display）。配置模型：
 
 ```yaml
 # config.yaml
 pet:
-  renderer: live2d
   live2d:
     model_dir: "assets/live2d/超频猫猫完整版/超频猫猫"
     scale: 0.5
@@ -126,14 +125,14 @@ model3["FileReferences"]["Expressions"] = [
 
 原模型文件不动，桥端的 `ExpressionManager` / `MotionManager` 自动接管。
 
-## Fallback 触发条件
+## 加载失败与恢复
 
 - 未配置 `pet.live2d.model_dir`
 - 目录不存在 / 没有 `*.model3.json`
 - `PyQtWebEngine` 没装
 - `Live2DRenderer` 构造抛异常
 
-任意一条命中 → 自动 fallback sprite，不崩。
+任意一条命中时进入恢复状态，保留托盘、聊天与设置入口并提示选择有效模型。修改模型目录后可重试，只有实际加载成功才进入就绪状态。连续 WebEngine 崩溃停止自动重建；不会启用帧动画，已有帧图素材仍保留。
 
 ## 自定义表情注册
 

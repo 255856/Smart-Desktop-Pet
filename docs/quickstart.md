@@ -16,8 +16,7 @@ Copy-Item config/examples/config.example.yaml config.yaml
 # 编辑 config.yaml：填 llm.api_key（或改 base_url 用 Ollama）
 ```
 
-`brain.backend` 默认 `lightweight`（手写 ReAct，无需 LangChain）。使用 LangChain 后端时，
-先按依赖说明安装 `requirements/dev.lock`，再改成 `standard`。
+运行依赖已包含 LangChain。桌宠只加载 Live2D，请配置 `pet.live2d.model_dir`，或启动后从设置选择有效模型。
 
 ## 启动
 
@@ -25,24 +24,23 @@ Copy-Item config/examples/config.example.yaml config.yaml
 python main.py
 ```
 
-启动横幅会显示：角色名 / 模型 / Ollama 探测结果 / 工具数 / 记忆条数 / 后端类型 / 数据文件落盘路径。
+启动横幅会显示：角色名 / 模型 / Ollama 探测结果 / 工具数 / 记忆条数 / 数据文件落盘路径。
 
 ## 第一次对话
 
 双击桌宠（或右键 → 「聊天」）→ 输入「你好」。开启 `llm.stream` 且模型服务支持流式返回时，
 回复会逐步显示；自动朗读需另外在控制台启用。
 
-无 API Key 也能玩，桌宠用 mock 回复兜底（功能演示完整，但不能调真 LLM）。
+真实对话需要配置可用的模型服务；未配置时会提示连接错误。在线 demo 的离线模拟可独立体验。
 
 右键模型 → 「设置」配置 LLM Key / Tavily Key / 启用真模型。设置面板 → 「控制 Tab → 主动关心」段可开 ActivityWatch SQLite 落盘。
 
-## 可选：切 Live2D
+## 配置 Live2D
 
 `config.yaml`：
 
 ```yaml
 pet:
-  renderer: live2d
   live2d:
     model_dir: "assets/live2d/超频猫猫完整版/超频猫猫"
     scale: 0.5
@@ -71,8 +69,7 @@ python -m pytest tests/ -q
 python scripts/verify_features.py --no-gui
 ```
 
-测试覆盖：Agent 循环 / 抗幻觉 3 层 / LangChain 后端 / 创新点 2（量化 / 决策查表 / post-LLM 拦截器 / 状态注入双路径）/ 情绪解析 / 长期记忆 / Live2D / MCP / Dashboard / Trace。
-
+测试覆盖：统一模型适配、流式、确认、共享预算、可信结果、幂等反馈、记忆、Live2D、MCP 与控制台。
 CI 在 Windows runner 跑（Qt / pywin32 / WMI 亮度 / 电量等都依赖 Windows 专有 API）。
 
 ## 接下来去哪
@@ -84,3 +81,5 @@ CI 在 Windows runner 跑（Qt / pywin32 / WMI 亮度 / 电量等都依赖 Windo
 - 想自定义 GPT-SoVITS 音色：参考 [tts-integration.md](tts-integration.md)
 - 想写自己的 Live2D 模型 profile：参考 [live2d-integration.md](live2d-integration.md)
 - 遇到问题：翻 [troubleshooting.md](troubleshooting.md)
+
+本地网页聊天入口为 `http://127.0.0.1:8766/demo/`，需桌宠与控制台同时运行。危险操作在桌面聊天窗确认；网页停止或断连不会自动重试工具。

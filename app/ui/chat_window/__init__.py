@@ -639,7 +639,7 @@ class ChatWindow(QWidget, VoiceJobActions, ToolRendering, ReplyStream, ChatVoice
         self.context_provider = context_provider
         # Agent Trace recorder（None = 不记录）
         self.trace = trace_recorder
-        # Agent 后端选择："lightweight"（手写 ReAct） 或 "standard"（LangChain 1.0+）
+        # 唯一 LangChain 执行配置
         self.langchain_cfg = langchain_cfg or LangChainAgentConfig()
         self._trace_run_id: Optional[str] = None
         # 这一轮自己发起的语音合成 job id（只用它判断「这一轮」是否还在等合成）
@@ -1335,7 +1335,7 @@ class ChatWindow(QWidget, VoiceJobActions, ToolRendering, ReplyStream, ChatVoice
                 "color:@sub;font-size:8.5pt;padding:0 6px;"
                 "background:transparent;border:none;"
             )
-        # 累计 token 数 (lightweight backend 走 LLMClient.chat_stream_events 时,
+        # 累计 token 数 (LangChain 流式事件到达时,
         # 收 finish event 的 usage 累加。standard (LangChain) 路径走 _AgentWorker,
         # 它的 astream 不暴露 usage, 此处 fallback 字符估算 = self.history 长度 / 4。
         self._accum_tokens = 0
@@ -1553,7 +1553,7 @@ class ChatWindow(QWidget, VoiceJobActions, ToolRendering, ReplyStream, ChatVoice
     def _on_dev_level_changed(self, new_level: int) -> None:
         """开发者模式改了 level → 刷新 LLM 工具可见性。
 
-        AgentLoop / LangChainAgent 每轮调 level_provider 读最新等级,
+        LangChainAgent / LangChainAgent 每轮调 level_provider 读最新等级,
         所以这里只要让下轮重建即可。LangChain 后端的 graph 已按旧等级
         编译了 tool 列表,需要把 _agent 置 None 强制重建。
         """
@@ -2959,11 +2959,11 @@ class ChatWindow(QWidget, VoiceJobActions, ToolRendering, ReplyStream, ChatVoice
           False = 主人点了「否」，拒绝
           None  = 弹窗超时没等到人（不是拒绝！），同样不执行
 
-        三态是必要的：原实现超时也返回 False，AgentLoop 会把它当成
+        三态是必要的：原实现超时也返回 False，LangChainAgent 会把它当成
         「用户取消了此操作」讲给主人听，但主人从头到尾没看见过那个弹窗。
 
         线程模型（PyQt5 modal dialog 必须主线程）：
-          AgentLoop 通过 asyncio.to_thread 在 Python ThreadPoolExecutor 子线程调到这里
+          LangChainAgent 通过 asyncio.to_thread 在 Python ThreadPoolExecutor 子线程调到这里
           子线程用 threading.Event 等结果（不能用 QEventLoop.exec()——
              QEventLoop 必须由拥有 QThread 的线程启动，子线程用 QEventLoop().exec()
              会卡死或 abort，已实测确认）
@@ -3950,7 +3950,7 @@ class ChatWindow(QWidget, VoiceJobActions, ToolRendering, ReplyStream, ChatVoice
         """
         if kind == "completed":
             self._runtime_outcome_status = payload.get("status", "unknown")
-        # AgentLoop 把 LLM API 返回的 usage 字典当作 meta 事件透传过来
+        # LangChainAgent 把 LLM API 返回的 usage 字典当作 meta 事件透传过来
         # (event="usage", 含 prompt_tokens / completion_tokens / total_tokens / got_real)
         # 累加到 self._accum_tokens, 状态栏用真实值显示 (替代旧 "字符/4" 估算)
         # 思考 / plan / usage 这类事件也是**进展**（模型在动，没有卡死）。

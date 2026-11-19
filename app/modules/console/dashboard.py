@@ -1390,39 +1390,24 @@ def create_app(trace_db: str | Path,
         # 读 pet_state.json
         ps_path = Path(cfg.persistence.file)
         if not ps_path.is_absolute():
-            ps_path = Path.cwd() / ps_path
+            ps_path = _root / ps_path
         state_data = {}
         if ps_path.is_file():
             try:
                 state_data = json.loads(ps_path.read_text(encoding="utf-8"))
             except Exception:  # noqa: BLE001
                 state_data = {}
-        # 计算量化 4 维 (用 yaml 阈值)
-        qb = cfg.quantize
-        def q(v, lo, hi):
-            if v < lo: return "LOW"
-            if v > hi: return "HIGH"
-            return "MID"
-        quantize = {
-            "satiety": q(state_data.get("strength_food", 0), qb.low_below, qb.mid_below),
-            "mood":    q(state_data.get("feeling", 0),      qb.low_below, qb.mid_below),
-            "level":   "HIGH" if state_data.get("level", 1) >= 15 else ("LOW" if state_data.get("level", 1) < 5 else "MID"),
-            "favor":   q(state_data.get("likability", 0),  qb.low_below, qb.mid_below),
-        }
-        # 加 favor 进 state_data 让前端渲染
-        state_for_ui = {
-            "strength_food": state_data.get("strength_food", 0),
-            "feeling":       state_data.get("feeling", 0),
-            "level":         state_data.get("level", 1),
-            "exp":           state_data.get("exp", 0),
-            "likability":    state_data.get("likability", 0),
-            "quantize":      quantize,
-        }
+        from app.modules.pet.state import PetState
+        from dataclasses import asdict
+        state = PetState.from_dict(state_data)
+        state_for_ui = {key: getattr(state, key) for key in (
+            "strength_food", "feeling", "level", "exp", "likability", "version")}
+        state_for_ui["quantize"] = state.quantize()
 
         # 读 companion_log.txt（增量解析：只解析新增的行）
         log_path = Path(cfg.trace.log_file)
         if not log_path.is_absolute():
-            log_path = Path.cwd() / log_path
+            log_path = _root / log_path
         decisions, outcomes = _read_companion_log(log_path)
         # 倒序 (新→旧), 前端取前 N
         decisions.sort(key=lambda r: r.get("ts", 0), reverse=True)
@@ -1443,14 +1428,8 @@ def create_app(trace_db: str | Path,
             "check_interval_seconds": cfg.time_decay.check_interval_seconds,
             "favor_high": cfg.quantize.mid_below,
             "favor_low":  cfg.quantize.low_below,
-            "event_hooks": {
-                "task_success": {"mood": ev.task_success.mood, "favor": ev.task_success.favor, "exp": ev.task_success.exp, "satiety": ev.task_success.satiety},
-                "task_failure": {"mood": ev.task_failure.mood, "favor": ev.task_failure.favor, "exp": ev.task_failure.exp, "satiety": ev.task_failure.satiety},
-                "user_rejected":{"mood": ev.user_rejected.mood, "favor": ev.user_rejected.favor, "exp": ev.user_rejected.exp, "satiety": ev.user_rejected.satiety},
-                "user_accepted":{"mood": ev.user_accepted.mood, "favor": ev.user_accepted.favor, "exp": ev.user_accepted.exp, "satiety": ev.user_accepted.satiety},
-                "user_feed":    {"mood": ev.user_feed.mood,    "favor": ev.user_feed.favor,    "exp": ev.user_feed.exp,    "satiety": ev.user_feed.satiety},
-                "user_interact": {"mood": ev.user_interact.mood, "favor": ev.user_interact.favor, "exp": ev.user_interact.exp, "satiety": ev.user_interact.satiety},
-            },
+            "event_hooks": asdict(ev),
+            "feedback_limits": asdict(cfg.feedback_limits),
         }
 
         return {

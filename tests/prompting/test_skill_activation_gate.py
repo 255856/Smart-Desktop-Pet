@@ -65,7 +65,7 @@ CURATED_SKILL_MARKER = "HARD RULES"
 def brain(tmp_path_factory):
     """真 BrainController（临时 root，SKILL.md 照抄）。
 
-    跟 tests/prompting/test_backend_parity.py 同一套配方（红线：
+    跟 tests/prompting/test_prompt_channels.py 同一套配方（红线：
     两个后端必须拿到同一份 system prompt）。
     """
     from app.core.configuration.config import load_config

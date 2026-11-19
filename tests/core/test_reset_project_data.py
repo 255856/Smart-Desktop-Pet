@@ -19,6 +19,7 @@ def project(tmp_path, monkeypatch):
     monkeypatch.delenv("DESKTOP_PET_DATA_DIR", raising=False)
     monkeypatch.delenv("DESKTOP_PET_MEMORY_DIR", raising=False)
     monkeypatch.setattr(reset, "running_services", lambda root: [])
+    monkeypatch.setattr(reset, "system_alarm_tasks", lambda: [])
     return root
 
 
@@ -52,9 +53,12 @@ def test_reset_removes_databases_indexes_legacy_and_generated_files(project):
         "logs/pet.log", "reminders.json", "reminders.db", "save.bak.json", "crash.log.1",
     )]
     kept = [put(project, name, text) for name, text in (
-        ("config.yaml", "llm: {api_key: private}"), ("settings.json", "private"),
+        ("config.yaml", "llm: {api_key: private}"), ("settings.json", '{"account": "private"}'),
         ("mcp_servers.yaml", "private"), (".env", "private"),
         ("data/companion_config.yaml", "voice: {auto_read: false}"),
+        ("data/character_selection.yaml", "character_file: characters/custom.yaml"),
+        ("data/foods.json", '{"items": []}'), ("data/works.json", '{"jobs": []}'),
+        ("data/live2d_scenes/custom.json", "{}"), ("data/app_registry.json", "{}"),
         ("data/README.md", "data guide"), ("characters/custom.yaml", "persona"),
         ("assets/avatars/presets/avatar.png", "preset"),
         ("models/voice.pth", "weights"), ("voice/ref.wav", "sample"),
@@ -67,12 +71,73 @@ def test_reset_removes_databases_indexes_legacy_and_generated_files(project):
     assert reset.reset_data(project, apply=True) == []
 
 
+def test_reset_preserves_encrypted_mail_account_and_clears_cached_content(project):
+    db = project / "data/mail.db"
+    with closing(sqlite3.connect(db)) as conn, conn:
+        conn.executescript("""
+            CREATE TABLE account(slot INTEGER PRIMARY KEY, config TEXT, secret BLOB,
+                validity TEXT, cursor INTEGER, initialized INTEGER);
+            CREATE TABLE messages(id TEXT, raw BLOB);
+            CREATE TABLE outbox(id TEXT, body TEXT);
+            CREATE TABLE mail_notification_pending(message_id TEXT);
+        """)
+        conn.execute("INSERT INTO account VALUES(1,?,?, 'old',86,1)", ('{"address":"private"}', b'ciphertext'))
+        for table in ("messages", "outbox", "mail_notification_pending"):
+            conn.execute(f"INSERT INTO {table}(id) VALUES('old')" if table != "mail_notification_pending"
+                         else "INSERT INTO mail_notification_pending VALUES('old')")
+    before = db.read_bytes()
+    reset.reset_data(project)
+    assert db.read_bytes() == before
+    for _ in range(2):
+        reset.reset_data(project, apply=True)
+        with closing(sqlite3.connect(db)) as conn:
+            assert conn.execute("SELECT * FROM account").fetchall() == [(1, '{"address":"private"}', b'ciphertext', '', 0, 0)]
+            for table in ("messages", "outbox", "mail_notification_pending"):
+                assert conn.execute(f"SELECT COUNT(*) FROM {table}").fetchone() == (0,)
+    assert not list(project.rglob("*.bak*"))
+
+
+def test_unreadable_mail_aborts_before_other_data_deletion(project):
+    old = put(project, "data/old.db")
+    mail = put(project, "data/mail.db", "invalid database")
+    with pytest.raises(reset.ResetError, match="邮箱"):
+        reset.reset_data(project, apply=True)
+    assert old.exists() and mail.read_text() == "invalid database"
+
+
 def test_active_service_aborts_before_deleting_anything(project, monkeypatch):
     old = put(project, "data/old.db")
     monkeypatch.setattr(reset, "running_services", lambda root: ["本地服务端口 8788"])
     with pytest.raises(reset.ResetError, match="8788"):
         reset.reset_data(project, apply=True)
     assert old.exists()
+
+
+def test_pending_system_alarm_aborts_before_deleting(project, monkeypatch):
+    old = put(project, "data/old.db")
+    monkeypatch.setattr(reset, "system_alarm_tasks", lambda: ["desktop-pet-alarm-0123456789ab"])
+    with pytest.raises(reset.ResetError, match="系统提醒"):
+        reset.reset_data(project, apply=True)
+    assert old.exists()
+
+
+def test_reset_clears_uploaded_avatar_references_without_losing_accounts(project):
+    import json
+    import yaml
+    upload = put(project, "assets/avatars/uploads/old.png")
+    config = put(project, "config.yaml", yaml.safe_dump({
+        "llm": {"api_key": "secret"}, "unknown": {"token": "keep"},
+        "chat": {"bot_avatar_path": str(upload), "user_avatar_path": "assets/avatars/presets/user.png"}}))
+    settings = put(project, "settings.json", json.dumps({"bot_avatar_path": str(upload), "mail": {"password": "keep"}}))
+    before = config.read_bytes()
+    reset.reset_data(project)
+    assert config.read_bytes() == before
+    reset.reset_data(project, apply=True)
+    values = yaml.safe_load(config.read_text("utf-8"))
+    assert values["llm"]["api_key"] == "secret" and values["unknown"]["token"] == "keep"
+    assert values["chat"] == {"bot_avatar_path": "", "user_avatar_path": "assets/avatars/presets/user.png"}
+    assert json.loads(settings.read_text("utf-8")) == {"bot_avatar_path": "", "mail": {"password": "keep"}}
+    assert not list(project.glob(".reset-*")) and not (project / "settings.bak.json").exists()
 
 
 def test_desktop_instance_lock_blocks_reset(project):

@@ -592,32 +592,16 @@ ActivityWatch 与文件系统那 7 个工具**不在** `_RISKY_TOOLS` 里（只�
 
 ---
 
-## 危险工具清单（25 个）
+## 工具风险与确认
 
-集中在 `app/agents/tools/_risk.py` 的 `TOOL_RISK_LEVEL`（5 档：SAFE / LOW / MEDIUM / HIGH / IRREVERSIBLE），自动派生 `_RISKY_TOOLS`（≥ MEDIUM）。`backend=lightweight` 走 `app/agents/runtime/agent.py` 的 `DANGEROUS_TOOLS` 弹窗拦截，`backend=standard` 走 `app/agents/hallucination_guard.RiskyToolConfirm` 中间件 + `PostLLMStateGuard` post-LLM 拦截器。
+风险的唯一数据源是 `app/agents/tools/_risk.py`，覆盖 SAFE / LOW / MEDIUM / HIGH / IRREVERSIBLE。显式确认集合与风险共同派生 `requires_confirmation`；统一由 `RiskyToolConfirm` 在工具执行前校验。
 
-弹窗 confirm 的 6 个：
+1. 检查基础启用、白名单和等级，状态只能收紧。
+2. HIGH 和原本要求确认的工具始终需要桌面用户确认；不可逆操作保留原有禁止条件。中风险在低状态下增加确认或暂停，见 [情感系统](emotion-system.md)。
+3. 确认绑定根请求、调用 ID、工具名与参数摘要；模型或浏览器发送 `__confirmed` 不能授权，改变参数需要重新确认。
+4. 用户确认才执行一次；取消、拒绝、超时和无确认界面保持不执行，不作为任务失败处罚。执行信封记录真实状态，未知结果不自动重放。
 
-```python
-DANGEROUS_TOOLS = {"lock_screen", "kill_process", "run_script",
-                   "set_wifi", "set_bluetooth", "shutdown_computer"}
-```
-
-只打 WARNING log 不弹窗的 19 个：`add_reminder` / `clipboard_copy` / `delete_file` / `delete_reminder` / `edit_file` / `forget_memory` / `generate_audio` / `generate_image` / `generate_video` / `multi_edit` / `remember_fact` / `send_email` / `send_notification` / `set_brightness` / `set_tts_mute_until` / `set_volume` / `submit_slang` / `Task` / `update_self`（owner 自己可控，但 _RISKY_TOOLS 集合里）。
-
-执行流程（`backend=lightweight`）：
-
-1. AgentLoop 解析出 tool_calls
-2. 若 tool_name ∈ DANGEROUS_TOOLS → 弹窗（由 `confirm_tool: Callable[[str, str], bool]` 注入）
-3. 用户点"确认"才真执行；否则返回 "用户取消了此操作"
-
-执行流程（`backend=standard` LangChain）：
-
-1. `RiskyToolConfirm` 中间件走 `lookup_decision(state, tool)` 查表 → ALLOW / CONFIRM / REJECT / REFUSE
-2. CONFIRM → 弹窗；REJECT → 拒绝 ToolMessage（不调工具）；ALLOW → 放行；REFUSE → 任务级标 failure
-3. `PostLLMStateGuard` 在 LLM 输出后兜底：state 差 + LLM preemptive 问 → 改写 `ModelResponse.result[0].content = REFUSAL_TEXT` + 清 `tool_calls`
-
-`shutdown_computer` 已预留，本版本**未实现**对应工具函数。状态如何参与工具决策见 [情感系统](emotion-system.md)。
+`shutdown_computer` 仅有风险预留，当前未实现对应工具函数。新增危险工具在风险文件登记，无需维护另一套 Agent 专属名单。
 
 ---
 
@@ -694,7 +678,7 @@ __all__ = ["register"]
 
 ### 危险工具
 
-如果工具涉及"开 / 关硬件 / 杀进程 / 执行脚本"，加入 `app/agents/runtime/agent.py` 的 `DANGEROUS_TOOLS` 集合，会自动走确认弹窗。
+如果工具涉及"开 / 关硬件 / 杀进程 / 执行脚本"，在 `app/agents/tools/_risk.py` 登记风险与必要的显式确认，会自动走确认弹窗。
 
 ### 接入 `build_default_tools`
 
@@ -747,7 +731,7 @@ app/agents/tools/
 | 工具核心类型（Tool / ToolRegistry / is_safe_url） | `app/agents/tools/_core.py` |
 | 工具注册入口 | `app/agents/tools/__init__.py` |
 | 各工具模块 | `app/agents/tools/_*.py` |
-| 危险工具集合 | `app/agents/runtime/agent.py`（`DANGEROUS_TOOLS`） |
+| 危险工具集合 | `app/agents/tools/_risk.py`（`DANGEROUS_TOOLS` / `requires_confirmation`） |
 | 语音唤醒 | `app/modules/voice/wake_word.py` |
 | 单元测试 | `tests/test_*.py` |
 

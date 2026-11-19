@@ -2,13 +2,20 @@
 from __future__ import annotations
 
 import argparse
-from contextlib import contextmanager
+import csv
+import io
+import json
+from contextlib import closing, contextmanager
 import os
 from pathlib import Path
 import shutil
 import socket
+import sqlite3
 import stat
 import sys
+import subprocess
+import tempfile
+import re
 
 import psutil
 import yaml
@@ -22,7 +29,9 @@ LEGACY_FILES = (
     "reminders.json", "reminders.db", "reminders.db-wal", "reminders.db-shm",
     "save.json", "save.bak.json", "memory.json", "chat_history.json", "crash.log",
 )
-DATA_KEEP = {"README.md", ".gitkeep", "companion_config.yaml"}
+DATA_KEEP = {"README.md", ".gitkeep", "companion_config.yaml",
+    "character_selection.yaml", "foods.json", "works.json", "app_registry.json",
+    "live2d_scenes", "mail.db"}
 
 
 class ResetError(RuntimeError):
@@ -171,6 +180,98 @@ def running_services(root: Path) -> list[str]:
     return found
 
 
+def system_alarm_tasks() -> list[str]:
+    """只读检查独立于进程的系统提醒；旧任务无项目标记，不能仅凭前缀删。"""
+    if os.name != "nt":
+        return []
+    result = subprocess.run(["schtasks", "/query", "/fo", "CSV", "/nh"],
+        capture_output=True, text=True, errors="replace", timeout=30,
+        creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+    if result.returncode:
+        raise ResetError("无法检查 Windows 系统提醒，请先确认任务计划程序可用")
+    return [row[0] for row in csv.reader(io.StringIO(result.stdout)) if row and
+            re.fullmatch(r"\\?desktop-pet-alarm-[0-9a-f]{12}", row[0])]
+
+
+def _avatar_updates(root: Path, targets: list[Path]):
+    """清理即将删除的上传头像引用，保留预设、外部引用及所有账号字段。"""
+    updates = []
+    for name in ("config.yaml", "settings.json"):
+        path = root / name
+        if not path.is_file():
+            continue
+        _validate_tree(path, root)
+        try:
+            data = _yaml(path) if name.endswith("yaml") else json.loads(path.read_text("utf-8"))
+            if not isinstance(data, dict):
+                raise ValueError()
+        except (ValueError, OSError):
+            raise ResetError(f"无法读取配置：{path}；未清理数据") from None
+        changed = False
+        for section in (data, data.get("chat", {})):
+            if not isinstance(section, dict):
+                continue
+            for key in ("user_avatar_path", "bot_avatar_path"):
+                value = section.get(key)
+                if not isinstance(value, str) or not value:
+                    continue
+                source = Path(os.path.abspath(root / value))
+                if any(source.is_relative_to(target) for target in targets):
+                    section[key] = ""
+                    changed = True
+        if changed:
+            body = (yaml.safe_dump(data, allow_unicode=True, sort_keys=False)
+                    if name.endswith("yaml") else json.dumps(data, ensure_ascii=False, indent=2))
+            updates.append((path, body))
+    return updates
+
+
+def _write_without_backup(path: Path, body: str):
+    fd, temporary = tempfile.mkstemp(prefix=".reset-", dir=path.parent)
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as stream:
+            stream.write(body)
+            stream.flush()
+            os.fsync(stream.fileno())
+        os.replace(temporary, path)
+    finally:
+        Path(temporary).unlink(missing_ok=True)
+
+
+def _reset_mail(path: Path, *, apply: bool = False) -> None:
+    """邮箱账号与缓存共库：保留连接和密文授权码，清空内容及同步游标。"""
+    if not path.is_file():
+        return
+    try:
+        mode = "rw" if apply else "ro"
+        with closing(sqlite3.connect(path.as_uri() + f"?mode={mode}", uri=True, timeout=2)) as conn:
+            tables = [row[0] for row in conn.execute(
+                "SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%'")]
+            columns = {row[1] for row in conn.execute('PRAGMA table_info("account")')}
+            if "account" in tables and not {"slot", "config", "secret", "validity", "cursor", "initialized"} <= columns:
+                raise ResetError("邮箱账号表结构无法识别，未清理数据")
+            if not apply:
+                if "account" in tables:
+                    conn.execute("SELECT slot,config,secret FROM account").fetchall()
+                return
+            accounts = conn.execute("SELECT slot,config,secret FROM account ORDER BY slot").fetchall() if columns else []
+            conn.execute("PRAGMA secure_delete=ON")
+            with conn:
+                conn.execute("BEGIN IMMEDIATE")
+                for table in tables:
+                    if table != "account":
+                        quoted = table.replace('"', '""')
+                        conn.execute(f'DELETE FROM "{quoted}"')
+                if columns:
+                    conn.execute("UPDATE account SET validity='',cursor=0,initialized=0")
+                    if conn.execute("SELECT slot,config,secret FROM account ORDER BY slot").fetchall() != accounts:
+                        raise ResetError("邮箱账号保留校验失败，已回滚邮箱清理")
+            conn.execute("VACUUM")
+            conn.execute("PRAGMA wal_checkpoint(TRUNCATE)")
+    except sqlite3.Error:
+        raise ResetError("无法重置邮箱缓存，请确认数据库完整且没有进程占用；账号未导出") from None
+
+
 @contextmanager
 def _exclusive_reset(root: Path):
     # 与桌宠启动复用同一把 OS 锁，防止清理期间桌宠重新启动。
@@ -193,19 +294,28 @@ def reset_data(root: Path, *, apply: bool = False, include_home_save: bool = Fal
             active = running_services(root)
             if active:
                 raise ResetError("请先退出桌宠并停止后台服务：" + "、".join(active))
+            alarms = system_alarm_tasks()
+            if alarms:
+                raise ResetError("仍有系统提醒任务，请按提醒记录核实并取消后重试：" + "、".join(alarms))
             # 持锁后重建清单，所有预检通过后再开始删除。
             targets = build_plan(root, include_home_save=include_home_save)
             save_parent = _check_config_paths(root).parent
+            updates = _avatar_updates(root, targets)
+            _reset_mail(root / "data/mail.db", apply=True)
+            for path, body in updates:
+                _write_without_backup(path, body)
             for path in targets:
                 boundary = root if path.is_relative_to(root) else Path.home()
                 _validate_tree(path, boundary)
                 if path.is_dir():
                     shutil.rmtree(path)
                 else:
-                    path.unlink()
+                    path.unlink(missing_ok=True)
             # SaveStore 仅在父目录已存在时使用项目存档，避免回退到旧家目录存档。
             (root / "data").mkdir(exist_ok=True)
             save_parent.mkdir(parents=True, exist_ok=True)
+    else:
+        _reset_mail(root / "data/mail.db")
     return targets
 
 
@@ -223,6 +333,8 @@ def main(argv: list[str] | None = None) -> int:
     for path in targets:
         print(f"  {path}")
     print(f"共 {len(targets)} 项。配置、角色、模型和预设素材保留。")
+    if (PROJECT_ROOT / "data/mail.db").is_file():
+        print("邮箱数据库：清空邮件、发件记录和同步进度，保留账号与加密授权码。")
     if not args.apply:
         print("未删除任何数据。执行前请自行备份需要保留的聊天、邮件、记忆及作品。")
     else:

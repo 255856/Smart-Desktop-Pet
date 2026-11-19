@@ -63,8 +63,8 @@ def test_default_yaml_loads():
     assert companion_config.quantize.level_high == 8
 
 
-def test_event_hooks_default_values_match_log():
-    """默认钩子权重跟 E:\\study\\日志.txt 一致。"""
+def test_event_hooks_default_values():
+    """任务真实结果与有效闲聊使用不同反馈。"""
     from app.core.configuration.companion_config import companion_config
 
     h = companion_config.event_hooks
@@ -72,10 +72,10 @@ def test_event_hooks_default_values_match_log():
     assert h.task_success.mood == 8
     assert h.task_success.exp == 20
     assert h.task_success.favor == 1
-    # 任务失败: 心情 -12, 好感 -3
+    # 任务失败: 心情 -3, 好感 -0.5
     assert h.task_failure.mood == -3
     assert h.task_failure.favor == -0.5
-    # 用户拒绝: 心情 -10, 好感 -2
+    # 有效闲聊只产生小幅变化
     assert h.chat.mood == 0.5
     assert h.chat.favor == 0.1
 

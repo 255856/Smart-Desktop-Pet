@@ -3,7 +3,7 @@
 
 钉死三件事：
 
-scripts/record_naturalness.py 拼出来的 system prompt，跟两个后端
+scripts/record_naturalness.py 拼出来的 system prompt，跟 LangChain
    **真正发出去**的那条 system 消息逐字节相同 ——
    录制用的必须是生产 prompt（删掉硬上限之后，评测集就过期了，
    必须拿生产 prompt 重录）；
