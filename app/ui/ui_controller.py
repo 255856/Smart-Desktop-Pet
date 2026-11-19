@@ -692,7 +692,17 @@ class UIController(QObject):
 
     def _on_proactive_remark(self, text: str) -> None:
         """主动发言回调。"""
+        text = str(text or "").strip()
+        if not text:
+            return
         log.info("主动发言：%s", text)
+        cw = self._chat_window
+        if cw is not None:
+            cw.append_proactive(text)
+        else:
+            from app.modules.chat.chat_store import ChatStore, SHARED_BUCKET
+            ChatStore(data_file=Path(self.root) / "data/chat_history.db",
+                      legacy_json=None, character_name=SHARED_BUCKET).add("assistant", text)
         self.pet.show_bubble(text)
         self.runtime_service.publish_proactive(text)
         if self.cfg.character.tts_enabled:
@@ -1684,6 +1694,20 @@ class UIController(QObject):
         if action == "open_chat":
             self._show_chat_window()
             return {"ok": True, "message": "聊天窗口已打开"}
+        if action == "reminder_delete":
+            rid = str(params.get("reminder_id") or "")
+            if not rid:
+                return {"ok": False, "error": "提醒编号为空"}
+            reminders = self.state_mgr.reminders
+            if not reminders.remove(rid):
+                if not reminders.last_save_ok and any(r.id == rid for r in reminders.list()):
+                    return {"ok": False, "error": "提醒保存失败，本次取消未生效，请稍后重试"}
+                return {"ok": False, "error": "提醒已触发或不存在，请刷新列表"}
+            if not reminders.last_save_ok:
+                return {"ok": False, "error": "提醒未能保存，请稍后重试"}
+            from app.core.platform import win_alarm
+            win_alarm.disarm_key(rid)
+            return {"ok": True, "message": "提醒已取消"}
         if action == "checkin":
             checked = self.state.has_checked_in_today()
             self._on_checkin()

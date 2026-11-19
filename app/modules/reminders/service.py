@@ -273,11 +273,14 @@ class ReminderStore(QObject):
 
     def remove(self, rid: str) -> bool:
         with self._lock:
-            before = len(self._items)
+            previous = self._items
             self._items = [i for i in self._items if i.id != rid]
-            removed = len(self._items) != before
+            removed = len(self._items) != len(previous)
             if removed:
-                self._save()
+                self.last_save_ok = self._save()
+                if not self.last_save_ok:
+                    self._items = previous
+                    return False
         if removed:
             self.list_changed.emit()
             self._schedule_next()

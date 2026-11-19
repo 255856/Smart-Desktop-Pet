@@ -3,7 +3,7 @@
 
 设置项分两处落盘：
 * **settings.json** —— 桌宠自己的运行时设置（缩放、节拍、TTS、Live2D 参数…）
-* **config.yaml** —— 跟主配置绑在一起的（模型 API）
+* **config.yaml** —— 模型 API、语音连接参数与密钥（同时缓存到 settings.json）
 
 控制台的「设置」Tab 改设置 → 这里写入并**立即应用**到运行中的桌宠。
 这些逻辑原来长在 Qt 设置窗口里，窗口删掉后成了独立模块 ——
@@ -153,6 +153,10 @@ MODEL_CONFIG_KEYS = {
     "model_stream": "stream",
 }
 
+VOICE_CONFIG_KEYS = ("voice_service_enabled", "tts_enabled", "tts_engine", "tts_voice",
+                     "current_voice", "gptsovits_url", "gptsovits_ref_audio",
+                     "gptsovits_prompt_text", *VOICE_API_KEYS)
+
 
 # 配置路径与产品默认值集中在这里，数值下限只用于校验。
 _CONFIG_DEFAULT_PATHS = {
@@ -251,7 +255,7 @@ class SettingsService:
 
     存哪：
     * ``settings.json`` —— 绝大多数项
-    * ``config.yaml`` —— 模型配置（API 地址 / Key / 模型名…）跟主配置一起，
+    * ``config.yaml`` —— 模型和语音连接配置（API 地址 / Key / 模型名…），
       改完既进内存也进 yaml，下次启动还是这个。
 
     apply 由调用方注入（UIController 有 pet / motion / brain 这些活对象），
@@ -379,7 +383,7 @@ class SettingsService:
         for key, value in accepted.items():
             # 模型配置以 YAML 为真值；store 是启动时重建的界面/运行时缓存。
             store_keys[key] = value
-            if key.startswith("model_"):
+            if key.startswith("model_") or key in VOICE_CONFIG_KEYS:
                 config_keys[key] = value
 
         try:
@@ -416,19 +420,20 @@ class SettingsService:
         self.apply_hook(accepted)
 
     def _write_config(self, values: dict) -> None:
-        """原子更新模型配置，保留其它配置字段。"""
+        """原子更新模型和语音连接配置，保留其它配置字段。"""
         if self._config_path is None:
             return
         import yaml
         raw = yaml.safe_load(self._config_path.read_text(encoding="utf-8")) \
             if self._config_path.exists() else {}
         raw = raw or {}
-        if not isinstance(raw, dict) or not isinstance(raw.get("llm", {}), dict):
-            raise ValueError("config.yaml 的根节点和 llm 必须是映射")
-        llm = dict(raw.get("llm") or {})
+        if not isinstance(raw, dict):
+            raise ValueError("config.yaml 的根节点必须是映射")
         for key, value in values.items():
-            llm[MODEL_CONFIG_KEYS.get(key, key[len("model_"):])] = value
-        raw["llm"] = llm
+            section = "character" if key in VOICE_CONFIG_KEYS else "llm"
+            if not isinstance(raw.get(section, {}), dict):
+                raise ValueError(f"config.yaml 的 {section} 必须是映射")
+            raw.setdefault(section, {})[MODEL_CONFIG_KEYS.get(key, key)] = value
         descriptor, temporary = tempfile.mkstemp(
             prefix=".config-", suffix=".yaml", dir=str(self._config_path.parent),
         )

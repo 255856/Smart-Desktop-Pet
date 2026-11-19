@@ -303,6 +303,15 @@ class TestCheckAndMate:
         # (cchess 自带判定)
         assert isinstance(g.in_check(RED), bool)
 
+    def test_captured_king_ends_game_even_when_other_pieces_can_move(self):
+        g = blank()
+        put(g, 1, 4, R)
+        put(g, 0, 0, -R)
+        assert g.play(1, 4, 0, 4)
+        assert g.winner == RED and g.result == "king_captured"
+        assert not g.legal_moves(BLACK)
+        assert not g.play(0, 0, 1, 0)
+
     def test_checkmate_detected(self):
         g = blank(); both_kings(g)
         # 黑将在 (0, 4),真将死:每条逃路都被落点被攻击挡住。
@@ -321,8 +330,8 @@ class TestCheckAndMate:
         assert g.winner == RED
         assert g.result == "checkmate"
 
-    def test_stalemate_is_draw(self):
-        """困毙:本引擎按和棋处理。
+    def test_stalemate_is_loss(self):
+        """困毙按中国象棋规则判负。
 
         黑将孤身困在 (0,4) 九宫,九宫内三个可走格 (0,3)(0,5)(1,4) 都被红方控制,
         但黑将本身并未被将军(没有红子沿 col 4 攻击)。
@@ -354,8 +363,8 @@ class TestCheckAndMate:
         assert moves == [], f"黑方应无任何合法着法,实得 {moves}"
         assert not g.in_check(BLACK), "应是困毙不是将死"
         g._update_result()
-        assert g.winner == 0
-        assert g.result == "stalemate_draw"
+        assert g.winner == RED
+        assert g.result == "stalemate"
 
     def test_cannot_move_into_self_check(self):
         """送将的棋必须被过滤。"""

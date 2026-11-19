@@ -249,12 +249,14 @@ def test_empty_search_keeps_models_unloaded_until_first_write(tmp_path):
         assert srv._warmup_pending
         assert srv._warmup_thread is None
         assert embedder.calls == 0
-        http_post(port, "/upsert", {"cards": [{"id": "first", "kind": "fact", "text": "喜欢柠檬茶"}]})
-        assert not srv._warmup_pending
+        status, body = http_post(port, "/upsert", {"cards": [{"id": "first", "kind": "fact", "text": "喜欢柠檬茶"}]})
+        assert status == 200 and body["upserted"] == 1, body
+        # HTTP 先返回写入结果，再触发后台预热；响应到达不代表回调已执行。
         deadline = time.monotonic() + 5
         while embedder.calls == 0 and time.monotonic() < deadline:
             time.sleep(.01)
         assert embedder.calls > 0
+        assert not srv._warmup_pending
     finally:
         srv.stop()
         store.close()

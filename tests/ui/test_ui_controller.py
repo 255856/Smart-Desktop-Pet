@@ -97,7 +97,7 @@ def controller(qapp, tmp_path):
     设置面板已删 —— 设置中枢（SettingsService）用真的，只是把落盘
     指到临时目录；TrayController 不构造真实实例（offscreen Qt 复杂）。
     """
-    root = Path(".")
+    root = tmp_path
     cfg = _make_cfg()
     state_mgr = _make_state_mgr()
     pet = _make_pet()
@@ -398,3 +398,42 @@ def test_home_pet_panel_action_opens_native_panel(controller):
     result = controller._control_action("open_pet_panel", {})
     assert result["ok"]
     controller.pet._show_pet_panel.assert_called_once()
+
+
+def test_proactive_is_persisted_before_chat_is_opened(controller):
+    from app.modules.chat.chat_store import ChatStore
+    controller._chat_window = None
+    controller._on_proactive_remark("记得起来活动一下。")
+    stored = ChatStore(controller.root / "data/chat_history.db", legacy_json=None).all()
+    assert [m.content for m in stored] == ["记得起来活动一下。"]
+    assert controller._chat_window is None
+    controller.runtime_service.snapshot_provider = None
+    assert controller.runtime_service.get_state()["proactive"]["text"] == "记得起来活动一下。"
+
+
+def test_reminder_delete_persists_and_disarms_system_alarm(controller, tmp_path, monkeypatch):
+    from app.modules.reminders.service import ReminderStore
+    from app.core.platform import win_alarm
+    store = ReminderStore(tmp_path / "reminders.db")
+    item = store.add(3600, "测试提醒")
+    controller.state_mgr.reminders = store
+    disarmed = []
+    monkeypatch.setattr(win_alarm, "disarm_key", lambda key: disarmed.append(key) or True)
+    result = controller._control_action("reminder_delete", {"reminder_id": item.id})
+    assert result["ok"] and not store.list()
+    assert disarmed == [item.id]
+    assert not ReminderStore(tmp_path / "reminders.db").list()
+
+
+def test_reminder_failed_save_keeps_reminder_and_system_alarm(controller, tmp_path, monkeypatch):
+    from app.modules.reminders.service import ReminderStore
+    from app.core.platform import win_alarm
+    store = ReminderStore(tmp_path / "reminders.db")
+    item = store.add(3600, "测试提醒")
+    controller.state_mgr.reminders = store
+    monkeypatch.setattr(store, "_save", lambda: False)
+    disarmed = []
+    monkeypatch.setattr(win_alarm, "disarm_key", lambda key: disarmed.append(key))
+    result = controller._control_action("reminder_delete", {"reminder_id": item.id})
+    assert not result["ok"] and "保存失败" in result["error"]
+    assert store.list()[0].id == item.id and not disarmed

@@ -20,7 +20,8 @@ function _rowGateReason(item){
 function secretFieldHtml(opts){
   const o=opts||{};
   const attrs=['type="password"','data-secret="true"','id="'+esc(o.id)+'"','value="'+esc(o.value||"")+'"',
-    'placeholder="'+esc(o.placeholder||"")+'"','autocomplete="off"'];
+    'placeholder="'+esc(o.configured?'••••••••':o.placeholder||"")+'"','autocomplete="off"'];
+  if(o.configured)attrs.push('title="已配置，留空保留；点击眼睛查看"','data-configured="true"');
   if(o.dataSet)attrs.push('data-set="'+esc(o.dataSet)+'"');
   if(o.disabled)attrs.push("disabled");
   return '<span class="secret-field"><input '+attrs.join(" ")+'>'
@@ -78,7 +79,7 @@ function _setRowControl(item, value, gate){
   }
   if(item.type==="secret"){
     return secretFieldHtml({id:id,dataSet:item.key,value:SETTINGS.draft[item.key]||"",
-      placeholder:value?"已配置，留空保留":"未配置，请填写当前服务的密钥",source:"settings",disabled:!!gate});
+      configured:!!SETTINGS.values[item.key],placeholder:"未配置，请填写当前服务的密钥",source:"settings",disabled:!!gate});
   }
   if(item.options&&item.options.length){
     return '<select id="'+id+'" data-set="'+esc(item.key)+'"'+dis+'>'+

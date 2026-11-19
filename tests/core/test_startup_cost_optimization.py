@@ -218,10 +218,14 @@ class _FakeStore:
     def __init__(self):
         self.warmup_calls = 0
         self.data_dir = "/tmp/fake"
-        self._cards = []
+        self._cards = [{"id": "c1", "text": "测试记忆"}]
 
     def _active_cards(self):
-        return []
+        return list(self._cards)
+
+    def health(self):
+        # 非空库才应触发向量预热，替身也需遵守服务的健康信息契约。
+        return {"cards": len(self._cards)}
 
     def warmup(self):
         self.warmup_calls += 1

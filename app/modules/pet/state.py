@@ -289,15 +289,15 @@ class PetState:
         """VPet 同款 EatFood：每个 food 数值一半入主值、一半入 store*。"""
         tmp = strength / 2.0
         self.strength = min(100.0, max(0.0, self.strength + tmp))
-        self.store_strength += tmp
+        self.store_strength = min(100.0, max(0.0, self.store_strength + tmp))
 
         tmp = strength_food / 2.0
         self.strength_food = min(100.0, max(0.0, self.strength_food + tmp))
-        self.store_strength_food += tmp
+        self.store_strength_food = min(100.0, max(0.0, self.store_strength_food + tmp))
 
         tmp = strength_drink / 2.0
         self.strength_drink = min(100.0, max(0.0, self.strength_drink + tmp))
-        self.store_strength_drink += tmp
+        self.store_strength_drink = min(100.0, max(0.0, self.store_strength_drink + tmp))
 
         self.feeling = min(100.0, max(0.0, self.feeling + feeling))
         self.health = min(100.0, max(0.0, self.health + health))
@@ -314,10 +314,12 @@ class PetState:
         ratio = -math.expm1(-max(0, dt_seconds) / 300.0)
         for name in ("strength", "strength_food", "strength_drink"):
             key = "store_" + name
-            stored = getattr(self, key)
-            released = min(stored * ratio, max(0, 100 - getattr(self, name)))
+            stored = max(0.0, getattr(self, key))
+            released = stored * ratio
+            # 储备在消化过程中持续消耗，满值时多余部分不会无限囤积，
+            # 否则一餐能把饱食锁在 100 长达一天，看不到正常衰减。
             setattr(self, key, stored - released)
-            setattr(self, name, getattr(self, name) + released)
+            setattr(self, name, min(100.0, getattr(self, name) + released))
         if notify:
             self._fire_change()
 

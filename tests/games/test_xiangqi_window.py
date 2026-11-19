@@ -228,8 +228,8 @@ class TestFinishEventAndRewards:
             for r in ("win", "draw", "lose"):
                 assert r in REWARDS[d]
 
-    def test_stalemate_emits_stalemate_not_loss(self):
-        """困毙按和棋处理 → game_finished 收到 'stalemate'，不是 'lose'。"""
+    def test_stalemate_settles_player_win(self):
+        """黑方困毙时，规则、窗口结果和结算信号一致。"""
         from app.modules.games.xiangqi import XiangqiGame, BLACK
         w = _new_window()
         captured = []
@@ -249,11 +249,24 @@ class TestFinishEventAndRewards:
         w.game = g
         w.board.game = g
         g._update_result()
-        # 引擎标记为 stalemate_draw（winner 仍 0）
-        assert g.result == "stalemate_draw"
-        # 触发 finish
-        w._finish(force="stalemate")
-        assert captured and captured[-1][0] == "stalemate"
+        assert g.result == "stalemate" and g.winner == RED
+        w._after_move()
+        assert captured and captured[-1][0] == "win"
+        assert w.over and "你赢了" in w.result_lbl.text()
+        w._finish()
+        assert len(captured) == 1
+
+    def test_captured_king_updates_window_and_emits_one_settlement(self):
+        w = _new_window()
+        flat = [0] * 90
+        flat[9 * 9 + 4], flat[4], flat[1 * 9 + 4], flat[0] = 1, -1, 5, -5
+        w.game.setup_board(flat, to_move=RED)
+        results, active = [], []
+        w.game_finished.connect(lambda r, d: results.append(r))
+        w.game_session_active.connect(active.append)
+        w._play_move(1, 4, 0, 4)
+        assert w.over and results == ["win"] and active == [False]
+        assert not w._ai_timer.isActive()
 
 
 class TestBoardDrawMethods:

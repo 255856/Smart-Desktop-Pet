@@ -59,6 +59,17 @@ def test_buying_food_cannot_bypass_task_experience_settlement():
     assert s.exp == 80 and s.level == 1
 
 
+def test_full_stats_do_not_preserve_food_reserves_indefinitely():
+    s = PetState(strength_food=100, strength_drink=100, store_strength_food=20,
+                 store_strength_drink=20)
+    for _ in range(120):
+        s.tick(30, now=1_800_000_000)
+    assert s.store_strength_food < .001
+    assert s.strength_food < 99.8 and s.strength_drink < 99
+    s.eat_food(strength_food=1000, strength_drink=1000)
+    assert s.store_strength_food <= 100 and s.store_strength_drink <= 100
+
+
 class TestPetState:
     def test_initial_state(self):
         s = PetState()

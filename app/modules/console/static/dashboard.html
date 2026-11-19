@@ -273,6 +273,12 @@
   </main>
 </div>
 <div class="toast" id="actionToast" role="status" hidden></div>
+<dialog id="reminderManager" class="state-editor" aria-labelledby="reminderManagerTitle">
+  <div class="surface-head"><h2 id="reminderManagerTitle">管理提醒</h2><button type="button" class="btn ghost" id="reminderManagerClose">关闭</button></div>
+  <p class="hint">待触发的提醒。取消后也会撤销对应的 Windows 闹钟；新增提醒可以直接在聊天中告诉桌宠。</p>
+  <div id="reminderManagerList" aria-live="polite"></div>
+  <div class="surface-actions"><button type="button" class="btn" id="reminderManagerRefresh">刷新</button></div>
+</dialog>
 <dialog id="stateEditor" class="state-editor">
   <form id="stateEditorForm">
     <div class="surface-head"><h2>修改桌宠状态</h2><button type="button" class="btn ghost" id="stateEditorClose" aria-label="关闭状态修改">关闭</button></div>

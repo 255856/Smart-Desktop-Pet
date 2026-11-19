@@ -47,7 +47,7 @@ function renderConfigEdit(e){
     if(type==="bool") return '<label class="cfg-row"><span>'+esc(label)+'</span><span class="switch"><input type="checkbox" id="'+id+'"'+(val?" checked":"")+'></span></label>';
     if(type==="select") return '<label class="cfg-row"><span>'+esc(label)+'</span><select id="'+id+'">'+opts.map(function(o){return '<option value="'+esc(o)+'"'+(String(val)===String(o)?" selected":"")+'>'+esc(o)+'</option>';}).join("")+'</select></label>';
     if(type==="secret") return '<label class="cfg-row"><span>'+esc(label)+'</span>'
-      +secretFieldHtml({id:id,placeholder:"留空 = 不改",source:"config",
+      +secretFieldHtml({id:id,configured:!!val,placeholder:"留空 = 不改",source:"config",
         section:(secret||{}).section,field:(secret||{}).field})+'</label>';
     if(type==="number") return '<label class="cfg-row"><span>'+esc(label)+'</span><input type="number" id="'+id+'" value="'+esc(val)+'" min="0" step="1"></label>';
     return '<label class="cfg-row"><span>'+esc(label)+'</span><input type="text" id="'+id+'" value="'+esc(val)+'"></label>';
@@ -65,7 +65,7 @@ function renderConfigEdit(e){
       +field("cfg_mm_enabled","启用媒体生成","bool",!!mm.enabled)
       +field("cfg_mm_provider","接口协议","select",mm.provider||"auto",["auto","minimax","openai"])
       +field("cfg_mm_base_url","API 地址（留空共享聊天配置）","text",mm.base_url||"")
-      +field("cfg_mm_api_key","多模态 API Key","secret","",null,{section:"multimodal",field:"api_key"})
+      +field("cfg_mm_api_key","多模态 API Key","secret",mk.configured,null,{section:"multimodal",field:"api_key"})
       +'<div class="hint" style="grid-column:1/-1;">仅调用远程 API，无需 ComfyUI 或本地生成模型。协议 auto 按域名识别。当前密钥：'+esc(keySources[mm.api_key_source]||"未配置")+(mk.configured?"（已配置）":"")+'；留空保留。MiniMax 订阅 Key 与多模态权限请按套餐核对。</div>'
       +'<div class="hint" style="grid-column:1/-1;">当前 API 地址：'+esc(mm.effective_base_url||"未配置")+' · 此处配置保存后，下次生成生效。</div>'
       +field("cfg_mm_image_model","图像模型（如 image-01）","text",mm.image_model||"")

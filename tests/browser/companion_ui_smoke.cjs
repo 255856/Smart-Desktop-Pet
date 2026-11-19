@@ -101,7 +101,8 @@ const settle = async () => {for(let i=0;i<12;i++)await new Promise(resolve=>setI
   assert(d.querySelector('#set_xiaomi_api_key'));
   assert(!d.querySelector('#set_openai_tts_api_key'));
   assert.equal(d.querySelector('#set_xiaomi_api_key').value,'');
-  assert(d.querySelector('#set_xiaomi_api_key').placeholder.includes('已配置'));
+  assert.equal(d.querySelector('#set_xiaomi_api_key').placeholder,'••••••••');
+  assert.equal(d.querySelector('#set_xiaomi_api_key').dataset.configured,'true');
   assert(d.querySelector('#set_xiaomi_model_options option'));
   w.selectVoiceProfile({name:'大肥鱼',engine:'gptsovits',ref_audio:'voice/fish.wav',prompt_text:'参考文本'});
   assert.equal(w.SETTINGS.draft.tts_engine,'xiaomi');

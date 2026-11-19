@@ -182,7 +182,10 @@ class LangChainModelProvider:
         for retry in range(3):
             context.budget.claim("model_retry" if retry else "model")
             try:
-                reply = await self._wait(model.ainvoke(converted), context, cancel_check)
+                # 工具中的识图、摘要等子请求只能作为工具结果返回，不能被父图
+                # 的 messages 流再次当作桌宠正文播出；计费和根预算仍照常记录。
+                reply = await self._wait(model.ainvoke(
+                    converted, config={"tags": ["nostream"]}), context, cancel_check)
                 usage = self._usage(reply, context, request_index, retry)
                 from app.modules.voice.character import parse_reply
                 parsed = parse_reply(_text(reply.content))

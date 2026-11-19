@@ -39,6 +39,23 @@ def test_update_persists_and_applies(tmp_path):
     assert abs(float(store.get("scale")) - 0.75) < 0.01
 
 
+def test_voice_connection_settings_persist_in_yaml_and_keep_other_sections(tmp_path):
+    import yaml
+    config = tmp_path / "config.yaml"
+    config.write_text("llm:\n  api_key: chat-secret\ncharacter:\n  name: 小鱼\n", encoding="utf-8")
+    svc, store = _service(tmp_path, project_root=tmp_path)
+    result = svc.update({"xiaomi_api_key": "test-voice-key", "xiaomi_model": "clone",
+                         "tts_engine": "xiaomi"})
+    assert result["ok"]
+    raw = yaml.safe_load(config.read_text(encoding="utf-8"))
+    assert raw["character"]["xiaomi_api_key"] == "test-voice-key"
+    assert raw["character"]["tts_engine"] == "xiaomi"
+    assert raw["character"]["name"] == "小鱼" and raw["llm"]["api_key"] == "chat-secret"
+    assert store.get("xiaomi_api_key") == "test-voice-key"
+    svc.update({"xiaomi_api_key": ""})
+    assert svc.secret_value("xiaomi_api_key") == "test-voice-key"
+
+
 def test_update_clamps_values_to_schema_range(tmp_path):
     svc, store = _service(tmp_path)
     svc.update({"scale": 99.0, "opacity": 0.01, "max_fps": 9999})

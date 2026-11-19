@@ -107,13 +107,23 @@ async function companionAction(action,params={},button=null){
   }catch(e){companionToast(e.message);return null;}
   finally{if(button)button.disabled=false;}
 }
+async function refreshReminderManager(){
+  const list=document.getElementById("reminderManagerList");
+  list.textContent="正在读取提醒…";
+  try{
+    const data=await api("/api/today");
+    if(!data.connected)throw new Error("桌宠未连接，请启动桌宠后刷新");
+    const reminders=(data.reminders||[]).slice().sort((a,b)=>a.fire_at-b.fire_at);
+    list.innerHTML=reminders.length?reminders.map(r=>'<div class="reminder-manager-row"><div><strong>'+esc(r.text)+'</strong><p class="hint">'+esc(new Date(r.fire_at*1000).toLocaleString('zh-CN',{hour12:false}))+'</p></div><button type="button" class="btn ghost" data-cancel-reminder="'+esc(r.id)+'">取消提醒</button></div>').join(""):'<p class="hint">当前没有待触发的提醒。</p>';
+  }catch(error){list.textContent=error.message;}
+}
 let todaySignature="";
 function companionAvatar(data, name){
   return data.avatar?'<img class="today-avatar" src="/api/avatar?path='+encodeURIComponent(data.avatar)+'&v='+encodeURIComponent(data.avatar_revision||'')+'" alt="'+esc(name)+'">':'<div class="today-monogram" aria-hidden="true">'+esc(name.slice(0,1))+'</div>';
 }
 function todayMeter(label, value, color){
   const number=Number(value),valid=value!=null&&Number.isFinite(number),amount=valid?Math.max(0,Math.min(100,number)):0;
-  return '<div class="today-meter"><div><span>'+label+'</span><small>'+(valid?Math.round(number)+' / 100':'暂不可用')+'</small></div><div class="today-meter-track" role="meter" aria-label="'+label+'" aria-valuemin="0" aria-valuemax="100" aria-valuenow="'+amount+'"><span style="width:'+amount+'%;background:'+(/^[a-z]+$/.test(color)?'var(--'+color+')':color)+'"></span></div></div>';
+  return '<div class="today-meter"><div><span>'+label+'</span><small>'+(valid?number.toFixed(1)+' / 100':'暂不可用')+'</small></div><div class="today-meter-track" role="meter" aria-label="'+label+'" aria-valuemin="0" aria-valuemax="100" aria-valuenow="'+amount+'"><span style="width:'+amount+'%;background:'+(/^[a-z]+$/.test(color)?'var(--'+color+')':color)+'"></span></div></div>';
 }
 function loadToday(force=false){
   if(document.hidden)return Promise.resolve();
@@ -130,7 +140,7 @@ async function fetchToday(){
   const avatar=companionAvatar(data,name),disabled=data.connected?'':' disabled';
   const reminders=(data.reminders||[]).filter(r=>Number.isFinite(Number(r.fire_at))).sort((a,b)=>a.fire_at-b.fire_at),next=reminders[0];
   const minutes=next?Math.ceil((next.fire_at*1000-now)/60000):0;
-  const reminder=next?'<div class="next-reminder">'+esc(new Date(next.fire_at*1000).toLocaleTimeString('zh-CN',{hour:'2-digit',minute:'2-digit',hour12:false}))+'</div><p class="reminder-text">'+esc(next.text)+'</p><p class="hint">照顾好自己，也是一件正经事。</p><div class="today-actions"><span class="today-pill">'+(minutes>0?'还有 '+minutes+' 分钟':'已到提醒时间')+'</span><button type="button" class="btn ghost" data-companion="open_chat"'+disabled+'>管理提醒 '+icon('arrow-right')+'</button></div>':'<div class="next-reminder no-reminders">暂时没有提醒</div><p class="hint">'+(data.connected?'在聊天里说「十分钟后提醒我休息」，把小事交给我。':'连接桌宠后，待响铃的提醒会显示在这里。')+'</p><button type="button" class="btn ghost" data-companion="open_chat"'+disabled+'>聊聊今天的安排 '+icon('arrow-right')+'</button>';
+  const reminder=next?'<div class="next-reminder">'+esc(new Date(next.fire_at*1000).toLocaleTimeString('zh-CN',{hour:'2-digit',minute:'2-digit',hour12:false}))+'</div><p class="reminder-text">'+esc(next.text)+'</p><p class="hint">照顾好自己，也是一件正经事。</p><div class="today-actions"><span class="today-pill">'+(minutes>0?'还有 '+minutes+' 分钟':'已到提醒时间')+'</span><button type="button" class="btn ghost" data-manage-reminders="true"'+disabled+'>管理提醒 '+icon('arrow-right')+'</button></div>':'<div class="next-reminder no-reminders">暂时没有提醒</div><p class="hint">'+(data.connected?'在聊天里说「十分钟后提醒我休息」，把小事交给我。':'连接桌宠后，待响铃的提醒会显示在这里。')+'</p><button type="button" class="btn ghost" data-companion="open_chat"'+disabled+'>聊聊今天的安排 '+icon('arrow-right')+'</button>';
   const statuses={ok:'已完成',done:'已完成',success:'已完成',chat:'正常对话',error:'未完成',failed:'未完成',failure:'未完成',provider_error:'模型请求失败',partial:'部分完成',unknown:'结果待核对',awaiting_confirmation:'等待确认',rejected_by_user:'用户拒绝',blocked_by_policy:'策略限制',running:'进行中',pending:'等待中',interrupted:'已中断',cancelled:'已取消'};
   const runs=(data.runs||[]).slice(0,2).map(r=>'<button type="button" class="today-conversation" data-run-id="'+esc(r.id)+'"><span class="today-symbol">'+icon('chat')+'</span><span class="today-conversation-copy"><span>'+esc(r.goal||r.user_text||r.input||'一段对话')+'</span><small>'+esc(r.started_at?new Date(r.started_at*1000).toLocaleTimeString('zh-CN',{hour:'2-digit',minute:'2-digit'}):'已保存')+' · '+esc(statuses[runStatus(r)]||r.status||'会话记录')+'</small></span>'+icon('arrow-right')+'</button>').join('');
   const unread=Number((inbox.counts||{}).unread||0),stateAvailable=p.exists!==false&&!p.error;
@@ -284,6 +294,8 @@ function initCompanion(){
     document.querySelectorAll("[data-pet-pane]").forEach(b=>{b.classList.toggle("active",b===button);b.setAttribute("aria-selected",String(b===button));});
     document.querySelectorAll("[data-pet-section]").forEach(section=>section.hidden=section.dataset.petSection!==button.dataset.petPane);
   });
+  document.getElementById("reminderManagerClose").onclick=()=>document.getElementById("reminderManager").close();
+  document.getElementById("reminderManagerRefresh").onclick=refreshReminderManager;
   document.getElementById("inboxStatus").onchange=e=>{INBOX.status=e.target.value;INBOX.offset=0;loadTab("inbox");};
   document.getElementById("inboxArchived").onchange=e=>{INBOX.archived=e.target.checked;INBOX.offset=0;loadTab("inbox");};
   document.getElementById("inboxRefresh").onclick=()=>loadTab("inbox");
@@ -317,6 +329,11 @@ function initCompanion(){
       b.disabled=true;
       try{const result=await apiRaw("/api/voice/jobs/"+encodeURIComponent(b.dataset.voiceJob),{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({action:b.dataset.jobAction})});companionToast(result.message||"已受理");await loadVoiceJobs();}
       catch(error){companionToast(error.message);b.disabled=false;}
+    }
+    if(b.dataset.manageReminders){document.getElementById("reminderManager").showModal();await refreshReminderManager();}
+    if(b.dataset.cancelReminder&&window.confirm("确定取消这条提醒吗？")){
+      const result=await companionAction("reminder_delete",{reminder_id:b.dataset.cancelReminder},b);
+      if(result){todaySignature="";await refreshReminderManager();await loadToday();}
     }
     if(b.dataset.companion){const result=await companionAction(b.dataset.companion,{},b);if(result&&b.dataset.companion==="checkin"){todaySignature="";await loadToday();}}
     if(b.dataset.runId){navigatePage("runs");selectRun(b.dataset.runId);}

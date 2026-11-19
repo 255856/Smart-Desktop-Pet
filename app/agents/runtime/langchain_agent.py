@@ -1296,6 +1296,8 @@ class LangChainAgent:
                     # (LangChain 1.0+), 走 messages 模式时只在最后一个 chunk 带, 直接 yield
                     # meta 事件 (跟 AgentLoop 路径一致, chat_window._on_meta 接收累加)
                     if isinstance(chunk, (AIMessageChunk, AIMessage)):
+                        if _meta.get("langgraph_node", "model") != "model":
+                            continue
                         usage_meta = getattr(chunk, "usage_metadata", None)
                         if usage_meta:
                             log.debug(
@@ -1364,6 +1366,8 @@ class LangChainAgent:
                         yield ("error", "cancelled")
                         return
                     if isinstance(chunk, (AIMessageChunk, AIMessage)):
+                        if _meta.get("langgraph_node", "model") != "model":
+                            continue
                         if isinstance(chunk, AIMessageChunk) and chunk.tool_call_chunks:
                             message_key = str(chunk.id or _meta.get("langgraph_step", "current"))
                             previous = call_chunks.get(message_key)

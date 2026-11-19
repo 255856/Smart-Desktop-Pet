@@ -106,22 +106,22 @@ test_block("养成状态机（对齐 app/modules/pet/state.py）", () => {
     assert.ok(Math.abs(s.s.store_strength_food - 20) < 1e-9, `store 应 +20，实际 ${s.s.store_strength_food}`);
   });
 
-  test("takeStore：以 1/8 回补主值", () => {
+  test("takeStore：按五分钟时间常数消化", () => {
     const s = new PetState(key("store"));
     s.s.strength_food = 0;
     s.s.store_strength_food = 80;
-    s.takeStore();
+    s.takeStore(-300 * Math.log(7/8));
     assert.ok(Math.abs(s.s.store_strength_food - 70) < 1e-9, `store 应 80→70，实际 ${s.s.store_strength_food}`);
     assert.ok(Math.abs(s.s.strength_food - 10) < 1e-9, `主值应 +10，实际 ${s.s.strength_food}`);
   });
 
-  test("takeStore：不足 1 的残余直接清零，不无限回补", () => {
+  test("takeStore：满状态时仍消化储备", () => {
     const s = new PetState(key("store2"));
-    s.s.strength = 0;
+    s.s.strength = 100;
     s.s.store_strength = 0.5;
-    s.takeStore();
-    assert.equal(s.s.store_strength, 0);
-    assert.equal(s.s.strength, 0, "不足 1 就不该给主值加任何东西");
+    s.takeStore(300);
+    assert.ok(Math.abs(s.s.store_strength - 0.5 / Math.E) < 1e-9);
+    assert.equal(s.s.strength, 100);
   });
 
   test("calMode：健康跌破阈值 → PoorCondition / Ill", () => {

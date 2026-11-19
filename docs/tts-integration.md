@@ -129,7 +129,9 @@ python scripts/voice/clone_voice.py --voice-id my_pet_voice --samples "voice/你
 
 小米、MiniMax 和 OpenAI 兼容协议已接入，控制台只显示当前引擎的参数。
 每个供应商分别保存地址、密钥、模型和音色；切换服务不会混用其他供应商的凭据。
-密钥留空保留，普通接口只返回掩码。声音设置保存在本机 `settings.json`，优先于 YAML 默认值。
+密钥留空保留，普通接口只返回掩码。控制台保存的语音连接参数与密钥会同步到
+本机 `config.yaml` 的 `character` 段，并在 `settings.json` 中缓存以供运行时使用。
+两个文件均包含私人配置，不应提交到 GitHub。密钥默认显示圆点，点击眼睛后才读取原值。
 接口格式不同，不能只修改 MiniMax 的地址。
 价格与额度于 2026-11-19 核对，最终以账号页面和供应商计费规则为准。
 

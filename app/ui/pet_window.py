@@ -952,8 +952,8 @@ class PetWindow(QWidget):
             return super().eventFilter(obj, evt)
 
         # 内部 delegate 是页面加载后动态创建的：一旦出现就给它（及其子）补装
-        if evt.type() == QEvent.Type.ChildAdded:
-            child = getattr(evt, "child", None)
+        if evt.type() in (QEvent.Type.ChildAdded, QEvent.Type.ChildPolished):
+            child = evt.child()
             if isinstance(child, QWidget):
                 child.installEventFilter(self)
                 for sub in child.findChildren(QWidget):

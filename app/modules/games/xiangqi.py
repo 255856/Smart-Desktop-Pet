@@ -117,7 +117,7 @@ class XiangqiGame:
         self._fen_stack: List[str] = [self._board.to_fen()]
         self.history: List[Move] = []
         self.winner = 0             # 0 未结束 / 1 红胜 / -1 黑胜
-        self.result = ""            # checkmate / stalemate_draw / resign / ''
+        self.result = ""            # checkmate / stalemate / king_captured / resign / ''
         self.repetition = 0
         self._search_depth = 0      # >0 = AI 搜索进行中(跳过胜负判定)
 
@@ -302,6 +302,8 @@ class XiangqiGame:
         target_side = self.to_move if side is None else side
         if target_side not in (RED, BLACK):
             return []
+        if self.find_king(target_side) < 0:
+            return []
         if target_side != self.to_move:
             saved_fen = self._board.to_fen()
             self._board.set_move_color(
@@ -470,20 +472,14 @@ class XiangqiGame:
         return self.history[-1] if self.history else None
 
     def _update_result(self) -> None:
-        """走完一步后,基于 cchess 判定胜负 / 平局。"""
-        # 当前轮到 to_move。判断:to_move 是否无棋可走 + 是否被将。
-        # cchess 的 no_moves() 检查的是当前 move_player 的所有子,无合法走子即 True。
-        if not self._board.no_moves():
-            return
+        """结算采用与界面相同的合法走法；中国象棋困毙也判负。"""
         side = self.to_move
-        if self.is_attacked(self.find_king(side), -side):
-            # 被将军 + 无子可走 → 将死(to_move 输)
+        if self.find_king(side) < 0:
             self.winner = -side
-            self.result = "checkmate"
-        else:
-            # 未被将 + 无子可走 → 困毙(本引擎按和棋)
-            self.winner = 0
-            self.result = "stalemate_draw"
+            self.result = "king_captured"
+        elif not self.legal_moves():
+            self.winner = -side
+            self.result = "checkmate" if self.in_check(side) else "stalemate"
 
     def resign(self) -> None:
         """认输。"""

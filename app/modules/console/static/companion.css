@@ -372,4 +372,7 @@ main{max-width:1340px;padding:30px 34px 45px}
 .state-editor-fields label{display:grid;gap:6px;font-size:13px;color:var(--sub)}
 .state-editor-fields input{width:100%;box-sizing:border-box;border:1px solid var(--border);border-radius:8px;padding:10px;background:var(--surface-sunken);color:var(--text)}
 .state-editor .surface-actions{justify-content:flex-end;gap:12px}
+.reminder-manager-row{display:flex;align-items:center;gap:16px;padding:16px 0;border-bottom:1px solid var(--line)}
+.reminder-manager-row>div{flex:1;min-width:0;overflow-wrap:anywhere}
+.secret-field input[data-configured]::placeholder{color:var(--sub);opacity:1;letter-spacing:3px}
 @media(max-width:480px){.state-editor-fields{grid-template-columns:1fr}}

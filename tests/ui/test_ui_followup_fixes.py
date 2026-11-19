@@ -197,6 +197,7 @@ def test_popup_closes_on_outside_click(qapp):
     try:
         panel.open_near(QPoint(340, 340))
         qapp.processEvents()
+
         assert panel.isVisible()
         QTest.mouseClick(outside, Qt.MouseButton.LeftButton, pos=QPoint(10, 10))
         qapp.processEvents()
@@ -210,3 +211,47 @@ def test_popup_closes_on_outside_click(qapp):
         outside.deleteLater()
         pet.deleteLater()
         qapp.processEvents()
+
+
+def test_proactive_message_enters_context_and_survives_stream_refresh(chat):
+    from app.ui.chat_window import Message
+    chat.history.clear()
+    chat.chat_view.clear()
+    chat._current_bot_msg = Message(role="assistant", content="正常回复")
+    chat._streaming_anchor_pos = chat._insert_placeholder(chat._current_bot_msg)
+    chat.append_proactive("记得喝水，今天过得怎么样？")
+    chat._refresh_streaming_message(finished=True)
+    assert "记得喝水" in chat.chat_view.toPlainText()
+    assert "正常回复" in chat.chat_view.toPlainText()
+    assert chat._model_message(chat.history[-1]).content == "记得喝水，今天过得怎么样？"
+    assert sum(m.content == "记得喝水，今天过得怎么样？" for m in chat.chat_store.all()) == 1
+
+
+def test_new_display_delegate_receives_right_click_filter(qapp):
+    from PyQt5.QtCore import QChildEvent
+    from PyQt5.QtTest import QTest
+    from app.core.qt.qt_compat import QObject, QEvent, Qt, QWidget
+    from app.ui.pet_window import PetWindow
+
+    class Receiver(QObject):
+        def __init__(self):
+            super().__init__()
+            self.presses = 0
+
+        def _is_display_widget(self, obj):
+            return True
+
+        def eventFilter(self, obj, event):
+            if event.type() == QEvent.Type.MouseButtonPress and event.button() == Qt.MouseButton.RightButton:
+                self.presses += 1
+            return False
+
+    receiver = Receiver()
+    display, delegate = QWidget(), QWidget()
+    try:
+        PetWindow._filter_display_event(receiver, display, QChildEvent(QEvent.Type.ChildAdded, delegate))
+        QTest.mouseClick(delegate, Qt.MouseButton.RightButton)
+        assert receiver.presses == 1
+    finally:
+        display.deleteLater()
+        delegate.deleteLater()

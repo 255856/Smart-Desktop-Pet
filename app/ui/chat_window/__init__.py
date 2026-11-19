@@ -1745,6 +1745,17 @@ class ChatWindow(QWidget, VoiceJobActions, ToolRendering, ReplyStream, ChatVoice
                 return tone
         return ""
 
+    def append_proactive(self, text: str) -> None:
+        """主动搭话进入共享历史和下一轮上下文，不唤起窗口或结算任务奖励。"""
+        msg = Message(role="assistant", content=text, emotion=guess_emotion(text))
+        self.chat_store.add("assistant", text, emotion=msg.emotion.value)
+        self.history.append(msg)
+        self._trim_history()
+        if self._current_bot_msg is not None:
+            self._insert_message_before_anchor(msg)
+        else:
+            self._render_message(msg)
+
     def _load_history(self) -> None:
         """从 ChatStore 加载上次的聊天记录到界面。"""
         # 启动时清掉历史空 content 消息
@@ -1777,6 +1788,7 @@ class ChatWindow(QWidget, VoiceJobActions, ToolRendering, ReplyStream, ChatVoice
             msg = Message(role=sm.role, content=sm.content,
                           emotion=emotion, tools=tools_loaded,
                           ts=float(getattr(sm, "ts", 0) or 0) or time.time())
+            self._reinject_multimodal_from_tools(msg)
             self._render_message(msg)
             self.history.append(msg)
             # 重启时只恢复历史确实引用的在途任务；完成的直接渲染语音条，
@@ -3761,114 +3773,36 @@ class ChatWindow(QWidget, VoiceJobActions, ToolRendering, ReplyStream, ChatVoice
     def _maybe_inject_multimodal_to_content(
         self, name: str, result: str, args: str = "",
     ) -> None:
-        """若工具是 generate_image/video/audio 且结果是 URL/路径,
-        自动拼 markdown 嵌入到当前 bot 消息 content 末尾, 让产物显示在
-        聊天窗口 (跟 /image 命令走同一条路径)。
-
-        跳过条件:
-          - result 不是 http(s):// 或 file:/// 开头 (非产物, 比如错误信息)
-          - content 里已经有同样的 URL (避免重复注入, 比如 chunk 同 tool 来两次)
-          - 不在 _kickoff_llm 流式期间 (msg 可能是历史消息, 不该追加)
-
-        加在 content 末尾而不是开头: 跟主人读 LLM 回复习惯一致 (工具卡片在最
-        前面,产物紧跟模型文字后跟 自然章节顺序)。
-
-        注: 流式期间 _on_chunk / _on_done 都会用 sanitized 文本覆盖 content
-        (line 2974 / 3150), 这里的写入会被冲掉。_on_done 里再从 msg.tools
-        扫一遍重新注入 (见 _reinject_multimodal_from_tools)。
-        """
-        if self._current_bot_msg is None or not result:
-            return
-        kind_map = {
-            "generate_image": "图片",
-            "generate_video": "视频",
-            "generate_audio": "音频",
-        }
-        kind = kind_map.get(name)
-        if not kind:
-            return
-        url = result.strip()
-        # 只处理路径/URL 结果 (跳过 "调用失败: ..." 这种错误文本)
-        if not (url.startswith("file:///")
-                or url.startswith("http://")
-                or url.startswith("https://")
-                or url.startswith("data:")):
-            return
-        # 已经在 content 里就不重复
-        if url in (self._current_bot_msg.content or ""):
-            return
-        # 标题: 从 args JSON 里取 prompt, 失败就空
-        prompt = ""
-        try:
-            import json as _json2
-            _a = _json2.loads(args) if (isinstance(args, str) and args.strip()) \
-                 else (args or {})
-            if isinstance(_a, dict):
-                prompt = str(_a.get("prompt") or "")[:60]
-        except Exception:
-            pass
-        alt = f"{kind}: {prompt}" if prompt else kind
-        # 用 markdown 图片/视频/音频语法; video/audio 也走 ![](URL) 通用渲染
-        # 至少会显示链接或占位 (跟 v14 _img_open_map 配合点开看原图/原视频)
-        inline = f"\n\n![{_html_escape(alt)}]({url})"
-        self._current_bot_msg.content = (
-            (self._current_bot_msg.content or "") + inline
-        )
+        # 工具已加入 tools；统一从工具结果恢复，流式、收尾和历史走同一路径。
+        self._reinject_multimodal_from_tools(self._current_bot_msg)
 
     def _reinject_multimodal_from_tools(self, msg) -> None:
-        """流式期间 _on_chunk / _on_done 都会 content = sanitized 覆盖,
-        把 _on_tool 里注入的图片 markdown 冲掉。_on_done 在覆盖完正文后,
-        从 msg.tools 倒着扫一遍 multimodal, 按调用顺序重新拼到 content
-        末尾。这样无论 _on_chunk / _on_done 怎么覆盖都不会丢图片。
-
-        入参 msg 显式传, 这样即使 self._current_bot_msg 已被清空也能复用
-        (用于回放历史消息: 历史消息没 _on_tool 注入过但 msg.tools 可能
-         也有 multimodal result, 同样应该展示 — 现在 _load_history 渲染
-         直接通过 _msg_html → _render_markdown → _inline_local_images_to_data_url
-         也能加载, 这条路径是保险, 不要指望它救场)。
-        """
+        """恢复真实生成产物；模型只提过文件路径时仍须显示图片。"""
+        from urllib.parse import quote
         if msg is None:
             return
-        tools = getattr(msg, "tools", None) or []
-        if not tools:
-            return
-        # 按工具调用顺序追加 (跟 _tool_steps_html 的展示顺序一致)
-        addition = []
-        for t in tools:
-            try:
-                name, args, result, _tool_status_raw = _unpack_tool(t)
-            except Exception:
-                name, args, result = ("", "", "")
-            kind_map = {
-                "generate_image": "图片",
-                "generate_video": "视频",
-                "generate_audio": "音频",
-            }
-            kind = kind_map.get(name)
-            if not kind or not result:
+        kinds = {"generate_image": "图片", "generate_video": "视频", "generate_audio": "音频"}
+        for item in msg.tools or []:
+            name, args, result, status = _unpack_tool(item)
+            if name not in kinds or _tool_status(result, status) != "ok":
                 continue
             url = result.strip()
-            if not (url.startswith("file:///")
-                    or url.startswith("http://")
-                    or url.startswith("https://")
-                    or url.startswith("data:")):
+            if not url.startswith(("file:///", "http://", "https://", "data:")):
                 continue
-            # 已经存在就不重复 (比如 _on_tool 已经注入了的)
-            if url in (msg.content or ""):
+            # 提示词可能含 Markdown 方括号，路径可能有空格/括号；不让它们
+            # 破坏嵌图语法，也不把一条普通路径提及当成已渲染的图片。
+            url = quote(url, safe=":/%?=&#+,;@~")
+            if re.search(r"!\[[^\]]*\]\(" + re.escape(url) + r"\)", msg.content or ""):
                 continue
-            prompt = ""
             try:
-                import json as _json3
-                _a = _json3.loads(args) if (isinstance(args, str) and args.strip()) \
-                     else (args or {})
-                if isinstance(_a, dict):
-                    prompt = str(_a.get("prompt") or "")[:60]
-            except Exception:
-                pass
-            alt = f"{kind}: {prompt}" if prompt else kind
-            addition.append(f"\n\n![{_html_escape(alt)}]({url})")
-        if addition:
-            msg.content = (msg.content or "") + "".join(addition)
+                import json
+                params = json.loads(args) if isinstance(args, str) else args
+                prompt = str(params.get("prompt") or "")[:60] if isinstance(params, dict) else ""
+            except (ValueError, TypeError):
+                prompt = ""
+            alt = kinds[name] + (": " + prompt if prompt else "")
+            alt = " ".join(alt.replace("[", "［").replace("]", "］").splitlines())
+            msg.content = (msg.content or "") + f"\n\n![{alt}]({url})"
 
     def _parse_run_script_into_blocks(self, name: str, args: str, result: str,
                                        status: str = "") -> None:
@@ -4204,6 +4138,8 @@ class ChatWindow(QWidget, VoiceJobActions, ToolRendering, ReplyStream, ChatVoice
     def _do_finalize_reply(self, parsed) -> None:
         """_finalize_reply 的实际收尾逻辑（原来内联在 _on_done 里）。"""
         self._honesty_guard_voice_claim(parsed)
+        # 逐句投递会在 _handle_done 后继续覆盖正文，必须在最终落库前补产物。
+        self._reinject_multimodal_from_tools(self._current_bot_msg)
         self.history.append(self._current_bot_msg)
         self._trim_history()
         tools_list = [list(t) for t in self._current_bot_msg.tools] if self._current_bot_msg.tools else []

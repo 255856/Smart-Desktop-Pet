@@ -15,7 +15,7 @@ def test_provider_preserves_emotion_metadata_separately_from_text(monkeypatch, s
     from langchain_core.messages import AIMessage, AIMessageChunk
 
     class Model:
-        async def ainvoke(self, messages):
+        async def ainvoke(self, messages, config=None):
             return AIMessage(content="<think>不要显示</think>谢谢你 [love]")
 
         async def astream(self, messages):
@@ -93,7 +93,7 @@ def test_provider_cancel_interrupts_pending_request(monkeypatch):
     stopped = []
 
     class Model:
-        async def ainvoke(self, messages):
+        async def ainvoke(self, messages, config=None):
             try:
                 await asyncio.sleep(30)
             finally:
@@ -112,6 +112,36 @@ def test_provider_cancel_interrupts_pending_request(monkeypatch):
 
     asyncio.run(run())
     assert stopped == [True]
+
+
+def test_nested_provider_does_not_leak_into_parent_graph_messages(monkeypatch):
+    from typing import TypedDict
+    from langchain_core.language_models.fake_chat_models import FakeListChatModel
+    from langchain_core.messages import AIMessage
+    from langgraph.graph import StateGraph, START, END
+    from app.agents.llm import provider
+
+    monkeypatch.setattr(provider, "create_model", lambda *a, **kw: FakeListChatModel(
+        responses=["这是只供工具使用的内部看图说明"]))
+
+    class State(TypedDict):
+        messages: list
+
+    async def run():
+        async with provider.LangChainModelProvider(LLMConfig()) as client:
+            async def tool_node(state):
+                reply = await client.complete([{"role": "user", "content": "识图"}])
+                assert "内部看图说明" in reply.text
+                return {"messages": [AIMessage(content="画好了。") ]}
+
+            graph = StateGraph(State)
+            graph.add_node("tools", tool_node)
+            graph.add_edge(START, "tools")
+            graph.add_edge("tools", END)
+            chunks = [m.content async for m, _ in graph.compile().astream(
+                {"messages": []}, stream_mode="messages")]
+            assert "".join(chunks) == "画好了。"
+    asyncio.run(run())
 
 
 def test_provider_does_not_retry_a_partially_emitted_stream(monkeypatch):
@@ -145,7 +175,7 @@ def test_provider_tools_preserve_multimodal_and_use_no_agent_loop(monkeypatch):
             assert tools == [{"type": "function"}]
             return self
 
-        async def ainvoke(self, messages):
+        async def ainvoke(self, messages, config=None):
             assert messages[-1].content[0]["type"] == "image_url"
             return AIMessage(content="", tool_calls=[{"id": "call", "name": "ballot", "args": {"seat": 2}}])
 
@@ -174,7 +204,7 @@ def test_provider_closes_owned_clients_on_error_and_close_is_idempotent(monkeypa
         root_async_client = AsyncClient()
         root_client = SyncClient()
 
-        async def ainvoke(self, _messages):
+        async def ainvoke(self, _messages, config=None):
             raise ValueError("无效响应")
 
     monkeypatch.setattr(provider, "create_model", lambda *a, **kw: Model())
@@ -197,7 +227,7 @@ def test_provider_retry_claims_shared_budget(monkeypatch):
         status_code = 429
     calls = []
     class Model:
-        async def ainvoke(self, messages):
+        async def ainvoke(self, messages, config=None):
             calls.append(1)
             if len(calls) < 3:
                 raise Busy()
@@ -220,7 +250,7 @@ def test_provider_sync_bridge_inherits_context_inside_running_loop(monkeypatch):
     from app.agents.llm import provider
     from langchain_core.messages import AIMessage
     class Model:
-        async def ainvoke(self, messages):
+        async def ainvoke(self, messages, config=None):
             assert provider.current_run_context.get().root_run_id == "root"
             return AIMessage(content="识图结果")
     monkeypatch.setattr(provider, "create_model", lambda *a, **kw: Model())
@@ -239,7 +269,7 @@ def test_provider_nonstream_and_chunked_thoughts(monkeypatch):
     from app.agents.llm import provider
     from langchain_core.messages import AIMessage, AIMessageChunk
     class Model:
-        async def ainvoke(self, messages):
+        async def ainvoke(self, messages, config=None):
             return AIMessage(content="<think>秘密</think>你好")
         async def astream(self, messages):
             for text in ("<thi", "nk>秘密</thi", "nk>你", "好"):

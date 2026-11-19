@@ -261,7 +261,7 @@
       for (const [main, store] of pairs) {
         const v = (d[main] || 0) / 2;
         s[main] = clamp(s[main] + v, 0, STAT_MAX);
-        s[store] += v;
+        s[store] = clamp(s[store] + v, 0, STAT_MAX);
       }
       s.feeling = clamp(s.feeling + (d.feeling || 0), 0, STAT_MAX);
       s.health = clamp(s.health + (d.health || 0), 0, STAT_MAX);
@@ -270,14 +270,13 @@
       this._reevaluateMode();
       this._save();
     }
-    takeStore() {
+    takeStore(dtSeconds = 1) {
       const s = this.s;
       const pairs = [["strength", "store_strength"], ["strength_food", "store_strength_food"],
                      ["strength_drink", "store_strength_drink"]];
       for (const [main, store] of pairs) {
-        const v = s[store];
-        if (v < 1.0) { s[store] = 0; continue; }
-        const d = v / 8.0;
+        const v = Math.max(0, s[store]);
+        const d = v * -Math.expm1(-Math.max(0, dtSeconds) / 300);
         s[store] = Math.max(0, v - d);
         s[main] = clamp(s[main] + d, 0, STAT_MAX);
       }
@@ -304,7 +303,7 @@
         s.strength_drink = clamp(s.strength_drink + 0.10 * dtSeconds, 0, STAT_MAX);
         s.feeling = clamp(s.feeling + 0.05 * dtSeconds, 0, STAT_MAX);
         s.health = clamp(s.health + 0.05 * dtSeconds, 0, STAT_MAX);
-        this.takeStore(); this._reevaluateMode(); this._saveTick();
+        this.takeStore(dtSeconds); this._reevaluateMode(); this._saveTick();
         return;
       }
       const rows = [
@@ -325,7 +324,7 @@
       } else if (food > s.healthy_min && drink > s.healthy_min && feeling > 60.0) {
         s.health = Math.min(STAT_MAX, s.health + 0.02 * dtSeconds);
       }
-      this.takeStore();
+      this.takeStore(dtSeconds);
       this._reevaluateMode();
       this._saveTick();
     }

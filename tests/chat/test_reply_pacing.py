@@ -60,7 +60,7 @@ def _fast_gaps(cw, lo=60, hi=120) -> None:
     }
 
 
-def _run_reply(cw, reply: str, chunks=None, timeout_s=8.0):
+def _run_reply(cw, reply: str, chunks=None, timeout_s=8.0, tools=()):
     """模拟一轮回复（流式吐字 → on_done），返回每条气泡出现的时刻。
 
     返回 [(出现的秒数, 句子), ...]。
@@ -91,6 +91,8 @@ def _run_reply(cw, reply: str, chunks=None, timeout_s=8.0):
     # 这样「第一条立刻到」和「后面的有间隔」都能量出来）
     for piece in chunks:
         cw._on_chunk(piece)
+    for tool in tools:
+        cw._on_tool(*tool)
     cw._on_done(reply)
 
     while len(marks) < len(expected) and time.monotonic() - t0 < timeout_s:
@@ -251,6 +253,31 @@ def test_history_keeps_one_assistant_message(tmp_path):
     assistant = [m for m in cw.history if m.role == "assistant"]
     assert len(assistant) == 1, cw.history
     assert assistant[0].content == reply, assistant[0].content
+
+
+def test_generated_image_survives_pacing_persistence_and_legacy_history(tmp_path):
+    from PIL import Image
+    cw = _cw(tmp_path)
+    _fast_gaps(cw)
+    image = tmp_path / "生成图片 (1).png"
+    Image.new("RGB", (40, 40), "blue").save(image)
+    url = image.as_uri()
+    tool = ("generate_image", '{"prompt":"[测试]自画像"}', url, "ok")
+    try:
+        _run_reply(cw, "画好了。主人看看。", tools=[tool])
+        msg = cw.history[-1]
+        assert "![图片: ［测试］自画像](" in msg.content
+        assert "data:image/png;base64," in cw._msg_html(msg)
+        assert cw.chat_store.all()[-1].content == msg.content
+        # 老消息曾只保存文字和工具结果，重启也应该恢复图片。
+        cw.chat_store.add("assistant", "画好了。", tools=[list(tool)])
+        cw.history.clear()
+        cw._load_history()
+        assert "data:image/png;base64," in cw._msg_html(cw.history[-1])
+        cw._reinject_multimodal_from_tools(cw.history[-1])
+        assert cw.history[-1].content.count("![图片:") == 1
+    finally:
+        cw.close()
 
 
 def test_the_error_keeps_the_sentences_already_shown(tmp_path):

@@ -713,6 +713,10 @@ class XiangqiWindow(QDialog):
         self.btn_giveup.setObjectName("danger_btn")
         self.btn_giveup.clicked.connect(self._give_up)
         btns.addWidget(self.btn_giveup)
+        self.btn_retry = QPushButton("重试落子")
+        self.btn_retry.clicked.connect(self._ai_move)
+        self.btn_retry.hide()
+        btns.addWidget(self.btn_retry)
         btns.addStretch(1)
         self.btn_again = QPushButton("再来一局")
         self.btn_again.setObjectName("primary_btn")
@@ -733,6 +737,7 @@ class XiangqiWindow(QDialog):
     # ------------------------------------------------------------ 游戏流程
     def _new_game(self) -> None:
         self._ai_timer.stop()
+        self.btn_retry.hide()
         # 换代：代号递增，在飞的旧 AI 搜索结果回来时会被丢弃
         self._ai_generation += 1
         self.game_session_active.emit(True)
@@ -830,9 +835,6 @@ class XiangqiWindow(QDialog):
         self._after_move()
 
     def _after_move(self) -> None:
-        if self.game.result == "stalemate_draw":
-            self._finish(force="stalemate")
-            return
         if self.game.winner != 0:
             self._finish()
             return
@@ -952,6 +954,7 @@ class XiangqiWindow(QDialog):
             return
         if self._ai_worker is not None and self._ai_worker.isRunning():
             return    # 已经在算了，别重复触发
+        self.btn_retry.hide()
         from app.core.qt.qt_compat import QThread
 
         class _AiWorker(QThread):
@@ -977,6 +980,13 @@ class XiangqiWindow(QDialog):
         worker = _AiWorker(self.ai, self.game.clone(), random.Random(), gen)
         worker.done.connect(self._on_ai_move)
         worker.failed.connect(self._on_ai_failed)
+        def release_worker():
+            if self._ai_worker is worker:
+                self._ai_worker = None
+            worker.deleteLater()
+            if gen != self._ai_generation and not self.over and self.game.to_move == BLACK:
+                self._ai_timer.start(0)
+        worker.finished.connect(release_worker)
         self._ai_worker = worker   # 保留引用防 GC
         worker.start()
 
@@ -985,7 +995,8 @@ class XiangqiWindow(QDialog):
         if gen != self._ai_generation:
             return    # 已经换代了，这次结果作废
         log.error("象棋 AI 落子失败：%s", err)
-        self._apply_ai_move(None)
+        self.turn_lbl.setText("落子计算失败，请重试")
+        self.btn_retry.show()
 
     def _on_ai_move(self, mv, gen: int) -> None:
         """AI 搜索完成（主线程）：落子 + 刷新。"""
@@ -994,14 +1005,20 @@ class XiangqiWindow(QDialog):
         self._apply_ai_move(mv)
 
     def _apply_ai_move(self, mv) -> None:
+        if self.over:
+            return
         if mv is not None:
-            self.game.play_move(mv)
+            if not self.game.play_move(mv):
+                self._on_ai_failed("返回了非法走法", self._ai_generation)
+                return
+        elif self.game.legal_moves():
+            self._on_ai_failed("未返回走法", self._ai_generation)
+            return
+        else:
+            self.game.winner = RED
+            self.game.result = "checkmate" if self.game.in_check(BLACK) else "stalemate"
         self.board.update()
         self._update_history()
-        # 困毙：判和
-        if self.game.result == "stalemate_draw":
-            self._finish(force="stalemate")
-            return
         if self.game.winner != 0:
             self._finish()
             return
@@ -1064,8 +1081,13 @@ class XiangqiWindow(QDialog):
         self._finish(force="giveup")
 
     def _finish(self, force: Optional[str] = None) -> None:
+        if self.over:
+            return
         self.over = True
+        self._ai_generation += 1
         self._ai_timer.stop()
+        self.btn_retry.hide()
+        self.game_session_active.emit(False)
         self.board.set_interactive(False)
         self.board.clear_selection()
         self.btn_giveup.setEnabled(False)
@@ -1076,8 +1098,6 @@ class XiangqiWindow(QDialog):
 
         if force == "giveup":
             result, text, obj = "giveup", "你认输了，再来一局吧～", "result_lose"
-        elif force == "stalemate":
-            result, text, obj = "stalemate", "和棋，势均力敌～", "result_draw"
         elif self.game.winner == RED:
             result, text, obj = "win", "你赢了！", "result_win"
         elif self.game.winner == BLACK:
