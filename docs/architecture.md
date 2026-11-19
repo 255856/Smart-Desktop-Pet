@@ -49,6 +49,8 @@ scripts/windows/           Windows 辅助启动脚本
 
 唯一的 LangChain / LangGraph 执行入口供桌面与本地网页共用。应用聊天服务由 Qt 进程持有，管理会话、请求去重、不可变状态快照、预算和取消。独立 FastAPI 控制台通过既有回环控制端口提交与查询事件，再以同源 SSE 逐步转发；它不创建第二份 Agent 或 PetState。网页只提交当前消息，不提交工具结果、系统历史或确认标记。
 
+`LangChainAgent` 调用 LangChain 的 `create_agent`，后者基于 LangGraph 构建并编译状态图。模型根据上下文选择工具、读取结果并决定继续调用或结束；工具顺序由模型动态选择。项目通过 middleware 注入权限、意图与预算约束，通过可选 SQLite checkpointer 保存图状态。`LangChain` 提供模型、工具和 Agent 抽象，`LangGraph` 提供图运行、状态与检查点能力，两者共同组成当前执行栈。检查点不等于外部工具的事务保证，也不意味着项目已实现任意任务的跨进程自动恢复。
+
 ```mermaid
 flowchart LR
   U[桌面或本地网页] --> S[状态快照与策略]
