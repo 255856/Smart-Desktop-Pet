@@ -82,6 +82,9 @@ brain:
 
   # 唯一 LangChain 执行入口，状态策略只收紧以下硬上限
   langchain:
+    project_orchestration: true  # /project 或明确小项目请求：规划→执行→验收→有限修复
+    project_max_steps: 4         # 每份计划最多 4 步（1~6）
+    project_max_replans: 1       # 最多修复 1 次（0~2），仍共享根请求预算
     enable_checkpointer: true     # 是否启用 SqliteSaver 记忆持久化
     checkpoint_db: "data/langchain_checkpoints.db"
     max_model_requests: 12

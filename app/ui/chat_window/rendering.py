@@ -209,6 +209,20 @@ class MessageRendering:
         except Exception:  # noqa: BLE001
             log.exception("插入表情包气泡失败")
 
+    def _project_progress_html(self, progress: list[str]) -> str:
+        if not progress:
+            return ""
+        from app.core.qt.ui_theme import current_token
+        app = QApplication.instance()
+        text = current_token("text", app)
+        background = current_token("bg", app)
+        accent = current_token("accent", app)
+        # QTextBrowser 不支持浏览器的 details 折叠；普通富文本保证计划始终可读。
+        rows = "<br/>".join(_html_escape(line).replace("\n", "<br/>") for line in progress)
+        return (f'<div class="project-progress" style="color:{text};background-color:{background};'
+                f'padding:8px;margin:4px 0;"><b style="color:{accent};">项目计划与进度</b>'
+                f'<br/>{rows}</div>')
+
     def _thoughts_html(self, thoughts: list) -> str:
         """思考块：折叠展示（默认收起，主人点开看推理过程）。
 
@@ -279,7 +293,7 @@ class MessageRendering:
             content = a.get("content")
             if not path or not isinstance(path, str):
                 continue
-            if name not in ("write_file", "edit_file", "replace_in_file"):
+            if name not in ("create_file", "write_file", "edit_file", "replace_in_file"):
                 continue
             edits.append({
                 "path": path,
@@ -383,7 +397,8 @@ class MessageRendering:
                 f'<div class="msg-body summary-body">{body}</div>'
                 "</div>"
             )
-        if (not raw.strip() and not (msg.tools or []) and not streaming_meta):
+        if (not raw.strip() and not (msg.tools or []) and not streaming_meta
+                and not getattr(msg, "project_progress", [])):
             time_str = _format_time_short(msg.ts)
             label_html = (
                 f'<div class="msg-label">'
@@ -431,6 +446,7 @@ class MessageRendering:
         # 工具/思考/命令/文件块 (assistant only, prepend 到 body 前)
         if not is_user:
             thoughts_html = self._thoughts_html(getattr(msg, "thoughts", []) or [])
+            project_html = self._project_progress_html(getattr(msg, "project_progress", []) or [])
             execs_html = self._execs_html(getattr(msg, "execs", []) or [])
             file_edits_html = self._file_edits_html(msg.tools)
             # 传 id(msg) 让 _tool_steps_html 把折叠状态按消息分别存
@@ -442,7 +458,7 @@ class MessageRendering:
             voice_html = self._voice_bubbles_html(msg.tools, msg_ts=msg.ts)
             # 表情包：同样是一条消息（这一轮里已经单独画过的会跳过）
             sticker_html = self._sticker_bubbles_html(msg.tools)
-            prepend = (thoughts_html + execs_html + file_edits_html
+            prepend = (project_html + thoughts_html + execs_html + file_edits_html
                        + tools_html + voice_html + sticker_html)
             if prepend:
                 body_html = prepend + body_html

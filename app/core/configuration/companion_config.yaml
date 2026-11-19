@@ -133,7 +133,8 @@ tool_unlock:
       - clipboard_copy
       - list_reminders
       - list_countdowns
-    4:  # 文件编辑 + 提醒设置 (4 个)
+    4:  # 文件新建/编辑 + 提醒设置 (5 个)
+      - create_file
       - edit_file
       - multi_edit
       - add_reminder
@@ -217,6 +218,7 @@ tool_allowlist:
     - countdown
     - date_info
     - delete_reminder
+    - create_file
     - edit_file
     - feed_self
     - fetch_url_text

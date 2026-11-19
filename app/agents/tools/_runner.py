@@ -6,6 +6,10 @@ import os
 import platform
 import signal
 import subprocess
+import sys
+import tempfile
+import time
+import uuid
 from pathlib import Path
 
 from ._core import ToolRegistry, is_under_any
@@ -37,7 +41,7 @@ def _command_for(script: Path) -> list[str]:
     """根据扩展名构造执行命令。"""
     ext = script.suffix.lower()
     if ext == ".py":
-        return ["python", str(script)]
+        return [sys.executable, str(script)]
     if ext == ".ps1":
         return ["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", str(script)]
     if ext in (".bat", ".cmd"):
@@ -82,6 +86,12 @@ def register(reg: ToolRegistry) -> None:
             return (f"安全策略拒绝：脚本必须在用户主目录下。"
                     f"路径 {p} 在沙箱外。")
         cmd = _command_for(p)
+        from app.core.execution_context import current_project_workspace, current_request_cancel
+        if p.suffix.lower() == ".py" and current_project_workspace.get() is not None:
+            # 修复前后可能在一秒内且字节数相同，不能命中旧 mtime/size pyc。
+            # 独立的不存在缓存前缀 + -B：既不读项目旧缓存，也不写新缓存。
+            cache = Path(tempfile.gettempdir()) / f"pet-check-{uuid.uuid4().hex}"
+            cmd[1:1] = ["-B", "-X", f"pycache_prefix={cache}"]
         if args.strip():
             import shlex
             try:
@@ -111,15 +121,32 @@ def register(reg: ToolRegistry) -> None:
                 creationflags=subprocess.CREATE_NEW_PROCESS_GROUP if IS_WINDOWS else 0,
                 start_new_session=not IS_WINDOWS,
             )
-            try:
-                out, err = proc.communicate(timeout=timeout)
-            except subprocess.TimeoutExpired:
+            def terminate():
                 if IS_WINDOWS:
                     subprocess.run(["taskkill", "/PID", str(proc.pid), "/T", "/F"],
                                    capture_output=True, timeout=10, check=False)
                 else:
                     os.killpg(proc.pid, signal.SIGKILL)
                 proc.communicate(timeout=5)
+
+            try:
+                deadline = time.monotonic() + timeout
+                cancel = current_request_cancel.get()
+                while True:
+                    if cancel and cancel():
+                        terminate()
+                        from ._core import ToolResult
+                        return ToolResult("cancelled", "脚本执行已取消，已终止进程树。", error_code="user_cancelled")
+                    remaining = deadline - time.monotonic()
+                    if remaining <= 0:
+                        raise subprocess.TimeoutExpired(cmd, timeout)
+                    try:
+                        out, err = proc.communicate(timeout=min(.1, remaining))
+                        break
+                    except subprocess.TimeoutExpired:
+                        continue
+            except subprocess.TimeoutExpired:
+                terminate()
                 return f"错误：执行超时（>{timeout}s），已终止脚本进程树"
         except Exception as e:  # noqa: BLE001
             log.exception("run_script failed")

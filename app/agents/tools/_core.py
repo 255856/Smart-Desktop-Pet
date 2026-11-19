@@ -5,6 +5,7 @@ import contextvars
 import ipaddress
 import json
 import logging
+import os
 import threading
 from dataclasses import dataclass
 from pathlib import Path
@@ -19,6 +20,17 @@ from app.core.execution_context import current_request_cancel, tools_execution_d
 log = logging.getLogger(__name__)
 
 
+def resolved_path(path: Path) -> Path:
+    """消解链接并统一 Windows 扩展路径前缀，避免新建目录并发时白名单误拒。"""
+    value = str(Path(path).resolve())
+    if os.name == "nt":
+        if value.startswith("\\\\?\\UNC\\"):
+            value = "\\\\" + value[8:]
+        elif value.startswith("\\\\?\\"):
+            value = value[4:]
+    return Path(value)
+
+
 def is_under_any(path: Path, roots: list[Path]) -> bool:
     """判断 path 是否位于 roots 任意一棵子树的**内部**（按路径语义，非字符串前缀）。
 
@@ -31,12 +43,12 @@ def is_under_any(path: Path, roots: list[Path]) -> bool:
         roots: 允许的根目录列表。
     """
     try:
-        p_resolved = Path(path).resolve()
+        p_resolved = resolved_path(path)
     except (OSError, RuntimeError, ValueError):
         return False
     for root in roots:
         try:
-            r_resolved = Path(root).resolve()
+            r_resolved = resolved_path(root)
         except (OSError, RuntimeError, ValueError):
             continue
         try:
@@ -904,6 +916,20 @@ class ToolRegistry:
             return ToolResult("error",
                               f"错误：参数必须是 JSON 对象，收到 {type(args).__name__}",
                               error_code="bad_args")
+        from app.core.execution_context import current_project_workspace, PROJECT_PATH_ARGUMENTS
+        workspace = current_project_workspace.get()
+        if workspace is not None:
+            # 项目图只提供文件开发能力，不能借某一步启动其他副作用或递归 Task。
+            path_key = PROJECT_PATH_ARGUMENTS.get(name)
+            if path_key is None:
+                return ToolResult("denied", "错误：此项目步骤只允许工作目录内的文件工具和脚本。",
+                                  error_code="project_scope")
+            raw_path = args.get(path_key)
+            if not isinstance(raw_path, str) or not Path(raw_path).is_absolute() or not is_under_any(
+                Path(raw_path), [Path(workspace)]
+            ):
+                return ToolResult("denied", "错误：项目工具目标必须是本次工作目录内的绝对路径。",
+                                  error_code="project_scope")
         from jsonschema import Draft7Validator
         # schema 既是给模型看的提示，也是执行期的入参契约。
         # 工具自己兜边界值时（strict_args=False）只校验结构，

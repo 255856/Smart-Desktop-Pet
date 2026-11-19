@@ -13,7 +13,7 @@ import time
 from filelock import FileLock, Timeout
 from pathlib import Path
 
-from ._core import ToolRegistry, is_under_any
+from ._core import ToolRegistry, is_under_any, resolved_path
 from ._decorator import tool
 from ._filesearch import project_roots, safe_roots
 
@@ -684,6 +684,49 @@ def multi_edit(path: str, edits: list, dry_run: bool = False) -> str:
     return f"{summary_header}\n恢复副本：{backup}（复制回原路径可恢复）\n{_make_diff(str(p), before, working)}"
 
 
+@tool(
+    description=("新建 UTF-8 文本文件（代码、配置、文档等），自动创建父目录。"
+                 "必须给绝对路径，限家目录和已允许项目根，最多 256 KiB。"
+                 "文件已存在时拒绝覆盖；修改已有文件使用 edit_file / multi_edit。"),
+    parameters={"type": "object", "properties": {
+        "path": {"type": "string", "description": "新文件的绝对路径"},
+        "content": {"type": "string", "description": "完整 UTF-8 文本内容"},
+    }, "required": ["path", "content"], "additionalProperties": False},
+)
+def create_file(path: str, content: str) -> str:
+    """以排他创建方式发布完整文件，不覆盖已有文件或链接。"""
+    if not path.strip() or not Path(path).expanduser().is_absolute():
+        return "错误：新建文件必须提供绝对路径"
+    if len(content.encode("utf-8")) > 256 * 1024 or "\x00" in content:
+        return "错误：内容必须是不含 NUL 的文本，且不能超过 256 KiB"
+    temp = None
+    try:
+        p = Path(path).expanduser()
+        if not _is_safe_path(p):
+            return _deny_msg(p)
+        # resolve 前后都校验；已有的符号链接（包括悬空链接）不视为可写新文件。
+        if p.exists() or p.is_symlink():
+            return f"错误：文件已存在，不会覆盖：{p}；请用 edit_file 修改"
+        p = resolved_path(p)
+        p.parent.mkdir(parents=True, exist_ok=True)
+        if not _is_safe_path(p):
+            return _deny_msg(p)
+        fd, name = tempfile.mkstemp(prefix=".pet-create-", dir=p.parent)
+        temp = Path(name)
+        with os.fdopen(fd, "w", encoding="utf-8", newline="") as f:
+            f.write(content)
+            f.flush()
+            os.fsync(f.fileno())
+        # 同目录硬链接原子发布，目标存在时失败（os.replace 会覆盖）。
+        os.link(temp, p)
+        return f"已新建 {p}（UTF-8，{len(content.encode('utf-8'))} 字节）"
+    except (OSError, ValueError) as exc:
+        return f"错误：新建文件失败：{exc}"
+    finally:
+        if temp is not None:
+            temp.unlink(missing_ok=True)
+
+
 def register(reg: ToolRegistry) -> None:
     """注册文件类工具。"""
     reg.register(list_desktop_files)
@@ -691,6 +734,7 @@ def register(reg: ToolRegistry) -> None:
     reg.register(read_file)
     reg.register(edit_file)
     reg.register(multi_edit)
+    reg.register(create_file)
 
 
 __all__ = ["register"]

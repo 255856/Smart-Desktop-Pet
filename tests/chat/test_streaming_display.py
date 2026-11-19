@@ -128,3 +128,30 @@ def test_stream_switch_takes_effect_on_next_turn(window):
     window._streaming_anchor_pos = window._insert_placeholder(window._current_bot_msg)
     window._on_chunk("下一轮立即显示")
     assert "下一轮立即显示" in window.chat_view.toPlainText()
+
+
+def test_project_plan_and_stage_use_public_progress_card(window):
+    window._on_meta("meta", {"event": "project_plan", "text": "1. 创建文件\n2. 运行检查"})
+    window._on_meta("meta", {"event": "project_stage", "phase": "executing", "text": "执行 1/2：创建文件"})
+    message = window._current_bot_msg
+    assert message.thoughts == []
+    assert len(message.project_progress) == 2
+    html = window._msg_html(message)
+    assert "项目计划与进度" in html and "执行 1/2" in html
+    assert "思考过程" not in html
+    for streaming, pacing in [(True, False), (True, True), (False, False)]:
+        window.llm_cfg.stream = streaming
+        window._reply_pacing_on = pacing
+        assert "项目计划与进度" in window._streaming_html(finished=False)
+
+
+def test_project_command_reaches_shared_agent_entry(window, monkeypatch):
+    sent = []
+    monkeypatch.setattr(window, "_quick_send", sent.append)
+    window.input_edit.setPlainText("/project 做一个待办工具")
+    window._on_send()
+    assert sent == ["/project 做一个待办工具"]
+    assert window.input_edit.toPlainText() == ""
+    window._handle_command("/project")
+    assert sent == ["/project 做一个待办工具"]
+    assert "用法：/project" in window.chat_view.toPlainText()

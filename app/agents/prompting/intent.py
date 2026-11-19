@@ -13,9 +13,12 @@ def intent_middleware():
 
     @wrap_model_call
     async def select_tools(request, handler):
+        from app.core.execution_context import current_project_workspace, PROJECT_PATH_ARGUMENTS
         intent = current_action_intent.get()
         allowed = _INTENT_TOOL_NAMES.get(intent)
-        if allowed:
+        if current_project_workspace.get() is not None:
+            request = request.override(tools=[t for t in request.tools if t.name in PROJECT_PATH_ARGUMENTS])
+        elif allowed:
             names = set(allowed) | set(_ALWAYS_TOOL_NAMES)
             request = request.override(tools=[t for t in request.tools if t.name in names])
         return await handler(request)

@@ -1820,6 +1820,9 @@ async function _handleUserInput(text) {
       } else if (event.kind === "confirmation") {
         window.trace.add("confirmation", "等待桌面确认：" + (p.tool_name || ""));
         if (!full && bubble) bubble.textContent = "请在桌宠聊天窗口确认此操作";
+      } else if (event.kind === "meta" && ["project_plan", "project_stage"].includes(p.event)) {
+        window.trace.add(p.event, p.text || "");
+        if (!full && bubble) bubble.textContent = p.text || "正在处理项目";
       } else if (event.kind === "tool") {
         window.trace.add("tool_result", `${p.tool_name || ""} · ${p.status || "unknown"} · ${String(p.content || "").slice(0, 160)}`);
       } else if (event.kind === "error") {

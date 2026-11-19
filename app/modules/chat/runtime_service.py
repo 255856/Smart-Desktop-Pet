@@ -112,7 +112,9 @@ class ChatRuntimeService:
                 on_event(event)
             except Exception:
                 log.exception("聊天事件接收方失败")
-            if event.kind in ("tool", "completed"):
+            if event.kind in ("tool", "completed") or (
+                event.kind == "meta" and str(event.payload.get("event", "")).startswith("project_")
+            ):
                 try:
                     self._trace(record, event)
                 except Exception:
@@ -199,13 +201,15 @@ class ChatRuntimeService:
         trace_decision(thread_id=ctx.thread_id, tool=event.payload.get("tool_name", ""),
             risk=0, decision=event.payload.get("status", "unknown"),
             sat=q.get("satiety", "MID"), mood=q.get("mood", "MID"),
-            level=q.get("level", "MID"), favor=q.get("favor", "MID"), source=event.kind,
+            level=q.get("level", "MID"), favor=q.get("favor", "MID"),
+            source=event.payload.get("event", event.kind) if event.kind == "meta" else event.kind,
             run_id=event.run_id, root_run_id=ctx.root_run_id,
             parent_run_id=event.payload.get("parent_run_id"),
             tool_call_id=event.payload.get("tool_call_id", ""),
             args_digest=event.payload.get("args_digest", ""),
             state_version=ctx.snapshot.version if ctx.snapshot else 0,
-            reason=event.payload.get("outcome", {}).get("reason", "真实执行结果"),
+            reason=event.payload.get("text") or event.payload.get("reason")
+                or event.payload.get("outcome", {}).get("reason", "真实执行结果"),
             snapshot=asdict(ctx.snapshot) if ctx.snapshot else None,
             budget={"requests": budget.requests, "max_requests": budget.max_requests,
                     "tools": budget.tool_calls, "max_tools": budget.max_tool_calls,

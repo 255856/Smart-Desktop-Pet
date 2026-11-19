@@ -1319,7 +1319,7 @@ class ChatWindow(QWidget, VoiceJobActions, ToolRendering, ReplyStream, ChatVoice
         candidates = [
             "/help", "/status", "/feed ", "/time", "/say ", "/remember ",
             "/memory", "/reminders", "/clear", "/demo", "/debug", "/open ",
-            "/plan ", "/skills",
+            "/plan ", "/project ", "/skills",
         ] + [f"/skills/{n} " for n in skill_names]
         self._cmd_completer = _CommandCompleter(self.input_edit, candidates)
         il.addWidget(self.input_edit)
@@ -1877,7 +1877,7 @@ class ChatWindow(QWidget, VoiceJobActions, ToolRendering, ReplyStream, ChatVoice
         if cmd in ("/help", "/?"):
             self._append_system_msg(
                 "可用命令: /help /status /time /remember /say /memory "
-                "/reminders /clear /demo /debug /open /plan /skills"
+                "/reminders /clear /demo /debug /open /plan /project /skills"
             )
             self._render_message(Message(
                 role="assistant",
@@ -1895,6 +1895,7 @@ class ChatWindow(QWidget, VoiceJobActions, ToolRendering, ReplyStream, ChatVoice
                     "• /debug                — 打开 Agent Trace 调试面板（开发）\n"
                     "• /open <name>          — 打开应用（例如 /open Notepad）\n"
                     "• /plan [text]          — 给出计划草稿（不调工具）\n"
+                    "• /project <需求>       — 规划并执行小型项目，检查交付文件\n"
                     "• /skills               — 列出已加载的 skill 文档"
                 ),
             ))
@@ -1947,6 +1948,15 @@ class ChatWindow(QWidget, VoiceJobActions, ToolRendering, ReplyStream, ChatVoice
                     return
             self._render_message(Message(
                 role="assistant", content="工具不可用"))
+            return
+
+        if cmd == "/project":
+            if not self.langchain_cfg.project_orchestration:
+                self._append_system_msg("项目编排已关闭，请先启用 brain.langchain.project_orchestration。")
+            elif not args:
+                self._append_system_msg("用法：/project <项目需求>，例如创建一个带自检脚本的 Python 待办工具。")
+            else:
+                self._quick_send("/project " + args)
             return
 
         # /plan: 把主人问题转成「计划模式」交给 agent —— 只给 markdown 草稿，不调工具
@@ -3950,6 +3960,18 @@ class ChatWindow(QWidget, VoiceJobActions, ToolRendering, ReplyStream, ChatVoice
         ev_name = None
         if isinstance(payload, dict):
             ev_name = payload.get("event")
+
+        if kind == "meta" and ev_name in ("project_plan", "project_stage"):
+            text = str(payload.get("text", ""))
+            if ev_name == "project_stage":
+                label = getattr(self, "input_status", None)
+                if label is not None:
+                    label.setText(text)
+            # 这里只显示公开计划和实际阶段，不展示规划模型的隐藏推理。
+            if self._current_bot_msg is not None and text:
+                self._current_bot_msg.project_progress.append(text)
+                self._refresh_streaming_message()
+            return
 
         # 思考块累积（推理模型的 planning / 反思 / reasoning_delta 内容）
         # lightweight 后端 emit ('meta', {'event':'reasoning_delta', 'content':...})

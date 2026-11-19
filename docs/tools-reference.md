@@ -1,4 +1,4 @@
-# Tools Reference · 桌宠 77 个工具全集
+# Tools Reference · 桌宠 78 个工具全集
 
 > 模型通过 **Function Calling** 协议（OpenAI 格式）调用这些工具。  
 > 用户口语 → 模型选工具 → `ToolRegistry.execute(name, args_json)` → 字符串结果回给模型 → 模型组织自然语言回复。
@@ -13,12 +13,12 @@
 | 二、时间与提醒 | 6 | — |
 | 三、搜索、记忆与黑话 | 7 | — |
 | 四、计算与转换 | 3 | — |
-| 五、应用与文件 | 15 | 0 |
+| 五、应用与文件 | 16 | 0 |
 | 六、桌宠自身 | 6 | — |
 | 七、系统控制 | 20 | 5 |
 | 八、MCP 外部工具（ActivityWatch 4 + 文件系统 3 + 语音 3） | 10 | — |
 | 九、生成 / 委派 | 4 | 0 |
-| **合计** | **77** | **5** |
+| **合计** | **78** | **5** |
 
 > 十、语音唤醒（非工具）独立章节。
 
@@ -259,6 +259,13 @@
   - `.txt/.json/.yaml/.yml/.tsv` → 纯文本
 - **沙箱**：路径必须在用户主目录下
 - **参数**：`path: str`（空则按 `question` 在家目录搜），`question: str`
+
+### `create_file`
+- **触发**：新建文本、代码、配置或项目文件
+- **作用**：创建 UTF-8 文件和父目录；完整内容原子发布，已存在文件或链接拒绝覆盖
+- **参数**：`path: str`（绝对路径）、`content: str`（最多 256 KiB，不含 NUL）
+- **权限**：MEDIUM，Lv4 解锁；状态可以要求确认，不能扩大原有白名单
+- **范围**：用户家目录与已允许项目根；项目编排期间进一步限制到本次工作目录
 
 ### `edit_file`
 - **触发**：把 xxx.txt 里的 foo 改成 bar
@@ -737,7 +744,7 @@ app/agents/tools/
 
 ## 统计
 
-- **77 个工具**（不含语音唤醒） = 67 个内置 + 10 个 MCP（4 个 ActivityWatch + 3 个 filesystem + 3 个语音）+ 1 个语音模块
+- **78 个工具**（不含语音唤醒） = 68 个内置 + 10 个 MCP（4 个 ActivityWatch + 3 个 filesystem + 3 个语音）+ 1 个语音模块
 - **6 个弹窗 confirm** + 19 个只 log 不弹窗 = 25 个 `_RISKY_TOOLS` 成员
 - **9 个新工具模块**（`_tts_mute` / `_audio` / `_weather` / `_timer` / `_power` / `_filesearch` / `_webfetch` / `_ocr` / `_runner`）
 - **2400 个测试**（含 19+ 个创新点 2 决策 / 注入 / post-LLM 拦截器守卫）

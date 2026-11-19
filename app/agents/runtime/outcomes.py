@@ -45,7 +45,8 @@ def reduce_run_outcome(context: RunContext, events: list[AgentEvent]) -> RunOutc
         return RunOutcome(context.root_run_id, "provider_error", tuple(results),
                           str(errors[-1].get("message", "模型请求失败")))
     # 只有明确关联到原调用的恢复结果才能覆盖失败。
-    recovered = {r.get("recovers_call_id") for r in results if r.get("status") == "ok"}
+    recovered = {call for r in results if r.get("status") == "ok"
+                 for call in [r.get("recovers_call_id"), *r.get("recovers_call_ids", [])]}
     failures = [r for r in results if r.get("status") == "error"
                 and (not r.get("tool_call_id") or r["tool_call_id"] not in recovered)]
     if failures:
@@ -61,6 +62,20 @@ def reduce_run_outcome(context: RunContext, events: list[AgentEvent]) -> RunOutc
         status = "chat"
     else:
         status = "unknown"
+    projects = [e.payload for e in events if e.kind == "meta"
+                and e.payload.get("event") == "project_outcome"]
+    if projects:
+        project = projects[-1]
+        # 工具都成功也不等于项目验收成功，且不能用图自述抵消未恢复工具失败。
+        project_status = project.get("status", "unknown")
+        if project_status in overrides:
+            return RunOutcome(context.root_run_id, overrides[project_status], tuple(results),
+                              str(project.get("reason", "")))
+        if project_status == "unknown":
+            status = "unknown"
+        elif not project.get("verified") or project_status != "success":
+            status = "partial" if "ok" in statuses else "unknown"
+        return RunOutcome(context.root_run_id, status, tuple(results), str(project.get("reason", "")))
     return RunOutcome(context.root_run_id, status, tuple(results))
 
 

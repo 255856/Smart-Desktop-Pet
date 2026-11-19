@@ -5,7 +5,7 @@
 
 | 目录 | 范围 |
 | --- | --- |
-| `agents/`、`prompting/` | LangChain 事件流、共享预算、追踪、提示词、技能 |
+| `agents/`、`prompting/` | LangChain 事件流、LangGraph 项目编排、共享预算、追踪、提示词、技能 |
 | `tools/` | 工具注册、参数、安全边界及 MCP |
 | `memory/` | 假模型下的记忆客户端、服务端、索引与持久化 |
 | `chat/`、`pet/`、`ui/`、`rendering/`、`games/` | Qt 界面、桌宠状态、渲染桥和游戏 |

@@ -68,3 +68,17 @@ def test_failure_cooldown_key_uses_failed_tool_evidence():
     repeat = to_feedback(reduce_run_outcome(ctx, [tool("error", "calculate", call="retry")]), ctx)
     assert a.task_key != b.task_key
     assert a.task_key == repeat.task_key
+
+
+@pytest.mark.parametrize("verified,tools,status", [
+    (False, [tool("ok")], "partial"),
+    (True, [tool("ok"), tool("error", call="failed")], "partial"),
+    (True, [tool("ok")], "success"),
+])
+def test_project_acceptance_and_tool_evidence_must_both_pass(verified, tools, status):
+    ctx = context()
+    project = AgentEvent("meta", ctx.run_id, {"event": "project_outcome", "verified": verified,
+        "status": "success" if verified else "partial", "reason": "交付检查"})
+    outcome = reduce_run_outcome(ctx, [*tools, project])
+    assert outcome.status == status
+    assert to_feedback(outcome, ctx).kind == ("task_success" if status == "success" else "neutral")

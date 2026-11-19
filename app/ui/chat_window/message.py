@@ -18,6 +18,7 @@ class Message:
     # 工具信封状态（ok/error/denied/cancel）；历史老记录只有 3 元。
     tools: list[tuple[str, ...]] = field(default_factory=list)
     thoughts: list[str] = field(default_factory=list)  # 思考文本（按时间累积）
+    project_progress: list[str] = field(default_factory=list)  # 公开计划与实际执行阶段
     execs: list[dict] = field(default_factory=list)  # 命令执行：{cmd, output, exit_code}
     # per-message skill：主人写 /skills/<name> 时关联到当条 user message
     skill: Optional[str] = None

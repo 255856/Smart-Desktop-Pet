@@ -262,6 +262,7 @@ class ReplyStream:
             emotion=getattr(self._current_bot_msg, "emotion", None),
             speaker=self.char_cfg.name,
             tools=tools,
+            project_progress=list(getattr(self._current_bot_msg, "project_progress", []) or []),
         )
 
     def _reply_placeholder_html(self) -> str:
@@ -281,6 +282,7 @@ class ReplyStream:
             return self._msg_html(Message(
                 role="assistant", content="", speaker=self.char_cfg.name,
                 tools=list(self._current_bot_msg.tools or []),
+                project_progress=list(getattr(self._current_bot_msg, "project_progress", []) or []),
             ), streaming_meta="typing…")
         if getattr(self, "_reply_pacing_on", False):
             return self._reply_placeholder_html()

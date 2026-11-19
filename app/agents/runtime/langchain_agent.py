@@ -881,12 +881,18 @@ class LangChainAgent:
 
     async def run(self, messages, cancel_check=None):
         from app.agents.prompting.intent import current_action_intent, detect_action_intent, count_request_actions
+        from app.agents.runtime.project_graph import is_project_request, run_project
+        from app.agents.runtime.events import current_run_context
         text = next((m.get("content", "") for m in reversed(messages) if m.get("role") == "user"), "")
-        intent = detect_action_intent(text) if isinstance(text, str) and count_request_actions(text) <= 1 else None
+        context = current_run_context.get()
+        project = (self.cfg.project_orchestration and is_project_request(text)
+                   and not (context and (context.parent_run_id or context.origin != "user")))
+        intent = detect_action_intent(text) if not project and isinstance(text, str) and count_request_actions(text) <= 1 else None
         token = current_action_intent.set(intent)
         try:
             async with self._request_session(cancel_check):
-                async with aclosing(self._run(messages, cancel_check=cancel_check)) as stream:
+                iterator = run_project(self, messages, cancel_check) if project else self._run(messages, cancel_check=cancel_check)
+                async with aclosing(iterator) as stream:
                     async for event in stream:
                         yield event
         finally:
@@ -919,6 +925,10 @@ class LangChainAgent:
                 or bool(upstream_cancel and upstream_cancel())
                 or bool(requested_cancel and requested_cancel()))
             try:
+                # 项目图中的多个执行节点属于同一轮，不能按节点清零字符预算。
+                tool_budget = getattr(self, "_tool_budget", None)
+                if tool_budget is not None:
+                    tool_budget.reset()
                 yield
             finally:
                 cancelled.set()
@@ -941,6 +951,7 @@ class LangChainAgent:
         self,
         messages: list[dict],
         cancel_check: Optional[Callable[[], bool]] = None,
+        *, recall_query: str | None = None,
     ) -> AsyncIterator[tuple]:
         """事件协议。
 
@@ -953,13 +964,6 @@ class LangChainAgent:
         含「checkpoint 救援」：报 2013 'tool call result does not follow tool call' 时，
         清掉本 thread 的 checkpoint 后重试一次。
         """
-        # **整轮工具预算重新计时**（预算按轮算，不按进程算）
-        _budget = getattr(self, "_tool_budget", None)
-        if _budget is not None:
-            try:
-                _budget.reset()
-            except Exception:  # noqa: BLE001
-                pass
         await self._ensure_agent()
         cancel = cancel_check or self.cancel_check
         from app.core.file_scan import cancel_check as scan_cancel
@@ -986,7 +990,7 @@ class LangChainAgent:
                 break
         messages = inject_dynamic_context(
             messages, state=getattr(self, "_companion_state", None),
-            query=query)
+            query=query if recall_query is None else recall_query)
 
         history = self._to_lc_history(messages[:-1] if messages else [])
         last_user = ""
@@ -1405,7 +1409,7 @@ class LangChainAgent:
                         try:
                             import json as _json
                             parsed = _json.loads(result)
-                            if isinstance(parsed, dict) and parsed.get("status") in (
+                            if not isinstance(getattr(chunk, "artifact", None), dict) and isinstance(parsed, dict) and parsed.get("status") in (
                                 "awaiting_confirmation", "rejected", "blocked", "cancelled", "unknown",
                             ):
                                 tc_id = getattr(chunk, "tool_call_id", "") or ""

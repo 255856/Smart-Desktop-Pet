@@ -117,6 +117,9 @@ class LangChainConfig(BaseModel):
     max_tool_calls: int = Field(default=24, ge=0)
     tool_budget_seconds: float = Field(default=120.0, ge=0)
     max_subtasks: int = Field(default=2, ge=0)
+    project_orchestration: bool = True
+    project_max_steps: int = Field(default=4, ge=1, le=6)
+    project_max_replans: int = Field(default=1, ge=0, le=2)
     return_intermediate_steps: bool = False  # 是否返回中间步骤
 
 

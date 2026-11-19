@@ -8,7 +8,7 @@
 | **上手** | [quickstart.md](quickstart.md) · [troubleshooting.md](troubleshooting.md) |
 | **架构** | [architecture.md](architecture.md) · [dev-testing.md](dev-testing.md) |
 | **配置与维护** | [config-reference.md](config-reference.md) · [数据初始化](data-reset.md) |
-| **能力** | [tools-reference.md](tools-reference.md) · [emotion-system.md](emotion-system.md) · [邮件](mail.md) |
+| **能力** | [tools-reference.md](tools-reference.md) · [小型项目任务](project-tasks.md) · [emotion-system.md](emotion-system.md) · [邮件](mail.md) |
 | **记忆** | [memory-sidecar.md](memory-sidecar.md) |
 | **集成** | [live2d-integration.md](live2d-integration.md) · [tts-integration.md](tts-integration.md) · [activitywatch-integration.md](activitywatch-integration.md) |
 | **其它** | [资源下载说明.md](资源下载说明.md) · [demo/](demo/) |

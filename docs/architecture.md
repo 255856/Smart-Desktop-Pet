@@ -51,6 +51,8 @@ scripts/windows/           Windows 辅助启动脚本
 
 `LangChainAgent` 调用 LangChain 的 `create_agent`，后者基于 LangGraph 构建并编译状态图。模型根据上下文选择工具、读取结果并决定继续调用或结束；工具顺序由模型动态选择。项目通过 middleware 注入权限、意图与预算约束，通过可选 SQLite checkpointer 保存图状态。`LangChain` 提供模型、工具和 Agent 抽象，`LangGraph` 提供图运行、状态与检查点能力，两者共同组成当前执行栈。检查点不等于外部工具的事务保证，也不意味着项目已实现任意任务的跨进程自动恢复。
 
+复杂项目通过 `runtime/project_graph.py` 的显式 `StateGraph` 编排：规划 → 分步执行 → 文件与脚本检查 → 有限调整 → 汇总。规划与调整使用同一 LangChain 模型适配器，执行节点复用 `_run` 和原有确认、预算中间件；各步骤共享根状态快照与预算。图内工具额外受项目目录约束，不递归创建项目图或 Task。验收文件与脚本证据进入 `project_outcome`，结果归约同时核对工具失败是否恢复及项目是否通过检查，只在根请求发送一次完成事件和反馈。普通聊天走原短路径。详见[小型项目任务](project-tasks.md)。
+
 ```mermaid
 flowchart LR
   U[桌面或本地网页] --> S[状态快照与策略]

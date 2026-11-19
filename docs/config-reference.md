@@ -111,6 +111,9 @@ multimodal:
 | `proactive_max_minutes` | `45` | 主动搭话随机间隔上限 |
 | `tavily_api_key` | — | `web_search` 的 Tavily key（留空降级 DuckDuckGo） |
 | `langchain.*` | — | LangChain 后端参数（`brain.langchain` 是唯一执行配置：`max_model_requests=12`、`max_tool_calls=24`、`tool_budget_seconds=120`、`max_subtasks=2` 为用户硬上限，允许设 0；状态只会收紧。`max_iterations=10` 为图递归限制，不等于请求次数。`enable_checkpointer`、`checkpoint_db` 控制同一 LangGraph 的会话持久化。
+| `langchain.project_orchestration` | `true` | 显式项目请求使用外层 LangGraph 编排；普通聊天不额外规划 |
+| `langchain.project_max_steps` | `4` | 每份项目计划的步骤上限，范围 1～6 |
+| `langchain.project_max_replans` | `1` | 验收失败后最多调整次数，范围 0～2；共用根预算 |
 
 ## pet（渲染器）
 

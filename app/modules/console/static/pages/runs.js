@@ -126,7 +126,7 @@ function toolPhase(name){
     [["recall_memory","asks_memory"],"读取记忆"],
     [["remember_fact","forget_memory","update_self","submit_slang","query_slang"],"写入记忆"],
     [["read_file","read_text_file","glob_files","grep_files","list_files"],"读取文件"],
-    [["write_file","edit_file","multi_edit","delete_file"],"写入文件"],
+    [["create_file","write_file","edit_file","multi_edit","delete_file"],"写入文件"],
     [["web_search","fetch_url_text","search_files"],"查找资料"],
     [["take_screenshot_tool","understand_image","ocr_image"],"读取屏幕"],
     [["open_app","open_website","open_terminal","open_file_explorer","open_notepad"],"打开应用"],

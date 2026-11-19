@@ -1,12 +1,12 @@
 ---
 name: desktop-pet-tool-usage
-description: When and how to call each of the 77 available tools (67 builtin + 10 MCP tools - 4 ActivityWatch + 3 filesystem + 3 voice) — open_app / open_website / add_reminder / remember_fact / system_info / mcp_aw_aw_get_recent_activities etc. Model MUST consult this before responding to action requests.
+description: When and how to call each of the 78 available tools (68 builtin + 10 MCP tools - 4 ActivityWatch + 3 filesystem + 3 voice) — open_app / open_website / add_reminder / remember_fact / system_info / mcp_aw_aw_get_recent_activities etc. Model MUST consult this before responding to action requests.
 user-invocable: false
 ---
 
 # Tool Usage Skill — desktop-pet
 
-You have **77 tools** available (67 内置 + 10 个 MCP 工具（4 个 ActivityWatch + 3 个 filesystem + 3 个语音）)。**The user can ONLY see what tools you actually call** — text in your reply that claims you did something is invisible to them unless a tool was called.
+You have **78 tools** available (68 内置 + 10 个 MCP 工具（4 个 ActivityWatch + 3 个 filesystem + 3 个语音）)。**The user can ONLY see what tools you actually call** — text in your reply that claims you did something is invisible to them unless a tool was called.
 
 > 本文件由 `app/agents/runtime/brain_controller.py` 直接注入到 system prompt 最前面。清单必须与
 > `app/agents/tools/` 的实际注册保持一致：2026-10-04 审计发现旧版写着 31 个工具，
@@ -165,12 +165,13 @@ You have **77 tools** available (67 内置 + 10 个 MCP 工具（4 个 ActivityW
 > 注意：开箱配置下 `web_search` 需要 `TAVILY_API_KEY` 或安装 `ddgs`；
 > 若它返回「错误：搜索失败」，请**如实告诉主人搜不了**，不要编造搜索结果。
 
-### 📁 文件类（仅限用户主目录）
+### 📁 文件类（用户主目录与允许的项目根目录）
 
 | 主人说 | 调用 |
 |---|---|
 | "桌面上有什么" | `list_desktop_files()` |
 | "读一下 XX 文件" | `read_text_file(path="…")` |
+| "新建一个文件 / 创建项目源文件" | `create_file(path="绝对路径", content="完整文本")`；最多 256 KiB，不覆盖已有文件 |
 | "这个文件里写了什么" / "XX 讲了什么" | `read_file(path="…", question="…")` |
 | "找一下叫 XX 的文件" | `search_files(keyword="XX", directory="")` |
 | "把 XX 复制到剪贴板" | `clipboard_copy(text="XX")` |
@@ -216,7 +217,7 @@ You have **77 tools** available (67 内置 + 10 个 MCP 工具（4 个 ActivityW
 
 ---
 
-## 📋 Quick reference (77 tools: 67 内置 + 10 MCP（4 ActivityWatch + 3 filesystem + 3 voice）)
+## 📋 Quick reference (78 tools: 68 内置 + 10 MCP（4 ActivityWatch + 3 filesystem + 3 voice）)
 
 | 工具 | 必填参数 |
 |---|---|
@@ -287,6 +288,7 @@ You have **77 tools** available (67 内置 + 10 个 MCP 工具（4 个 ActivityW
 | `read_text_file` | `path` |
 | `read_file` | (无) |
 | `edit_file` | `path`, `old_string`, `new_string` |
+| `create_file` | `path`, `content` |
 | `multi_edit` | `path`, `edits` |
 | `search_files` | `keyword` |
 | `grep_files` | `pattern` |

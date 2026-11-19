@@ -115,11 +115,11 @@ SYSTEM_TOOL_SNAPSHOT: dict[str, tuple[str, dict, str]] = {
     ),
 }
 
-# 删死副本之前抓的完整内置工具名快照（65 个；MCP 的 7 个是运行时桥接的，不在内）
+# 完整内置工具名快照；MCP 运行时桥接，不在这里计数。
 FULL_BUILTIN_TOOL_NAMES = (
     "Task", "add_reminder", "calculate", "cancel_countdown",
     "change_pet_emotion", "clear_bubble", "clipboard_copy", "convert_units",
-    "countdown", "date_info", "delete_reminder", "edit_file", "feed_self",
+    "countdown", "create_file", "date_info", "delete_reminder", "edit_file", "feed_self",
     "fetch_url_text", "forget_memory", "generate_audio", "generate_image",
     "generate_video", "get_battery", "get_brightness", "get_clipboard",
     "get_current_time", "get_pet_status", "get_tts_mute_status", "get_volume",

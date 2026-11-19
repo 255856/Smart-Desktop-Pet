@@ -1434,10 +1434,8 @@ def _main_inner(instance=None) -> int:
             context_provider=core._chat_context,
             trace_recorder=trace,
             langchain_cfg=LangChainAgentConfig(
-                enable_checkpointer=core.cfg.brain.langchain.enable_checkpointer,
+                **core.cfg.brain.langchain.model_dump(exclude={"checkpoint_db"}),
                 checkpoint_db=str(core.root / core.cfg.brain.langchain.checkpoint_db),
-                max_iterations=core.cfg.brain.langchain.max_iterations,
-                return_intermediate_steps=core.cfg.brain.langchain.return_intermediate_steps,
             ),
             # 长期记忆只有 sidecar 一份：standard 后端拿到的是同一个客户端
             memory_store=core.brain.memory_client,

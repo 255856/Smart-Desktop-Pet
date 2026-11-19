@@ -105,6 +105,7 @@ TOOL_RISK_LEVEL: dict[str, int] = {
     "delete_reminder":           MEDIUM,
     "edit_file":                 MEDIUM,
     "multi_edit":                MEDIUM,
+    "create_file":               MEDIUM,
     "remember_fact":             MEDIUM,
     "submit_slang":              MEDIUM, # 写本地词库文件 (data/slang.json)
     "update_self":                MEDIUM, # 改自己的身份/价值/程序性（长期记忆）

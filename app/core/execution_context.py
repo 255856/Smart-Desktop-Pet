@@ -6,3 +6,7 @@ from typing import Callable
 tools_execution_disabled: ContextVar[bool] = ContextVar("tools_execution_disabled", default=False)
 current_request_cancel: ContextVar[Callable[[], bool] | None] = ContextVar(
     "agent_request_cancel", default=None)
+# 由可信项目图设置，限制本轮文件工具的目标；不持久化任何授权。
+current_project_workspace: ContextVar[str | None] = ContextVar("project_workspace", default=None)
+PROJECT_PATH_ARGUMENTS = {"create_file": "path", "edit_file": "path", "multi_edit": "path",
+                          "read_text_file": "path", "read_file": "path", "run_script": "script_path"}
