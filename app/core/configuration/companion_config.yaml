@@ -30,14 +30,19 @@ quantize:
 
 leveling:
   base: 100
-  exp: 1.5             # 升级公式 100 * level^1.5 (主人日志.txt)
+  exp: 1.5             # 累计经验 ceil(100 * (level - 1)^1.5)，Lv2=100
   max_level: 10
 
 time_decay:
   satiety_per_hour: -0.833            # 24h -20 折算 per hour
-  mood_no_interact_48h: -5            # 主人 48h 不互动 -5 心情 (日志.txt)
+  strength_per_hour: -6
+  drink_per_hour: -3
+  mood_per_hour: -0.5
+  sleep_strength_per_hour: 12
+  health_recovery_per_hour: 1
+  health_loss_per_hour: -2
+  mood_no_interact_48h: -5            # 48h 无互动后，每在线 24h 额外 -5
   mood_low_satiety_extra_per_24h: -5  # 饱食<30 时每 24h 额外扣
-  check_interval_seconds: 600         # 主循环检查周期 (10 分钟)
 
 # 真实任务与闲聊反馈；取消、拒绝、等待和策略拦截保持中性。
 event_hooks:
@@ -495,6 +500,13 @@ feedback_limits:
   chat_mood_daily: 3
   chat_favor_daily: 1
   task_exp_daily: 200
+  task_mood_daily: 16
+  task_favor_daily: 3
+  failure_mood_daily: 9
+  failure_favor_daily: 1.5
+  care_interval_seconds: 60
+  care_mood_daily: 10
+  care_favor_daily: 3
   task_cooldown_seconds: 600
   receipt_days: 7
 

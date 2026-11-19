@@ -1,8 +1,4 @@
-"""工具解锁对话框：顶部等级路线轴 + 解锁进度 + 逐级工具明细。
-
-布局用 FlowLayout（按 chip 实际宽度自动换行），不用固定列数，
-避免长工具名（MCP 的 mcp_aw_aw_get_recent_activities 之类）被裁切或溢出。
-"""
+"""工具能力目录：实际注册工具、成长路线与同源状态策略解释。"""
 from __future__ import annotations
 
 import re
@@ -10,21 +6,11 @@ import re
 from typing import Optional
 
 from app.core.qt.qt_compat import (
-    QApplication, QBrush, QColor, QDialog, QEvent, QFont, QFontMetrics, QFrame,
-    QHBoxLayout, QLabel, QLayout, QPainter, QPen, QPushButton, QRect, QScrollArea,
-    QSize, QSizePolicy, QToolTip, QVBoxLayout, QWidget, Qt, Signal,
-    event_global_pos, event_local_pos,
+    QApplication, QComboBox, QDialog, QHBoxLayout, QLabel, QLayout,
+    QLineEdit, QListWidget, QListWidgetItem, QProgressBar, QPushButton, QRect,
+    QScrollArea, QSize, QSizePolicy, QSplitter, QWidget, Qt, Signal,
 )
-from app.core.qt.ui_theme import current_token
 
-
-def _token(name: str) -> str:
-    """令牌名 → 当前主题色值。
-
-    QPainter 直接画色值，不能写 @令牌（只有 QSS 能解析），所以这里解析一次；
-    取值统一走 app.core.qt.ui_theme.current_token，别再自己抄一份主题表。
-    """
-    return current_token(name, QApplication.instance())
 
 
 # ---------------------------------------------------------------- FlowLayout
@@ -120,18 +106,7 @@ class FlowLayout(QLayout):
         return y + line_h + m.bottom(), rows
 
 
-# ---------------------------------------------------------------- 风险配色
-# 工具风险档：六档各一个令牌（risk-*），两个主题下压 chip 底色（@surface）
-# 都 ≥ 4.5:1（旧的写死色在深色下只有 2.5~3.6:1）。
-# 等级不只靠颜色：图例有中文标签，chip 的 tooltip 也带「风险：xxx」。
-_RISK_COLOR = {
-    "SAFE": "risk-safe",
-    "LOW": "risk-low",
-    "MEDIUM": "risk-medium",
-    "HIGH": "risk-high",
-    "IRREVERSIBLE": "risk-irreversible",
-    "UNKNOWN": "risk-unknown",
-}
+# 风险以中文语义呈现，避免依赖颜色辨认。
 _RISK_LABEL = {
     "SAFE": "只读",
     "LOW": "轻改",
@@ -140,11 +115,6 @@ _RISK_LABEL = {
     "IRREVERSIBLE": "危险",
     "UNKNOWN": "扩展",
 }
-
-
-def _risk_color(risk: str) -> str:
-    """风险等级 → 令牌名（带 @，直接塞进 QSS 由主题解析）。"""
-    return "@" + _RISK_COLOR.get(risk, _RISK_COLOR["UNKNOWN"])
 
 
 def _risk_label(risk: str) -> str:
@@ -175,416 +145,210 @@ def _short_desc(text: str, limit: int = 110) -> str:
     return s[:limit].rstrip() + "…"
 
 
-# ---------------------------------------------------------------- 等级路线轴
 class LevelTimeline(QWidget):
-    """10 级解锁路线的 X 轴总览。
-
-    轴上排 10 个节点，奇数级标在轴上方、偶数级标在下方交错排布 —— 同一侧只
-    放 5 个，每个标签分到的横向宽度翻倍，中文奖励标题才不会被截没。
-
-    悬浮节点弹 tooltip（完整标题 + 工具数 + 解锁状态），点击节点把下方卡片
-    列表滚到对应等级。
-    """
-
+    """可键盘操作、自动换行的等级导航。"""
     levelClicked = Signal(int)
-
-    _MARGIN = 30
-    _AXIS_Y = 60
-    _HEIGHT = 116
-
     _STATE_STYLE = {
-        # 状态: (节点色, 文字色, 光晕色) —— 令牌名，QPainter 画之前用 _token_color 解析
-        "done": ("green", "green", "green-bg"),
-        "current": ("accent", "accent", "accent-bg"),
-        "locked": ("faint", "faint", "surface-sunken"),
+        "done": ("green", "green-bg"),
+        "current": ("accent", "accent-bg"),
+        "locked": ("faint", "surface-sunken"),
     }
-    _STATE_TEXT = {"done": "已解锁", "current": "当前等级", "locked": "未解锁"}
 
-    def __init__(self, levels: list[tuple[int, str, int, str]],
-                 parent=None) -> None:
-        """
-        levels: [(等级, 奖励标题, 该级工具数, 状态)]，状态取 done/current/locked
-        """
+    def __init__(self, levels, parent=None):
         super().__init__(parent)
-        self._levels = levels
-        self._hover = -1
-        self._px: list[int] = []
-        self.setMouseTracking(True)
-        self.setCursor(Qt.CursorShape.PointingHandCursor)
-        self.setFixedHeight(self._HEIGHT)
-        self.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
-
-    # ---- 绘制 ----
-    def paintEvent(self, _evt) -> None:  # noqa: N802 (Qt 命名)
-        p = QPainter(self)
-        p.setRenderHint(QPainter.RenderHint.Antialiasing, True)
-        n = len(self._levels)
-        if n == 0:
-            return
-        w, y_ax = self.width(), self._AXIS_Y
-        step = (w - 2 * self._MARGIN) / (n - 1) if n > 1 else 0
-        self._px = [int(self._MARGIN + i * step) for i in range(n)]
-
-        # 轴线：已解锁段实色，锁定段浅灰
-        cur_x = self._px[min(max(self._cur_index(), 0), n - 1)]
-        p.setPen(QPen(QColor(_token("green")), 3))
-        p.drawLine(self._px[0], y_ax, cur_x, y_ax)
-        p.setPen(QPen(QColor(_token("line")), 3))
-        p.drawLine(cur_x, y_ax, self._px[-1], y_ax)
-
-        base = self.font()
-        for i, (lvl, title, _cnt, state) in enumerate(self._levels):
-            x = self._px[i]
-            dot_c, txt_c, halo_c = self._STATE_STYLE.get(
-                state, self._STATE_STYLE["locked"])
-            # QPainter 直接画色值，@令牌要先解析成实色
-            dot_c = _token(dot_c)
-            txt_c = _token(txt_c)
-            halo_c = _token(halo_c)
-            above = (i % 2 == 0)          # Lv.1 / Lv.3 / … 在轴上方
-            is_current = (state == "current")
-
-            if is_current or i == self._hover:
-                r = 16 if is_current else 12
-                p.setPen(Qt.PenStyle.NoPen)
-                p.setBrush(QBrush(QColor(halo_c)))
-                p.drawEllipse(x - r, y_ax - r, r * 2, r * 2)
-
-            # 节点圆点：已解锁实心 + 白心，当前等级描边加粗
-            r = 8 if is_current else 5
-            p.setPen(QPen(QColor(dot_c), 3 if is_current else 2))
-            p.setBrush(QBrush(QColor(dot_c if state == "done"
-                                    else _token("dialog-surface"))))
-            p.drawEllipse(x - r, y_ax - r, r * 2, r * 2)
-            if state == "done":
-                p.setPen(Qt.PenStyle.NoPen)
-                p.setBrush(QBrush(QColor(_token("dialog-surface"))))
-                p.drawEllipse(x - 2, y_ax - 2, 4, 4)
-
-            # 引线
-            p.setPen(QPen(QColor(dot_c), 1))
-            p.drawLine(x, y_ax - 10 if above else y_ax + 10,
-                       x, y_ax - 18 if above else y_ax + 18)
-
-            # 两行文字：Lv.N + 奖励标题，横向 clamp 在控件内
-            lw = max(int(step) - 2, 48) if step else w
-            lx = max(0, min(x - lw // 2, w - lw))
-            if above:
-                lv_rect, ti_rect = QRect(lx, 14, lw, 16), QRect(lx, 30, lw, 14)
-            else:
-                lv_rect, ti_rect = QRect(lx, 80, lw, 16), QRect(lx, 96, lw, 14)
-
-            f_lv = QFont(base)
-            f_lv.setPointSize(9)
-            f_lv.setBold(True)
-            p.setFont(f_lv)
-            p.setPen(QColor(txt_c))
-            p.drawText(lv_rect, Qt.AlignmentFlag.AlignCenter, f"Lv.{lvl}")
-
-            f_ti = QFont(base)
-            f_ti.setPointSize(8)
-            f_ti.setBold(is_current)
-            p.setFont(f_ti)
-            p.setPen(QColor(txt_c))
-            p.drawText(ti_rect, Qt.AlignmentFlag.AlignCenter,
-                       _elide(title, f_ti, lw - 8))
-
-    def changeEvent(self, event):  # noqa: N802 (Qt 命名)
-        super().changeEvent(event)
-        if event.type() == QEvent.PaletteChange:
-            self.update()      # 节点色是令牌色，换主题后要重画
-
-    # ---- 交互 ----
-    def mouseMoveEvent(self, evt) -> None:  # noqa: N802
-        idx = self._nearest(event_local_pos(evt).x())
-        if idx != self._hover:
-            self._hover = idx
-            self.update()
-        if idx >= 0:
-            lvl, title, cnt, state = self._levels[idx]
-            QToolTip.showText(
-                event_global_pos(evt),
-                f"Lv.{lvl}　{title}\n{cnt} 个工具 · {self._STATE_TEXT.get(state, '')}",
-                self)
-
-    def mousePressEvent(self, evt) -> None:  # noqa: N802
-        idx = self._nearest(event_local_pos(evt).x())
-        if idx >= 0:
-            self.levelClicked.emit(self._levels[idx][0])
-
-    def mouseLeaveEvent(self, _evt) -> None:  # noqa: N802
-        if self._hover != -1:
-            self._hover = -1
-            self.update()
-        QToolTip.hideText()
-
-    # ---- 内部 ----
-    def _cur_index(self) -> int:
-        for i, item in enumerate(self._levels):
-            if item[3] == "current":
-                return i
-        return 0
-
-    def _nearest(self, x: int) -> int:
-        if not self._px:
-            return -1
-        best, best_d = 0, 1 << 30
-        for i, px in enumerate(self._px):
-            d = abs(px - x)
-            if d < best_d:
-                best, best_d = i, d
-        half = (self._px[1] - self._px[0]) // 2 if len(self._px) > 1 else 30
-        return best if best_d <= max(half, 20) else -1
-
-
-def _elide(text: str, font: "QFont", width: int) -> str:
-    return QFontMetrics(font).elidedText(
-        text or "", Qt.TextElideMode.ElideRight, max(20, width))
+        flow = FlowLayout(self, spacing=6)
+        for lv, title, count, state in levels:
+            button = QPushButton(f"Lv.{lv} · {count}")
+            button.setProperty("levelState", state)
+            button.setToolTip(f"{title} · {count} 个工具")
+            button.setAccessibleName(f"查看等级 {lv} 的工具，{title}")
+            button.clicked.connect(lambda _checked=False, n=lv: self.levelClicked.emit(n))
+            flow.addWidget(button)
 
 
 def build_tool_unlock_dialog(
-    *,
-    level: int,
-    unlocked_display: set[str],
+    *, level: int, unlocked_display: set[str],
     level_to_tools: dict[int, list[tuple[str, str, str]]],
-    rewards: dict[int, str],
-    celebrate: dict[int, str],
+    rewards: dict[int, str], celebrate: dict[int, str],
+    snapshot=None, budget_limits=None, exp_to_next: float | None = None,
     parent: Optional[QWidget] = None,
 ) -> QDialog:
-    """构造工具解锁对话框。
-
-    level: 当前等级
-    unlocked_display: 当前等级已解锁的工具**显示名**集合
-                      (MCP 用 short_mcp_name 后的短名，与 level_to_tools 的 key 一致)
-    level_to_tools: {等级: [(显示名, 风险等级名, 功能说明), ...]}
-    rewards: {等级: 奖励标题}
-    celebrate: {等级: 真实升级时的祝贺语}
-    """
+    """工具名始终使用真实注册 ID；显示、搜索和策略查询共享同一目录。"""
     from app.ui import ui_style
     from app.ui.widgets.dialog_shell import FramelessDialog
+    from app.agents.prompting.companion_policy import (
+        Decision, evaluate_tool, build_budget_policy, build_proactive_policy,
+    )
+    from app.modules.pet.state import PetState
 
-    # 跟聊天窗同一套外壳：无边框 + 圆角卡片 + 自绘标题栏 + 柔阴影
+    screen = parent.screen() if parent is not None else QApplication.primaryScreen()
+    available = screen.availableGeometry() if screen is not None else QRect(0, 0, 1024, 768)
+    width, height = min(980, available.width() - 24), min(740, available.height() - 24)
     dlg = FramelessDialog(
-        parent,
-        title="工具解锁",
-        subtitle="每升 1 级解锁新工具",
-        width=920, height=700,
-        min_width=860, min_height=640,
+        parent, title="工具与成长", subtitle="探索能力 · 查看解锁条件 · 理解决策原因",
+        width=width, height=height, min_width=min(620, width), min_height=min(500, height),
         extra_flags=Qt.WindowType.WindowStaysOnTopHint,
     )
-    # 皮肤 = 弹窗外壳通用皮肤 + 解锁窗专用卡片样式
     dlg.setStyleSheet(ui_style.DIALOG_QSS + ui_style.UNLOCK_QSS)
     dlg.setWindowModality(Qt.WindowModality.ApplicationModal)
+    body = dlg.body_layout
+    body.setSpacing(10)
+    max_level = PetState.max_level()
+    all_tools = {name for entries in level_to_tools.values() for name, _, _ in entries}
+    got = len(all_tools & unlocked_display)
+    summary = QLabel(f"Lv.{level} / {max_level}     已解锁 {got} / {len(all_tools)} 项能力")
+    summary.setObjectName("progress_text")
+    body.addWidget(summary)
+    progress = QProgressBar()
+    progress.setObjectName("unlock_progress")
+    progress.setRange(0, max(1, len(all_tools)))
+    progress.setValue(got)
+    progress.setTextVisible(False)
+    progress.setFixedHeight(8)
+    progress.setAccessibleName(f"已解锁 {got} 项，共 {len(all_tools)} 项")
+    body.addWidget(progress)
+    hint = QLabel((f"距离 Lv.{level + 1} 还需 {exp_to_next:g} 经验。" if exp_to_next is not None and level < max_level
+                   else ("已达到最高等级。" if level >= max_level else "完成真实任务积累经验，逐步解锁能力。"))
+                  + " 解锁后仍受基础权限、状态策略和操作确认约束。")
+    hint.setObjectName("next_hint")
+    hint.setToolTip(celebrate.get(level, ""))
+    hint.setWordWrap(True)
+    body.addWidget(hint)
 
-    # 内容区（无边框卡片 + 自绘标题栏 + 阴影 由 FramelessDialog 统一提供）
-    content_layout = dlg.body_layout
+    if snapshot is not None:
+        proactive = build_proactive_policy(snapshot, {}, now=snapshot.captured_at)
+        budget = build_budget_policy(snapshot, budget_limits)
+        state_info = QLabel(
+            f"心情 {snapshot.mood:.0f} · 饱食 {snapshot.satiety:.0f} · 好感 {snapshot.favor:.0f}"
+            f"    ｜    执行预算 ×{budget.factor:g}，最多 {budget.max_tool_calls} 次工具调用\n"
+            f"主动搭话上限 {proactive.daily_cap} 次/天，间隔 ×{proactive.interval_multiplier:g}；"
+            "睡眠、免打扰等开关继续生效。状态只能收紧权限。")
+        state_info.setObjectName("policy_summary")
+        state_info.setWordWrap(True)
+        state_info.setToolTip(f"状态版本 {snapshot.version}；{budget.reason}。打开窗口时采集，重新打开可刷新。")
+        body.addWidget(state_info)
 
-    # 风险图例
-    legend = QHBoxLayout()
-    legend.setSpacing(10)
-    legend.addWidget(QLabel("工具风险："))
-    for rk in ("SAFE", "LOW", "MEDIUM", "HIGH", "IRREVERSIBLE"):
-        c = _risk_color(rk)
-        dot = QLabel(f"{_risk_label(rk)}")
-        dot.setStyleSheet(
-            f"color: {c}; font-size: 8pt; border: 1px solid {c};"
-            " border-radius: 8px; padding: 1px 7px; background: @surface;")
-        dot.setToolTip(rk)
-        dot.setSizePolicy(QSizePolicy.Policy.Fixed, QSizePolicy.Policy.Fixed)
-        legend.addWidget(dot)
-    legend.addStretch(1)
-    content_layout.addLayout(legend)
+    levels = [(lv, rewards.get(lv, ""), len(level_to_tools.get(lv, [])),
+               "current" if lv == level else "done" if lv < level else "locked")
+              for lv in range(1, max_level + 1)]
+    timeline = LevelTimeline(levels)
+    body.addWidget(timeline)
+    filters = QHBoxLayout()
+    search = QLineEdit()
+    search.setObjectName("tool_search")
+    search.setPlaceholderText("搜索功能说明或工具名称…")
+    search.setClearButtonEnabled(True)
+    search.setAccessibleName("搜索工具")
+    status = QComboBox()
+    status.setObjectName("tool_status_filter")
+    status.addItems(["全部状态", "已解锁", "待解锁"])
+    status.setAccessibleName("工具解锁状态")
+    level_filter = QComboBox()
+    level_filter.setObjectName("tool_level_filter")
+    level_filter.addItem("全部等级", 0)
+    for lv in range(1, max_level + 1):
+        level_filter.addItem(f"Lv.{lv}", lv)
+    level_filter.setAccessibleName("工具等级")
+    filters.addWidget(search, 1)
+    filters.addWidget(status)
+    filters.addWidget(level_filter)
+    body.addLayout(filters)
 
-    # ---- 等级路线轴（10 级总览，奇偶级上下交错）----
-    timeline_levels = []
-    for lvl in sorted(level_to_tools.keys()):
-        state = ("current" if lvl == level
-                 else ("done" if lvl < level else "locked"))
-        timeline_levels.append(
-            (int(lvl), rewards.get(int(lvl), ""),
-             len(level_to_tools.get(lvl, [])), state))
-    timeline = LevelTimeline(timeline_levels)
-    content_layout.addWidget(timeline)
+    splitter = QSplitter(Qt.Orientation.Horizontal)
+    tools_list = QListWidget()
+    tools_list.setObjectName("tool_catalog")
+    tools_list.setMinimumWidth(240)
+    tools_list.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+    splitter.addWidget(tools_list)
+    detail_scroll = QScrollArea()
+    detail_scroll.setWidgetResizable(True)
+    detail_scroll.setMinimumWidth(230)
+    detail_scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+    details = QLabel("选择一项工具，查看功能、解锁条件与当前决策原因。")
+    details.setObjectName("tool_details")
+    details.setTextFormat(Qt.TextFormat.PlainText)
+    details.setWordWrap(True)
+    details.setAlignment(Qt.AlignmentFlag.AlignTop)
+    details.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
+    details.setMargin(14)
+    details.setMinimumWidth(0)
+    details.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Preferred)
+    detail_scroll.setWidget(details)
+    splitter.addWidget(detail_scroll)
+    splitter.setSizes([max(280, width - 360), 310])
+    body.addWidget(splitter, 1)
+    footer = QHBoxLayout()
+    visible_count = QLabel()
+    visible_count.setObjectName("tool_result_count")
+    footer.addWidget(visible_count)
+    footer.addStretch()
+    close = QPushButton("完成")
+    close.clicked.connect(dlg.accept)
+    close.setObjectName("accent_btn")
+    footer.addWidget(close)
+    body.addLayout(footer)
 
-    # ---- 进度 ----
-    total_cfg = sum(len(v) for v in level_to_tools.values())
-    total_tools = total_cfg or len(unlocked_display)
-    # level_to_tools 里存的是显示名（MCP 用短名），所以这里也用显示名集合计数
-    got = sum(1 for names in level_to_tools.values() for n, _, _ in names
-              if n in unlocked_display)
+    records = {}
+    for lv, entries in sorted(level_to_tools.items()):
+        for name, risk, desc in entries:
+            unlocked = name in unlocked_display
+            description = _short_desc(desc, 32)
+            item = QListWidgetItem(f"{description}\nLv.{lv} · {_risk_label(risk)} · {'已解锁' if unlocked else '待解锁'}   {name}")
+            item.setData(Qt.ItemDataRole.UserRole, name)
+            item.setSizeHint(QSize(0, 62))
+            item.setToolTip(f"{name}\n{_short_desc(desc, 220)}")
+            tools_list.addItem(item)
+            records[name] = (lv, risk, desc, unlocked)
 
-    prog_row = QHBoxLayout()
-    prog_row.setSpacing(10)
-    prog_text = QLabel(f"当前等级  Lv.{level} / 10    已解锁  {got} / {total_tools}  个工具")
-    prog_text.setObjectName("progress_text")
-    prog_row.addWidget(prog_text)
-    prog_row.addStretch(1)
-    content_layout.addLayout(prog_row)
+    decision_text = {Decision.ALLOW: "允许", Decision.CONFIRM: "需要确认",
+                     Decision.REJECT: "禁止", Decision.REFUSE: "本轮暂停"}
 
-    # 进度条（用 QLabel 做纯 CSS 条，避免额外依赖 QProgressBar 样式）
-    bar_outer = QFrame()
-    bar_outer.setFixedHeight(8)
-    bar_outer.setStyleSheet(
-        "QFrame { background: @surface-sunken; border: none; border-radius: 4px; }")
-    bar_layout = QHBoxLayout(bar_outer)
-    bar_layout.setContentsMargins(0, 0, 0, 0)
-    bar_layout.setSpacing(0)
-    pct = (got / total_tools * 100.0) if total_tools else 0.0
-    if pct > 0:
-        # fill 必须内联上色：QLabel 是 QFrame 子类，bar_outer 的 `QFrame {...}`
-        # 会一起染灰它，优先级高于对话框里的 QLabel#progress_fill
-        fill = QLabel()
-        fill.setFixedHeight(8)
-        fill.setStyleSheet(
-            "QLabel { background: @accent; border-radius: 4px; }")
-        bar_layout.addWidget(fill, max(1, int(pct)))
-    bar_layout.addStretch(1)
-    content_layout.addWidget(bar_outer)
+    def show_details(current, _previous=None):
+        if current is None:
+            details.setText("没有符合条件的工具，请调整搜索或筛选。")
+            return
+        name = current.data(Qt.ItemDataRole.UserRole)
+        lv, risk, desc, unlocked = records[name]
+        base = evaluate_tool(None, name)
+        actual = evaluate_tool(snapshot, name)
+        gate = decision_text[actual.decision] if unlocked else f"待解锁（需要 Lv.{lv}）"
+        reason = actual.reason if unlocked else "等级尚未达到要求，本轮不会下发此工具。"
+        details.setText(
+            f"{_short_desc(desc, 70)}\n\n{name}\n"
+            f"Lv.{lv} · {_risk_label(risk)}\n\n"
+            f"当前决定：{gate}\n{reason}\n\n"
+            f"基础权限：{decision_text[base.decision]}\n"
+            "此处展示等级与状态约束，实际执行还会检查参数、白名单与本轮确认。\n\n"
+            + (f"状态版本 {snapshot.version} · 心情 {snapshot.mood_band} / 饱食 {snapshot.satiety_band} / 好感 {snapshot.favor_band}\n"
+               "状态取自打开窗口时的同一快照。\n\n" if snapshot is not None else "当前未接入桌宠状态。\n\n")
+            + _short_desc(desc, 500))
+        details.setToolTip(f"规则：{actual.rule_id}；{reason}")
 
-    next_lv = level + 1 if level < 10 else None
-    if next_lv is not None:
-        nxt = level_to_tools.get(next_lv, [])
-        names = ", ".join(n for n, _, _ in nxt[:5])
-        more = f" 等 {len(nxt)} 个" if len(nxt) > 5 else (" 个" if nxt else "")
-        hint = QLabel(
-            f"下一级 Lv.{next_lv} 解锁 {len(nxt)}{more}"
-            + (f"：{names}" if names else "")
-        )
-        hint.setObjectName("next_hint")
-        hint.setWordWrap(True)
-        content_layout.addWidget(hint)
-    else:
-        hint = QLabel("已满级，全部能力（含危险工具）均已解锁。")
-        hint.setObjectName("next_hint")
-        content_layout.addWidget(hint)
+    def filter_tools(*_args):
+        query = search.text().strip().casefold()
+        visible = []
+        for i in range(tools_list.count()):
+            item = tools_list.item(i)
+            name = item.data(Qt.ItemDataRole.UserRole)
+            lv, risk, desc, unlocked = records[name]
+            match = ((not query or query in f"{name} {desc} {_risk_label(risk)}".casefold())
+                     and (status.currentIndex() == 0 or unlocked == (status.currentIndex() == 1))
+                     and (level_filter.currentData() in (0, lv)))
+            item.setHidden(not match)
+            if match:
+                visible.append(item)
+        visible_count.setText(f"显示 {len(visible)} / {tools_list.count()} 项")
+        if tools_list.currentItem() not in visible:
+            tools_list.setCurrentItem(visible[0] if visible else None)
+        if not visible:
+            show_details(None)
 
-    # ---- 卡片列表 ----
-    scroll = QScrollArea()
-    scroll.setWidgetResizable(True)
-    scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
-    scroll.setStyleSheet("""
-        QScrollArea { border: none; background: transparent; }
-        QScrollArea > QWidget > QWidget { background: transparent; }
-    """)
-    inner = QWidget()
-    inner.setStyleSheet("background: transparent;")
-    cards = QVBoxLayout(inner)
-    cards.setContentsMargins(2, 6, 8, 6)
-    cards.setSpacing(8)
-
-    for lvl in sorted(level_to_tools.keys()):
-        tools = level_to_tools.get(lvl, [])
-        unlocked_now = lvl <= level
-        is_current = lvl == level
-        if is_current:
-            card = QFrame(); card.setObjectName("card_current")
-            card_bg, card_bw, card_bc = (
-                "@accent-bg", "2px", "@accent")
-            lv_key, badge_bg, badge_txt, badge_bold = (
-                "lv_current", "@accent", "当前等级", "700")
-        elif unlocked_now:
-            card = QFrame(); card.setObjectName("card_done")
-            card_bg, card_bw, card_bc = (
-                "@green-bg", "1.5px", "@green")
-            lv_key, badge_bg, badge_txt, badge_bold = (
-                "lv_done", "@green", "已解锁", "400")
-        else:
-            card = QFrame(); card.setObjectName("card_locked")
-            card_bg, card_bw, card_bc = (
-                "@surface-sunken", "1.5px", "@line")
-            lv_key, badge_bg, badge_txt, badge_bold = (
-                "lv_locked", "@faint", "未解锁", "400")
-        # objectName 带 _lvN 后缀（供路线轴定位），QSS 的 #card_done 规则匹配不上，
-        # 所以配色必须内联，且用 objectName 限定选择器，避免波及卡片里的子控件
-        card.setObjectName(f"{card.objectName()}_lv{int(lvl)}")
-        card.setStyleSheet(
-            f"QFrame#{card.objectName()} {{ background: {card_bg};"
-            f" border: {card_bw} solid {card_bc}; border-radius: 12px; }}")
-
-        cl = QVBoxLayout(card)
-        cl.setContentsMargins(14, 9, 14, 11)
-        cl.setSpacing(6)
-
-        head = QHBoxLayout()
-        head.setSpacing(8)
-        lv = QLabel(f"Lv.{lvl}")
-        lv.setObjectName(lv_key)
-        head.addWidget(lv)
-        # 徽章用内联 setStyleSheet —— QSS 里 #badge_* 规则会被 chip 的全局规则干扰
-        badge = QLabel(badge_txt)
-        badge.setStyleSheet(
-            f"background: {badge_bg}; color: @bg; font-size: 8pt;"
-            f" font-weight: {badge_bold}; border-radius: 8px; padding: 2px 9px;")
-        badge.setSizePolicy(QSizePolicy.Policy.Fixed, QSizePolicy.Policy.Fixed)
-        head.addWidget(badge)
-
-        reward_txt = rewards.get(lvl, "")
-        if reward_txt:
-            rw = QLabel(reward_txt)
-            rw.setObjectName(
-                "reward_current" if is_current
-                else ("reward_done" if unlocked_now else "reward_locked"))
-            head.addWidget(rw)
-        head.addStretch(1)
-        cnt = QLabel(f"{len(tools)} 个工具")
-        cnt.setObjectName("cnt")
-        head.addWidget(cnt)
-        cl.addLayout(head)
-
-        if tools:
-            flow = FlowLayout(spacing=5)
-            for nm, risk, desc in tools:
-                chip = QLabel(nm)
-                chip.setObjectName("chip")
-                c = _risk_color(risk)
-                chip.setStyleSheet(
-                    f"QLabel#chip {{ font-size: 9pt; padding: 3px 8px;"
-                    f" border-radius: 9px; background: @surface;"
-                    f" border: 1px solid {c}; color: {c}; }}")
-                chip.setToolTip(f"{nm}\n{_short_desc(desc)}\n"
-                                f"风险：{_risk_label(risk)}")
-                chip.setSizePolicy(QSizePolicy.Policy.Fixed,
-                                   QSizePolicy.Policy.Fixed)
-                flow.addWidget(chip)
-            holder = QWidget()
-            holder.setLayout(flow)
-            holder.setStyleSheet("background: transparent;")
-            holder.setSizePolicy(QSizePolicy.Policy.Preferred,
-                                 QSizePolicy.Policy.MinimumExpanding)
-            cl.addWidget(holder)
-
-        if unlocked_now:
-            msg = celebrate.get(lvl, "")
-            if msg:
-                m = QLabel(msg)
-                m.setObjectName("celebrate")
-                m.setWordWrap(True)
-                cl.addWidget(m)
-
-        cards.addWidget(card)
-
-    cards.addStretch(1)
-    scroll.setWidget(inner)
-    content_layout.addWidget(scroll, 1)
-
-    # 点路线轴节点 → 卡片列表滚到对应等级
-    def _jump_to_level(lv: int) -> None:
-        target = inner.findChild(QWidget, f"card_done_lv{lv}") \
-            or inner.findChild(QWidget, f"card_current_lv{lv}") \
-            or inner.findChild(QWidget, f"card_locked_lv{lv}")
-        if target is not None:
-            scroll.ensureWidgetVisible(target, 0, 24)
-
-    timeline.levelClicked.connect(_jump_to_level)
-
-    # ---- 关闭 ----
-    btn_row = QHBoxLayout()
-    btn_row.addStretch(1)
-    close_btn = QPushButton("关闭")
-    close_btn.setObjectName("ghost_btn")
-    close_btn.setCursor(Qt.CursorShape.PointingHandCursor)
-    close_btn.clicked.connect(dlg.accept)
-    btn_row.addWidget(close_btn)
-    content_layout.addLayout(btn_row)
-
+    search.textChanged.connect(filter_tools)
+    status.currentIndexChanged.connect(filter_tools)
+    level_filter.currentIndexChanged.connect(filter_tools)
+    timeline.levelClicked.connect(lambda lv: level_filter.setCurrentIndex(level_filter.findData(lv)))
+    tools_list.currentItemChanged.connect(show_details)
+    filter_tools()
+    dlg.resize(width, height)
+    dlg.move(available.center() - dlg.rect().center())
     return dlg

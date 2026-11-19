@@ -63,6 +63,42 @@ def _make_registry() -> ToolRegistry:
     return reg
 
 
+def test_concurrent_close_waits_for_active_request_and_exits_checkpoint_once():
+    """执行持有资源期间不关闭；多个清理调用只退出一次异步上下文。"""
+    async def scenario():
+        from contextlib import asynccontextmanager
+        exits = []
+
+        @asynccontextmanager
+        async def checkpoint():
+            yield object()
+            await asyncio.sleep(.01)
+            exits.append("closed")
+
+        agent = LangChainAgent(LLMConfig(api_key="fake"), _make_registry(), "test")
+        agent._checkpointer_cm = checkpoint()
+        agent._checkpointer = await agent._checkpointer_cm.__aenter__()
+        entered, release = asyncio.Event(), asyncio.Event()
+
+        async def request():
+            async with agent._request_session():
+                entered.set()
+                await release.wait()
+
+        active = asyncio.create_task(request())
+        await entered.wait()
+        closing = [asyncio.create_task(agent.aclose()) for _ in range(3)]
+        await asyncio.sleep(.01)
+        assert exits == [] and not any(t.done() for t in closing)
+        release.set()
+        await active
+        await asyncio.gather(*closing)
+        assert exits == ["closed"]
+        assert agent._checkpointer_cm is None
+
+    asyncio.run(scenario())
+
+
 # ---------- 工具转换 ----------
 def test_convert_tools_count():
     reg = _make_registry()

@@ -117,9 +117,10 @@ def compute_unlocked(level: int, *, include_mcp: bool = True,
     mcp_names: MCP 工具的真实注册名列表(以 mcp_ 前缀开头)。
     """
     out = _flatten_unlocked(level)
-    if include_mcp and level >= MCP_DEFAULT_LEVEL:
+    if include_mcp:
         for nm in (mcp_names or []):
-            out.add(nm)
+            if is_unlocked(nm, level):
+                out.add(nm)
     return out
 
 

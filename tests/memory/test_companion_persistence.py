@@ -13,21 +13,10 @@ from app.core.persistence.save import SaveStore, _resolve_save_path
 
 # ---- 升级公式 ----
 
-def test_level_formula_uses_yaml():
-    """升级公式 100 * level^1.5 走 yaml leveling. lv 2 需 282.8 EXP."""
-    s = PetState()
-    # lv 1: 0
-    assert s.cal_level() == 1
-    # lv 1 → 2: 需 base * 2^exp = 100 * 2^1.5 ≈ 282.8
-    s.exp = 282
-    assert s.cal_level() == 1
-    s.exp = 283
-    assert s.cal_level() == 2
-    # lv 2 → 3: 100 * 3^1.5 ≈ 519.6
-    s.exp = 519
-    assert s.cal_level() == 2
-    s.exp = 520
-    assert s.cal_level() == 3
+@pytest.mark.parametrize("exp,level", [(0,1), (99,1), (100,2), (282,2), (283,3), (519,3), (520,4), (2700,10)])
+def test_level_formula_uses_yaml(exp, level):
+    s = PetState(exp=exp)
+    assert s.cal_level() == level
 
 
 def test_level_max_caps_at_10():

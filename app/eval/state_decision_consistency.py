@@ -21,7 +21,7 @@ from app.agents.prompting.hallucination_guard import RiskyToolConfirm, build_sta
 from app.agents.runtime.langchain_agent import convert_tools
 from app.agents.tools._core import Tool, ToolRegistry
 from app.core.configuration.companion_config import CompanionConfig
-from app.modules.pet.feedback import StateSnapshot, calculate_feedback
+from app.modules.pet.feedback import StateSnapshot, settle_feedback
 from app.modules.pet.state import PetState
 
 
@@ -63,10 +63,8 @@ async def _group(group):
                 "tool_call_id": str(index), "args_digest": "fixed"}))
             outcome = reduce_run_outcome(ctx, events)
             feedback = to_feedback(outcome, ctx)
-            delta = calculate_feedback(state, feedback, CompanionConfig(), now=feedback.occurred_at)
             if group == "D":
-                state.apply_feedback_delta(delta)
-                state._fire_change()
+                settle_feedback(state, feedback, CompanionConfig(), now=feedback.occurred_at)
             after = StateSnapshot.from_state(state)
             rows.append({"run_id": ctx.run_id, "snapshot": asdict(snapshot),
                 "prompt_state": build_state_strategy(snapshot) if group != "A" else "",

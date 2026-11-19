@@ -507,84 +507,43 @@ def chat_md_css(theme: str = "light") -> str:
 # 三态走界面令牌（@accent 当前等级 / @green 已完成 / @faint 未解锁），
 # 让主人一眼看出"我现在到哪级 / 还差什么没解锁"
 UNLOCK_QSS = f"""
-QDialog {{
-    background: transparent;
-    font-family: {FONT};
-    font-size: 10pt;
-    color: @text;
+QWidget#dialog_body {{ color: @text; font-family: {FONT}; font-size: 10pt; }}
+QLabel#progress_text {{ color: @text; font-size: 15pt; font-weight: 700; }}
+QLabel#next_hint, QLabel#tool_result_count {{ color: @sub; font-size: 9pt; }}
+QLabel#policy_summary {{
+    color: @text; background: @accent-bg; border: 1px solid @card-border;
+    border-radius: 10px; padding: 10px 12px; font-size: 9pt;
 }}
-QWidget#dialog_body {{
-    background: transparent;
-    font-family: {FONT};
-    font-size: 10pt;
-    color: @text;
+QProgressBar#unlock_progress {{ background: @surface-sunken; border: none; border-radius: 4px; }}
+QProgressBar#unlock_progress::chunk {{ background: @accent; border-radius: 4px; }}
+QPushButton[levelState] {{ padding: 4px 7px; min-width: 46px; font-size: 9pt; }}
+QPushButton[levelState="done"] {{ color: @green; border-color: @line; }}
+QPushButton[levelState="current"] {{ color: @accent; background: @accent-bg; border-color: @accent; font-weight: 700; }}
+QPushButton[levelState="locked"] {{ color: @faint; border-color: @line; }}
+QPushButton[levelState]:focus {{ border-color: @accent; }}
+QComboBox {{
+    color: @text; background: @input-bg; border: 1px solid @card-border;
+    border-radius: 8px; padding: 7px 10px; min-width: 74px;
 }}
-QLabel#header_title {{
-    color: @text; font-size: 17pt; font-weight: 700;
-    background: transparent; border: none;
+QComboBox:focus {{ border-color: @accent; }}
+QComboBox QAbstractItemView {{ color: @text; background: @surface; selection-background-color: @accent-bg; }}
+QComboBox::drop-down {{ border: none; width: 20px; }}
+QLineEdit#tool_search {{
+    color: @text; background: @input-bg; border: 1px solid @card-border;
+    border-radius: 8px; padding: 7px 10px; min-height: 18px;
 }}
-QLabel#header_subtitle {{
-    color: @sub; font-size: 9pt; font-weight: 500;
-    background: transparent; border: none;
+QLineEdit#tool_search:focus {{ border-color: @accent; background: @input-focus-bg; }}
+QListWidget#tool_catalog {{
+    color: @text; background: @surface; border: 1px solid @line;
+    border-radius: 12px; padding: 4px; outline: none;
 }}
-QLabel#progress_text {{
-    color: @text; font-size: 11pt; font-weight: 700;
-    background: transparent; border: none;
-}}
-QLabel#progress_bar {{
-    background: @surface-sunken; border: none; border-radius: 4px;
-    height: 8px;
-}}
-QLabel#next_hint {{
-    color: @sub; font-size: 9pt;
-    background: transparent; border: none;
-}}
-
-/* 三态卡片 — 颜色 token 化, 跟主系统一致 */
-QFrame#card_done {{
-    background: @green-bg;
-    border: 1.5px solid @green;
-    border-radius: 12px;
-}}
-QFrame#card_current {{
-    background: @accent-bg;
-    border: 2px solid @accent;
-    border-radius: 12px;
-}}
-QFrame#card_locked {{
-    background: @surface-sunken;
-    border: 1.5px solid @line;
-    border-radius: 12px;
-}}
-
-QLabel#lv_done    {{ color: @green; font-size: 12pt; font-weight: 700; background: transparent; border: none; }}
-QLabel#lv_current {{ color: @accent-d; font-size: 12pt; font-weight: 700; background: transparent; border: none; }}
-QLabel#lv_locked  {{ color: @faint; font-size: 12pt; font-weight: 700; background: transparent; border: none; }}
-
-QLabel#reward_done    {{ color: @green; font-size: 10pt; background: transparent; border: none; }}
-QLabel#reward_current {{ color: @accent-d; font-size: 10pt; font-weight: 700; background: transparent; border: none; }}
-QLabel#reward_locked  {{ color: @faint; font-size: 10pt; background: transparent; border: none; }}
-
-QLabel#cnt {{
-    color: @sub; font-size: 9pt; background: transparent; border: none;
-}}
-QLabel#celebrate {{
-    color: @text; font-size: 9pt; font-style: italic;
-    background: @accent-bg; border-radius: 6px; padding: 5px 8px;
-    border: 1px solid @card-border;
-}}
-QLabel#chip {{
-    font-size: 9pt; padding: 3px 8px; border-radius: 9px;
-    background: @surface; border: 1px solid @card-border;
-    color: @text;
-}}
-QPushButton#close_btn {{
-    background: @accent;
-    color: @bg; border: none;
-    border-radius: 8px; padding: 7px 26px; font-weight: 600;
-}}
-QPushButton#close_btn:hover {{ background: @accent-d; }}
-QPushButton#close_btn:pressed {{ background: @accent-d; }}
+QListWidget#tool_catalog::item {{ border: 1px solid transparent; border-radius: 8px; padding: 3px 8px; }}
+QListWidget#tool_catalog::item:hover {{ background: @surface-sunken; }}
+QListWidget#tool_catalog::item:selected {{ color: @text; background: @accent-bg; border-color: @accent; }}
+QListWidget#tool_catalog:focus {{ border-color: @accent; }}
+QLabel#tool_details {{ color: @text; background: @surface-sunken; font-size: 10pt; }}
+QScrollArea {{ background: @surface-sunken; border: 1px solid @line; border-radius: 12px; }}
+QSplitter::handle {{ background: transparent; width: 10px; }}
 """
 
 

@@ -234,7 +234,7 @@ def apply_food(state: PetState, item: Item, *, free: bool = False) -> bool:
         health=item.health,
         feeling=item.feeling * feel_mul,
         likability=0,   # 好感统一走 add_food_likability（每日上限）
-        exp=item.exp,
+        exp=0,  # 食物不发任务经验，成长只由真实任务结果结算。
     )
     state.add_food_likability(item.likability)
     log.info("喂食 %s（%s%s）：money=%.1f", item.name,

@@ -52,11 +52,18 @@ def complete_sync(cfg: LLMConfig, messages, system_prompt: str = "", *,
 def create_model(cfg: LLMConfig, *, stream: bool | None = None,
                  timeout_s: float | None = None):
     from langchain_openai import ChatOpenAI
+    from openai import DefaultAsyncHttpxClient, DefaultHttpxClient
+
+    # LangChain 默认按地址/超时缓存 transport；关闭一轮会误关其他实例的连接。
+    # 明确传入本模型独占的客户端，让资源所有权与每轮关闭保持一致。
+    timeout = cfg.timeout if timeout_s is None else (timeout_s or None)
 
     kwargs = dict(base_url=cfg.base_url, api_key=cfg.api_key or "EMPTY",
                   model=cfg.model, temperature=cfg.temperature,
                   max_tokens=cfg.max_tokens,
-                  timeout=cfg.timeout if timeout_s is None else (timeout_s or None),
+                  timeout=timeout,
+                  http_client=DefaultHttpxClient(timeout=timeout),
+                  http_async_client=DefaultAsyncHttpxClient(timeout=timeout),
                   streaming=cfg.stream if stream is None else stream,
                   stream_usage=True, max_retries=0)
     if cfg.reasoning_effort:
@@ -66,14 +73,14 @@ def create_model(cfg: LLMConfig, *, stream: bool | None = None,
 
 async def close_model(model) -> None:
     """关闭 SDK 所拥有的连接，始终在创建它的事件循环中执行。"""
-    for name in ("root_async_client", "http_async_client"):
-        client = getattr(model, name, None)
+    try:
+        client = getattr(model, "root_async_client", None) or getattr(model, "http_async_client", None)
         if client is not None and hasattr(client, "aclose"):
             await client.aclose()
         elif client is not None and asyncio.iscoroutinefunction(getattr(client, "close", None)):
             await client.close()
-    for name in ("root_client", "http_client"):
-        client = getattr(model, name, None)
+    finally:
+        client = getattr(model, "root_client", None) or getattr(model, "http_client", None)
         if client is not None and hasattr(client, "close"):
             client.close()
 

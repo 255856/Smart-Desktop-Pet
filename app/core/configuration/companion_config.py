@@ -14,6 +14,7 @@
 from __future__ import annotations
 
 import logging
+import math
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Optional
@@ -49,22 +50,31 @@ class _QuantizeBand:
 
 @dataclass(frozen=True)
 class _LevelingCfg:
-    """等级 + 经验公式。
-
-    公式: exp_to_next(level) = base * (level ** exp)
-    """
+    """累计经验门槛：ceil(base * (level - 1) ** exp)。"""
     base: float = 100.0
     exp: float = 1.5
     max_level: int = 10
+
+    def threshold(self, level: int) -> int:
+        return math.ceil(max(1, self.base) * max(0, level - 1) ** max(.1, self.exp))
+
+    def level_for_exp(self, total: float) -> int:
+        return next((lv for lv in range(max(1, self.max_level), 1, -1)
+                     if total >= self.threshold(lv)), 1)
 
 
 @dataclass(frozen=True)
 class _TimeDecayCfg:
     """时间驱动衰减：每小时减饱食度等。"""
     satiety_per_hour: float = -0.833    # 24h -20 折算 per hour ≈ -0.833
+    strength_per_hour: float = -6.0
+    drink_per_hour: float = -3.0
+    mood_per_hour: float = -0.5
+    sleep_strength_per_hour: float = 12.0
+    health_recovery_per_hour: float = 1.0
+    health_loss_per_hour: float = -2.0
     mood_no_interact_48h: float = -5.0
     mood_low_satiety_extra_per_24h: float = -5.0  # sat<30 时额外扣
-    check_interval_seconds: int = 600              # 每 10 分钟检查一次
 
 
 @dataclass(frozen=True)
@@ -92,6 +102,13 @@ class _FeedbackLimits:
     chat_mood_daily: float = 3
     chat_favor_daily: float = 1
     task_exp_daily: float = 200
+    task_mood_daily: float = 16
+    task_favor_daily: float = 3
+    failure_mood_daily: float = 9
+    failure_favor_daily: float = 1.5
+    care_interval_seconds: float = 60
+    care_mood_daily: float = 10
+    care_favor_daily: float = 3
     task_cooldown_seconds: float = 600
     receipt_days: int = 7
 
@@ -131,6 +148,7 @@ class _ToolUnlockCfg:
     """
     levels: dict = field(default_factory=dict)
     mcp_default_level: int = 8
+    mcp_levels: dict = field(default_factory=dict)
     rewards_title: dict = field(default_factory=dict)
     celebrate: dict = field(default_factory=dict)
 
@@ -254,9 +272,18 @@ def _build_from_dict(d: dict) -> CompanionConfig:
             mcp_lvl = int(sub.get("mcp_default_level", 8) or 8)
         except (TypeError, ValueError):
             mcp_lvl = 8
+        mcp_levels = {}
+        raw_levels = sub.get("mcp_levels") or {}
+        if isinstance(raw_levels, dict):
+            for server, level in raw_levels.items():
+                try:
+                    mcp_levels[str(server)] = max(1, int(level))
+                except (TypeError, ValueError):
+                    log.warning("忽略无效 MCP 工具等级：%s", server)
         return _ToolUnlockCfg(
             levels=levels,
-            mcp_default_level=mcp_lvl,
+            mcp_default_level=max(1, mcp_lvl),
+            mcp_levels=mcp_levels,
             rewards_title=rewards,
             celebrate=celeb,
         )

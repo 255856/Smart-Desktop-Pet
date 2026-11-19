@@ -787,14 +787,12 @@ class ToolRegistry:
     def names(self, level: int | None = None) -> list[str]:
         """返回工具名列表。level=None 时返全部;否则按 yaml tool_unlock 过滤。
 
-        MCP 外部工具(名以 mcp_ 前缀)统一按 MCP_DEFAULT_LEVEL 判定。
+        MCP 外部工具遵循每个 server 的等级覆盖。
         """
         if level is None:
             return list(self._tools)
         from . import _unlock
-        configured, mcp_names = _unlock.split_configured_and_mcp(list(self._tools))
-        unlocked = _unlock.compute_unlocked(level, mcp_names=mcp_names)
-        return [n for n in self._tools if n in unlocked
+        return [n for n in self._tools if _unlock.is_unlocked(n, level)
                 and not getattr(self._tools[n], "gateway_only", False)]
 
     def tools_for_level(self, level: int | None = None) -> list["Tool"]:

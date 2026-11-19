@@ -9,6 +9,30 @@ from app.agents.runtime.request_budget import RequestBudget
 from app.core.configuration.config import LLMConfig
 
 
+def test_closing_one_real_model_does_not_close_sibling_or_next_model():
+    """使用真实 SDK 客户端，覆盖 LangChain 默认连接缓存导致的跨实例误关闭。"""
+    from app.agents.llm.provider import create_model, close_model
+    async def run():
+        cfg = LLMConfig(api_key="fake", base_url="http://127.0.0.1:1/v1")
+        first, second = create_model(cfg), create_model(cfg)
+        try:
+            assert first.root_async_client._client is not second.root_async_client._client
+            assert first.root_client._client is not second.root_client._client
+            await close_model(first)
+            assert not second.root_async_client.is_closed()
+            assert not second.root_client.is_closed()
+            third = create_model(cfg)
+            try:
+                assert not third.root_async_client.is_closed()
+                assert third.root_async_client._client is not first.root_async_client._client
+            finally:
+                await close_model(third)
+        finally:
+            await close_model(first)
+            await close_model(second)
+    asyncio.run(run())
+
+
 def test_provider_stream_emits_before_completion_and_records_once(monkeypatch):
     from app.agents.llm import provider
     from langchain_core.messages import AIMessageChunk

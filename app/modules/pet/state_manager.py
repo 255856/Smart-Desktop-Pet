@@ -9,14 +9,13 @@ import logging
 import time
 import threading
 from collections import deque
-from datetime import datetime
 from pathlib import Path
 
-from app.core.qt.qt_compat import QObject, QTimer, QThread, Qt, Signal, Slot
+from app.core.qt.qt_compat import QObject, QThread, Qt, Signal, Slot
 from app.modules.reminders.service import ReminderStore
 from app.core.persistence.save import SaveStore
 from app.modules.pet.state import PetState, is_night
-from app.modules.pet.feedback import FeedbackEvent, StateSnapshot, calculate_feedback
+from app.modules.pet.feedback import FeedbackEvent, StateSnapshot, settle_feedback
 
 log = logging.getLogger(__name__)
 
@@ -81,22 +80,9 @@ class StateManager(QObject):
         self.reminders.reminder_triggered.connect(self.reminder_fired.emit)
         self._last_tick_ts: float = 0.0   # 上次状态 tick 时间：按真实 dt 推进，支持降频
 
-        # 时间驱动：每小时检查一次衰减 + 互动时间检查
-        from app.core.configuration.companion_config import companion_config
-        self._decay_timer = QTimer(self)
-        self._decay_timer.setInterval(
-            companion_config.time_decay.check_interval_seconds * 1000
-        )
-        self._decay_timer.timeout.connect(self._on_decay_tick)
-        self._decay_timer.start()
-        # 记录上次衰减检查时间, 用真实 dt 算衰减量
-        self._last_decay_ts: float = 0.0
-
     def start(self) -> None:
-        """启动自动存档定时器 + 时间衰减定时器。"""
+        """启动自动存档。"""
         self.save_store.start()
-        if not self._decay_timer.isActive():
-            self._decay_timer.start()
 
     def on_about_to_quit(self) -> None:
         """退出前最终存档。"""
@@ -106,8 +92,6 @@ class StateManager(QObject):
             self.save_store.write_sync(self.state)
         except Exception as e:  # noqa: BLE001
             log.warning("退出存档失败：%s", e)
-        if self._decay_timer.isActive():
-            self._decay_timer.stop()
 
     def capture_snapshot(self) -> StateSnapshot:
         if QThread.currentThread() != self.thread():
@@ -148,35 +132,14 @@ class StateManager(QObject):
         from app.core.configuration.companion_config import companion_config as cfg
         now = time.time() if now is None else now
         s = self.state
-        delta = calculate_feedback(s, event, cfg, now=now)
-        if delta.reason in ("duplicate", "expired"):
-            return delta
         before = self.capture_snapshot()
-        ledger = s.feedback_ledger
-        cutoff = now - cfg.feedback_limits.receipt_days * 86400
-        receipts = {k: v for k, v in ledger.get("receipts", {}).items() if v >= cutoff}
-        receipts[event.event_id] = now
-        ledger["receipts"] = receipts
-        today = datetime.fromtimestamp(now).date().isoformat()
-        if ledger.get("day") != today:
-            ledger.update(day=today, daily={})
-        daily = ledger.setdefault("daily", {})
-        ledger["tasks"] = {k: v for k, v in ledger.get("tasks", {}).items()
-                           if now - v < cfg.feedback_limits.task_cooldown_seconds}
-        if delta.reason == "chat":
-            ledger["last_chat"] = now
-            for key, value in (("chat_mood", delta.mood), ("chat_favor", delta.favor)):
-                daily[key] = daily.get(key, 0) + value
-            s._last_interact_ts = now
-        if delta.reason == "task_success":
-            ledger["tasks"][event.task_key] = now
-            daily["task_exp"] = daily.get("task_exp", 0) + delta.exp
         self._applying_feedback = True
         try:
-            s.apply_feedback_delta(delta)
-            s._fire_change()
+            delta = settle_feedback(s, event, cfg, now=now)
         finally:
             self._applying_feedback = False
+        if delta.reason in ("duplicate", "expired"):
+            return delta
         # 回执和状态同一次原子替换；失败仍保留内存回执，后续保存重试不重新加奖。
         self.save_store._dirty = True
         try:
@@ -190,8 +153,7 @@ class StateManager(QObject):
     def state_tick_once(self, is_sleeping: bool = False) -> None:
         """按真实流逝时间推进状态（衰减 + 跨夜）。
 
-        状态衰减对 dt 完全线性，所以 tick 不必每秒执行；外层定时器降频后，
-        这里按上次 tick 的实际间隔传 dt，结果与逐秒一致。
+        按上次 tick 的实际间隔传 dt；长时间休眠最多计入 60 秒。
         """
         now = time.time()
         if not self._last_tick_ts:
@@ -204,6 +166,7 @@ class StateManager(QObject):
             dt_seconds=dt,
             is_night=is_night(now),
             sleeping=is_sleeping,
+            now=now,
         )
         # 指标过低 → 发出 food_low 信号（节流 60s）
         if (self.state.strength_food < self.state.food_low
@@ -211,69 +174,20 @@ class StateManager(QObject):
             self.food_low.emit()
             self._last_food_warn = now
 
-    def on_eat_requested(self) -> None:
-        """吃饭: 走 yaml event_hooks.user_feed (主人 2026-10-16).
-
-        5 起改成走 yaml, 默认 satiety +15, mood +5. 同时调 on_interact
-        记录互动时间戳 (心情衰减计时用).
-        """
-        # 走 yaml 钩子, 不再 hardcode feed 参数
-        self.state.apply_feed()
-        self.state.apply_interact()    # 记录 _last_interact_ts, 心情 +3 / 好感 +2
-        # 食物给 exp 算 v23-5 yaml 钩子没动, 沿用旧 +3 (主人没明说, 暂保留)
-        self.state.exp = self.state.exp + 3.0
-        self.state._maybe_levelup()
-        self.state._reevaluate_mode()
-        self.state._fire_change()
-
-    def _on_decay_tick(self) -> None:
-        """6 时间驱动衰减 (每 10 分钟一次, 按真实 dt 算).
-
-        yaml time_decay:
-          - satiety_per_hour = -0.833 (24h -20)
-          - mood_no_interact_48h = -5
-          - mood_low_satiety_extra_per_24h = -5
-        """
+    def on_care_requested(self, *, feed: bool = False) -> None:
+        """照料走同一反馈账本：冷却、每日配额，不发任务经验。"""
+        import uuid
         from app.core.configuration.companion_config import companion_config
-        cfg = companion_config.time_decay
         now = time.time()
-        if not self._last_decay_ts:
-            self._last_decay_ts = now
+        last = self.state.feedback_ledger.get("last_care")
+        if last is not None and now - last < companion_config.feedback_limits.care_interval_seconds:
             return
-        hours = (now - self._last_decay_ts) / 3600.0
-        self._last_decay_ts = now
-        if hours <= 0:
-            return
+        rid = uuid.uuid4().hex
+        self.apply_feedback(FeedbackEvent(rid, rid, "care_feed" if feed else "care_interact",
+                                          "care", now))
 
-        before = (self.state.strength_food, self.state.feeling, self.state.likability)
-        # 饱食度按小时衰减
-        if cfg.satiety_per_hour:
-            self.state.strength_food = max(
-                0.0,
-                self.state.strength_food + cfg.satiety_per_hour * hours
-            )
-        # 心情: 48h 没互动扣 5
-        last_interact = self.state._last_interact_ts or 0.0
-        if cfg.mood_no_interact_48h and last_interact:
-            hours_no_interact = (now - last_interact) / 3600.0
-            if hours_no_interact >= 48:
-                # 按比例缩放 (-5 / 24h, 但只在 48h+ 时扣)
-                self.state.feeling = max(
-                    0.0,
-                    self.state.feeling + cfg.mood_no_interact_48h
-                )
-        # 饱食度<30 时, 心情额外扣 (按 24h -5 折算每小时)
-        if cfg.mood_low_satiety_extra_per_24h and self.state.strength_food < 30:
-            self.state.feeling = max(
-                0.0,
-                self.state.feeling + (cfg.mood_low_satiety_extra_per_24h / 24.0) * hours
-            )
-        after = (self.state.strength_food, self.state.feeling, self.state.likability)
-        if before != after:
-            self.state._reevaluate_mode()
-            self.state._fire_change()
-            log.info("时间驱动衰减: hours=%.2f food %.1f→%.1f mood %.1f→%.1f",
-                     hours, before[0], after[0], before[1], after[1])
+    def on_eat_requested(self) -> None:
+        self.on_care_requested(feed=True)
 
     def _forward_mode_change(self, old, new) -> None:
         """转发 mode 切换信号。"""

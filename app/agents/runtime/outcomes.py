@@ -82,7 +82,7 @@ def to_feedback(outcome: RunOutcome, context: RunContext) -> FeedbackEvent:
     import hashlib
     import json
     evidence = sorted({(str(r.get("tool_name", "")), str(r.get("args_digest", "")))
-                       for r in outcome.tool_results if r.get("status") == "ok"
+                       for r in outcome.tool_results if r.get("status") == ("error" if kind == "task_failure" else "ok")
                        and r.get("tool_name") not in _PET_ONLY_TOOLS})
     task_key = hashlib.sha256(json.dumps(evidence, sort_keys=True).encode()).hexdigest()
     return FeedbackEvent(f"{context.root_run_id}:feedback", context.root_run_id,

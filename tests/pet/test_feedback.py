@@ -19,7 +19,6 @@ def manager(qapp, tmp_path):
     mgr.save_store.path = tmp_path / "state.json"
     mgr.save_store.write_on_update = False
     yield mgr
-    mgr._decay_timer.stop()
     mgr.reminders._timer.stop()
 
 
@@ -105,7 +104,7 @@ def test_save_failure_retains_receipt_without_reapplying(manager, monkeypatch):
 def test_config_defaults_and_clamping_and_levelup(manager):
     mgr = manager
     assert (mgr.state.feeling, mgr.state.strength_food, mgr.state.likability) == (70, 80, 50)
-    mgr.state.exp = 263
+    mgr.state.exp = 80
     mgr.state.feeling = 98
     mgr.state.likability = 99.8
     mgr.apply_feedback(event())
@@ -125,3 +124,37 @@ def test_pure_calculation_does_not_mutate_and_rejects_stale_receipt():
     assert calculate_feedback(state, event(now=now-8*86400), cfg, now=now).reason == "expired"
     cfg = replace(cfg, event_hooks=replace(cfg.event_hooks, task_success=replace(cfg.event_hooks.task_success, exp=7)))
     assert calculate_feedback(state, event(now=now), cfg, now=now).exp == 7
+
+
+def test_positive_and_negative_task_allowances_are_independent(manager):
+    mgr = manager
+    now = time.time()
+    mgr.state.feeling = 50
+    mgr.state.likability = 50
+    for i in range(20):
+        mgr.apply_feedback(event("task_failure", key=f"bad{i}", rid=f"bad{i}", now=now), now=now)
+    assert (mgr.state.feeling, mgr.state.likability, mgr.state.exp) == (41, 48.5, 0)
+    assert mgr.apply_feedback(event("task_failure", key="bad0", rid="again", now=now), now=now).reason == "failure_cooldown"
+    for i in range(20):
+        mgr.apply_feedback(event(key=f"good{i}", rid=f"good{i}", now=now), now=now)
+    assert (mgr.state.feeling, mgr.state.likability, mgr.state.exp) == (57, 51.5, 200)
+    saved = mgr.save_store.load()
+    assert saved.feedback_ledger["daily"]["failure_mood"] == 9
+    assert saved.feedback_ledger["daily"]["task_mood"] == 16
+
+
+def test_free_care_has_cooldown_and_never_grants_task_experience(manager, monkeypatch):
+    mgr = manager
+    now = time.time()
+    monkeypatch.setattr("app.modules.pet.state_manager.time.time", lambda: now)
+    mgr.state.strength_food = 50
+    for _ in range(30):
+        mgr.on_eat_requested()
+        mgr.on_care_requested()
+    assert (mgr.state.strength_food, mgr.state.feeling, mgr.state.exp) == (65, 75, 0)
+    for i in range(10):
+        t = now + (i + 1) * 61
+        mgr.apply_feedback(event("care_interact", rid=f"care{i}", now=t), now=t)
+    assert mgr.state.feeling == 80
+    assert mgr.state.likability == 53
+    assert mgr.state.exp == 0

@@ -1,7 +1,8 @@
-"""VPet 同款核心状态机（平衡版）。"""
+"""桌宠连续状态、累计成长与养成基础操作。"""
 from __future__ import annotations
 
 import logging
+import math
 import time
 from dataclasses import dataclass, field
 from enum import Enum
@@ -49,18 +50,6 @@ class PetState:
     level: int = 1
     likability: float = 0.0
     mode: Mode = Mode.NORMAL
-
-    decay_strength: float = 0.007
-    decay_strength_food: float = 0.007
-    decay_strength_drink: float = 0.007
-    decay_feeling: float = 0.007
-
-    regen_strength: float = 0.0035
-    regen_strength_food: float = 0.0035
-    regen_strength_drink: float = 0.0035
-    regen_feeling: float = 0.0035
-
-    regen_threshold: float = 70.0
 
     healthy_min: float = 40.0
 
@@ -169,18 +158,7 @@ class PetState:
         self._reevaluate_mode()
 
     def _level_for_exp(self, exp: float, leveling) -> int:
-        """升级公式：反解 exp_to_next(level) = base * (level ** exp)。
-
-        输入 exp 算最大可能等级：满足 base * (level ** exp) <= exp 的最大 level。
-        """
-        if exp <= 0:
-            return 1
-        base = max(1.0, leveling.base)
-        exp_pow = max(0.1, leveling.exp)
-        max_level = max(1, leveling.max_level)
-        # 解 base * level^exp_pow <= exp → level <= (exp / base) ** (1/exp_pow)
-        max_by_exp = int(((exp / base) ** (1.0 / exp_pow)) + 0.0001)
-        return max(1, min(max_level, max_by_exp))
+        return leveling.level_for_exp(exp)
 
     # 喂食 / 互动钩子（跟 outcome 分离）
 
@@ -233,7 +211,7 @@ class PetState:
         # 等级上限跟 yaml 走 —— 工具解锁表最高就 max_level 级。
         # 旧存档可能留着越界等级（老版本公式曾算出 Lv.30）：面板会显示
         # 不存在的等级，「还差几级解锁」也会算错。钳回上限。
-        self.level = max(1, min(self.max_level(), int(self.level)))
+        self.level = max(self.cal_level(), max(1, min(self.max_level(), int(self.level))))
 
     @staticmethod
     def max_level() -> int:
@@ -245,35 +223,17 @@ class PetState:
             return 10
 
     def level_up_need(self) -> int:
-        """升级公式走 yaml leveling。
-
-        exp_to_next(level) = base * (level ** exp)
-        level_up_need 返回到下一级需要的 EXP 增量。
-        """
+        """到达下一级的累计经验门槛，满级返回当前等级门槛。"""
         from app.core.configuration.companion_config import companion_config
-        cfg = companion_config.leveling
-        return int(cfg.base * (self.level ** cfg.exp))
+        return companion_config.leveling.threshold(min(self.level + 1, self.max_level()))
 
     @property
     def exp_to_next(self) -> float:
-        return max(0.0, self.level_up_need() - self.exp)
+        return 0 if self.level >= self.max_level() else max(0.0, self.level_up_need() - self.exp)
 
     def cal_level(self) -> int:
-        """升级公式 100 * level^1.5 走 yaml leveling。
-
-        反解：满足 base * level^exp <= self.exp 的最大 level，钳到 [1, max_level]。
-        """
         from app.core.configuration.companion_config import companion_config
-        cfg = companion_config.leveling
-        if self.exp <= 0:
-            return 1
-        base = max(1.0, cfg.base)
-        exp_pow = max(0.1, cfg.exp)
-        max_level = max(1, cfg.max_level)
-        # base * level^exp_pow <= self.exp
-        # level <= (self.exp / base) ** (1 / exp_pow)
-        max_by_exp = int(((self.exp / base) ** (1.0 / exp_pow)) + 0.0001)
-        return max(1, min(max_level, max_by_exp))
+        return self._level_for_exp(self.exp, companion_config.leveling)
 
     def cal_mode(self) -> Mode:
         realhel = 60
@@ -349,116 +309,61 @@ class PetState:
         self._reevaluate_mode()
         self._fire_change()
 
-    def take_store(self) -> None:
-        """StoreTake：把 store* 的 1/8 慢慢补回主值（比原版 1/10 更快）。"""
-        const_t = 8.0
-
-        for stat_name, store_name, regen in [
-            ("strength", "store_strength", None),
-            ("strength_food", "store_strength_food", None),
-            ("strength_drink", "store_strength_drink", None),
-        ]:
-            store_val = getattr(self, store_name)
-            if store_val < 1.0:
-                setattr(self, store_name, 0.0)
-                continue
-            s = store_val / const_t
-            setattr(self, store_name, max(0.0, store_val - s))
-            current = getattr(self, stat_name)
-            setattr(self, stat_name, min(100.0, max(0.0, current + s)))
-
-        self._fire_change()
+    def take_store(self, dt_seconds: float = 1.0, *, notify: bool = True) -> None:
+        """储备以 5 分钟时间常数释放，速度与 tick 频率无关。"""
+        ratio = -math.expm1(-max(0, dt_seconds) / 300.0)
+        for name in ("strength", "strength_food", "strength_drink"):
+            key = "store_" + name
+            stored = getattr(self, key)
+            released = min(stored * ratio, max(0, 100 - getattr(self, name)))
+            setattr(self, key, stored - released)
+            setattr(self, name, getattr(self, name) + released)
+        if notify:
+            self._fire_change()
 
     def add_money(self, delta: float) -> None:
         self.money = max(0.0, self.money + delta)
         self._fire_change()
 
     def tick(self, dt_seconds: float, *, is_night: bool = False,
-             talking_pause: bool = False, sleeping: bool = False) -> None:
-        """主循环 tick。
+             talking_pause: bool = False, sleeping: bool = False,
+             now: float | None = None) -> None:
+        """只按在线时长推进；所有速率来自同一张小时参数表。
 
-        数值规则（平衡版）：
-
-        白天：
-            体力/饱食/口渴/心情 每秒衰减 0.015-0.025（100→0 约 60-110 分钟）
-            当某项 >70 时每秒被动回复 +0.008-0.010（刚好抵消一半衰减）
-            当某项 <30 时不被动回复（用户必须主动喂食）
-            三项都 >40 且心情 >60 → 健康每秒 +0.020
-
-        夜间（22:00-06:00）：
-            所有衰减 ×1.3（不是 ×1.5）
-            被动回复照常
-
-        睡觉时：
-            体力 +0.20/s, 饱食/口渴 +0.10/s, 心情 +0.05/s
-            不衰减，快速回复
-
-        寂寞：
-            10 分钟无互动 → 心情衰减 ×2
+        睡眠恢复体力，食物和饮水照常消耗。闲置惩罚仅作用于超过
+        48h 的在线时间片；系统休眠/离线的时长由管理器排除。
         """
-        if talking_pause:
+        if talking_pause or dt_seconds <= 0:
             return
-
-        mult = self.night_multiplier if is_night else 1.0
-
-        # 睡觉：快速回复，不衰减
-        if sleeping:
-            self.strength = min(100.0, self.strength + 0.20 * dt_seconds)
-            self.strength_food = min(100.0, self.strength_food + 0.10 * dt_seconds)
-            self.strength_drink = min(100.0, self.strength_drink + 0.10 * dt_seconds)
-            self.feeling = min(100.0, self.feeling + 0.05 * dt_seconds)
-            self.health = min(100.0, self.health + 0.05 * dt_seconds)
-            self.take_store()
-            self._reevaluate_mode()
-            self._fire_change()
-            return
-
-        for stat_name, decay_val, regen_val in [
-            ("strength", self.decay_strength, self.regen_strength),
-            ("strength_food", self.decay_strength_food, self.regen_strength_food),
-            ("strength_drink", self.decay_strength_drink, self.regen_strength_drink),
-            ("feeling", self._feeling_decay(), self.regen_feeling),
-        ]:
-            current = getattr(self, stat_name)
-            if current < 0:
-                current = 0.0
-
-            # 衰减
-            decayed = current - decay_val * dt_seconds * mult
-
-            # 被动回复（仅当 >70 时）
-            if current > self.regen_threshold:
-                decayed += regen_val * dt_seconds
-
-            # 裁剪到 [0, 100]
-            decayed = max(0.0, min(100.0, decayed))
-            setattr(self, stat_name, decayed)
-
-        food = self.strength_food
-        drink = self.strength_drink
-        feeling = self.feeling
-
-        if food < self.healthy_min and drink < self.healthy_min and feeling < self.healthy_min:
-            # 三项全部低于 40 → 健康下降
-            self.health = max(0.0, self.health - 0.03 * dt_seconds * mult)
-        elif food > self.healthy_min and drink > self.healthy_min and feeling > 60.0:
-            # 三项都 >40 且心情 >60 → 健康缓慢恢复
-            self.health = min(100.0, self.health + 0.02 * dt_seconds)
-
-        self._last_interact_ts = max(self._last_interact_ts, 0.0)
-
-        # Store 回收
-        self.take_store()
-
-        # Mode 重判
+        from app.core.configuration.companion_config import companion_config
+        cfg = companion_config.time_decay
+        now = time.time() if now is None else now
+        hours = dt_seconds / 3600.0
+        mult = self.night_multiplier if is_night and not sleeping else 1.0
+        old_food = self.strength_food
+        for name, rate in (
+            ("strength", cfg.sleep_strength_per_hour if sleeping else cfg.strength_per_hour * mult),
+            ("strength_food", cfg.satiety_per_hour * mult),
+            ("strength_drink", cfg.drink_per_hour * mult),
+            ("feeling", cfg.mood_per_hour * mult),
+        ):
+            setattr(self, name, min(100.0, max(0.0, getattr(self, name) + rate * hours)))
+        # 精确计算饱食跨过 30 的低饱食时长，避免一次大 tick 多扣心情。
+        food_rate = cfg.satiety_per_hour * mult
+        hungry_hours = hours if old_food < 30 else (
+            max(0, hours - (old_food - 30) / -food_rate) if food_rate < 0 else 0)
+        self.feeling += cfg.mood_low_satiety_extra_per_24h * hungry_hours / 24
+        if self._last_interact_ts:
+            idle_seconds = min(dt_seconds, max(0, now - self._last_interact_ts - 48 * 3600))
+            self.feeling += cfg.mood_no_interact_48h * idle_seconds / 86400
+        self.feeling = max(0.0, min(100.0, self.feeling))
+        if self.strength_food < self.healthy_min and self.strength_drink < self.healthy_min and self.feeling < self.healthy_min:
+            self.health = max(0.0, self.health + cfg.health_loss_per_hour * hours)
+        elif self.strength_food > self.healthy_min and self.strength_drink > self.healthy_min and self.feeling > 60:
+            self.health = min(100.0, self.health + cfg.health_recovery_per_hour * hours)
+        self.take_store(dt_seconds, notify=False)
         self._reevaluate_mode()
         self._fire_change()
-
-    def _feeling_decay(self) -> float:
-        """心情衰减：10 分钟未互动时翻倍。"""
-        if self._last_interact_ts and time.time() - self._last_interact_ts > 600:
-            return self.decay_feeling * 2.0
-        return self.decay_feeling
 
     def on_interact(self, *, feeling_gain: float = 0, likability_gain: float = 0,
                     feed: bool = False) -> None:
@@ -470,7 +375,7 @@ class PetState:
             self.likability = min(self.likability_max,
                                   max(0.0, self.likability + likability_gain))
         if feed:
-            self.feed(strength_food=20, strength_drink=20, feeling=10, exp=2)
+            self.feed(strength_food=20, strength_drink=20, feeling=10)
         self._reevaluate_mode()
         self._fire_change()
 

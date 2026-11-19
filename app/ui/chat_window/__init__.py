@@ -1575,56 +1575,32 @@ class ChatWindow(QWidget, VoiceJobActions, ToolRendering, ReplyStream, ChatVoice
             # load_unlock_config 内部会回落 companion_config；
             # 必须先加载再取 TOOL_UNLOCK, 早于加载取到的是空 dict 引用。
             _unlock.load_unlock_config()
-            TOOL_UNLOCK = _unlock.TOOL_UNLOCK
-            rewards = dict(_unlock.UNLOCK_REWARDS)
-            celebrate = dict(_unlock.UNLOCK_CELEBRATE)
-            MCP_DEFAULT_LEVEL = _unlock.MCP_DEFAULT_LEVEL
-
-            level = 1
-            if self.level_provider is not None:
-                try:
-                    level = int(self.level_provider())
-                except Exception:  # noqa: BLE001
-                    pass
-
-            mcp_names: list = []
+            level = int(self.level_provider()) if self.level_provider else 1
+            snapshot = self._state_provider() if self._state_provider else None
+            if snapshot is not None:
+                from app.modules.pet.feedback import StateSnapshot
+                snapshot = StateSnapshot.from_state(snapshot)
+                level = snapshot.level
+            level_to_tools = {}
+            unlocked = set()
             if self.registry is not None:
-                _, mcp_names = _unlock.split_configured_and_mcp(
-                    self.registry.names())
-            unlocked = _unlock.compute_unlocked(level, mcp_names=mcp_names)
-            # 计数用显示名（MCP 走短名），保证跟 level_to_tools 的 key 对得上
-            unlocked_display = {_unlock.short_mcp_name(n) for n in unlocked}
-
-            # level -> [(显示名, 风险等级名, 功能说明), ...]
-            def _desc_of(real_name: str) -> str:
-                """工具的 LLM description —— 对话框用它说明这工具能干什么。"""
-                if self.registry is None:
-                    return ""
-                try:
-                    tool = self.registry.get(real_name)
-                except Exception:  # noqa: BLE001
-                    return ""
-                return getattr(tool, "description", "") or ""
-
-            level_to_tools: dict = {}
-            for lvl, names in TOOL_UNLOCK.items():
-                level_to_tools[int(lvl)] = [
-                    (n, risk_name(TOOL_RISK_LEVEL.get(n)), _desc_of(n))
-                    for n in names
-                ]
-            if mcp_names:
-                level_to_tools.setdefault(MCP_DEFAULT_LEVEL, []).extend(
-                    (_unlock.short_mcp_name(n), "UNKNOWN",
-                     _desc_of(n) or f"MCP 外部工具（{n.split('_')[1]} 服务器）")
-                    for n in mcp_names)
-
+                for tool in self.registry.tools_for_level(None):
+                    if tool.gateway_only:
+                        continue
+                    required = _unlock.level_for_tool(tool.name) or 1
+                    level_to_tools.setdefault(required, []).append(
+                        (tool.name, risk_name(TOOL_RISK_LEVEL.get(tool.name)), tool.description))
+                    if _unlock.is_unlocked(tool.name, level):
+                        unlocked.add(tool.name)
+            remaining_exp = None
+            if snapshot is not None:
+                from app.core.configuration.companion_config import companion_config
+                remaining_exp = max(0, companion_config.leveling.threshold(level + 1) - snapshot.exp)
             dlg = build_tool_unlock_dialog(
-                level=level,
-                unlocked_display=unlocked_display,
-                level_to_tools=level_to_tools,
-                rewards=rewards,
-                celebrate=celebrate,
-                parent=self,
+                level=level, unlocked_display=unlocked, level_to_tools=level_to_tools,
+                rewards=dict(_unlock.UNLOCK_REWARDS), celebrate=dict(_unlock.UNLOCK_CELEBRATE),
+                snapshot=snapshot, budget_limits=self.langchain_cfg,
+                exp_to_next=remaining_exp, parent=self,
             )
             dlg.exec_()
         except Exception:  # noqa: BLE001
@@ -3228,29 +3204,9 @@ class ChatWindow(QWidget, VoiceJobActions, ToolRendering, ReplyStream, ChatVoice
                     sig.disconnect(slot)
             except Exception:  # noqa: BLE001
                 pass
-        # 被放弃的这轮多半还捏着一个 LangChainAgent（SqliteSaver 连接）。
-        # 现在不能关（线程还在用它），等线程真退出了再关 —— 否则每卡一次
-        # 就漏一个 sqlite 句柄 + 一条后台连接。
-        agent = getattr(self, "_lc_agent", None)
+        # 应用聊天服务在执行退出后关闭本轮资源，界面只撤销引用。
         self._lc_agent = None
-        if agent is not None:
-            try:
-                w.finished.connect(lambda a=agent: self._close_abandoned_agent(a))
-            except Exception:  # noqa: BLE001
-                pass
         self._worker = None
-
-    @staticmethod
-    def _close_abandoned_agent(agent) -> None:
-        """收掉一个**已经放弃**的 LangChainAgent（线程退出后才调）。
-
-        预算超时那一轮的后台线程不会立刻停（模型那边可能还在读），所以不能
-        在 _detach_worker 里直接 close —— 那会把正在用的连接抽掉。
-        """
-        try:
-            agent.close()
-        except Exception:  # noqa: BLE001
-            log.debug("关闭被放弃的 lc agent 失败（不影响聊天）", exc_info=True)
 
     def _release_turn_state(self) -> None:
         """把「生成中」这套状态复位（幂等）。
@@ -4275,13 +4231,8 @@ class ChatWindow(QWidget, VoiceJobActions, ToolRendering, ReplyStream, ChatVoice
         return tuple(sources)
 
     def _handle_done(self, full: str) -> None:
-        # LangChain 标准后端：释放 SqliteSaver 连接
-        if getattr(self, "_lc_agent", None) is not None:
-            try:
-                self._lc_agent.close()
-            except Exception:  # noqa: BLE001
-                log.exception("close lc agent")
-            self._lc_agent = None
+        # 资源由聊天服务在执行彻底结束后关闭，完成信号只更新界面。
+        self._lc_agent = None
         # 解析 [emotion] 标签
         parsed = parse_reply(full)
         # 最终清洗（每个 chunk 内 sanitize 过，但跨 chunk 的长括号段要等全文）
@@ -4375,13 +4326,7 @@ class ChatWindow(QWidget, VoiceJobActions, ToolRendering, ReplyStream, ChatVoice
                 self._reply_pacer.stop()
             except Exception:  # noqa: BLE001
                 pass
-        # LangChain 标准后端：释放 SqliteSaver 连接
-        if getattr(self, "_lc_agent", None) is not None:
-            try:
-                self._lc_agent.close()
-            except Exception:  # noqa: BLE001
-                log.exception("close lc agent on fail")
-            self._lc_agent = None
+        self._lc_agent = None
         if self._current_bot_msg is None:
             # 没有占位气泡（plan 模式 / 这一轮已经收完尾了）→ 只补一句话，
             # 不去碰空气泡（原来这里会 AttributeError，然后再也没人复位状态）

@@ -133,14 +133,14 @@ multimodal:
 |---|---|
 | `satiety` / `mood` / `level` / `favor` | 4 维状态 (satiety/mood/favor/level) 的 minimum/maximum/initial |
 | `quantize` | 三档离散化阈值（LOW/MID/HIGH 分界 + hysteresis 防抖） |
-| `leveling` | 升级公式 `base * level^exp` |
-| `time_decay` | 时间驱动衰减（每小时减饱食度等） |
+| `leveling` | 到达等级 L 的累计经验 `ceil(base * (L-1)^exp)`；默认 Lv2=100、Lv10=2700 |
+| `time_decay` | 单一在线计时通道，按小时配置体力/饱食/饮水/心情与睡眠恢复；离线不补扣 |
 | `event_hooks` | 真实任务成功/失败、有效闲聊及用户照料的增量；拒绝和取消不处罚 |
-| `feedback_limits` | 闲聊冷却、每日互动与任务经验上限、重复任务证据冷却、回执保留天数 |
+| `feedback_limits` | 闲聊与照料冷却，成功/失败独立每日心情与好感额度、任务经验上限、证据冷却、回执保留天数 |
 | `proactive_policy` | 状态差时的主动间隔系数、每日上限和饥饿提示冷却 |
 | `persistence` | 数值持久化（落 `data/pet_state.json`，写入防抖 5s） |
 | `trace` | 决策 trace 日志（落 `data/companion_log.txt`） |
-| `tool_unlock` | 战令式工具解锁（Lv1 默认解锁 ~35 个基础工具，MCP 工具默认锁到 Lv8） |
+| `tool_unlock` | 等级解锁表；MCP 默认 Lv8，`mcp_levels` 可按服务覆盖；目录只统计实际注册且白名单允许的工具 |
 | `tool_allowlist` | 执行期白名单（`exact` 精确名 + `prefixes` 前缀桶，覆盖全部 75 个工具） |
 | `cost_budget` | 每轮 token 预算与告警节流（`input_tokens_per_turn` / 告警最短间隔） |
 | `context_compaction` | 上下文压缩（用量到 80% 触发摘要，保留最近 16% 原文 + 最新 8 条） |

@@ -270,9 +270,7 @@ class UIController(QObject):
         self.pet.chat_requested.connect(self._show_chat_window)
         self.pet.inbox_requested.connect(self._open_inbox)
         self.pet.reaction_requested.connect(
-            lambda _: self.state.on_interact(feeling_gain=5))
-        self.pet.chat_requested.connect(
-            lambda: self.state.on_interact(likability_gain=2))
+            lambda _: self.state_mgr.on_care_requested())
         self.pet.eat_requested.connect(self._on_eat_requested)
         self.pet.food_selected.connect(self._on_food_selected)
         self.pet.chat_input_sent.connect(self._on_quick_chat_sent)
@@ -468,7 +466,7 @@ class UIController(QObject):
         from app.modules.pet.works import apply_food
         if apply_food(self.state, item, free=False):
             # 投喂本身是陪伴：额外一点心情；好感已在 apply_food 内按每日上限处理
-            self.state.on_interact(feeling_gain=2)
+            self.state_mgr.on_care_requested()
             log.info("购买投喂「%s」：%s", name, self.state.stats_summary())
         else:
             self._pet_speak("金币不足，先去玩小游戏或签到赚金币吧～")
@@ -532,7 +530,7 @@ class UIController(QObject):
         # 胜 30 金币、负/参与 5 金币
         amount = 30 if result.get("player_won") else 5
         granted = self.state.add_game_reward(amount) if amount else 0
-        self.state.on_interact(feeling_gain=2)
+        self.state_mgr.on_care_requested()
         if granted:
             self.pet.show_bubble(f"本局金币 +{granted:.0f}", duration_ms=2500)
         self._game_react("game_win" if result.get("player_won")
@@ -572,7 +570,7 @@ class UIController(QObject):
         _gomoku_ev = {"win": "game_win", "lose": "game_lose",
                       "draw": "game_lose", "giveup": "game_lose"}
         self._game_react(_gomoku_ev.get(result, "game_lose"))
-        self.state.on_interact(feeling_gain=2)
+        self.state_mgr.on_care_requested()
         log.info("五子棋结束 result=%s difficulty=%s 金币 +%.0f",
                  result, difficulty, granted)
 
@@ -630,7 +628,7 @@ class UIController(QObject):
         ev = _xq_ev.get(result)
         if ev is not None:
             self._game_react(ev)
-        self.state.on_interact(feeling_gain=2)
+        self.state_mgr.on_care_requested()
         log.info("象棋结束 result=%s difficulty=%s 金币 +%.0f",
                  result, difficulty, granted)
 
@@ -691,7 +689,7 @@ class UIController(QObject):
         if ok:
             self._pet_speak(f"签到成功！金币 +{reward:.0f}，今天也要陪我玩哦～")
             self._pet_react(("jump", "spin", "cheek"))
-            self.state.on_interact(feeling_gain=3)
+            self.state_mgr.on_care_requested()
             log.info("每日签到：金币 +%.0f", reward)
         else:
             self._pet_speak("今天已经签到过啦，明天再来吧～")

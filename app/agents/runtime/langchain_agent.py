@@ -614,14 +614,14 @@ class LangChainAgent:
         return self._checkpointer
 
     async def _release_checkpointer(self) -> None:
-        """关闭 AsyncSqliteSaver；httpx client 不主动关（让 GC 处理）。"""
-        if self._checkpointer_cm is not None:
+        """先移交所有权再等待关闭，避免并发调用重复退出异步上下文。"""
+        cm, self._checkpointer_cm = self._checkpointer_cm, None
+        self._checkpointer = None
+        if cm is not None:
             try:
-                await self._checkpointer_cm.__aexit__(None, None, None)
+                await cm.__aexit__(None, None, None)
             except Exception:  # noqa: BLE001
                 log.exception("AsyncSqliteSaver close failed")
-            self._checkpointer_cm = None
-            self._checkpointer = None
 
         # 保留 _model 不变（不再重建 → 后续 _ensure_agent 走 fast-path 复用）
         self._agent = None
@@ -682,12 +682,15 @@ class LangChainAgent:
             log.warning("清理臃肿 checkpoint 失败: %s", e)
 
     async def aclose(self) -> None:
-        self.set_companion_state(None)
-        await self._release_checkpointer()
-        model, self._model = self._model, None
-        if model is not None:
-            from app.agents.llm.provider import close_model
-            await close_model(model)
+        if not hasattr(self, "_run_lock"):
+            self._run_lock = asyncio.Lock()
+        async with self._run_lock:
+            self.set_companion_state(None)
+            await self._release_checkpointer()
+            model, self._model = self._model, None
+            if model is not None:
+                from app.agents.llm.provider import close_model
+                await close_model(model)
 
     def close(self) -> None:
         self._get_loop().run_coro(self.aclose(), timeout=10)
@@ -746,9 +749,7 @@ class LangChainAgent:
     async def _ensure_agent(self) -> None:
         """异步构建 agent（model + tools + checkpointer）。首次调用时构建，后续复用。
 
-        PR: 不在 _release_checkpointer 里关 httpx client 了——关闭 client 会让 LangChain
-        内部缓存的 client 引用下次报 "client has been closed"。保留 _model 让下次重建走
-        fast-path（只重建 graph，httpx client 复用）。
+        每个模型拥有独立连接；只重建图时保留模型，整轮关闭时统一释放。
 
         agent 只构建一次 ⇒ 记忆块被烘死在 system prompt 里
         会话中写入的新事实永远看不见。现在按**记忆块指纹**判断要不要重建：

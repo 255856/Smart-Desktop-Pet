@@ -11,6 +11,75 @@ from app.ui.theme_manager import install_theme
 ROOT = Path(__file__).resolve().parents[2]
 
 
+def test_tool_catalog_progress_search_and_state_explanation(qapp):
+    from app.core.qt.qt_compat import QComboBox, QLabel, QLineEdit, QListWidget, QProgressBar
+    from app.ui.chat_window.tool_unlock_dialog import build_tool_unlock_dialog
+    from app.modules.pet.state import PetState
+    from app.modules.pet.feedback import StateSnapshot
+    state = PetState(level=8, feeling=20, strength_food=20, likability=50)
+    dlg = build_tool_unlock_dialog(
+        level=8, unlocked_display={"read_file", "set_volume"},
+        level_to_tools={1: [("read_file", "SAFE", "读取文件内容。")],
+                        3: [("set_volume", "MEDIUM", "设置系统音量。")],
+                        10: [("run_script", "IRREVERSIBLE", "运行脚本。") ]},
+        rewards={}, celebrate={}, snapshot=StateSnapshot.from_state(state), exp_to_next=100,
+    )
+    try:
+        dlg.show()
+        qapp.processEvents()
+        progress = dlg.findChild(QProgressBar, "unlock_progress")
+        assert (progress.value(), progress.maximum()) == (2, 3)
+        search = dlg.findChild(QLineEdit, "tool_search")
+        catalog = dlg.findChild(QListWidget, "tool_catalog")
+        details = dlg.findChild(QLabel, "tool_details")
+        search.setText("音量")
+        assert [catalog.item(i).isHidden() for i in range(3)] == [True, False, True]
+        assert "当前决定：本轮暂停" in details.text()
+        assert "基础权限：允许" in details.text()
+        assert "心情与饱食均低" in details.text()
+        search.clear()
+        status = dlg.findChild(QComboBox, "tool_status_filter")
+        status.setCurrentIndex(2)
+        assert "待解锁（需要 Lv.10）" in details.text()
+        search.setText("不存在")
+        assert all(catalog.item(i).isHidden() for i in range(3))
+        assert "没有符合条件" in details.text()
+        assert dlg.width() <= dlg.screen().availableGeometry().width()
+        assert dlg.height() <= dlg.screen().availableGeometry().height()
+    finally:
+        dlg.close()
+
+
+def test_tool_catalog_matches_runtime_registration_and_server_levels(qapp, monkeypatch):
+    from types import SimpleNamespace
+    from app.agents.tools import Tool, ToolRegistry, _unlock
+    from app.ui.chat_window import ChatWindow
+    import app.ui.chat_window.tool_unlock_dialog as ui
+    from app.core.configuration.companion_config import _build_from_dict
+    cfg = _build_from_dict({"tool_unlock": {"mcp_levels": {"aw": 3}}})
+    assert cfg.tool_unlock.mcp_levels == {"aw": 3}
+    monkeypatch.setattr(_unlock, "_LOADED", True)
+    monkeypatch.setattr(_unlock, "TOOL_UNLOCK", {1: ["read_file", "not_registered"]})
+    monkeypatch.setattr(_unlock, "MCP_SERVER_LEVELS", {"aw": 3})
+    reg = ToolRegistry()
+    for name in ("read_file", "new_unconfigured", "mcp_aw_query", "mcp_browser_click"):
+        reg.register(Tool(name, "测试工具", {}, lambda: "ok"))
+    reg.get("mcp_browser_click").gateway_only = True
+    # 显示清单必须遵循白名单，不能把不可调用的工具计入进度。
+    monkeypatch.setattr(reg, "_allowlist_allows", lambda name, **_: (name != "new_unconfigured", ""))
+    assert "new_unconfigured" in reg.names(1)
+    assert "mcp_aw_query" in reg.names(3)
+    assert "mcp_aw_query" not in reg.names(2)
+    assert "mcp_aw_query" in _unlock.compute_unlocked(3, mcp_names=["mcp_aw_query"])
+    captured = {}
+    monkeypatch.setattr(ui, "build_tool_unlock_dialog", lambda **kw: (captured.update(kw) or SimpleNamespace(exec_=lambda: None)))
+    fake = SimpleNamespace(level_provider=lambda: 3, _state_provider=None, registry=reg, langchain_cfg=None)
+    ChatWindow._open_tool_unlock(fake)
+    assert captured["unlocked_display"] == {"read_file", "mcp_aw_query"}
+    assert set(captured["level_to_tools"]) == {1, 3}
+    assert {entry[0] for entries in captured["level_to_tools"].values() for entry in entries} == {"read_file", "mcp_aw_query"}
+
+
 EXISTING_RGBA = (
     "background-color: rgba(255,255,255,242);",
     # rgba(58,46,110,160) 不在这儿了：删掉同值的 veil 之后它在浅色表里

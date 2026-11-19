@@ -59,3 +59,12 @@ def test_non_user_roots_do_not_reward(kwargs):
 
 def test_unrelated_run_evidence_ignored():
     assert reduce_run_outcome(context(), [AgentEvent("tool", "other", {"status": "ok"})]).status == "unknown"
+
+
+def test_failure_cooldown_key_uses_failed_tool_evidence():
+    ctx = context()
+    a = to_feedback(reduce_run_outcome(ctx, [tool("error", "calculate")]), ctx)
+    b = to_feedback(reduce_run_outcome(ctx, [tool("error", "read_file")]), ctx)
+    repeat = to_feedback(reduce_run_outcome(ctx, [tool("error", "calculate", call="retry")]), ctx)
+    assert a.task_key != b.task_key
+    assert a.task_key == repeat.task_key

@@ -80,7 +80,7 @@ def test_api_companion_config_has_yaml_fields(client):
     expected_keys = {
         "range_satiety", "range_mood", "range_favor",
         "level_max", "exp_base", "exp_pow", "exp_to_next_lv2",
-        "satiety_per_hour", "mood_no_interact_48h", "check_interval_seconds",
+        "satiety_per_hour", "mood_no_interact_48h", "time_decay",
         "favor_high", "favor_low", "event_hooks",
     }
     assert expected_keys.issubset(set(c.keys())), (

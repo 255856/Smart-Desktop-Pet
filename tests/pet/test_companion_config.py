@@ -16,6 +16,13 @@ except ImportError:
 pytestmark = pytest.mark.skipif(not _HAS_YAML, reason="PyYAML 不可用")
 
 
+def test_mcp_server_levels_ignore_bad_entries_without_losing_valid_overrides():
+    from app.core.configuration.companion_config import _build_from_dict
+    cfg = _build_from_dict({"tool_unlock": {"mcp_levels": {"aw": "3", "broken": "oops", "local": 0}}})
+    assert cfg.tool_unlock.mcp_levels == {"aw": 3, "local": 1}
+    assert _build_from_dict({"tool_unlock": {"mcp_levels": "invalid"}}).tool_unlock.mcp_levels == {}
+
+
 # ---- fixtures ----
 
 @pytest.fixture(autouse=True)
