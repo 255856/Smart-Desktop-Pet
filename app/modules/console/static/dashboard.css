@@ -140,7 +140,9 @@
   .run-item .meta .t{white-space:nowrap;}
   .badge{display:inline-flex;align-items:center;gap:4px;padding:2px 9px;border-radius:999px;
     font-size:11px;font-weight:600;line-height:1.5;}
-  .badge.success{background:var(--green-bg);color:var(--green);}
+  .badge.success,.badge.chat{background:var(--green-bg);color:var(--green);}
+  .badge.failure,.badge.provider_error{background:var(--red-bg);color:var(--red);}
+  .badge.partial{background:var(--amber-bg);color:var(--amber);}
   .badge.failed{background:var(--red-bg);color:var(--red);}
   .badge.running{background:var(--blue-bg);color:var(--accent-d);}
   /* 已中断 = 那条 run 已经死了（孤儿 / 收尾没落库），跟「进行中」必须一眼分开 */

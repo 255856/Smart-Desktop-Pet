@@ -214,7 +214,7 @@ class UIController(QObject):
             return {"ok": False, "applied": [], "rejected": prepared["rejected"],
                     "skipped": prepared["skipped"], "restart": [],
                     "error": str(e)}
-        return {"ok": True,
+        return {"ok": prepared["ok"],
                 "applied": sorted(prepared["accepted"].keys()),
                 "rejected": prepared["rejected"],
                 "skipped": prepared["skipped"],
@@ -329,39 +329,6 @@ class UIController(QObject):
         """开发者模式开关变化。"""
         log.info("developer mode = %s", enabled)
         self.developer_mode = bool(enabled)
-
-    def _on_dev_state_pushed(self, snapshot: dict) -> None:
-        """滑块改动发来 → 改 PetState + 同步 RiskyToolConfirm。
-
-        流程:
-          snapshot 每项 (attr, value) setattr 到 self.state
-          self.state.normalize() 把数值钳到合法范围
-          同步给 LangChainAgent 的 confirm_ctrl
-          回灌 settings UI（progress bar + lbl_summary）
-          触发 state.on_change 让 pet_window / live2d 表情同步
-          立即 write_sync（不走 5s 防抖，dev mode 下主程序期望滑块每次拖动立刻落盘）
-        """
-        try:
-            for attr, val in (snapshot or {}).items():
-                if not hasattr(self.state, attr):
-                    log.warning(
-                        "dev_state_pushed: PetState 没字段 %s, 跳过", attr)
-                    continue
-                setattr(self.state, attr, float(val))
-            self.state.normalize()
-            self.state._fire_change()
-            # 立即写盘（不走 5s 防抖）
-            try:
-                if self.state_mgr is not None and self.state_mgr.save_store is not None:
-                    self.state_mgr.save_store.write_sync(self.state)
-            except Exception as e:  # noqa: BLE001
-                log.warning("dev_state_pushed 立即写盘失败: %s", e)
-            # 等级变化 → 清掉工具可见性缓存,下次 LLM 调用走新等级
-            if "level" in (snapshot or {}):
-                self._on_tool_level_changed()
-            log.debug("dev_state_pushed applied: %s", snapshot)
-        except Exception as e:  # noqa: BLE001
-            log.warning("_on_dev_state_pushed 失败: %s", e)
 
     def _on_tool_level_changed(self) -> None:
         """等级变化后刷新工具可见性(LLM 每次调用动态读 level_provider,
@@ -1288,7 +1255,7 @@ class UIController(QObject):
             r.set_idle_fps(int(fps))
             self.settings_store.set("live2d_idle_fps", int(fps))
 
-    def _on_tts_config_changed(self, cfgd: dict) -> None:
+    def _on_tts_config_changed(self, cfgd: dict, *, persist: bool = True) -> None:
         """TTS 引擎与参数：持久化 + 后台线程重建引擎（热切换）。"""
         store = self.settings_store
         keymap = {"voice_service_enabled": "voice_service_enabled", "tts_enabled": "tts_enabled", "engine": "tts_engine",
@@ -1297,9 +1264,8 @@ class UIController(QObject):
                   "ref_audio": "gptsovits_ref_audio",
                   "prompt_text": "gptsovits_prompt_text",
                   "current_voice": "current_voice"}
-        for k, skey in keymap.items():
-            if k in cfgd:
-                store.set(skey, cfgd[k])
+        if persist:
+            store.set_many({skey: cfgd[k] for k, skey in keymap.items() if k in cfgd})
         c = self.cfg.character
         c.voice_service_enabled = bool(cfgd.get("voice_service_enabled", c.voice_service_enabled))
         if getattr(self, "_chat_window", None) is not None:
@@ -1312,8 +1278,8 @@ class UIController(QObject):
         c.gptsovits_url = str(cfgd.get("gptsovits_url", getattr(c, "gptsovits_url", "")))
         c.gptsovits_ref_audio = str(cfgd.get("ref_audio", getattr(c, "gptsovits_ref_audio", "")))
         c.gptsovits_prompt_text = str(cfgd.get("prompt_text", getattr(c, "gptsovits_prompt_text", "")))
-        if cfgd.get("current_voice"):
-            c.current_voice = str(cfgd["current_voice"])
+        if "current_voice" in cfgd:
+            c.current_voice = str(cfgd["current_voice"] or "")
         import threading
         # 重建是异步的：先把状态置为「正在切换」，面板保存后回读它，
         # 失败时能看到「保存成功但重建失败：<原因>」，而不是只看到 ok。
@@ -1651,25 +1617,26 @@ class UIController(QObject):
                 int(self._setting("random_max_s", 50)))
 
         # -- 语音 --------------------------------------------------------
+        # 先更新音色再启动后台重建，避免新引擎读到上一份音色。
+        if "tts_voice" in changes:
+            self._on_voice_changed(str(changes["tts_voice"]))
         if any(k.startswith("tts_") or k in ("voice_service_enabled", "current_voice", "minimax_voice_id",
                                             "gptsovits_url",
                                             "gptsovits_ref_audio",
                                             "gptsovits_prompt_text")
                for k in changes):
+            character = self.cfg.character
             self._on_tts_config_changed({
-                "voice_service_enabled": bool(self._setting("voice_service_enabled", True)),
-                "tts_enabled": bool(self._setting("tts_enabled", True)),
-                "engine": str(self._setting("tts_engine", "edge")),
-                "minimax_voice_id": str(self._setting("minimax_voice_id", "")),
+                "voice_service_enabled": bool(self._setting("voice_service_enabled", character.voice_service_enabled)),
+                "tts_enabled": bool(self._setting("tts_enabled", character.tts_enabled)),
+                "engine": str(self._setting("tts_engine", character.tts_engine)),
+                "minimax_voice_id": str(self._setting("minimax_voice_id", character.minimax_voice_id)),
                 "gptsovits_url": str(self._setting(
-                    "gptsovits_url", "http://127.0.0.1:9880")),
-                "ref_audio": str(self._setting("gptsovits_ref_audio", "")),
-                "prompt_text": str(self._setting("gptsovits_prompt_text", "")),
-                "current_voice": str(self._setting("current_voice", "")),
-            })
-        if "tts_voice" in changes:
-            self._on_voice_changed(str(changes["tts_voice"]))
-
+                    "gptsovits_url", character.gptsovits_url)),
+                "ref_audio": str(self._setting("gptsovits_ref_audio", character.gptsovits_ref_audio)),
+                "prompt_text": str(self._setting("gptsovits_prompt_text", character.gptsovits_prompt_text)),
+                "current_voice": str(self._setting("current_voice", character.current_voice)),
+            }, persist=False)
         # -- 模型 --------------------------------------------------------
         if any(k.startswith("model_") for k in changes):
             # 只应用本次变更；旧 settings.json 可能保留手工修改 config.yaml
@@ -1796,8 +1763,39 @@ class UIController(QObject):
             snapshot = params.get("snapshot")
             if not isinstance(snapshot, dict):
                 return {"ok": False, "error": "没给状态快照"}
-            self._on_dev_state_pushed(snapshot)
-            return {"ok": True}
+            if params.get("confirm") != "edit-state":
+                return {"ok": False, "error": "状态修改需要确认影响游玩体验"}
+            from contextlib import nullcontext
+            from app.modules.pet.debug_state import edited_state, state_editor
+            from app.core.persistence.recovery import backup_file
+            runtime = getattr(self, "runtime_service", None)
+            try:
+                with runtime.maintenance_window() if runtime else nullcontext():
+                    drain = getattr(self.state_mgr, "_drain_feedback", None)
+                    if drain:
+                        drain()
+                    candidate = edited_state(self.state, snapshot)
+                    keys = (*snapshot, "exp", "level", "mode")
+                    if all(getattr(self.state, key) == getattr(candidate, key) for key in keys):
+                        return state_editor(self.state)
+                    store = self.state_mgr.save_store
+                    backup_file(store.path)
+                    store.write_sync(candidate)
+                    old_mode = self.state.mode
+                    for key in keys:
+                        setattr(self.state, key, getattr(candidate, key))
+                    self.state._bands = candidate._bands
+                    self.state._fire_change()
+                    if old_mode != self.state.mode and self.state.on_mode_change:
+                        self.state.on_mode_change(old_mode, self.state.mode)
+                    self._on_tool_level_changed()
+                    log.info("维护模式修改桌宠状态字段：%s", ", ".join(sorted(snapshot)))
+                    return state_editor(self.state)
+            except (ValueError, OSError) as exc:
+                return {"ok": False, "error": "状态未修改：" + str(exc)}
+        if action == "dev_state_read":
+            from app.modules.pet.debug_state import state_editor
+            return state_editor(self.state)
         # -- Live2D：模型 / 场景 / 动作配置 -------------------------------
         if action == "live2d_models":
             return {"ok": True, "models": self._live2d_models()}

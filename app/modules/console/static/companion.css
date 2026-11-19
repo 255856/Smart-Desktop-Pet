@@ -366,3 +366,10 @@ main{max-width:1340px;padding:30px 34px 45px}
 .mail-body{white-space:pre-wrap;overflow-wrap:anywhere;line-height:1.8}.mail-html-body{display:block;width:100%;min-height:520px;border:1px solid var(--line);border-radius:10px;background:#fff;margin:18px 0}.mail-attachments{display:flex;flex-wrap:wrap;gap:12px}.inbox-detail{min-width:0}
 
 .today-portrait{flex:none;width:160px;max-width:35%;display:grid;place-items:center}.today-portrait .today-avatar{width:100%;height:auto;aspect-ratio:1;object-fit:cover;border-radius:50%;box-shadow:0 8px 28px #00000012}.today-portrait .today-monogram{width:120px;height:120px;display:grid;place-items:center;border-radius:50%;background:var(--card);font-size:46px}
+.state-editor{width:min(620px,calc(100vw - 48px));max-height:85vh;overflow:auto;padding:24px;border:1px solid var(--border);border-radius:16px;background:var(--card);color:var(--text)}
+.state-editor::backdrop{background:rgba(0,0,0,.45)}
+.state-editor-fields{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px;margin:20px 0}
+.state-editor-fields label{display:grid;gap:6px;font-size:13px;color:var(--sub)}
+.state-editor-fields input{width:100%;box-sizing:border-box;border:1px solid var(--border);border-radius:8px;padding:10px;background:var(--surface-sunken);color:var(--text)}
+.state-editor .surface-actions{justify-content:flex-end;gap:12px}
+@media(max-width:480px){.state-editor-fields{grid-template-columns:1fr}}

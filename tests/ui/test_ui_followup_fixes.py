@@ -61,7 +61,10 @@ def test_mail_keeps_layout_and_literal_entities_without_active_content():
     assert "&lt;世界&gt;" in result["body"]
     assert "<table>" in result["body_html"] and "color:#aa0000" in result["body_html"]
     assert "&amp;lt;世界&amp;gt;" in result["body_html"]
-    assert not any(s in result["body_html"] for s in ("onclick", "bad()", "tracker.invalid", "<script", "<iframe"))
+    assert not any(s in result["body_html"] for s in ("onclick", "bad()", "<script", "<iframe"))
+    # 外部图片只保留惰性地址，点击加载前不能出现可联网的 src。
+    assert 'data-remote-src="https://tracker.invalid' in result["body_html"]
+    assert ' src="https://tracker.invalid' not in result["body_html"]
 
 
 def test_mail_gb2312_declared_extended_chinese():

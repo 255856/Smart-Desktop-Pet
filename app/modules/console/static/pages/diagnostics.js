@@ -268,6 +268,7 @@ async function runMaintenance(op, confirmToken, label){
     $("#maintResult").innerHTML='<div class="hint warn">'+icon("alert")+' 维护模式没打开 —— 面板默认只读。</div>';
     return;
   }
+  if(op==="state"){await openStateEditor();return;}
   const askMsg = op==="reconciliation"
     ? "确认执行「"+label+"」？\n\n对账只读注册表与文档，不写 data/，本次无需备份。"
     : "确认执行「"+label+"」？\n\n执行前会自动备份这次操作真正会动的文件。";
@@ -280,6 +281,7 @@ async function runMaintenance(op, confirmToken, label){
       if(ck&&ck.checked) url+="&include_checkpoints=1";
     }
     const r=await apiRaw(url,{method:"POST"});
+    if(r&&r.ok===false)throw new Error(r.error||"操作未完成");
     $("#maintResult").innerHTML='<div class="hint ok">'+icon("check")+' '+esc(label)+' 完成。'
       + backupLine(r)
       + (r&&r.note?'<br>'+esc(r.note):"")+'</div>';
@@ -287,6 +289,41 @@ async function runMaintenance(op, confirmToken, label){
     $("#maintResult").innerHTML='<div class="hint warn">'+icon("alert")+' '+esc(label)+' 失败：'+esc(e.message)+'</div>';
   }
 }
+
+let stateEditorData=null;
+async function readStateEditor(){
+  const result=$("#stateEditorResult");
+  try{
+    stateEditorData=await api("/api/maintenance/state");
+    $("#stateEditorFields").innerHTML=stateEditorData.fields.map(f=>'<label>'+esc(f.label)+'<input type="number" required data-state-key="'+esc(f.key)+'" min="'+f.min+'" max="'+f.max+'" step="'+f.step+'" value="'+stateEditorData.values[f.key]+'"></label>').join("");
+    result.textContent="修改等级或经验时，另一项会按成长规则同步。";
+    $("#stateEditorSave").disabled=false;
+  }catch(e){stateEditorData=null;$("#stateEditorSave").disabled=true;result.textContent=e.message;}
+}
+async function openStateEditor(){
+  if(!window.confirm("状态修改仅供开发调试，会改变养成进度、工具解锁、执行预算与主动行为，可能影响正常游玩体验。继续？"))return;
+  if(!window.confirm("再次确认：你了解修改的影响，并希望打开状态编辑窗口？保存前会保留当前存档的恢复副本。"))return;
+  $("#stateEditor").showModal();
+  await readStateEditor();
+}
+$("#stateEditorClose").onclick=()=>$("#stateEditor").close();
+$("#stateEditorReload").onclick=readStateEditor;
+$("#stateEditorForm").onsubmit=async event=>{
+  event.preventDefault();
+  if(!state.maintOn||!stateEditorData){$("#stateEditorResult").textContent="请开启维护模式并重新读取状态";return;}
+  const changes={};
+  $$("[data-state-key]").forEach(el=>{const key=el.dataset.stateKey,value=Number(el.value);if(value!==stateEditorData.values[key])changes[key]=value;});
+  if(!Object.keys(changes).length){$("#stateEditorResult").textContent="没有修改";return;}
+  $("#stateEditorSave").disabled=true;
+  try{
+    const r=await apiRaw("/api/maintenance/state?maintenance=1&confirm=edit-state",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({changes,version:stateEditorData.version})});
+    if(!r.ok)throw new Error(r.error||"状态修改失败");
+    await readStateEditor();
+    $("#stateEditorResult").textContent="已保存，桌宠状态和下一轮决策已同步。";
+    todaySignature="";
+  }catch(e){$("#stateEditorResult").textContent=e.message;}
+  finally{$("#stateEditorSave").disabled=!stateEditorData;}
+};
 
 function toggleResult(id,btn){
   const box=$("#"+id);

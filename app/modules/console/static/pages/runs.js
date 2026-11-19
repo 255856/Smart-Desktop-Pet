@@ -46,7 +46,10 @@ function renderCards(ov){
 function renderRunList(){
   const box=$("#runList");
   let list=state.runs;
-  if(state.filter!=="all") list=list.filter(r=>runStatus(r)===state.filter);
+  if(state.filter!=="all") list=list.filter(r=>{
+    const status=runStatus(r);
+    return state.filter==="success"?["success","chat"].includes(status):state.filter==="failed"?["failed","failure","partial","provider_error"].includes(status):status===state.filter;
+  });
   if(state.kw) list=list.filter(r=>(r.goal||"").toLowerCase().includes(state.kw));
   // 刷新别抢滚动位置：先记住当前位置，条目集合没变才写回去。
   // 显式读+写是为了跨浏览器确定性 —— Chrome 的 scroll anchoring 会顺手把位置

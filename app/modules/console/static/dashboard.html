@@ -81,7 +81,7 @@
   </div>
 
   <div class="view" id="view-runs">
-    <div id="stats" class="stats"></div>
+    <div id="stats" class="stats" title="成功率包含正常对话与成功任务；取消、待确认、拒绝、策略限制、进行中和结果待核对不计入分母。部分完成计为未成功。"></div>
     <div class="sessions panel surface-master-detail">
       <div class="run-master">
         <div class="list-head">
@@ -263,6 +263,7 @@
             <button class="btn danger-btn" data-op="reset-ledger" data-confirm="reset-ledger">清空用量记录</button>
             <button class="btn danger-btn" data-op="reconciliation" data-confirm="rerun-reconciliation">检查工具清单</button>
             <button class="btn danger-btn" data-op="rebuild-vector-index" data-confirm="rebuild-vector-index">重建记忆索引</button>
+            <button class="btn danger-btn" data-op="state" data-confirm="edit-state">状态修改</button>
           </div>
           <div id="maintResult"></div>
         </div>
@@ -272,6 +273,15 @@
   </main>
 </div>
 <div class="toast" id="actionToast" role="status" hidden></div>
+<dialog id="stateEditor" class="state-editor">
+  <form id="stateEditorForm">
+    <div class="surface-head"><h2>修改桌宠状态</h2><button type="button" class="btn ghost" id="stateEditorClose" aria-label="关闭状态修改">关闭</button></div>
+    <p class="hint warn">仅供调试，会影响成长进度、工具解锁与决策。不会跳过高风险操作确认。修改等级会同步累计经验；只提交改动的字段。</p>
+    <div id="stateEditorFields" class="state-editor-fields"></div>
+    <p id="stateEditorResult" class="hint" role="status"></p>
+    <div class="surface-actions"><button type="button" class="btn" id="stateEditorReload">重新读取</button><button type="submit" class="btn primary" id="stateEditorSave">保存状态</button></div>
+  </form>
+</dialog>
 <script src="/static/mail.js"></script>
 <script src="/static/companion.js"></script>
 <script src="/static/common.js"></script>

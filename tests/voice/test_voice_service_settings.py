@@ -158,3 +158,54 @@ except RuntimeError as exc:
 else:
     raise AssertionError('关闭后仍在加载模型')
 """], check=True, capture_output=True)
+
+
+def test_console_disable_voice_saves_once_and_applies_runtime(qapp, tmp_path, monkeypatch):
+    from app.ui.ui_controller import UIController
+    from app.core.qt.qt_compat import QObject
+    from app.core.configuration import settings_store
+    import threading
+
+    ui = UIController.__new__(UIController)
+    QObject.__init__(ui)
+    ui.cfg = Config()
+    ui.cfg.character.current_voice = "old-profile"
+    ui.cfg.character.tts_engine = "gptsovits"
+    ui.cfg.character.gptsovits_ref_audio = "fixture.wav"
+    ui.settings_store = SettingsStore(tmp_path / "settings.json")
+    ui.settings = SettingsService(ui.settings_store, cfg=ui.cfg, project_root=tmp_path)
+    ui.settings.apply_hook = ui._apply_settings_changed
+    ui._main_call = lambda fn, *args: fn(*args)
+    ui._setting = lambda key, default=None: ui.settings_store.get(key, default)
+    ui._chat_window = Mock()
+    ui.tts = Mock()
+    calls = []
+    original = settings_store.replace_file
+    def replace(*args):
+        calls.append(1)
+        return original(*args)
+    monkeypatch.setattr(settings_store, "replace_file", replace)
+    monkeypatch.setattr(threading.Thread, "start", lambda thread: None)
+    result = ui._update_settings({"voice_service_enabled": False, "current_voice": ""})
+    assert result["ok"]
+    assert len(calls) == 1
+    assert not ui.cfg.character.voice_service_enabled
+    assert ui.cfg.character.current_voice == ""
+    assert ui.cfg.character.tts_engine == "gptsovits"
+    assert ui.cfg.character.gptsovits_ref_audio == "fixture.wav"
+    ui.tts.set_service_enabled.assert_called_once_with(False)
+    ui._chat_window.set_voice_service_enabled.assert_called_once_with(False)
+
+
+def test_edge_voice_is_updated_before_rebuild(qapp, monkeypatch):
+    from app.ui.ui_controller import UIController
+    from app.core.qt.qt_compat import QObject
+    ui = UIController.__new__(UIController)
+    QObject.__init__(ui)
+    ui.cfg = Config()
+    ui.tts = Mock()
+    ui._setting = lambda key, default=None: default
+    rebuilt = []
+    ui._on_tts_config_changed = lambda *a, **k: rebuilt.append(ui.cfg.character.tts_voice)
+    ui._apply_settings_changed({"tts_voice": "zh-CN-YunxiNeural"})
+    assert rebuilt == ["zh-CN-YunxiNeural"]

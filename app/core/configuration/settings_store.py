@@ -13,10 +13,14 @@ import time
 from pathlib import Path
 from typing import Any
 
+from app.core.persistence.recovery import replace_file
+
 log = logging.getLogger(__name__)
 
-#: 连续快速写窗口（秒）—— 1 秒内多次写算连续，跳过 fsync 和 .bak 备份
+#: 连续快速写窗口（秒）—— 1 秒内多次写跳过重复备份，始终 fsync。
 _RAPID_WRITE_WINDOW_S = 1.0
+_PATH_LOCKS: dict[str, Any] = {}
+_PATH_LOCKS_GUARD = threading.Lock()
 
 OBSOLETE_SETTINGS = frozenset({"renderer", "frame_ms", "lock_first_idle",
     "motion_idle_s", "motion_walk_s", "motion_decide_s", "crossfade_ms",
@@ -31,9 +35,10 @@ class SettingsStore:
     """轻量 JSON 键值存储，用于持久化用户设置。"""
 
     def __init__(self, path: str | Path = "settings.json"):
-        self.path = Path(path)
+        self.path = Path(path).resolve()
         self._data: dict[str, Any] = {}
-        self._lock = threading.Lock()
+        with _PATH_LOCKS_GUARD:
+            self._lock = _PATH_LOCKS.setdefault(os.path.normcase(str(self.path)), threading.RLock())
         self._last_write_ts: float = 0.0
         self.recovery_warning = ""
         self._load()
@@ -63,8 +68,9 @@ class SettingsStore:
         同时把上一份 copy 到 .bak.json 备份。
         """
         text = json.dumps(self._data, ensure_ascii=False, indent=2)
+        self.path.parent.mkdir(parents=True, exist_ok=True)
 
-        # 连续快速写 → 轻量路径（跳过 fsync + bak 备份）
+        # 连续快速写只跳过重复备份。
         rapid = bool(
             self._last_write_ts
             and (time.time() - self._last_write_ts) < _RAPID_WRITE_WINDOW_S
@@ -89,7 +95,7 @@ class SettingsStore:
                 f.write(text)
                 f.flush()
                 os.fsync(f.fileno())
-            os.replace(tmp, self.path)
+            replace_file(tmp, self.path)
             self._last_write_ts = time.time()
         except Exception:  # noqa: BLE001
             try:
@@ -113,8 +119,12 @@ class SettingsStore:
         if not values:
             return
         with self._lock:
+            # 多实例写入时合并磁盘最新值，避免旧缓存覆盖其它设置。
+            self._load()
             previous = self._data
             self._data = {**previous, **values}
+            if self._data == previous and self.path.is_file() and not self.recovery_warning:
+                return
             try:
                 self._save()
             except Exception:

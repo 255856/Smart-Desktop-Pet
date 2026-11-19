@@ -434,11 +434,11 @@ class TraceRecorder:
                 return copy.deepcopy(self._stats_cache)
             row = c.execute("""
                 SELECT COUNT(*) AS total,
-                       COUNT(CASE WHEN status='success' THEN 1 END) AS success,
-                       COUNT(CASE WHEN status='failed' THEN 1 END) AS failed,
+                       COUNT(CASE WHEN status IN ('success','chat') THEN 1 END) AS success,
+                       COUNT(CASE WHEN status IN ('failed','failure','partial','provider_error') THEN 1 END) AS failed,
                        COUNT(CASE WHEN status='running' THEN 1 END) AS running,
                        COUNT(CASE WHEN status='cancelled' THEN 1 END) AS cancelled,
-                       AVG(CASE WHEN status='success' THEN total_steps END) AS avg_steps,
+                       AVG(CASE WHEN status IN ('success','chat') THEN total_steps END) AS avg_steps,
                        AVG(finished_at - started_at) AS avg_duration,
                        MAX(started_at) AS last_active_at FROM runs
             """).fetchone()
@@ -453,7 +453,9 @@ class TraceRecorder:
                 "failed_runs": failed,
                 "running_runs": running,
                 "cancelled_runs": cancelled,
-                "success_rate": round(success / total, 3) if total else 0,
+                # 取消、确认与策略限制没有明确成败，不进入成功率分母。
+                "completed_runs": success + failed,
+                "success_rate": round(success / (success + failed), 3) if success + failed else 0,
                 "avg_steps": round(avg_steps, 2),
                 "avg_duration": round(avg_duration, 2),
                 "total_tool_calls": total_tool_calls,

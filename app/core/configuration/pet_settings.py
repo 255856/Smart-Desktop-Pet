@@ -410,7 +410,8 @@ class SettingsService:
                 output.write(yaml.safe_dump(raw, allow_unicode=True, sort_keys=False))
                 output.flush()
                 os.fsync(output.fileno())
-            os.replace(temporary, self._config_path)
+            from app.core.persistence.recovery import replace_file
+            replace_file(temporary, self._config_path)
         finally:
             if os.path.exists(temporary):
                 os.unlink(temporary)

@@ -65,6 +65,20 @@ class TestTraceRecorder:
         assert s["success_rate"] == 0.75
         assert "add_reminder" in s["tool_distribution"]
 
+    def test_stats_include_chat_and_all_terminal_outcomes(self):
+        statuses = ["chat", "success", "failed", "failure", "provider_error", "partial",
+                    "cancelled", "awaiting_confirmation", "blocked_by_policy", "rejected_by_user", "unknown", "running"]
+        for status in statuses:
+            rid = self.rec.begin_run(status)
+            if status != "running":
+                self.rec.end_run(rid, status, status)
+        stats = self.rec.stats()
+        assert stats["total_runs"] == 12
+        assert stats["success_runs"] == 2
+        assert stats["failed_runs"] == 4
+        assert stats["completed_runs"] == 6
+        assert stats["success_rate"] == .333
+
     def test_trace_context_manager(self):
         with self.rec.trace("g", mode="react") as t:
             t.event("plan", {"steps": []})

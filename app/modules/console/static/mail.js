@@ -60,10 +60,19 @@ function mailDate(item){
   const date=new Date(timestamp*1000);
   return Number.isNaN(date.getTime())?"未提供时间":date.toLocaleString();
 }
-function mailBody(message){
+function mailBody(message,loadExternal=false){
   if(!message.body_html)return '<div class="mail-body">'+esc(message.body||"（邮件没有正文）")+'</div>';
-  const page=`<!doctype html><html><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; img-src data:; form-action 'none'; base-uri 'none'"><style>html{color-scheme:light}body{margin:16px;color:#292933;background:#fff;font:15px/1.7 Arial,sans-serif;overflow-wrap:anywhere}table{max-width:100%}pre{white-space:pre-wrap}img{max-width:100%}</style></head><body>${message.body_html}</body></html>`;
-  return '<iframe class="mail-html-body" title="邮件正文" sandbox="" referrerpolicy="no-referrer" srcdoc="'+esc(page)+'"></iframe>';
+  const body=document.createElement("template");body.innerHTML=message.body_html;
+  const remote=[...body.content.querySelectorAll("img[data-remote-src]")];
+  if(loadExternal)remote.forEach(img=>{
+    const source=img.getAttribute("data-remote-src");
+    if(!/^https?:\/\//i.test(source))return;
+    if(!("credentialless" in document.createElement("iframe")))img.crossOrigin="anonymous";
+    img.referrerPolicy="no-referrer";img.src=source;img.removeAttribute("data-remote-src");
+  });
+  const page=`<!doctype html><html><head><meta charset="utf-8"><meta name="referrer" content="no-referrer"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; img-src data:${loadExternal?" https: http:":""}; form-action 'none'; base-uri 'none'"><style>html{color-scheme:light}body{margin:16px;color:#292933;background:#fff;font:15px/1.7 Arial,sans-serif;overflow-wrap:anywhere}table{max-width:100%}pre{white-space:pre-wrap}img{max-width:100%}</style></head><body>${body.innerHTML}</body></html>`;
+  const notice=remote.length&&!loadExternal?'<p class="hint">此邮件包含 '+remote.length+' 张外部图片，加载可能让发件方获知你已打开邮件。<button type="button" class="btn" id="mailLoadImages">加载本封邮件的图片</button></p>':"";
+  return notice+'<iframe class="mail-html-body" title="邮件正文" sandbox="" credentialless referrerpolicy="no-referrer" srcdoc="'+esc(page)+'"></iframe>';
 }
 async function openMail(id){
   const revision=++MAIL.revision,folder=MAIL.folder;MAIL.selected=id;
@@ -75,6 +84,13 @@ async function openMail(id){
     if(revision!==MAIL.revision)return;
     MAIL.detail=m;
     detail.innerHTML='<h2>'+esc(m.subject)+'</h2><div class="inbox-meta">'+esc(m.sender||m.recipient)+'<br>'+esc(mailDate(m))+'</div>'+(folder==="outbox"?'<p>'+esc(mailState(m.state))+'</p><p class="hint warn">'+esc(m.error||"")+'</p>':'')+mailBody(m)+(m.attachments&&m.attachments.length?'<div class="mail-attachments">'+m.attachments.map(a=>'<a download href="/api/mail/messages/'+encodeURIComponent(id)+'/attachments/'+a.index+'">'+esc(a.name)+' · '+Math.ceil(a.size/1024)+' KB</a>').join("")+'</div>':'')+(folder==="inbox"?'<div class="today-actions"><button type="button" class="btn primary" id="mailReply">回复邮件</button></div>':'')+(folder==="outbox"&&m.state==="failed"?'<button type="button" class="btn" id="mailEditFailed">编辑后重新发送</button>':'');
+    const loadImages=document.getElementById("mailLoadImages");
+    if(loadImages)loadImages.onclick=()=>{
+      if(revision!==MAIL.revision)return;
+      const frame=detail.querySelector(".mail-html-body");
+      frame.outerHTML=mailBody(m,true);
+      loadImages.parentElement.remove();
+    };
     if(folder==="inbox"){
       document.getElementById("mailReply").onclick=()=>startMailDraft(m);
       try{await mailRequest("messages/"+encodeURIComponent(id)+"/read");}

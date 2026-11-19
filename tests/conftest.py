@@ -200,6 +200,23 @@ def _isolate_repo_data_dir(tmp_path_factory):
 
 
 @pytest.fixture(scope="session", autouse=True)
+def _isolate_voice_service_settings(tmp_path_factory):
+    """默认语音开关取自测试目录；显式传入的配置根目录仍照常生效。
+
+    用户在控制台关闭语音，不应让音源解析/队列测试变成真实配置相关的失败。
+    模型加载与外部服务仍由各测试自己的替身及真实模型标记控制。
+    """
+    from app.modules.voice import service
+    root = tmp_path_factory.mktemp("voice_service_settings")
+    original = service.app_root
+    service.app_root = lambda: root
+    try:
+        yield
+    finally:
+        service.app_root = original
+
+
+@pytest.fixture(scope="session", autouse=True)
 def _cleanup_test_token_ledger():
     """测试会话结束后删掉临时台账文件（仓库 data/ 一个字节都不碰）。"""
     yield

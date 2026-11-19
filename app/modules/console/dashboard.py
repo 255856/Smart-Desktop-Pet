@@ -1639,6 +1639,8 @@ def create_app(trace_db: str | Path,
         """设置 Tab：运行时动作（换 Live2D 外观 / 试听语音 / 换头像）。"""
         payload = payload or {}
         action = str(payload.get("action") or "")
+        if action == "dev_state":
+            raise HTTPException(403, "请通过诊断与维护中的状态修改入口操作")
         params = payload.get("params")
         if not isinstance(params, dict):
             params = {k: v for k, v in payload.items() if k != "action"}
@@ -1797,6 +1799,27 @@ def create_app(trace_db: str | Path,
         return _backup_data_dir(_data_dir, _backup_stamp(),
                                 include_checkpoints=include_checkpoints)
 
+    @app.get("/api/maintenance/state")
+    def maintenance_state_read():
+        result = _pet_control(_control_url).action("dev_state_read")
+        if not result.get("ok"):
+            raise HTTPException(503, result.get("error") or "桌宠未连接")
+        return result
+
+    @app.post("/api/maintenance/state")
+    def maintenance_state_update(payload: Optional[dict] = None,
+                                 maintenance: int = 0, confirm: str = ""):
+        _require_maintenance(maintenance, confirm, "edit-state")
+        payload = payload or {}
+        result = _pet_control(_control_url).action(
+            "dev_state", snapshot=payload.get("changes"),
+            version=payload.get("version"), confirm="edit-state")
+        if not result.get("ok"):
+            raise HTTPException(409, result.get("error") or "状态修改失败")
+        _DANGEROUS_OPS_LOG["state"] = {"op": "状态修改", "at": time.time(),
+                                      "note": "已通过桌宠主进程修改并保存状态"}
+        return result
+
     @app.post("/api/maintenance/backup")
     def maintenance_backup(maintenance: int = 0, confirm: str = "",
                           include_checkpoints: bool = False):
@@ -1913,6 +1936,8 @@ def create_app(trace_db: str | Path,
         """最近一次危险操作的结果（面板用它显示"刚才做了什么"）。"""
         return {"maintenance_required": True,
                 "operations": [
+                    {"name": "state", "confirm": "edit-state", "method": "POST",
+                     "endpoint": "/api/maintenance/state"},
                     {"name": "backup", "confirm": "backup",
                      "method": "POST", "endpoint": "/api/maintenance/backup"},
                     {"name": "reset-ledger", "confirm": "reset-ledger",

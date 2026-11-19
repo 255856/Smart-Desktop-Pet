@@ -53,6 +53,15 @@ const numberOfSends = () => requests.filter(([url]) => url === '/api/mail/send')
 (async () => {
   vm.runInContext(fs.readFileSync(path.join(root, 'app/modules/console/static/mail.js'), 'utf8'), dom.getInternalVMContext());
   w.initMail();
+  const imagePreview=w.mailBody({body_html:'<img src="data:image/png;base64,aW1n"><img data-remote-src="https://images.example.com/p.png">'});
+  const previewBox=d.createElement('div');previewBox.innerHTML=imagePreview;
+  assert(previewBox.querySelector('#mailLoadImages'));
+  assert(!new JSDOM(previewBox.querySelector('iframe').srcdoc).window.document.querySelector('img[src^="https:"]'));
+  const loaded=w.mailBody({body_html:'<img data-remote-src="https://images.example.com/p.png">'},true);
+  previewBox.innerHTML=loaded;
+  assert(previewBox.querySelector('iframe').srcdoc.includes('src="https://images.example.com/p.png"'));
+  assert(previewBox.querySelector('iframe').hasAttribute('credentialless'));
+  assert(!previewBox.querySelector('#mailLoadImages'));
   await w.loadMail();
   assert(d.getElementById('mailCompose').disabled);
   const accountForm = d.getElementById('mailAccountForm');

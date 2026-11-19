@@ -21,8 +21,18 @@ w.HTMLCanvasElement.prototype.getContext = () => null;
 w.WebSocket = class { static OPEN = 1; close(){} send(){} };
 w.setInterval = () => 0;
 w.scrollTo = () => {};
+w.HTMLDialogElement.prototype.showModal = function(){this.setAttribute('open','');};
+w.HTMLDialogElement.prototype.close = function(){this.removeAttribute('open');};
+const requests=[], confirms=[];
+let stateValues={feeling:80,level:1,exp:0};
+w.confirm = text => {confirms.push(text);return true;};
 const overview = {cards:Array.from({length:8}, (_,i) => ({label:'指标'+i,value:i}))};
-w.fetch = async url => ({ok:true, json:async () => {
+w.fetch = async (url,options={}) => ({ok:true, json:async () => {
+  requests.push({url,options});
+  if(url.startsWith('/api/maintenance/state')){
+    if(options.method==='POST')Object.assign(stateValues,JSON.parse(options.body).changes);
+    return {ok:true,version:1,fields:[{key:'feeling',label:'心情',min:0,max:100,step:.1},{key:'level',label:'等级',min:1,max:10,step:1}],values:stateValues};
+  }
   if(url === '/api/overview') return overview;
   if(url.startsWith('/api/runs')) return [];
   if(url === '/api/today') return {pet:{},inbox:{counts:{}},runs:[]};
@@ -75,6 +85,28 @@ for(const script of d.querySelectorAll('script[src]')) {
     filters.forEach(b => assert.equal(b.getAttribute('aria-pressed'), String(b === success)));
     assert(d.querySelector('#search').getAttribute('aria-label'));
     assert.equal(d.querySelector('.view.active').id, 'view-runs');
+    vm.runInContext('state.runs=[{id:"chat",goal:"正常对话",status:"chat"},{id:"error",goal:"模型失败",status:"provider_error"}];renderRunList()',context);
+    assert(d.querySelector('#runList').textContent.includes('正常对话'));
+    filters.find(b=>b.dataset.f==='failed').click();
+    assert(d.querySelector('#runList').textContent.includes('模型失败'));
+    assert(!d.querySelector('#runList').textContent.includes('正常对话'));
+    const maint=d.querySelector('#maintSwitch'), edit=d.querySelector('[data-op="state"]');
+    assert(edit.disabled);
+    maint.checked=true;maint.dispatchEvent(new w.Event('change'));
+    assert(!edit.disabled);
+    edit.click();
+    for(let i=0;i<8;i++)await new Promise(resolve=>setImmediate(resolve));
+    assert.equal(confirms.length,2);
+    assert(confirms[0].includes('游玩体验'));
+    assert(d.querySelector('#stateEditor').open);
+    d.querySelector('[data-state-key="feeling"]').value='95';
+    d.querySelector('#stateEditorForm').dispatchEvent(new w.Event('submit',{cancelable:true}));
+    for(let i=0;i<8;i++)await new Promise(resolve=>setImmediate(resolve));
+    assert.equal(stateValues.feeling,95);
+    const write=requests.find(r=>r.options.method==='POST'&&r.url.includes('/api/maintenance/state'));
+    assert.deepEqual(JSON.parse(write.options.body).changes,{feeling:95});
+    assert(d.querySelector('#stateEditorResult').textContent.includes('已保存'));
+    d.querySelector('#stateEditorClose').click();assert(!d.querySelector('#stateEditor').open);
     assert.deepEqual(issues, []);
     console.log('dashboard DOM: script order, overview, scroll and keyboard controls OK');
   } finally {

@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 from collections import OrderedDict
+from contextlib import contextmanager
 from dataclasses import asdict, dataclass, field
 import threading
 from concurrent.futures import ThreadPoolExecutor
@@ -42,6 +43,14 @@ class ChatRuntimeService:
         self._closed = False
         self._proactive = {"seq": 0, "text": ""}
         self._executor = ThreadPoolExecutor(max_workers=max_active, thread_name_prefix="chat-runtime")
+
+    @contextmanager
+    def maintenance_window(self):
+        """暂停接收新任务，避免调试修改与运行中的状态反馈交叉。"""
+        with self._lock:
+            if self._active_threads:
+                raise ValueError("桌宠正在执行任务，请结束或取消任务后修改状态")
+            yield
 
     def _start(self, thread_id, request_id, *, origin="user", context=None):
         with self._lock:

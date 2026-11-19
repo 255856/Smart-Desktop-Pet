@@ -9,8 +9,31 @@ from email.headerregistry import Address
 from email.parser import BytesParser
 from html import escape
 from html.parser import HTMLParser
+from urllib.parse import unquote, urlsplit
+import ipaddress
 
 MAX_MESSAGE_BYTES = 8 * 1024 * 1024
+
+
+def image_key(value):
+    return unquote(str(value or "")).strip().casefold().removeprefix("cid:").strip("<> ")
+
+
+def remote_image(value):
+    """只保留可选择加载的公共 HTTP 图片地址，不由后端代理取图。"""
+    try:
+        url = urlsplit(value)
+        host = url.hostname or ""
+        if url.scheme not in {"http", "https"} or url.username or url.password:
+            return False
+        if not host or "." not in host or host.endswith((".local", ".localhost", ".internal")):
+            return False
+        try:
+            return ipaddress.ip_address(host).is_global
+        except ValueError:
+            return True
+    except ValueError:
+        return False
 
 
 def address(value: str) -> str:
@@ -74,11 +97,12 @@ def parse_message(raw: bytes) -> dict:
         if part.is_multipart():
             continue
         filename = part.get_filename()
-        cid = str(part.get("content-id") or "").strip("<>")
-        if cid and part.get_content_type() in {"image/png", "image/jpeg", "image/gif", "image/webp"}:
+        keys = [image_key(part.get(name)) for name in ("content-id", "content-location") if part.get(name)]
+        if keys and part.get_content_type() in {"image/png", "image/jpeg", "image/gif", "image/webp"}:
             content = part.get_payload(decode=True) or b""
             if len(content) <= 2 * 1024 * 1024:
-                inline_images[cid] = "data:" + part.get_content_type() + ";base64," + base64.b64encode(content).decode("ascii")
+                for key in keys:
+                    inline_images[key] = "data:" + part.get_content_type() + ";base64," + base64.b64encode(content).decode("ascii")
         if filename or part.get_content_disposition() == "attachment":
             content = part.get_payload(decode=True) or b""
             attachments.append({"index": index, "name": header(filename or "附件", 180),
@@ -104,7 +128,7 @@ def parse_message(raw: bytes) -> dict:
 
 
 class SafeMailHTML(HTMLParser):
-    """保留正文排版；活动内容和外部资源不进入邮件预览。"""
+    """保留排版与内嵌图片；外部图片只保留惰性地址，用户选择后才加载。"""
     tags = set("p div span br hr b strong i em u s small sub sup h1 h2 h3 h4 h5 h6 ul ol li blockquote pre code table thead tbody tfoot tr td th a img".split())
     void = {"br", "hr", "img"}
     blocked = {"script", "style", "head", "iframe", "object", "embed", "svg", "math", "template"}
@@ -114,7 +138,7 @@ class SafeMailHTML(HTMLParser):
         super().__init__(convert_charrefs=True)
         self.output = []
         self.skip = []
-        self.inline_images = inline_images or {}
+        self.inline_images = {image_key(k): v for k, v in (inline_images or {}).items()}
 
     def handle_starttag(self, tag, attrs):
         if self.skip:
@@ -139,9 +163,16 @@ class SafeMailHTML(HTMLParser):
                         rules.append(name.strip()+":"+val)
                 clean.append((key, ";".join(rules)))
         if tag == "img":
-            source = dict(attrs).get("src") or ""
-            if source.startswith("cid:") and source[4:] in self.inline_images:
-                clean.append(("src", self.inline_images[source[4:]]))
+            source = (dict(attrs).get("src") or "").strip()
+            embedded = self.inline_images.get(image_key(source))
+            if not embedded and re.fullmatch(r"data:image/(?:png|jpeg|gif|webp);base64,[A-Za-z0-9+/=\s]+", source, re.I) and len(source) <= 2_800_000:
+                embedded = source
+            if embedded:
+                clean.append(("src", embedded))
+                self.output.append("<img"+"".join(' '+k+'="'+escape(v, quote=True)+'"' for k, v in clean)+">")
+                return
+            if remote_image(source):
+                clean += [("data-remote-src", source), ("referrerpolicy", "no-referrer")]
                 self.output.append("<img"+"".join(' '+k+'="'+escape(v, quote=True)+'"' for k, v in clean)+">")
                 return
             # 远程图片/追踪像素不自动联网，替代文本保留在正文。

@@ -30,6 +30,23 @@ from app.modules.chat.stickers import (catalogue, catalogue_digest, get_sticker,
 from app.ui.chat_window import ChatWindow, Message
 
 
+@pytest.fixture(scope="module", autouse=True)
+def isolated_sticker_assets(tmp_path_factory):
+    """索引与渲染使用临时小图，不依赖用户是否安装可选帧素材。"""
+    import base64
+    root = tmp_path_factory.mktemp("sticker_assets")
+    png = base64.b64decode("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+j9c0AAAAASUVORK5CYII=")
+    for emotion in st.EMOTION_LABELS:
+        directory = root / ("Emotion_" + emotion)
+        directory.mkdir()
+        for index in range(1, 9):
+            (directory / f"rmbg-{index}.png").write_bytes(png)
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setattr(st, "sprites_root", lambda: root)
+        yield
+    st._CATALOGUE_CACHE.pop(str(root), None)
+
+
 def _cw(name: str = "小汐") -> ChatWindow:
     llm_cfg = type("L", (), {"model": "test", "api_key": "test"})()
     return ChatWindow(llm_cfg, CharacterConfig(name=name, persona=""),

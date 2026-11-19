@@ -42,6 +42,8 @@ const TOOL_NAME = {
   list_desktop_files:"查看桌面文件",
 };
 const STATUS_CN = {success:"成功", failed:"失败", running:"进行中", cancelled:"已取消",
+                  chat:"正常对话", failure:"失败", partial:"部分完成", provider_error:"模型请求失败",
+                  unknown:"结果待核对", awaiting_confirmation:"等待确认", rejected_by_user:"用户拒绝", blocked_by_policy:"策略限制",
                   interrupted:"已中断"};
 // 一条 run 现在该显示成什么状态。
 // running 只对**还活着**的 run 成立：后端会算 run.alive（属主进程还在不在 /

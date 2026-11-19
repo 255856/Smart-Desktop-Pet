@@ -7,6 +7,19 @@ import time
 import uuid
 
 
+def replace_file(source, target) -> None:
+    """原子替换；Windows 读句柄/扫描程序短暂占用时有限重试。"""
+    delays = (.02, .05, .1, .2, .4)
+    for attempt in range(len(delays) + 1):
+        try:
+            os.replace(source, target)
+            return
+        except OSError as error:
+            if getattr(error, "winerror", None) not in {5, 32, 33} or attempt == len(delays):
+                raise
+            time.sleep(delays[attempt])
+
+
 def atomic_write_bytes(path: Path, data: bytes) -> None:
     """同目录独占临时文件，写入成功后替换目标。"""
     import os
@@ -17,7 +30,7 @@ def atomic_write_bytes(path: Path, data: bytes) -> None:
             stream.write(data)
             stream.flush()
             os.fsync(stream.fileno())
-        os.replace(name, path)
+        replace_file(name, path)
     finally:
         if os.path.exists(name):
             os.unlink(name)
