@@ -168,6 +168,9 @@ character:
 ```
 
 克隆复用的是参考音频，不是上传 GPT-SoVITS 训练权重，听感不保证与本地模型完全相同。
+如果声线偏离，可优先试听同一说话人的另一段清晰连续原录音；较长或多段拼接不保证更像。
+避免同时更改参考音频、风格和语速，先用相同台词对照试听。额外指定年龄、音高或另一种声线可能干扰克隆。
+「克隆参考音频」手填路径会用于当前音色的朗读和试听；清空后恢复使用音色卡片的原始参考。
 预置模型用 `xiaomi_voice` 指定音色 ID；`voicedesign` 模型在 `xiaomi_instruction` 描述声音。
 OpenAI 兼容引擎使用 `openai_tts_base_url/api_key/model/voice/instruction`，
 服务必须支持 `/audio/speech` 和 WAV 输出。此协议不支持直接复用本地克隆音频。

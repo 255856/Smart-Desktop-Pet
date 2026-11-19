@@ -12,7 +12,7 @@ import pytest
 from app.core.configuration.config import Config, VoiceProfile
 from app.core.configuration.pet_settings import SettingsService
 from app.core.configuration.settings_store import SettingsStore
-from app.modules.voice.cloud_tts import CloudTTS
+from app.modules.voice.cloud_tts import CloudTTS, build_cloud_tts
 from app.modules.voice.service import voice_character
 
 
@@ -101,6 +101,24 @@ def test_voice_design_uses_description_without_preset_voice(tmp_path, monkeypatc
     mock_api(monkeypatch, respond)
     tts = cloud(tmp_path, model="mimo-v2.5-tts-voicedesign", instruction="年轻活泼的女声")
     asyncio.run(tts._synthesize("你好", tmp_path / "result.wav"))
+
+
+def test_current_profile_preview_and_default_use_the_same_custom_reference(tmp_path):
+    character = Config().character
+    character.tts_engine = "xiaomi"
+    character.xiaomi_api_key = "tts-secret"
+    character.xiaomi_model = "mimo-v2.5-tts-voiceclone"
+    character.xiaomi_ref_audio = "custom.wav"
+    character.voices = [VoiceProfile(name="大肥鱼", ref_audio="original.wav"),
+                        VoiceProfile(name="另一个音色", ref_audio="another.wav")]
+    character.current_voice = "大肥鱼"
+    tts = build_cloud_tts(character, tmp_path)
+    current, other = character.voices
+    assert tts._reference(current) == tts._reference(None) == tmp_path / "custom.wav"
+    assert tts._profile_tag(current) == tts._voice_tag()
+    assert tts._reference(other) == tmp_path / "another.wav"
+    character.xiaomi_ref_audio = ""
+    assert build_cloud_tts(character, tmp_path)._reference(current) == tmp_path / "original.wav"
 
 
 def test_explicit_preview_works_with_auto_read_off_and_respects_service_switch(tmp_path, monkeypatch):

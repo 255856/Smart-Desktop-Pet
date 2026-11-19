@@ -126,5 +126,10 @@ const settle = async () => {for(let i=0;i<12;i++)await new Promise(resolve=>setI
   renderVoiceProfiles();
   assert(d.querySelector('.voice-profile-card.selected'));
   assert(!d.querySelector('[data-voice-preview]').disabled);
+  w.SETTINGS.draft.xiaomi_ref_audio='custom-reference.wav';
+  renderVoiceProfiles();
+  assert(d.querySelector('.voice-profile-card.selected'));
+  assert(d.querySelector('.voice-profile-card p').textContent.includes('自定义参考'));
+  assert(d.querySelector('[data-voice-profile]').disabled);
   console.log('Companion DOM checks passed: avatar sync/upload and secret reveal without draft mutation.');
 })().catch(error=>{console.error(error);process.exitCode=1;}).finally(()=>w.close());

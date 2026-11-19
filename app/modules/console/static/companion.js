@@ -17,7 +17,7 @@ Object.assign(SETTING_HINT,{
   xiaomi_voice:"预置模型填写 mimo_default 等音色 ID；克隆与音色设计模型忽略此项",
   xiaomi_ref_audio:"克隆时上传此文件；留空使用当前音色卡片的参考音频（如大肥鱼）",
   xiaomi_auth:"小米官方使用 api-key；Tokenpapa 等网关通常使用 bearer，按服务文档选择",
-  xiaomi_instruction:"控制语气、情绪和语速；音色设计模型在这里描述声音（如年轻、活泼的女声）",
+  xiaomi_instruction:"控制语气、情绪和语速；克隆时额外指定年龄、声线或音高可能降低相似度。音色设计模型在这里描述目标声音",
   minimax_api_key:"语音专用密钥；留空保留。兼容从聊天配置读取的旧用法",
   openai_tts_base_url:"需支持 /audio/speech 且返回 WAV；普通聊天接口不能用于语音合成",
   openai_tts_instruction:"仅支持风格指令的模型需要；tts-1 等模型请留空",
@@ -245,9 +245,10 @@ function renderVoiceProfiles(){
   const wave='<div class="voice-wave" aria-hidden="true">'+[12,20,15,30,23,36,18,27,13,24,31,17,26,20,12,24,15,30,18,12].map(h=>'<i style="height:'+h+'px"></i>').join("")+'</div>';
   document.getElementById("voiceModelCards").innerHTML=voiceProfiles.length?voiceProfiles.map(v=>{
     const unsupported=v.ref_audio&&["openai","minimax"].includes(engine);
-    const bound=!unsupported&&selected===v.name&&(engine!=="xiaomi"||(!v.ref_audio||String(model).includes("voiceclone")&&(!ref||ref===v.ref_audio)));
+    const bound=!unsupported&&selected===v.name&&(engine!=="xiaomi"||!v.ref_audio||String(model).includes("voiceclone"));
+    const custom=bound&&engine==="xiaomi"&&ref&&ref!==v.ref_audio;
     const preview=serviceOn&&!unsupported&&(!v.ref_audio||engine!=="xiaomi"||String(model).includes("voiceclone"));
-    const label=v.ref_audio&&engine==="xiaomi"?"参考音色 · 小米云端克隆":VOICE_ENGINE_LABEL[v.engine]||v.engine||"当前引擎";
+    const label=custom?"自定义参考 · 小米云端克隆":v.ref_audio&&engine==="xiaomi"?"参考音色 · 小米云端克隆":VOICE_ENGINE_LABEL[v.engine]||v.engine||"当前引擎";
     return '<article class="voice-profile-card'+(bound?' selected':'')+'"><div class="surface-head"><b>'+esc(v.name)+'</b><span class="today-pill">'+(bound?'当前音色':'参考音色')+'</span></div><p>'+esc(label)+'</p>'+wave+'<div class="today-actions"><button type="button" class="btn" data-voice-preview="'+esc(v.name)+'"'+(preview?'':' disabled title="请选用支持参考音频的引擎并保存后试听"')+'>试听一句</button><button type="button" class="btn ghost" data-voice-profile="'+esc(v.name)+'"'+(bound||unsupported?' disabled':'')+'>'+(bound?'已选用':unsupported?'使用平台音色 ID':'选用')+'</button></div></article>';
   }).join(""):'<div class="inbox-empty">'+icon("voice",32)+'<h3>先连接一个熟悉的声音</h3><p>当前没有可选音色，可在下方选择语音引擎并填写音色。</p></div>';
 }

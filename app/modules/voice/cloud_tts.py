@@ -17,6 +17,7 @@ class CloudTTS(TTS):
     def __init__(self, *, protocol: str, api_key: str, base_url: str, model: str,
                  voice: str = "", ref_audio: str = "", instruction: str = "",
                  auth: str = "bearer", root: Path | None = None,
+                 default_profile_name: str = "",
                  cache_dir: str | Path = "assets/tts_cache"):
         if protocol not in ("xiaomi", "openai"):
             raise ValueError("未知的云端语音协议")
@@ -36,12 +37,17 @@ class CloudTTS(TTS):
         self.base_url = base_url.rstrip("/")
         self.model = model.strip()
         self.ref_audio = ref_audio
+        self.default_profile_name = default_profile_name
         self.instruction = instruction.strip()
         self.auth = auth
         self.root = Path(root or Path.cwd())
 
     def _reference(self, profile=None) -> Path:
-        ref = getattr(profile, "ref_audio", "") or self.ref_audio
+        # 当前音色的自定义参考优先；显式试听其他音色时仍用其自己的样本。
+        current = profile is None or (self.default_profile_name
+                                     and getattr(profile, "name", "") == self.default_profile_name)
+        ref = ((self.ref_audio if current else "")
+               or getattr(profile, "ref_audio", "") or self.ref_audio)
         if not ref:
             raise ValueError("小米克隆模型需要参考音频，请选择大肥鱼音色或填写参考音频路径")
         path = Path(ref).expanduser()
@@ -71,6 +77,7 @@ class CloudTTS(TTS):
     def set_voice(self, profile=None) -> None:
         if self.cloning and profile is not None and getattr(profile, "ref_audio", ""):
             self.ref_audio = profile.ref_audio
+            self.default_profile_name = getattr(profile, "name", "")
 
     def _clone_data(self, profile) -> str:
         path = self._reference(profile)
@@ -156,8 +163,8 @@ def build_cloud_tts(character, root: Path) -> CloudTTS:
     engine = character.tts_engine
     prefix = "xiaomi" if engine == "xiaomi" else "openai_tts"
     ref = character.xiaomi_ref_audio
-    if engine == "xiaomi" and not ref:
-        profile = character.active_voice()
+    profile = character.active_voice() if engine == "xiaomi" else None
+    if not ref:
         ref = profile.ref_audio if profile is not None else ""
     return CloudTTS(
         protocol=engine, api_key=getattr(character, prefix + "_api_key"),
@@ -165,5 +172,6 @@ def build_cloud_tts(character, root: Path) -> CloudTTS:
         voice=getattr(character, prefix + "_voice"), ref_audio=ref,
         instruction=getattr(character, prefix + "_instruction"),
         auth=character.xiaomi_auth if engine == "xiaomi" else "bearer",
+        default_profile_name=profile.name if profile is not None else "",
         root=root, cache_dir=root / "assets/tts_cache",
     )
