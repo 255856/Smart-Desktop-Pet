@@ -14,7 +14,6 @@
 | `integration/` | 真实模型端到端，默认跳过 |
 | `browser/`、`demo/` | 离线 DOM、Live2D 桥接与网页版 demo |
 | `support/`、`fixtures/` | 公共假服务、颜色计算及固定输入，不放可收集用例 |
-| `manual/` | 手动真实链路与压力脚本，可能访问服务或产生真实数据，不由 pytest 自动运行 |
 | `_artifacts/` | 忽略的临时产物与缓存，不放测试源码或虚拟环境 |
 
 ```powershell

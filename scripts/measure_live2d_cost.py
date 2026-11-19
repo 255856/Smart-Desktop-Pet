@@ -1,11 +1,11 @@
 #!/usr/bin/env python
 # -*- coding: utf-8 -*-
-"""Live2D / sprite 渲染器启动与运行成本测量（隔离 harness，不启动桌宠主程序）。
+"""Live2D 渲染器启动与运行成本测量（隔离运行，不启动桌宠主程序）。
 
 用法：
-    python scripts/measure_live2d_cost.py                       # live2d + sprite 对照
+    python scripts/measure_live2d_cost.py
     python scripts/measure_live2d_cost.py --renderer live2d
-    python scripts/measure_live2d_cost.py --label before --json data/measure/before.json
+    python scripts/measure_live2d_cost.py --label before --json tests/_artifacts/measure/before.json
 
 测什么：
 * **进程树**：QtWebEngineProcess.exe（Chromium GPU / 渲染进程）数量、总工作集 (MB)
@@ -545,7 +545,7 @@ def _fmt_row(name: str, d: dict) -> str:
 
 
 def main() -> int:
-    ap = argparse.ArgumentParser(description="Live2D / sprite 成本测量")
+    ap = argparse.ArgumentParser(description="Live2D 成本测量")
     ap.add_argument("--renderer", choices=["live2d"], default="live2d")
     ap.add_argument("--model-dir", default=_default_model_dir())
     ap.add_argument("--seconds", type=float, default=10.0)

@@ -27,6 +27,52 @@ def test_service_switch_defaults_on_and_updates_across_process_reads(tmp_path):
     assert not voice_service_enabled(tmp_path)
 
 
+@pytest.mark.parametrize("custom_url", [None, "https://tts.example.test/v1"])
+def test_minimax_does_not_send_speech_to_chat_provider(qapp, tmp_path, monkeypatch, custom_url):
+    from app.main import _build_tts
+    from app.modules.voice import minimax_tts
+
+    monkeypatch.chdir(tmp_path)
+    cfg = Config()
+    cfg.llm.base_url = "https://chat.example.test/v1"
+    cfg.character.tts_engine = "minimax"
+    cfg.character.minimax_api_key = "tts-test-key"
+    cfg.character.minimax_voice_id = "pet_test_voice"
+    cfg.character.minimax_samples = "samples"
+    if custom_url:
+        cfg.character.minimax_base_url = custom_url
+    clone = Mock(return_value=False)
+    monkeypatch.setattr(minimax_tts, "ensure_voice_cloned", clone)
+    tts = _build_tts(cfg, tmp_path)
+    expected = custom_url or "https://api.minimax.cn/v1"
+    assert tts.base_url == expected
+    assert tts.api_key == "tts-test-key"
+    assert clone.call_args.args[3] == expected
+
+
+def test_clone_cli_resolves_directory_and_uses_speech_configuration(tmp_path, monkeypatch, capsys):
+    from scripts.voice.clone_voice import main
+    from app.modules.voice import minimax_tts
+
+    monkeypatch.delenv("MINIMAX_API_KEY", raising=False)
+    cfg = tmp_path / "config.yaml"
+    cfg.write_text("character:\n  minimax_api_key: test-key\n"
+                   "  minimax_base_url: https://tts.example.test/v1\n"
+                   "llm:\n  base_url: https://chat.example.test/v1\n", "utf-8")
+    directory = tmp_path / "samples"
+    directory.mkdir()
+    audio = directory / "voice.wav"
+    audio.write_bytes(b"fake-audio")
+    clone = Mock()
+    monkeypatch.setattr(minimax_tts, "clone_voice", clone)
+    assert main(["--config", str(cfg), "--voice-id", "pet", "--samples", str(directory)]) == 0
+    assert clone.call_args.args == ("test-key", "pet_clone", [audio.resolve()])
+    assert clone.call_args.kwargs["base_url"] == "https://tts.example.test/v1"
+    output = capsys.readouterr().out
+    assert "minimax_voice_id: pet_clone" in output
+    assert "test-key" not in output
+
+
 def test_local_dafeiyu_profile_uses_transcript_and_keeps_user_override(tmp_path):
     directory = tmp_path / "voice/大肥鱼"
     directory.mkdir(parents=True)

@@ -254,7 +254,7 @@ def _build_tts(cfg, root: Path) -> TTS:
         voice_id = _mm.normalize_voice_id(
             getattr(cfg.character, "minimax_voice_id", "")
             or cfg.character.tts_voice)
-        base_url = getattr(cfg.llm, "base_url", "https://api.minimaxi.com/v1")
+        base_url = cfg.character.minimax_base_url or "https://api.minimax.cn/v1"
         samples_src = getattr(cfg.character, "minimax_samples", "")
         if samples_src and not Path(samples_src).is_absolute():
             samples_src = str(root / samples_src)

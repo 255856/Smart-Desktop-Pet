@@ -1,110 +1,81 @@
-# 敏感凭据：API key 等
+# 本机配置与凭据
 config.yaml
 config.local.yaml
 .env
+.env.*
+!.env.example
 mcp_servers.yaml
+settings.json
+settings.bak.json
+settings*.bak.json
+*.bak.json
 
-# Python
+# Python / Node 环境与构建产物
 __pycache__/
 *.py[cod]
 *$py.class
 *.so
 .Python
-.pytest_cache/
-.ruff_cache/
-.coverage
-htmlcov/
+.venv/
+venv/
+.local-packages/
+node_modules/
 *.egg-info/
 build/
 dist/
 
-# IDE
-.idea/
-.vscode/
-*.swp
-*.swo
-
-# 运行时数据
-data/traces.db
-data/dashboard.log
-data/eval_report.md
-data/feature_check.txt
-data/chat_history.json
-data/memory.json
-data/reminders.json
-data/foods.json
-data/works.json
-data/app_registry.json
-data/dashboard_test.log
-
-# 用户家目录存档（不进 git，但项目下若有人误建）
-save.json
-
-# 用户状态文件（含 API key，绝不进 git）
-settings.json
-settings.bak.json
-settings*.bak.json
-*.bak.json
-crash.log
-crash.log.*
-
-# 运行时日志目录（pet.log + 轮转备份，随会话不断增长）
-logs/
-
-# 真实链路测试产物（报告/台账/trace，含运行时路径）
-tests/_artifacts/
-node_modules/
-.venv/
-
-# 根目录的提醒存档（state_manager 默认路径）
-reminders.json
-
-# 评测脚本的产出（每次跑都会变）
-app/eval/results/
-
-# 运行时调试输出
-debug_compare.txt
-agent_compare.txt
-
-# 本地 Python 依赖（项目自带 .local-packages/）
-.local-packages/
+# 测试、覆盖率和浏览器运行产物；测试源码与 fixtures 正常入库
 .pytest_cache/
+.ruff_cache/
+.coverage
+.coverage.*
+coverage.xml
+htmlcov/
+/tests/_artifacts/
+playwright-report/
+test-results/
+/app/eval/results/
+/app/experiments/results/
+/scripts/*_results.json
 
-# 临时 / 系统
-*.tmp
-.tmp_*
-*.bak
-# 一次性调试脚本（根目录的 _tmp_*.py / _tmp_*.js 之类）
-_tmp_*
-_scratch_*
-.DS_Store
-Thumbs.db
-
-# 编辑器 / IDE
-.idea/
-.vscode/
-*.swp
-*.swo
-
-# 精灵图
-assets/sprites/
-# TTS 缓存（运行时生成）
-assets/tts_cache/
-app/assets/tts_cache/
-#运行时生成的文件（图片，视频，音频）
-assets/uploads/
-assets/avatars/uploads/
-
-# 运行时数据目录整体忽略（memory/reminders/注册表/缓存等本机数据）
+# 用户数据、日志、缓存与备份
 data/
-# data/ 规则也会匹配维护脚本目录，只放行需要随仓库发布的重置入口
+# data/ 也会匹配脚本目录，只放行公开的数据重置入口
 !/scripts/data/
 /scripts/data/*
 !/scripts/data/reset_project_data.py
-# ZCode 本地会话配置
-.zcode/
+save.json
+reminders.json
+logs/
+*.log
+crash.log.*
+.pet-backups/
+assets/tts_cache/
+app/assets/tts_cache/
+assets/uploads/
+assets/avatars/uploads/
+
+# 本地模型、素材和语音安装；版权资源不随源码分发
+models/
+assets/live2d/
+assets/live2d_profiles/
+assets/sprites/
+voice/**
+!voice/
+!voice/**/
+!voice/**/.gitkeep
+GPT-SoVITS-v2pro-20250604-nvidia50/**
+!GPT-SoVITS-v2pro-20250604-nvidia50/
+!GPT-SoVITS-v2pro-20250604-nvidia50/.gitkeep
+docs/demo/hiyori_zh-Hans/
+docs/demo/miara_en/
+docs/demo/custom_models/
+docs/demo/custom-models.js
+
+# 开发过程归档、计划、审查、验收与一次性调试
+/docs/Develop/
+/tools/
 .agents/plans/
-# 计划 / 进度 / 草稿类文档（只保留本地，不入库）
 **/plans/
 *.plan.md
 *PLAN*.md
@@ -115,67 +86,24 @@ data/
 *进度*.md
 *待办*.md
 *规划*.md
-# Mimosa 安全扫描工具的本地 cache（每次扫描会重建）
-.mimosa/
-# 日志与预览截图产物
-*.log
-/tools/
-
-# Live2D 模型（版权模型，禁止二次传播，不入库；配置模板在 assets/live2d_profiles/）
-assets/live2d/
-assets/live2d_profiles/
-# demo 内置的 Live2D Hiyori 样例（46MB，本地测试用，不入库；gh-pages 部署也不打包）
-docs/demo/hiyori_zh-Hans/
-# demo 内置的 Live2D Miara 样例（39MB，本地测试用，不入库；模型放在 gh-pages 分支）
-docs/demo/miara_en/
-tools/shot_log.txt
-tools/*_log.txt
-
-# 语音数据集（版权音频不入库；目录骨架保留，下载链接见 docs/资源下载说明.md）
-voice/**
-!voice/
-!voice/**/
-!voice/**/.gitkeep
-
-# GPT-SoVITS 整合包（自带 runtime 与模型，体积巨大不入库；下载链接见 docs/资源下载说明.md）
-GPT-SoVITS-v2pro-20250604-nvidia50/**
-!GPT-SoVITS-v2pro-20250604-nvidia50/
-!GPT-SoVITS-v2pro-20250604-nvidia50/.gitkeep
-# demo 私有自定义模型（如超频猫猫，仅本地 --custom-dir 挂载 / gh-pages 分支，不入 master）
-docs/demo/custom_models/
-docs/demo/custom-models.js
-
-# Claude Code 本地配置（每台机器不同，不应入库）
-.claude/
-
-# 一次性脚本（_ 前缀，commit 走主流程，不入库）
 scripts/_*.py
-
-# 散落根目录的旧 log（项目自带 logs/ 目录管运行时日志）
-/_*.log
-
-# 历史归档目录（已迁移到 gh-pages 或 commit，不在 master 重复保留）
-tools/_archive/
-
-# 实验输出（每次跑脚本重写，不入库）
-app/experiments/results/
-
-
-# 角色切换的持久化选择（运行时产物）
-data/character_selection.yaml
-
-# 模型权重（RVC 权重/索引/分离模型 —— 体积大，不进版本库；
-# 目录结构见 docs/config-reference.md）
-models/
-
-# playwright MCP 的产物（截图/快照临时文件）
-.playwright-mcp/
-
-# 本地项目快照与测量输出
+_tmp_*
+_scratch_*
+debug_compare.txt
+agent_compare.txt
 /requirements.zip
-/scripts/*_results.json
 
-.pet-backups/
-
-# 开发过程记录仅本地保存；公开 docs/ 只保留项目使用和维护说明
-/docs/Develop/
+# 编辑器、AI 工具本机状态与系统临时文件
+.idea/
+.vscode/
+.claude/
+.zcode/
+.mimosa/
+.playwright-mcp/
+*.swp
+*.swo
+*.tmp
+.tmp_*
+*.bak
+.DS_Store
+Thumbs.db

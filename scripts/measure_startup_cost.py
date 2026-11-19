@@ -1,6 +1,6 @@
 #!/usr/bin/env python
 # -*- coding: utf-8 -*-
-"""桌宠**启动阶段** CPU 成本测量（统一口径：Live2D / sprite / 记忆 sidecar）。
+"""桌宠启动阶段 CPU 成本测量（统一口径：Live2D / 记忆 sidecar）。
 
 回答 owner 的那个问题：「启动时到底是谁在吃 CPU？」
 
@@ -8,7 +8,7 @@
     python scripts/measure_startup_cost.py --case live2d --seconds 25
     python scripts/measure_startup_cost.py --case sidecar --seconds 45
     python scripts/measure_startup_cost.py --case sidecar --no-warmup --seconds 45
-    python scripts/measure_startup_cost.py --case all --json data/measure/startup.json
+    python scripts/measure_startup_cost.py --case all --json tests/_artifacts/measure/startup.json
 
 口径（与 scripts/measure_live2d_cost.py 一致，见 scripts/measure_common.py）：
 * CPU% = 进程树里 (user+system 增量)/(时间增量)，100% = 跑满一个核心。
@@ -187,7 +187,7 @@ def case_live2d(args) -> dict:
 
 
 # --------------------------------------------------------------------------
-# case: sprite
+# case: sidecar
 # --------------------------------------------------------------------------
 def case_sidecar(args) -> dict:
     import psutil

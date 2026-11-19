@@ -65,6 +65,7 @@ multimodal:
 | `tts_engine` | `edge` | `edge` / `gptsovits` / `minimax` |
 | `gptsovits_*` | — | GPT-SoVITS 引擎配置，见 [tts-integration.md](tts-integration.md) |
 | `minimax_*` | — | MiniMax 引擎配置 |
+| `minimax_base_url` | `https://api.minimax.cn/v1` | 独立的语音 API 地址，不继承聊天服务地址 |
 | `voices` | `[]` | 可切换音色列表（`name` / `ref_audio` / `prompt_text` / `edge_voice`） |
 | `current_voice` | —（空 = `voices[0]`） | 当前默认音色 |
 
@@ -174,9 +175,11 @@ multimodal:
 | `data/chat_history.db` | 聊天历史（SQLite） | 启动后首次聊天 |
 | `data/companion_log.txt` | 创新点 2 决策 JSON-line 落盘 | 首次 `lookup_decision` |
 | `data/dashboard.log` | Dashboard 子进程日志 | 启动过 Dashboard |
-| `data/eval_report.md` | Eval 报告 | 跑 `verify_features.py` 后 |
-| `data/feature_check.txt` | 功能验证明细 | 同上 |
 | `data/pet_state.json` | 桌宠状态存档（等级/金币/好感/心情/饱食） | 启动后自动 |
 | `data/live2d_scenes/<model>.json` | Live2D 18 场景配置覆盖 | 自定义后 |
 
 **备份整个项目** = `data/` + `settings.json` + `mcp_servers.yaml` + `app/core/configuration/companion_config.yaml`。
+
+功能自检默认报告写入系统临时目录的 `desktop-pet-feature-check.txt`；指定项目内输出时使用
+`python scripts/verify_features.py --no-gui --output tests/_artifacts/feature-check.txt`。
+评测结果与自检报告属于可再生成的开发产物，不属于用户存档，也不提交到仓库。

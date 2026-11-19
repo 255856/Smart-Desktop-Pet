@@ -54,9 +54,11 @@ class CharacterConfig(BaseModel):
     tts_voice: str = "zh-CN-XiaoxiaoNeural"
     # 语音引擎：edge=Microsoft edge-tts（免费）| minimax=MiniMax 声音克隆
     tts_engine: str = "edge"
-    # MiniMax 声音克隆（方案 A）：tools/clone_voice.py 生成的自定义 voice_id
+    # MiniMax 音色由 scripts/voice/clone_voice.py 创建，也可使用平台预置音色
     minimax_voice_id: str = ""
     minimax_api_key: str = ""      # 留空则复用 llm.api_key（同账号）
+    # 语音与聊天可能来自不同供应商，不能沿用 llm.base_url。
+    minimax_base_url: str = "https://api.minimax.cn/v1"
     minimax_model: str = "speech-01-turbo"
     minimax_group_id: str = ""     # MiniMax 控制台里的 GroupId（部分账号需要）
     # 克隆样本来源：目录或逗号分隔的文件列表。样本指纹未变则跳过

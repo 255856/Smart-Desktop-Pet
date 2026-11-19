@@ -173,6 +173,7 @@ python scripts/eval_memory_recall.py      # 记忆召回评测
 | 活动感知 | [docs/activitywatch-integration.md](docs/activitywatch-integration.md) |
 | 排错 | [docs/troubleshooting.md](docs/troubleshooting.md) |
 | 开发与测试 | [docs/dev-testing.md](docs/dev-testing.md) |
+| 维护与评测脚本 | [scripts/README.md](scripts/README.md) |
 | 数据初始化 | [docs/data-reset.md](docs/data-reset.md) |
 
 计划、审查和验收记录统一保存在本地 `docs/Develop/`，不提交到 GitHub。

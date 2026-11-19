@@ -8,21 +8,24 @@
 
 | 引擎 | 费用 | 音质 | 配置复杂度 | 适用场景 |
 |------|------|------|-----------|---------|
-| **edge-tts** | 免费 | 中 | 零 | 默认；不想折腾的用户 |
-| **GPT-SoVITS** | 完全免费 | 高（需要参考音频） | 中 | 想用自定义音色 |
-| **MiniMax** | 付费（声音克隆） | 高 | 中（需申请权限） | 有 MiniMax 商业账号 |
+| **edge-tts** | 无调用费 | 中 | 零 | 默认在线预置音色，无需本地模型 |
+| **GPT-SoVITS** | 无 API 调用费，有本机算力成本 | 高（需要参考音频） | 中 | 本地自定义音色 |
+| **MiniMax** | 按量付费，克隆另计 | 高 | 中（需平台 API Key） | 云端合成或克隆，不加载本地权重 |
 
 切换：
 
 ```yaml
 # config.yaml
 character:
-  tts_engine: edge | gptsovits | minimax
+  tts_engine: edge  # 可选 edge / gptsovits / minimax
 ```
 
 ## edge-tts（默认）
 
 无需额外配置，`tts_engine: edge` 即可。Windows 上会自动用 pygame 播放，缓存到 `assets/tts_cache/`。
+
+它通过第三方 [edge-tts](https://github.com/rany2/edge-tts) 包访问 Edge 在线服务，
+没有声音克隆，也不提供正式云 API 的可用性承诺。合成在云端完成，不需要启动 GPT-SoVITS。
 
 ## GPT-SoVITS（本地，免费）
 
@@ -85,27 +88,91 @@ INFO - TTS 服务已重启（pid=12345），等待模型加载…
 
 ### 准备
 
-1. MiniMax 商业账号 + 声音克隆权限（`voice clone user forbidden` 错误 = 没开通）
-2. 参考音频放到 `voice/<角色>/`
+1. 开通 MiniMax 开放平台 API，取得语音接口可用的 API Key；聊天订阅不等于 API 额度。
+2. 直接使用平台预置音色即可合成；克隆时再准备符合平台要求、具有使用授权的参考音频。
+3. 合成和克隆分开计费，先查看[官方价格](https://platform.minimax.cn/docs/pricing/overview)。
 
 ### 自动克隆（启动时）
 
-桌面宠物启动时如果检测到 `minimax_samples` 且 `voice_id` 未注册，会自动调 `tools/clone_voice.py` 上传样本创建音色。
+配置 `minimax_samples` 后，桌宠启动时会调用内置克隆接口；音色 ID 和样本指纹未变则跳过。
+仅试听预置音色时不要配置样本，避免启动时上传音频和创建克隆音色。
 
 ### 配置
 
 ```yaml
 character:
   tts_engine: minimax
-  # minimax_voice_id: liuying          # 自动克隆后回填
-  minimax_samples: "voice/流萤"
-  # minimax_api_key: ""                # 留空复用 llm.api_key
+  minimax_api_key: "你的 MiniMax API Key"
+  minimax_base_url: "https://api.minimax.cn/v1"
+  minimax_model: "speech-2.8-turbo"  # 按账号可用模型填写
+  minimax_voice_id: "female-shaonv"  # 也可填写手动克隆得到的 ID
+  # minimax_samples: "voice/你的角色" # 启用启动时自动克隆
 ```
+
+语音地址独立于 `llm.base_url`，聊天仍可使用其他供应商。
+`minimax_api_key` 留空会兼容复用 `llm.api_key`，只有同一 MiniMax 账号时才适用。
+控制台里保存过的引擎和音色选择会覆盖 YAML 中对应的默认值，改配置后应在声音页确认当前引擎。
 
 ### 手动克隆
 
 ```powershell
-python tools/clone_voice.py            # 走交互式向导
+python scripts/voice/clone_voice.py --voice-id my_pet_voice --samples "voice/你的角色"
+```
+
+支持音频文件列表或目录。密钥优先取 `MINIMAX_API_KEY` 环境变量，其次取本机配置；
+可用 `--config`、`--base-url` 覆盖配置路径和服务地址。命令会上传样本，成功后显示实际音色 ID，
+将其填入 `character.minimax_voice_id`，无需再配置自动克隆。
+
+## 其他云端方案
+
+以下是选型参考，不代表项目已经接入对应供应商；接口格式不同，不能只修改 MiniMax 的地址。
+价格与额度于 2026-11-19 核对，最终以账号页面和供应商计费规则为准。
+
+| 服务 | 克隆 | 价格或免费范围 | 接入状态 |
+| --- | --- | --- | --- |
+| [小米 MiMo 官方](https://mimo.mi.com/docs/price/pay-as-you-go) | 支持克隆与音色设计 | `mimo-v2.5-tts`、`mimo-v2.5-tts-voiceclone`、`mimo-v2.5-tts-voicedesign` 均限时免费 | 需新增 MiMo 音频适配 |
+| [Tokenpapa 的 MiMo](https://tokenpapa.ai/pricing/mimo-v2.5-tts) | 列有 `mimo-v2.5-tts-voiceclone` | 公开页当前列输入、输出 $0；需核对账号额度、限流和活动期限 | 需新增 `/chat/completions` 音频适配 |
+| [阿里百炼 CosyVoice](https://help.aliyun.com/zh/model-studio/model-pricing) | 支持，[创建音色免费](https://help.aliyun.com/zh/model-studio/voice-cloning-user-guide) | 北京地域 v3.5-flash 为 0.8 元/万计费字符；1 万字符试用，有效期 90 天 | 需新增 DashScope 适配 |
+| [硅基流动 CosyVoice2](https://www.siliconflow.cn/pricing) | 支持参考音频克隆 | 0.05 元/千 UTF-8 字节；中文汉字通常占 3 字节，不能直接当成千汉字 | 需新增 `/audio/speech` 适配 |
+| [Azure Speech F0](https://azure.microsoft.com/zh-cn/pricing/details/speech/) | 免费档使用预置音色 | 神经网络 TTS 每月 50 万字符免费；不含免费克隆 | 需新增 Azure 适配 |
+
+Tokenpapa 行的标价属于网关；小米官方也标注限时免费，均不代表永久免费。
+MiniMax 的 turbo 现价为 2 元/万计费字符，但官方将一个汉字按两个字符计；
+克隆音色首次用于合成另收 9.9 元，不能只比较表面单价。
+
+希望先试云端克隆时，可优先体验 MiMo 官方限时免费接口：
+`POST https://api.xiaomimimo.com/v1/chat/completions`，请求头使用 `api-key`。
+按[官方语音指南](https://mimo.mi.com/docs/quick-start/usage-guide/audio/speech-synthesis-v2.5)
+传入待合成的 assistant 文本，读取 `choices[0].message.audio.data` 的 Base64 音频。
+克隆模型还需传入参考音频，支持 mp3/wav，编码后的参考数据不得超过 10 MB。
+接入桌宠时应复用现有播放、缓存和口型钩子，使用独立的语音密钥与地址；不要替换聊天模型。
+
+可先单独验证预置音色：在本机环境设置 `MIMO_API_KEY` 后运行以下 Python 示例，
+输出写入忽略的测试产物目录。它只调用语音 API，尚未接到桌宠的声音设置中。
+
+```python
+import base64
+import os
+from pathlib import Path
+
+from openai import OpenAI
+
+client = OpenAI(
+    api_key=os.environ["MIMO_API_KEY"],
+    base_url="https://api.xiaomimimo.com/v1",
+)
+result = client.chat.completions.create(
+    model="mimo-v2.5-tts",
+    messages=[
+        {"role": "user", "content": "用自然、轻快的中文语气说话。"},
+        {"role": "assistant", "content": "你好，我是你的桌宠，今天也一起加油吧。"},
+    ],
+    audio={"format": "wav", "voice": "mimo_default"},
+)
+output = Path("tests/_artifacts/voice/mimo-sample.wav")
+output.parent.mkdir(parents=True, exist_ok=True)
+output.write_bytes(base64.b64decode(result.choices[0].message.audio.data))
+print(output.resolve())
 ```
 
 ## 流式输出 + TTS 同步
@@ -117,7 +184,7 @@ python tools/clone_voice.py            # 走交互式向导
 3. emit `streaming_chunk(sanitized)` → 桌宠头顶气泡 + 口型
 4. 模型 done 后发整段 `final_answer` → 触发 TTS 合成
 
-详见 `app/ui/chat_window.py: _on_chunk` + `app/modules/voice/voice.py: on_speak_start / on_speak_end`。
+详见 `app/ui/chat_window/` 的流式处理及 `app/modules/voice/voice.py` 的播放钩子。
 
 ## 参考音频 3~10 秒限制
 

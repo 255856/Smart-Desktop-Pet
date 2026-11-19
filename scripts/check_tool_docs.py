@@ -117,7 +117,7 @@ ALLOWLIST: dict[str, dict[str, str]] = {
                            "都留着（表里带注释说明）",
         "shutdown_computer": "预留未实现(docs/tools-reference.md 写明本版本不做这个工具函数): "
                              "风险表先给它 IRREVERSIBLE, 真实现时等级不用再改",
-        "delete_file": "工具本体不存在(仓库里只在 tests/manual/stress_run.py 的危险名清单里出现): "
+        "delete_file": "当前注册表未提供独立的 delete_file 工具: "
                        "风险表按 RISK_RATIONALE[4]「文件物理删除」占 IRREVERSIBLE 档",
     },
     "app/agents/tools/_risk.py DANGEROUS_TOOLS": {

@@ -33,7 +33,8 @@ python -m pytest tests/integration -q --run-real-models
 ```
 
 普通测试使用假模型和临时数据；真实模型检查需要本机资源、运行服务或有效密钥，
-不应默认在日常 CI 中启用。`tests/manual/` 下的手动脚本可能操作真实数据，执行前先阅读。
+不应默认在日常 CI 中启用。可维护的脚本入口见 [脚本导航](../scripts/README.md)；
+运行性能测量或语音工具前先查看参数，确认是否会调用真实服务。
 
 `verify_features.py` 默认执行离线检查，不启动桌宠和记忆服务；
 `--gui` 在临时目录中构造界面，`--live` 探测实际服务，两者独立。
