@@ -61,7 +61,7 @@ function renderVoice(v){
     : "";
   const tts=v.tts||{}, rvc=v.rvc||{};
   $("#voiceKpis").innerHTML=[
-    kpi("TTS 合成服务", serviceOn?(tts.up?"在线":"离线"):"已关闭", esc(tts.url||""), !serviceOn||tts.up?"green":"warn"),
+    kpi("TTS 合成服务", serviceOn?(tts.cloud?(tts.configured?"云端已配置":"未配置密钥"):(tts.up?"在线":"离线")):"已关闭", esc(tts.detail||tts.url||""), !serviceOn||tts.up||tts.configured?"green":"warn"),
     kpi("音色模型", fmtNum(v.model_count||0), "RVC .pth 权重"),
     kpi("情绪参考", fmtNum(v.emotion_count||0), "本机情绪库"),
     kpi("RVC 解释器", rvc.python_ok?"就绪":"不在本机", esc(shortPath(rvc.python||"")),

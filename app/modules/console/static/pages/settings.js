@@ -78,7 +78,7 @@ function _setRowControl(item, value, gate){
   }
   if(item.type==="secret"){
     return secretFieldHtml({id:id,dataSet:item.key,value:SETTINGS.draft[item.key]||"",
-      placeholder:"留空保留当前值",source:"settings",disabled:!!gate});
+      placeholder:value?"已配置，留空保留":"未配置，请填写当前服务的密钥",source:"settings",disabled:!!gate});
   }
   if(item.options&&item.options.length){
     return '<select id="'+id+'" data-set="'+esc(item.key)+'"'+dis+'>'+
@@ -86,13 +86,18 @@ function _setRowControl(item, value, gate){
         return '<option value="'+esc(o)+'"'+(String(value)===String(o)?" selected":"")+'>'+esc(item.key==="tts_engine"?VOICE_ENGINE_LABEL[o]||o:o)+'</option>';
       }).join("")+'</select>';
   }
-  return '<input type="text" id="'+id+'" data-set="'+esc(item.key)+'" value="'+esc(value)+'"'+dis+'>';
+  const suggestions=item.suggestions||[];
+  return '<input type="text" id="'+id+'" data-set="'+esc(item.key)+'" value="'+esc(value)+'"'+dis+
+    (suggestions.length?' list="'+id+'_options"':'')+'>'+
+    (suggestions.length?'<datalist id="'+id+'_options">'+suggestions.map(v=>'<option value="'+esc(v)+'"></option>').join("")+'</datalist>':'');
 }
 
 function renderSettings(){
   const groups={appearance:[],interaction:[],behavior:[],other:[],voice:[],model:[],interface:[]};
   SETTINGS.schema.forEach(item=>{
     if(item.key==="ui_theme")return;
+    const engine=SETTINGS.draft.tts_engine??SETTINGS.values.tts_engine;
+    if(item.group==="语音"&&item.only_engine&&item.only_engine!==engine)return;
     let target=item.group==="界面"?"interface":item.group==="语音"?"voice":item.group==="模型"?"model":item.group==="行为"?"behavior":item.group==="Live2D"||item.group==="帧时长"?"interaction":"appearance";
     groups[target].push(item);
   });
@@ -101,7 +106,7 @@ function renderSettings(){
     const items=groups[group];
     const container=document.getElementById(containers[group]);
     const expanded=container.querySelector('.settings-more')?.open;
-    const basicKeys=group==="model"?["model_base_url","model_api_key","model_name"]:group==="voice"?["voice_service_enabled","tts_enabled","tts_engine","current_voice"]:null;
+    const basicKeys=group==="model"?["model_base_url","model_api_key","model_name"]:group==="voice"?["voice_service_enabled","tts_enabled","tts_engine","current_voice","xiaomi_base_url","xiaomi_api_key","xiaomi_model","minimax_base_url","minimax_api_key","minimax_model","openai_tts_base_url","openai_tts_api_key","openai_tts_model"]:null;
     function rows(list){return list.map(item=>{
       const v=Object.prototype.hasOwnProperty.call(SETTINGS.draft,item.key)?SETTINGS.draft[item.key]:SETTINGS.values[item.key];
       const gate=_rowGateReason(item);
@@ -453,7 +458,7 @@ async function saveSettings(scope="pet"){
       const applied=(r.applied||[]);
       const ttsTouched=applied.some(function(k){
         return k==="voice_service_enabled"||k.indexOf("tts_")===0||k.indexOf("gptsovits_")===0||
-          k==="minimax_voice_id"||k==="current_voice";});
+          k.indexOf("minimax_")===0||k.indexOf("xiaomi_")===0||k.indexOf("openai_tts_")===0||k==="current_voice";});
       errorBox.textContent="设置已保存并应用"+(restart?"（部分项目需重启）":"");
       if(ttsTouched) watchTtsRebuild(errorBox.id);
     }else{

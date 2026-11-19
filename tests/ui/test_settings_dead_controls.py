@@ -592,10 +592,10 @@ def test_tts_settings_follow_engine():
 
 
 def test_tts_engine_options_are_listed():
-    """引擎下拉要有三个选项，不然换不了厂商。"""
+    """引擎下拉覆盖本地、默认在线与独立云端协议。"""
     from app.core.configuration.pet_settings import SETTING_SCHEMA
     assert SETTING_SCHEMA["tts_engine"]["options"] == \
-        ["edge", "gptsovits", "minimax"]
+        ["edge", "gptsovits", "xiaomi", "minimax", "openai"]
 
 
 # ---------- 2026-11-03 修复：模型组回显、枚举校验、门控、重建反馈 ----------
@@ -658,7 +658,8 @@ def test_reset_defaults_covers_all_non_model_keys():
     from app.core.configuration.pet_settings import SETTING_SCHEMA
     with tempfile.TemporaryDirectory() as td:
         svc = _temp_service(td)
-        want = len([k for k in SETTING_SCHEMA if not k.startswith("model_")])
+        want = len([k for k, spec in SETTING_SCHEMA.items()
+                    if not k.startswith("model_") and spec["type"] != "secret"])
         got = len(svc.reset_defaults()["applied"])
         assert got == want, f"恢复默认只覆盖 {got}/{want} 项"
         vals = svc.values()

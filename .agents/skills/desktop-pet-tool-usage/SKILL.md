@@ -57,7 +57,7 @@ You have **78 tools** available (68 内置 + 10 个 MCP 工具（4 个 ActivityW
 | "语音能用吗" / "本机有哪些音色" | `mcp_voice_status()` |
 
 > **这些工具通过 MCP (Model Context Protocol) 加载** — 名字前缀是 `mcp_voice_`。
-> 用的是本机已经装好的模型（合成走本机 GPT-SoVITS 服务，唱歌走本机 RVC 音色权重），
+> 朗读按声音设置使用小米/MiniMax/OpenAI 语音 API，或本机 GPT-SoVITS；唱歌仍使用本机 RVC 权重，
 > **不会下载任何模型**；本机没有的音色工具会如实说「音色不在本地」。
 >
 > **语音是你自己决定要不要发的**：默认每条回复**不朗读**（想全程朗读就把

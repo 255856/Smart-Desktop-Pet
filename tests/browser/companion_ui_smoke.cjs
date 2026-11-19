@@ -27,6 +27,7 @@ w.fetch = async (url, options) => {
 };
 const context = dom.getInternalVMContext();
 vm.runInContext(fs.readFileSync(path.join(root, 'app/modules/console/static/companion.js'), 'utf8'), context);
+const renderVoiceProfiles = w.renderVoiceProfiles;
 w.renderVoiceProfiles = () => {};
 w.companionToast = message => notices.push(message);
 const settings = fs.readFileSync(path.join(root, 'app/modules/console/static/pages/settings.js'), 'utf8');
@@ -37,6 +38,8 @@ const secretStart = settings.indexOf('function secretFieldHtml(opts){');
 const secretEnd = settings.indexOf('function _setRowControl(item, value, gate){', secretStart);
 assert(secretStart > 0 && secretEnd > secretStart);
 vm.runInContext(settings.slice(secretStart, secretEnd), context);
+vm.runInContext(settings.slice(settings.indexOf('function _rowGateReason(item){'), secretStart), context);
+vm.runInContext(settings.slice(secretEnd, start), context);
 vm.runInContext(settings.slice(start, end), context);
 const draftStart = settings.indexOf('function captureSettingsDraft(el){');
 const draftEnd = settings.indexOf('async function loadSettings(note){', draftStart);
@@ -85,5 +88,43 @@ const settle = async () => {for(let i=0;i<12;i++)await new Promise(resolve=>setI
   keyInput.value='sk-updated';
   w.captureSettingsDraft(keyInput);
   assert.equal(w.SETTINGS.draft.model_api_key,'sk-updated');
+  // 切换供应商只展示对应的设置；克隆音色不应把小米引擎改回本地。
+  w.SETTINGS.schema=[
+    {key:'tts_engine',label:'引擎',type:'str',group:'语音',options:['edge','xiaomi','openai']},
+    {key:'xiaomi_api_key',label:'小米密钥',type:'secret',group:'语音',only_engine:'xiaomi'},
+    {key:'xiaomi_model',label:'小米模型',type:'str',group:'语音',only_engine:'xiaomi',suggestions:['mimo-v2.5-tts-voiceclone']},
+    {key:'openai_tts_api_key',label:'兼容接口密钥',type:'secret',group:'语音',only_engine:'openai'},
+  ];
+  w.SETTINGS.draft={tts_engine:'xiaomi'};
+  w.SETTINGS.values.xiaomi_api_key='******cret';
+  w.renderSettings();
+  assert(d.querySelector('#set_xiaomi_api_key'));
+  assert(!d.querySelector('#set_openai_tts_api_key'));
+  assert.equal(d.querySelector('#set_xiaomi_api_key').value,'');
+  assert(d.querySelector('#set_xiaomi_api_key').placeholder.includes('已配置'));
+  assert(d.querySelector('#set_xiaomi_model_options option'));
+  w.selectVoiceProfile({name:'大肥鱼',engine:'gptsovits',ref_audio:'voice/fish.wav',prompt_text:'参考文本'});
+  assert.equal(w.SETTINGS.draft.tts_engine,'xiaomi');
+  assert.equal(w.SETTINGS.draft.xiaomi_model,'mimo-v2.5-tts-voiceclone');
+  assert.equal(w.SETTINGS.draft.xiaomi_ref_audio,'voice/fish.wav');
+  w.SETTINGS.draft.tts_engine='openai';
+  w.renderSettings();
+  assert(!d.querySelector('#set_xiaomi_api_key'));
+  assert(d.querySelector('#set_openai_tts_api_key'));
+  // 本地参考音色在小米下可选用克隆，在平台音色 ID 服务下不能误标为已选用。
+  vm.runInContext('voiceProfiles=[{name:"大肥鱼",engine:"gptsovits",ref_audio:"voice/fish.wav"}]', context);
+  renderVoiceProfiles();
+  assert(!d.querySelector('.voice-profile-card.selected'));
+  assert(d.querySelector('[data-voice-preview]').disabled);
+  assert.equal(d.querySelector('[data-voice-profile]').textContent,'使用平台音色 ID');
+  w.SETTINGS.draft.tts_engine='xiaomi';
+  w.SETTINGS.draft.xiaomi_model='mimo-v2.5-tts';
+  renderVoiceProfiles();
+  assert(!d.querySelector('[data-voice-profile]').disabled);
+  assert(d.querySelector('.voice-profile-card p').textContent.includes('小米云端克隆'));
+  w.SETTINGS.draft.xiaomi_model='mimo-v2.5-tts-voiceclone';
+  renderVoiceProfiles();
+  assert(d.querySelector('.voice-profile-card.selected'));
+  assert(!d.querySelector('[data-voice-preview]').disabled);
   console.log('Companion DOM checks passed: avatar sync/upload and secret reveal without draft mutation.');
 })().catch(error=>{console.error(error);process.exitCode=1;}).finally(()=>w.close());

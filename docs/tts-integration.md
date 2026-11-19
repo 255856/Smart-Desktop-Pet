@@ -1,23 +1,25 @@
 # TTS Integration · 语音合成接入
 
-## 三种引擎
+## 语音引擎
 
 控制台「声音 → 朗读偏好」中的「启用语音服务」是总开关。关闭并保存后，自动朗读、试听、唱歌及语音输入均禁用，应用启动和连接失败恢复也不会自动拉起 GPT-SoVITS。「自动朗读回复」只控制回复是否朗读，独立于总开关。
 
-本机存在 `voice/大肥鱼/dfy_ref.wav` 和同名 `.lab` 时，会自动加入「大肥鱼」音色；也兼容 `dafeiyu_ref.wav/.lab`。在音色卡片点击「选用」后保存，会一起更新本地引擎、参考音频和对应文本。已有同名自定义音色会保留。
+本机存在 `voice/大肥鱼/dfy_ref.wav` 和同名 `.lab` 时，会自动加入「大肥鱼」音色；也兼容 `dafeiyu_ref.wav/.lab`。选择小米引擎后再选用此卡片，会使用云端克隆并复用参考音频；本地模式继续使用 GPT-SoVITS。已有同名自定义音色会保留。
 
 | 引擎 | 费用 | 音质 | 配置复杂度 | 适用场景 |
 |------|------|------|-----------|---------|
 | **edge-tts** | 无调用费 | 中 | 零 | 默认在线预置音色，无需本地模型 |
 | **GPT-SoVITS** | 无 API 调用费，有本机算力成本 | 高（需要参考音频） | 中 | 本地自定义音色 |
 | **MiniMax** | 按量付费，克隆另计 | 高 | 中（需平台 API Key） | 云端合成或克隆，不加载本地权重 |
+| **小米 MiMo** | 当前限时免费 | 取决于参考音频 | 低（独立密钥） | 云端预置音色、零样本克隆和音色设计 |
+| **OpenAI 兼容语音** | 按供应商计费 | 取决于模型 | 低（独立地址、密钥） | 支持 `/audio/speech` 的正式 API 或兼容服务 |
 
 切换：
 
 ```yaml
 # config.yaml
 character:
-  tts_engine: edge  # 可选 edge / gptsovits / minimax
+  tts_engine: edge  # 可选 edge / gptsovits / xiaomi / minimax / openai
 ```
 
 ## edge-tts（默认）
@@ -125,13 +127,16 @@ python scripts/voice/clone_voice.py --voice-id my_pet_voice --samples "voice/你
 
 ## 其他云端方案
 
-以下是选型参考，不代表项目已经接入对应供应商；接口格式不同，不能只修改 MiniMax 的地址。
+小米、MiniMax 和 OpenAI 兼容协议已接入，控制台只显示当前引擎的参数。
+每个供应商分别保存地址、密钥、模型和音色；切换服务不会混用其他供应商的凭据。
+密钥留空保留，普通接口只返回掩码。声音设置保存在本机 `settings.json`，优先于 YAML 默认值。
+接口格式不同，不能只修改 MiniMax 的地址。
 价格与额度于 2026-11-19 核对，最终以账号页面和供应商计费规则为准。
 
 | 服务 | 克隆 | 价格或免费范围 | 接入状态 |
 | --- | --- | --- | --- |
-| [小米 MiMo 官方](https://mimo.mi.com/docs/price/pay-as-you-go) | 支持克隆与音色设计 | `mimo-v2.5-tts`、`mimo-v2.5-tts-voiceclone`、`mimo-v2.5-tts-voicedesign` 均限时免费 | 需新增 MiMo 音频适配 |
-| [Tokenpapa 的 MiMo](https://tokenpapa.ai/pricing/mimo-v2.5-tts) | 列有 `mimo-v2.5-tts-voiceclone` | 公开页当前列输入、输出 $0；需核对账号额度、限流和活动期限 | 需新增 `/chat/completions` 音频适配 |
+| [小米 MiMo 官方](https://mimo.mi.com/docs/price/pay-as-you-go) | 支持克隆与音色设计 | `mimo-v2.5-tts`、`mimo-v2.5-tts-voiceclone`、`mimo-v2.5-tts-voicedesign` 均限时免费 | 已接入，选择小米引擎 |
+| [Tokenpapa 的 MiMo](https://tokenpapa.ai/pricing/mimo-v2.5-tts) | 列有 `mimo-v2.5-tts-voiceclone` | 公开页当前列输入、输出 $0；需核对账号额度、限流和活动期限 | 使用小米兼容协议、自定义地址及 bearer 鉴权；未做该网关的真实请求验证 |
 | [阿里百炼 CosyVoice](https://help.aliyun.com/zh/model-studio/model-pricing) | 支持，[创建音色免费](https://help.aliyun.com/zh/model-studio/voice-cloning-user-guide) | 北京地域 v3.5-flash 为 0.8 元/万计费字符；1 万字符试用，有效期 90 天 | 需新增 DashScope 适配 |
 | [硅基流动 CosyVoice2](https://www.siliconflow.cn/pricing) | 支持参考音频克隆 | 0.05 元/千 UTF-8 字节；中文汉字通常占 3 字节，不能直接当成千汉字 | 需新增 `/audio/speech` 适配 |
 | [Azure Speech F0](https://azure.microsoft.com/zh-cn/pricing/details/speech/) | 免费档使用预置音色 | 神经网络 TTS 每月 50 万字符免费；不含免费克隆 | 需新增 Azure 适配 |
@@ -145,10 +150,31 @@ MiniMax 的 turbo 现价为 2 元/万计费字符，但官方将一个汉字按�
 按[官方语音指南](https://mimo.mi.com/docs/quick-start/usage-guide/audio/speech-synthesis-v2.5)
 传入待合成的 assistant 文本，读取 `choices[0].message.audio.data` 的 Base64 音频。
 克隆模型还需传入参考音频，支持 mp3/wav，编码后的参考数据不得超过 10 MB。
-接入桌宠时应复用现有播放、缓存和口型钩子，使用独立的语音密钥与地址；不要替换聊天模型。
+桌宠已复用播放、缓存和口型钩子；云端模型不会启动本地 GPT-SoVITS。
+“念给我听”的 MCP 工具也会使用所选的小米、MiniMax 或 OpenAI API，保留后台合成、语音条完成后点播的行为。
+唱歌与翻唱继续使用本地 RVC，切换 TTS 不会把翻唱改成云端朗读。
+
+在控制台「声音」选择「小米 MiMo / 兼容网关」，填写密钥与模型并保存：
+
+```yaml
+character:
+  tts_engine: xiaomi
+  xiaomi_base_url: https://api.xiaomimimo.com/v1
+  xiaomi_api_key: "你的语音 API Key"
+  xiaomi_auth: api-key   # 兼容网关按文档选择 bearer
+  xiaomi_model: mimo-v2.5-tts-voiceclone
+  xiaomi_ref_audio: voice/大肥鱼/dfy_ref.wav
+  xiaomi_instruction: 用自然、轻快的中文语气说话。
+```
+
+克隆复用的是参考音频，不是上传 GPT-SoVITS 训练权重，听感不保证与本地模型完全相同。
+预置模型用 `xiaomi_voice` 指定音色 ID；`voicedesign` 模型在 `xiaomi_instruction` 描述声音。
+OpenAI 兼容引擎使用 `openai_tts_base_url/api_key/model/voice/instruction`，
+服务必须支持 `/audio/speech` 和 WAV 输出。此协议不支持直接复用本地克隆音频。
+不支持风格指令的模型（如 `tts-1`）请将 instruction 留空。
 
 可先单独验证预置音色：在本机环境设置 `MIMO_API_KEY` 后运行以下 Python 示例，
-输出写入忽略的测试产物目录。它只调用语音 API，尚未接到桌宠的声音设置中。
+输出写入忽略的测试产物目录。此示例只独立验证语音 API，不修改桌宠设置。
 
 ```python
 import base64

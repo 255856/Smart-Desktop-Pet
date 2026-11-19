@@ -9,7 +9,20 @@ let voiceJobItems=[];
 const VOICE_JOB_PAGE=8;
 const PAGE_TITLES={today:"今天，也一起慢慢来。",settings:"把喜欢的样子，留下来。",inbox:"每一条消息，都有去处。",memory:"一点一点，记得更清楚。",voice:"让声音，也有熟悉的温度。",cost:"知道花在哪里，用起来更安心。",runs:"聊过的事，都能回头看看。",tools:"她能做什么，你来决定。",decision:"每一次回应，都有来由。",state:"陪伴的日子，慢慢长大。",config:"连接好，剩下的交给陪伴。",health:"有问题，知道从哪里处理。"};
 const SETTING_HINT={voice_service_enabled:"关闭后停止语音合成、试听与唱歌，也不会自动启动本地 GPT-SoVITS 模型",model_base_url:"支持兼容 OpenAI 的接口",model_api_key:"留空保留当前密钥",model_name:"填写服务提供的模型名称",tts_enabled:"在支持的回复场景中自动朗读",tts_engine:"选择实际使用的语音服务",current_voice:"也可以在上方音色卡片中选择",notification_quiet:"普通消息保留在收件箱，不弹出提示",reminder_sound:"到点事项播放提示音",reminder_speech:"到点事项同时读给你听"};
-const VOICE_ENGINE_LABEL={edge:"Edge 朗读",gptsovits:"本地 GPT-SoVITS",minimax:"MiniMax 语音"};
+Object.assign(SETTING_HINT,{
+  tts_engine:"服务分别保存地址和密钥；小米克隆使用现有参考音频，不启动本地模型",
+  xiaomi_base_url:"官方：https://api.xiaomimimo.com/v1；兼容网关可填写自己的 /v1 地址",
+  xiaomi_api_key:"小米语音专用密钥；留空保留，独立于聊天服务",
+  xiaomi_model:"tts 为预置音色；voiceclone 复用参考音频；voicedesign 按音色描述生成",
+  xiaomi_voice:"预置模型填写 mimo_default 等音色 ID；克隆与音色设计模型忽略此项",
+  xiaomi_ref_audio:"克隆时上传此文件；留空使用当前音色卡片的参考音频（如大肥鱼）",
+  xiaomi_auth:"小米官方使用 api-key；Tokenpapa 等网关通常使用 bearer，按服务文档选择",
+  xiaomi_instruction:"控制语气、情绪和语速；音色设计模型在这里描述声音（如年轻、活泼的女声）",
+  minimax_api_key:"语音专用密钥；留空保留。兼容从聊天配置读取的旧用法",
+  openai_tts_base_url:"需支持 /audio/speech 且返回 WAV；普通聊天接口不能用于语音合成",
+  openai_tts_instruction:"仅支持风格指令的模型需要；tts-1 等模型请留空",
+});
+const VOICE_ENGINE_LABEL={edge:"Edge 朗读",gptsovits:"本地 GPT-SoVITS",xiaomi:"小米 MiMo / 兼容网关",minimax:"MiniMax 语音",openai:"OpenAI 兼容语音 API"};
 const SETTING_LABEL={tts_enabled:"自动朗读回复",tts_engine:"语音引擎",model_base_url:"服务地址"};
 const TOOL_PRESENTATION={
   add_reminder:["添加提醒","安排一个时间，到点提醒你"],list_reminders:["查看提醒","看看接下来有哪些待办"],delete_reminder:["取消提醒","删除指定的待办提醒"],
@@ -226,8 +239,31 @@ async function loadVoiceProfiles(){
 function renderVoiceProfiles(){
   const selected=SETTINGS.draft.current_voice??SETTINGS.values.current_voice;
   const serviceOn=SETTINGS.values.voice_service_enabled!==false;
+  const engine=SETTINGS.draft.tts_engine??SETTINGS.values.tts_engine;
+  const model=SETTINGS.draft.xiaomi_model??SETTINGS.values.xiaomi_model??"";
+  const ref=SETTINGS.draft.xiaomi_ref_audio??SETTINGS.values.xiaomi_ref_audio??"";
   const wave='<div class="voice-wave" aria-hidden="true">'+[12,20,15,30,23,36,18,27,13,24,31,17,26,20,12,24,15,30,18,12].map(h=>'<i style="height:'+h+'px"></i>').join("")+'</div>';
-  document.getElementById("voiceModelCards").innerHTML=voiceProfiles.length?voiceProfiles.map(v=>'<article class="voice-profile-card'+(selected===v.name?' selected':'')+'"><div class="surface-head"><b>'+esc(v.name)+'</b><span class="today-pill">'+(selected===v.name?'当前音色':'可选择')+'</span></div><p>'+esc(VOICE_ENGINE_LABEL[v.engine]||v.engine||"当前引擎")+'</p>'+wave+'<div class="today-actions"><button type="button" class="btn" data-voice-preview="'+esc(v.name)+'"'+(serviceOn?'':' disabled title="请先启用语音服务并保存"')+'>试听一句</button><button type="button" class="btn ghost" data-voice-profile="'+esc(v.name)+'"'+(selected===v.name?' disabled':'')+'>'+(selected===v.name?'已选用':'选用')+'</button></div></article>').join(""):'<div class="inbox-empty">'+icon("voice",32)+'<h3>先连接一个熟悉的声音</h3><p>当前没有可选音色，可在下方选择语音引擎并填写音色。</p></div>';
+  document.getElementById("voiceModelCards").innerHTML=voiceProfiles.length?voiceProfiles.map(v=>{
+    const unsupported=v.ref_audio&&["openai","minimax"].includes(engine);
+    const bound=!unsupported&&selected===v.name&&(engine!=="xiaomi"||(!v.ref_audio||String(model).includes("voiceclone")&&(!ref||ref===v.ref_audio)));
+    const preview=serviceOn&&!unsupported&&(!v.ref_audio||engine!=="xiaomi"||String(model).includes("voiceclone"));
+    const label=v.ref_audio&&engine==="xiaomi"?"参考音色 · 小米云端克隆":VOICE_ENGINE_LABEL[v.engine]||v.engine||"当前引擎";
+    return '<article class="voice-profile-card'+(bound?' selected':'')+'"><div class="surface-head"><b>'+esc(v.name)+'</b><span class="today-pill">'+(bound?'当前音色':'参考音色')+'</span></div><p>'+esc(label)+'</p>'+wave+'<div class="today-actions"><button type="button" class="btn" data-voice-preview="'+esc(v.name)+'"'+(preview?'':' disabled title="请选用支持参考音频的引擎并保存后试听"')+'>试听一句</button><button type="button" class="btn ghost" data-voice-profile="'+esc(v.name)+'"'+(bound||unsupported?' disabled':'')+'>'+(bound?'已选用':unsupported?'使用平台音色 ID':'选用')+'</button></div></article>';
+  }).join(""):'<div class="inbox-empty">'+icon("voice",32)+'<h3>先连接一个熟悉的声音</h3><p>当前没有可选音色，可在下方选择语音引擎并填写音色。</p></div>';
+}
+function selectVoiceProfile(profile){
+  const engine=SETTINGS.draft.tts_engine??SETTINGS.values.tts_engine;
+  if(profile.ref_audio&&["minimax","openai"].includes(engine)){
+    companionToast("当前服务使用平台音色 ID；复用本地参考音频请先选择小米克隆或 GPT-SoVITS。");
+    return;
+  }
+  SETTINGS.draft.current_voice=profile.name;
+  if(profile.ref_audio&&engine==="xiaomi"){
+    Object.assign(SETTINGS.draft,{xiaomi_model:"mimo-v2.5-tts-voiceclone",xiaomi_ref_audio:profile.ref_audio});
+  }else if(profile.engine==="gptsovits"){
+    Object.assign(SETTINGS.draft,{tts_engine:"gptsovits",gptsovits_ref_audio:profile.ref_audio,gptsovits_prompt_text:profile.prompt_text});
+  }
+  renderSettings();updateSettingsDirtyCount();renderVoiceProfiles();
 }
 function initCompanion(){
   initMail();
@@ -273,13 +309,7 @@ function initCompanion(){
     const b=e.target.closest("button");if(!b)return;
     if(b.dataset.voiceProfile){
       const profile=voiceProfiles.find(v=>v.name===b.dataset.voiceProfile);
-      SETTINGS.draft.current_voice=b.dataset.voiceProfile;
-      if(profile&&profile.engine==="gptsovits"){
-        Object.assign(SETTINGS.draft,{tts_engine:"gptsovits",gptsovits_ref_audio:profile.ref_audio,gptsovits_prompt_text:profile.prompt_text});
-      }
-      renderSettings();
-      const input=document.querySelector('[data-set="current_voice"]');if(input)input.value=b.dataset.voiceProfile;
-      updateSettingsDirtyCount();renderVoiceProfiles();
+      if(profile)selectVoiceProfile(profile);
     }
     if(b.dataset.voicePreview)await companionAction("preview_voice",{voice:b.dataset.voicePreview,text:document.getElementById("voicePreviewText").value},b);
     if(b.dataset.voiceJob){

@@ -926,14 +926,16 @@ def _effective_config(root: Path) -> dict:
                 "length": len(key),
                 "valid": bool(cfg.has_api_key()),
             }
-            from app.modules.voice.service import voice_service_enabled
+            from app.modules.voice.service import voice_service_enabled, voice_character
+            speech = voice_character(root)
+            speech_prefix = {"xiaomi": "xiaomi", "minimax": "minimax", "openai": "openai_tts"}.get(speech.tts_engine)
+            speech_ref = speech.xiaomi_ref_audio if speech.tts_engine == "xiaomi" else speech.gptsovits_ref_audio
             out["speech"] = {
                 "service_enabled": voice_service_enabled(root, default=cfg.character.voice_service_enabled),
-                "enabled": cfg.character.tts_enabled,
-                "engine": cfg.character.tts_engine,
-                "key_configured": bool(cfg.character.minimax_api_key or cfg.has_api_key()),
-                "reference_exists": bool(cfg.character.gptsovits_ref_audio and
-                                         (root / cfg.character.gptsovits_ref_audio).is_file()),
+                "enabled": speech.tts_enabled,
+                "engine": speech.tts_engine,
+                "key_configured": bool(getattr(speech, speech_prefix + "_api_key")) if speech_prefix else False,
+                "reference_exists": bool(speech_ref and (root / speech_ref).is_file()),
             }
         except Exception as e:
             out["error"] = f"读 config 失败：{e}"

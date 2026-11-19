@@ -871,6 +871,8 @@ class UIController(QObject):
         if tts is None:
             log.warning("试听失败：语音引擎还没初始化")
             return False
+        if hasattr(tts, "preview"):
+            return bool(tts.preview(text, profile))
         # speak() 在关闭状态下会直接丢弃 —— 试听时临时打开一下
         was_on = bool(getattr(tts, "enabled", False))
         try:
@@ -1264,6 +1266,8 @@ class UIController(QObject):
                   "ref_audio": "gptsovits_ref_audio",
                   "prompt_text": "gptsovits_prompt_text",
                   "current_voice": "current_voice"}
+        from app.core.configuration.pet_settings import VOICE_API_KEYS
+        keymap.update({key: key for key in VOICE_API_KEYS})
         if persist:
             store.set_many({skey: cfgd[k] for k, skey in keymap.items() if k in cfgd})
         c = self.cfg.character
@@ -1275,6 +1279,9 @@ class UIController(QObject):
         c.tts_enabled = bool(cfgd.get("tts_enabled", c.tts_enabled))
         c.tts_engine = str(cfgd.get("engine", c.tts_engine))
         c.minimax_voice_id = str(cfgd.get("minimax_voice_id", c.minimax_voice_id))
+        for key in VOICE_API_KEYS:
+            if key in cfgd:
+                setattr(c, key, str(cfgd[key]))
         c.gptsovits_url = str(cfgd.get("gptsovits_url", getattr(c, "gptsovits_url", "")))
         c.gptsovits_ref_audio = str(cfgd.get("ref_audio", getattr(c, "gptsovits_ref_audio", "")))
         c.gptsovits_prompt_text = str(cfgd.get("prompt_text", getattr(c, "gptsovits_prompt_text", "")))
@@ -1322,6 +1329,8 @@ class UIController(QObject):
                 return
             if not self.cfg.character.voice_service_enabled:
                 self.tts = new_tts
+                if getattr(self, "_chat_window", None) is not None:
+                    self._chat_window.tts = new_tts
                 self._tts_rebuild = {"state": "ok", "error": "", "updated": time.time()}
                 return
             # GPT-SoVITS 的构造函数只存 url、不联网，地址填错也「建成」了。
@@ -1342,6 +1351,9 @@ class UIController(QObject):
             if old_tts is not None:
                 old_tts.set_service_enabled(False)
             self.tts = new_tts
+            if getattr(self, "_chat_window", None) is not None:
+                # 聊天窗已打开时也必须替换实例，不能继续持有被停用的旧引擎。
+                self._chat_window.tts = new_tts
             self._setup_lipsync()   # 重新挂口型同步钩子
             self._tts_rebuild = {"state": "ok", "error": "",
                                  "updated": time.time()}
@@ -1620,13 +1632,15 @@ class UIController(QObject):
         # 先更新音色再启动后台重建，避免新引擎读到上一份音色。
         if "tts_voice" in changes:
             self._on_voice_changed(str(changes["tts_voice"]))
-        if any(k.startswith("tts_") or k in ("voice_service_enabled", "current_voice", "minimax_voice_id",
+        if any(k.startswith(("tts_", "xiaomi_", "minimax_", "openai_tts_")) or k in ("voice_service_enabled", "current_voice", "minimax_voice_id",
                                             "gptsovits_url",
                                             "gptsovits_ref_audio",
                                             "gptsovits_prompt_text")
                for k in changes):
             character = self.cfg.character
+            from app.core.configuration.pet_settings import VOICE_API_KEYS
             self._on_tts_config_changed({
+                **{key: str(self._setting(key, getattr(character, key))) for key in VOICE_API_KEYS},
                 "voice_service_enabled": bool(self._setting("voice_service_enabled", character.voice_service_enabled)),
                 "tts_enabled": bool(self._setting("tts_enabled", character.tts_enabled)),
                 "engine": str(self._setting("tts_engine", character.tts_engine)),

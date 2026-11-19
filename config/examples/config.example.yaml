@@ -34,7 +34,7 @@ character:
     回答末尾用 [happy|sad|angry|surprised|scared|confused|shy|proud|thinking|talking] 之一标注你当下的情绪。
   tts_enabled: true
   tts_voice: "zh-CN-XiaoxiaoNeural"
-  # 语音引擎：edge | gptsovits | minimax
+  # 语音引擎：edge | gptsovits | xiaomi | minimax | openai
   # 手动克隆：python scripts/voice/clone_voice.py --voice-id my_pet_voice --samples "样本目录"
   tts_engine: edge
   # minimax_voice_id: my_pet_voice
@@ -42,6 +42,16 @@ character:
   # minimax_api_key: ""   # 留空复用 llm.api_key
   # minimax_base_url: "https://api.minimax.cn/v1"  # 独立于聊天服务地址
   # minimax_model: "speech-2.8-turbo"  # 以账号支持的模型为准
+  # 小米云端克隆可直接复用本地参考音频，不需要启动 GPT-SoVITS。
+  # xiaomi_base_url: "https://api.xiaomimimo.com/v1"
+  # xiaomi_api_key: ""       # 独立于聊天密钥；也可在控制台填写
+  # xiaomi_model: "mimo-v2.5-tts-voiceclone"
+  # xiaomi_ref_audio: "voice/大肥鱼/dfy_ref.wav"
+  # xiaomi_auth: "api-key"   # 兼容网关按服务文档选择 bearer
+  # openai_tts_base_url: "https://api.openai.com/v1"
+  # openai_tts_api_key: ""
+  # openai_tts_model: "tts-1"
+  # openai_tts_voice: "alloy"
 
 window:
   start_x: 200

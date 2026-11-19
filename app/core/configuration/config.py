@@ -63,6 +63,19 @@ class CharacterConfig(BaseModel):
     minimax_group_id: str = ""     # MiniMax 控制台里的 GroupId（部分账号需要）
     # 克隆样本来源：目录或逗号分隔的文件列表。样本指纹未变则跳过
     minimax_samples: str = ""
+    # 不同供应商独立保存凭据，切换引擎不会把一家的密钥发给另一家。
+    xiaomi_api_key: str = ""
+    xiaomi_base_url: str = "https://api.xiaomimimo.com/v1"
+    xiaomi_model: str = "mimo-v2.5-tts"
+    xiaomi_voice: str = "mimo_default"
+    xiaomi_ref_audio: str = ""
+    xiaomi_instruction: str = "用自然、轻快的中文语气说话。"
+    xiaomi_auth: str = "api-key"
+    openai_tts_api_key: str = ""
+    openai_tts_base_url: str = "https://api.openai.com/v1"
+    openai_tts_model: str = "tts-1"
+    openai_tts_voice: str = "alloy"
+    openai_tts_instruction: str = ""
     # GPT-SoVITS 本地引擎（方案 B）：需先启动本地 api_v2 服务
     gptsovits_url: str = "http://127.0.0.1:9880"
     gptsovits_ref_audio: str = ""    # 参考音频路径（服务端本地可访问）

@@ -190,6 +190,7 @@ def _apply_settings_overrides(cfg, cfg_path: Path) -> None:
 
 def _build_tts(cfg, root: Path) -> TTS:
     # 启动时应用设置面板保存的 TTS 配置（settings.json 优先于 config.yaml）
+    _store = None
     try:
         from app.core.configuration.settings_store import SettingsStore
         _store = SettingsStore(root / "settings.json")
@@ -220,12 +221,21 @@ def _build_tts(cfg, root: Path) -> TTS:
     tts_cache = root / "assets" / "tts_cache"
     from app.core.configuration.config import add_local_voice_profiles
     add_local_voice_profiles(cfg.character, root)
+    from app.core.configuration.pet_settings import VOICE_API_KEYS
+    for key in VOICE_API_KEYS:
+        value = _store.get(key, None) if _store is not None else None
+        if value is not None:
+            setattr(cfg.character, key, str(value))
     if not cfg.character.voice_service_enabled:
         tts = TTS(cache_dir=tts_cache)
         tts.set_service_enabled(False)
         return tts
     engine = getattr(cfg.character, "tts_engine", "edge")
-    if engine == "gptsovits":
+    if engine in ("xiaomi", "openai"):
+        from app.modules.voice.cloud_tts import build_cloud_tts
+        tts = build_cloud_tts(cfg.character, root)
+        log.info("TTS 引擎：云端 %s（%s）", engine, tts.model)
+    elif engine == "gptsovits":
         # 方案 B：本地 GPT-SoVITS（完全免费，需先启动本地 api_v2 服务）
         from app.modules.voice.gptsovits_tts import GPTSoVITSTTS
         # 面板里手填的参考音频/参考文本优先 —— 之前一律被 voices profile 覆盖，
@@ -572,7 +582,14 @@ class App:
         self.state_mgr = StateManager(root, cfg, args)
 
         banner.section("③ 初始化 TTS")
-        self.tts = _build_tts(cfg, root)
+        try:
+            self.tts = _build_tts(cfg, root)
+        except (ValueError, RuntimeError) as error:
+            # 云端参数不完整时仍保留桌宠与控制台入口，让用户能修正配置。
+            log.warning("语音配置不可用：%s，请在控制台声音页修改", error)
+            self.tts = TTS(cache_dir=root / "assets/tts_cache")
+            self.tts.set_service_enabled(False)
+            banner.info("语音不可用", "请在控制台声音页检查 API 配置")
         # gptsovits 引擎需要本地 api_v2 服务：自动拉起（端口已占用则复用）
         if cfg.character.voice_service_enabled and getattr(cfg.character, "tts_engine", "edge") == "gptsovits":
             tts_pid = start_tts_api_subprocess(root, port=9880)

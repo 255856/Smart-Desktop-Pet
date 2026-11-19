@@ -517,8 +517,8 @@
 
 ### 8.3 本机语音（3）
 
-> 内置的 voice MCP server（`app/infra/mcp/voice_server.py`）。**只复用本机已经装好的模型**：
-> 合成走本机 GPT-SoVITS 服务（默认 `http://127.0.0.1:9880`），唱歌走本机 RVC 权重
+> 内置的 voice MCP server（`app/infra/mcp/voice_server.py`）。朗读使用已选的小米、MiniMax、
+> OpenAI 云端 API，或已有本机 GPT-SoVITS 服务（默认 `http://127.0.0.1:9880`）；唱歌走本机 RVC 权重
 > （默认 `da_fei_yu.pth`，配在 `app/core/configuration/companion_config.yaml` 的 `voice.rvc` 段）。
 > **绝不下载任何模型**：本机没有的音色，工具会如实说「音色不在本地」。
 >
@@ -528,7 +528,7 @@
 
 ### `mcp_voice_speak`
 - **触发**：「念给我听」「哼一声」/ 只想丢一句很短的俏皮话过去
-- **作用**：用本机音色把一句话念出来，在本机播放并落盘到 `data/voice_out/`
+- **作用**：按配置的云端或本机音色后台合成，落盘到 `data/voice_out/`，完成后显示可点播的语音条
 - **参数**：`text: str`（必填，一两句最好）、`emotion: str`（可选，中性/愤怒/惊讶/悲伤/紧张/恐惧/轻声/耳语）、`speed: float`（0.5~2.0，默认 1.0）
 - **报错**：
   - 本机没音色 → 「失败：音色不在本地：…（本工具不会下载任何模型）。」

@@ -86,19 +86,19 @@ SETTING_SCHEMA: dict[str, dict[str, Any]] = {
     "voice_service_enabled": {"label": "启用语音服务", "type": "bool", "group": "语音"},
     "tts_enabled": {"label": "语音朗读", "type": "bool", "group": "语音"},
     "tts_engine": {"label": "TTS 引擎", "type": "str", "group": "语音",
-                   "options": ["edge", "gptsovits", "minimax"], "default": "edge"},
+                   "options": ["edge", "gptsovits", "xiaomi", "minimax", "openai"], "default": "edge"},
     "tts_voice": {"label": "Edge 音色", "type": "str", "group": "语音",
                   "only_engine": "edge", "default": "zh-CN-XiaoxiaoNeural"},
     "current_voice": {"label": "默认音色", "type": "str", "group": "语音",
                       "default": ""},
     "minimax_voice_id": {"label": "MiniMax Voice ID", "type": "str", "group": "语音",
-                         "default": ""},
+                         "default": "", "only_engine": "minimax"},
     "gptsovits_url": {"label": "GPT-SoVITS 地址", "type": "str", "group": "语音",
-                      "default": "http://127.0.0.1:9880"},
+                      "default": "http://127.0.0.1:9880", "only_engine": "gptsovits"},
     "gptsovits_ref_audio": {"label": "GPT-SoVITS 参考音频", "type": "str", "group": "语音",
-                            "default": ""},
+                            "default": "", "only_engine": "gptsovits"},
     "gptsovits_prompt_text": {"label": "GPT-SoVITS 参考文本", "type": "str",
-                               "group": "语音", "default": ""},
+                               "group": "语音", "default": "", "only_engine": "gptsovits"},
     # -- 模型 ------------------------------------------------------------
     "model_base_url": {"label": "API 地址", "type": "str", "group": "模型"},
     "model_api_key": {"label": "API Key", "type": "secret", "group": "模型"},
@@ -111,6 +111,33 @@ SETTING_SCHEMA: dict[str, dict[str, Any]] = {
                       "min": 10, "max": 300, "step": 5},
     "model_stream": {"label": "流式输出", "type": "bool", "group": "模型"},
 }
+
+# 供应商参数按引擎显示；密钥沿用统一掩码、留空保留和按需查看机制。
+for _engine, _prefix, _fields in (
+    ("xiaomi", "xiaomi", {
+        "base_url": "小米 / MiMo 兼容服务地址", "api_key": "小米语音 API Key",
+        "model": "小米语音模型", "voice": "预置音色 ID",
+        "ref_audio": "克隆参考音频", "instruction": "朗读风格指令", "auth": "鉴权方式",
+    }),
+    ("minimax", "minimax", {
+        "base_url": "MiniMax 服务地址", "api_key": "MiniMax 语音 API Key",
+        "model": "MiniMax 语音模型", "group_id": "MiniMax Group ID",
+    }),
+    ("openai", "openai_tts", {
+        "base_url": "OpenAI 兼容语音地址", "api_key": "OpenAI 兼容语音 API Key",
+        "model": "语音模型名称", "voice": "音色 ID", "instruction": "朗读风格指令（可选）",
+    }),
+):
+    for _field, _label in _fields.items():
+        SETTING_SCHEMA[f"{_prefix}_{_field}"] = {
+            "label": _label, "type": "secret" if _field == "api_key" else "str",
+            "group": "语音", "only_engine": _engine,
+        }
+SETTING_SCHEMA["xiaomi_auth"]["options"] = ["api-key", "bearer"]
+SETTING_SCHEMA["xiaomi_model"]["suggestions"] = [
+    "mimo-v2.5-tts", "mimo-v2.5-tts-voiceclone", "mimo-v2.5-tts-voicedesign"]
+VOICE_API_KEYS = tuple(key for key, spec in SETTING_SCHEMA.items()
+                       if spec["group"] == "语音" and key.startswith(("xiaomi_", "minimax_", "openai_tts_")))
 
 #: 分组的显示顺序
 GROUP_ORDER = ["视觉", "帧时长", "行为", "Live2D", "语音", "模型", "界面"]
@@ -141,7 +168,7 @@ _CONFIG_DEFAULT_PATHS = {
     "activitywatch_max_events": "activitywatch.proactive_max_events",
     **{key: "character." + key for key in (
         "voice_service_enabled", "tts_enabled", "tts_engine", "tts_voice", "current_voice",
-        "minimax_voice_id", "gptsovits_url", "gptsovits_ref_audio", "gptsovits_prompt_text")},
+        "gptsovits_url", "gptsovits_ref_audio", "gptsovits_prompt_text", *VOICE_API_KEYS)},
     **{key: "brain." + key for key in (
         "proactive_enabled", "proactive_min_minutes", "proactive_max_minutes")},
     **{key: "llm." + name for key, name in MODEL_CONFIG_KEYS.items()},
@@ -281,7 +308,7 @@ class SettingsService:
                 return str(llm.get(name) or "")
             except Exception:  # noqa: BLE001 - 读不到就当没配
                 return ""
-        return str(self.store.get(key, "") or "")
+        return str(self.store.get(key, None) or self._default(key) or "")
 
     def schema(self) -> list:
         """给面板用的设置项清单（含标签、范围、选项）。"""
@@ -293,7 +320,7 @@ class SettingsService:
                 item = {"key": key, "label": spec["label"], "type": spec["type"],
                         "group": group, "restart": bool(spec.get("restart"))}
                 for extra in ("min", "max", "step", "options", "applies_to",
-                              "only_engine"):
+                              "only_engine", "suggestions"):
                     if extra in spec:
                         item[extra] = spec[extra]
                 out.append(item)
@@ -418,6 +445,7 @@ class SettingsService:
 
     # -- 其它动作 ---------------------------------------------------------
     def reset_defaults(self) -> dict:
-        """把有默认值的项恢复默认（模型配置不动 —— 那是主人特意填的）。"""
+        """恢复偏好默认值，保留主人填写的模型配置与服务密钥。"""
         return self.update({key: value for key, value in self._defaults.items()
-                            if not key.startswith("model_") and value is not None})
+                            if not key.startswith("model_")
+                            and SETTING_SCHEMA[key]["type"] != "secret" and value is not None})

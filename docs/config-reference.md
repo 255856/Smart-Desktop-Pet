@@ -62,10 +62,12 @@ multimodal:
 | `character_file` | `characters/xiaoxi.yaml` | 角色文件路径（相对项目根）；角色的 name / persona 从这里读 |
 | `tts_enabled` | `true` | 是否朗读 |
 | `tts_voice` | `zh-CN-XiaoxiaoNeural` | edge-tts 中文女声 |
-| `tts_engine` | `edge` | `edge` / `gptsovits` / `minimax` |
+| `tts_engine` | `edge` | `edge` / `gptsovits` / `xiaomi` / `minimax` / `openai` |
 | `gptsovits_*` | — | GPT-SoVITS 引擎配置，见 [tts-integration.md](tts-integration.md) |
 | `minimax_*` | — | MiniMax 引擎配置 |
 | `minimax_base_url` | `https://api.minimax.cn/v1` | 独立的语音 API 地址，不继承聊天服务地址 |
+| `xiaomi_*` | — | 独立地址、密钥、模型、预置音色、克隆参考音频、风格指令和鉴权方式，见[语音接入](tts-integration.md) |
+| `openai_tts_*` | — | 支持 `/audio/speech` 的服务地址、密钥、模型、音色和可选风格指令 |
 | `voices` | `[]` | 可切换音色列表（`name` / `ref_audio` / `prompt_text` / `edge_voice`） |
 | `current_voice` | —（空 = `voices[0]`） | 当前默认音色 |
 

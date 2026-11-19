@@ -8,8 +8,8 @@ r"""语音 MCP server：桌宠**自己决定**要不要发语音 / 唱歌。
 
 四条铁律（主人定的）
 --------------------
-**只复用本机已有的模型**（本机 GPT-SoVITS 服务 + 本机 RVC 权重），
-   **绝不下载任何模型权重**；本机没有的音色就如实说「音色不在本地」。
+**使用已配置的云端语音或本机模型**（GPT-SoVITS 服务 + RVC 权重），
+   **绝不下载任何模型权重**；云端克隆只上传配置的参考音频。
 **诚实**：做了什么、产物在哪、哪一步失败，都要说清楚；
    没产出文件就**不许**说「已发送」。
 **语音条前面不加方括号标签**（「[翻唱-清唱版]」那种标签主人嫌出戏），
@@ -99,7 +99,8 @@ TOOLS = [
     {
         "name": "speak",
         "description": (
-            "用本机音色把一句话念出来（用的就是本机已经装好的语音模型，不下载任何东西）。"
+            "按声音页的配置把一句话念出来：云端使用小米/MiniMax/OpenAI 语音 API，"
+            "本地使用已有 GPT-SoVITS，不下载任何模型权重。"
             "适合：一句很短的提醒、哼一声、撒娇的一句吐槽、念句台词。"
             "不适合：长篇解释——那种用文字回就行。"
             "规矩：①语音条**前面不要加方括号标签**（例如「[语音]」「[朗读]」），"
@@ -1690,8 +1691,53 @@ def _speak_worker(cfg: dict, url: str, payload: dict, out: Path,
     return True, {"path": str(out), "duration": dur, "size": size, "text": text}
 
 
+def _handle_api_speak(args: dict, cfg: dict, character, text: str) -> dict:
+    import asyncio
+    from app.modules.voice.cloud_tts import build_cloud_tts
+    from app.modules.voice.voice import emotion_to_prosody
+
+    try:
+        if character.tts_engine == "minimax":
+            from app.modules.voice.minimax_tts import MiniMaxTTS
+            tts = MiniMaxTTS(
+                api_key=character.minimax_api_key,
+                voice_id=character.minimax_voice_id,
+                base_url=character.minimax_base_url, model=character.minimax_model,
+                group_id=character.minimax_group_id,
+                cache_dir=PROJECT_ROOT / "assets/tts_cache",
+            )
+        else:
+            tts = build_cloud_tts(character, PROJECT_ROOT)
+            if tts.cloning:
+                tts._clone_data(None)
+    except Exception as error:
+        return _fail(str(error))
+    job_id = _job_id("speak")
+    out = _out_dir(cfg) / (job_id + tts.cache_ext)
+
+    def synthesize():
+        _check_cancelled()
+        prosody = dict(emotion_to_prosody(args.get("emotion")))
+        try:
+            speed = max(0.5, min(2.0, float(args.get("speed", 1))))
+            if "speed" in args:
+                prosody["rate"] = f"{(speed - 1) * 100:+.0f}%"
+        except (TypeError, ValueError):
+            pass
+        asyncio.run(tts._synthesize(text, out, prosody=prosody))
+        _check_cancelled()
+        size, duration = _wav_info(out)
+        write_voice_meta(out, "speak", duration, size, text)
+        return True, {"path": str(out), "duration": duration, "size": size, "text": text}
+
+    _start_job(cfg, "speak", "mcp_voice_speak", synthesize,
+               job_id=job_id, text=text, note="云端 " + character.tts_engine, retry_args=args)
+    return _accepted(job_id, "已经受理：正在通过配置的云端语音服务合成，完成后会显示语音条。",
+                     hint="先回复正在合成，不要声称已经念完。")
+
+
 def handle_speak(args: dict) -> dict:
-    """voice_speak：用本机 GPT-SoVITS 念一段话。
+    """voice_speak：使用已选云端 API，或已有本机 GPT-SoVITS。
 
     **立刻返回**（合成在后台跑）—— 主人要的是「桌宠先回话，音频后到」。
     本机资产检查（有没有参考音频）是**当场**做的：缺了就直接说失败。
@@ -1704,6 +1750,10 @@ def handle_speak(args: dict) -> dict:
     if not voice_service_enabled():
         return _fail("语音服务已关闭，请先在声音页启用")
     cfg = _cfg()
+    from app.modules.voice.service import voice_character
+    character = voice_character()
+    if character.tts_engine in ("xiaomi", "openai", "minimax"):
+        return _handle_api_speak(args, cfg, character, text)
     url = str(cfg.get("tts_url") or "http://127.0.0.1:9880")
 
     ref, prompt, emo_name, note = _resolve_ref(cfg, args.get("emotion"))
@@ -3039,7 +3089,20 @@ def voice_status_payload(cfg: Optional[dict] = None,
     fetch_script = _fetch_script_path(cfg)
     sep_model, _sep_dir = _separate_model(cfg)
 
-    tts_up, tts_detail = _probe_tts(url, timeout=timeout) if service_enabled else (False, "语音服务已关闭")
+    from app.modules.voice.service import voice_character
+    character = voice_character()
+    api_engine = character.tts_engine in ("xiaomi", "openai", "minimax")
+    configured = False
+    if api_engine:
+        prefix = "openai_tts" if character.tts_engine == "openai" else character.tts_engine
+        url = getattr(character, prefix + "_base_url")
+        configured = bool(getattr(character, prefix + "_api_key"))
+        tts_up = None
+        tts_detail = ("云端已配置，连通性以试听结果为准" if configured else "尚未配置语音 API Key")
+        if not service_enabled:
+            tts_detail = "语音服务已关闭"
+    else:
+        tts_up, tts_detail = _probe_tts(url, timeout=timeout) if service_enabled else (False, "语音服务已关闭")
     # 解释器：**在不在**（exists）和**能不能跑**（probe）分开报 ——
     # 只报 is_file() 的话，卡死在启动上的解释器也会显示「就绪」。
     py_exists = py_path.is_file()
@@ -3078,7 +3141,8 @@ def voice_status_payload(cfg: Optional[dict] = None,
 
     return {
         "service_enabled": service_enabled,
-        "tts": {"url": url, "up": bool(tts_up), "detail": tts_detail},
+        "tts": {"url": url, "up": tts_up, "detail": tts_detail,
+                "engine": character.tts_engine, "cloud": api_engine, "configured": configured},
         "rvc": {
             "root": str(_abs(rvc.get("root") or "")),
             "python": str(py_path),

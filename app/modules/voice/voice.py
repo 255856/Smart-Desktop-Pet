@@ -303,6 +303,14 @@ class TTS:
         self._enqueue_speak(text, profile)
         self._ensure_speak_worker()
 
+    def preview(self, text: str, profile=None) -> bool:
+        """显式试听不受自动朗读开关影响，仍遵守服务总开关。"""
+        if not self.service_enabled or not text.strip():
+            return False
+        self._enqueue_speak(text, profile)
+        self._ensure_speak_worker()
+        return True
+
     def speak_with_emotion(self, text: str, emotion, profile=None) -> None:
         """朗读时按情绪调 prosody (rate / pitch / volume)。
 

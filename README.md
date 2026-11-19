@@ -181,7 +181,7 @@ python scripts/eval_memory_recall.py      # 记忆召回评测
 ## 已知限制
 
 - **联网搜索**要 Tavily key 才稳（免 key 的 DuckDuckGo 在部分网络下连不通）；
-- **本地 GPT-SoVITS 语音**依赖独立模型服务（默认 :9880）；也可配置 Edge / MiniMax 引擎；
+- **本地 GPT-SoVITS 语音**依赖独立模型服务（默认 :9880）；也可使用 Edge、小米 MiMo、MiniMax 或 OpenAI 兼容语音 API；
 - **Live2D** 需要 `PyQtWebEngine` 与有效模型；加载失败时进入恢复模式，可从设置重新选择。
 
 ## 许可
