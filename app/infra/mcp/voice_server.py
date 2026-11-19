@@ -1724,7 +1724,15 @@ def _handle_api_speak(args: dict, cfg: dict, character, text: str) -> dict:
                 prosody["rate"] = f"{(speed - 1) * 100:+.0f}%"
         except (TypeError, ValueError):
             pass
-        asyncio.run(tts._synthesize(text, out, prosody=prosody))
+        if getattr(tts, "cloning", False):
+            # 与试听/自动朗读共用参考、指令及缓存，同文再次发送不重新抽样。
+            if not tts.prepare(text, timeout_s=120):
+                return False, {"error": "云端语音合成失败，请检查语音服务配置或网络。"}
+            from app.modules.voice.voice import _cache_key, _strip_emojis
+            cached = tts.cache_dir / (_cache_key(_strip_emojis(text), tts._voice_tag()) + tts.cache_ext)
+            shutil.copyfile(cached, out)
+        else:
+            asyncio.run(tts._synthesize(text, out, prosody=prosody))
         _check_cancelled()
         size, duration = _wav_info(out)
         write_voice_meta(out, "speak", duration, size, text)
@@ -1733,7 +1741,9 @@ def _handle_api_speak(args: dict, cfg: dict, character, text: str) -> dict:
     _start_job(cfg, "speak", "mcp_voice_speak", synthesize,
                job_id=job_id, text=text, note="云端 " + character.tts_engine, retry_args=args)
     return _accepted(job_id, "已经受理：正在通过配置的云端语音服务合成，完成后会显示语音条。",
-                     hint="先回复正在合成，不要声称已经念完。")
+                     hint="先回复正在合成，不要声称已经念完。",
+                     extra=("克隆模式固定参考与风格，优先保持原音色，不进行情绪变速或变调。"
+                            if getattr(tts, "cloning", False) else ""))
 
 
 def handle_speak(args: dict) -> dict:

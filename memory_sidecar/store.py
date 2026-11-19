@@ -472,6 +472,9 @@ class TransformersReranker:
     bge-reranker-base，理由见 resolve_rerank_model）。
     """
 
+    # 少量候选已有向量相似度、词面与状态加权，无需常驻大型交叉编码器。
+    min_candidates = 12
+
     def __init__(self, model_name=None, device=None, max_length=512):
         self.model_name, self.why = resolve_rerank_model(model_name)
         self.device = device
@@ -1506,9 +1509,11 @@ class MemoryStore:
             return True
         return bool(ready)
 
-    def _warm_models_async(self):
-        """后台把两个模型加载起来（这一轮不等，下一轮就能用）。"""
+    def _warm_models_async(self, *, rerank=False):
+        """后台加载向量模型；精排留到候选数量确实需要时加载。"""
         with self._model_warm_lock:
+            if rerank:
+                self._rerank_warm_requested = True
             if self._model_warm_thread is not None and self._model_warm_thread.is_alive():
                 return
             th = threading.Thread(target=self._warm_models_worker,
@@ -1522,11 +1527,8 @@ class MemoryStore:
                 self._embed(["预热"])
             except Exception:
                 pass    # 加载失败有冷却 + 降级标记，这里不重复报错
-        if self.use_rerank:
-            try:
-                self._rerank("预热", ["预热"])
-            except Exception:
-                pass
+        if self.use_rerank and getattr(self, "_rerank_warm_requested", False):
+            self._rerank("预热", ["预热"])
 
     def _rerank_leg_ready(self):
         """精排腿「这一轮就能用」吗？—— 精排模型已经加载好了。
@@ -1910,11 +1912,13 @@ class MemoryStore:
         还没加载（冷启动要十几秒）才走预算 —— 超时这一轮先用 RRF 粗排回答，
         模型在后台线程里继续加载，下一个问题就用上了。
         """
+        if len(texts) < getattr(self._reranker, "min_candidates", 0):
+            return None, False
         if not self.use_rerank or self._reranker is None or self._rerank_ready:
             return self._rerank(query, texts), False
         if not self._rerank_leg_ready():
             # 模型还没热：这一轮不等它（预算白烧），后台加载，下一轮就有精排了
-            self._warm_models_async()
+            self._warm_models_async(rerank=True)
             self.model_timeouts += 1
             return None, True
         return self._run_in_budget(lambda: self._rerank(query, texts)), True
@@ -2049,7 +2053,7 @@ class MemoryStore:
             return 0
 
     def warmup(self):
-        """串行预热：向量模型 → 重排模型 → 补齐向量索引。
+        """串行预热：向量模型 → 补齐向量索引；精排按候选数量延迟加载。
 
         必须**串行**：本机实测两个 transformers 模型并发加载会炸
         "Cannot copy out of meta tensor"。返回 {"embed": ..., "rerank": ..., "vectorIndex": ...}。
@@ -2064,12 +2068,6 @@ class MemoryStore:
                 report["embed"] = "ok" if not self._embed_error else "degraded"
             except Exception as e:
                 report["embed"] = "failed: %s" % e
-        if self.use_rerank:
-            scores = self._rerank("预热", ["预热"])
-            if scores is not None:
-                report["rerank"] = "ok"
-            else:
-                report["rerank"] = "failed: %s" % (self._rerank_error or "unknown")
         if self.use_vector:
             try:
                 report["pending"] = self.sync_index()

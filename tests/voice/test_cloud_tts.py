@@ -4,6 +4,7 @@ import base64
 import io
 import json
 import wave
+from pathlib import Path
 from unittest.mock import Mock
 
 import httpx
@@ -88,6 +89,52 @@ def test_clone_reuses_profile_and_invalidates_cache_when_reference_changes(tmp_p
     sample.write_bytes(wav_bytes() + b"changed")
     assert tag != tts._voice_tag()
     assert tts._voice_tag() != cloud(tmp_path, model="another-model")._voice_tag()
+
+
+def test_clone_style_does_not_drift_with_emotion_prosody(tmp_path, monkeypatch):
+    sample = tmp_path / "ref.wav"
+    sample.write_bytes(wav_bytes())
+    payloads = []
+    def respond(request):
+        payloads.append(json.loads(request.content))
+        return httpx.Response(200, json={"choices": [{"message": {"audio": {
+            "data": base64.b64encode(wav_bytes()).decode()}}}]})
+    mock_api(monkeypatch, respond)
+    tts = cloud(tmp_path, model="mimo-v2.5-tts-voiceclone", ref_audio=str(sample), instruction="自然轻快")
+    for prosody in ({}, {"rate": "+20%", "pitch": "+8Hz"}):
+        asyncio.run(tts._synthesize("你好", tmp_path / "out.wav", prosody=prosody))
+    assert payloads[0] == payloads[1]
+
+
+def test_clone_mcp_reuses_preview_cache_across_repeated_messages(tmp_path, monkeypatch):
+    from app.infra.mcp import voice_server as vs
+    from app.modules.voice import service
+    monkeypatch.setattr(service, "app_root", lambda: tmp_path)
+    monkeypatch.setattr(vs, "PROJECT_ROOT", tmp_path)
+    (tmp_path / "ref.wav").write_bytes(wav_bytes())
+    SettingsStore(tmp_path / "settings.json").set_many({
+        "tts_engine": "xiaomi", "xiaomi_api_key": "tts-secret",
+        "xiaomi_model": "mimo-v2.5-tts-voiceclone", "xiaomi_ref_audio": "ref.wav"})
+    output = tmp_path / "out"
+    output.mkdir()
+    monkeypatch.setattr(vs, "_out_dir", lambda cfg: output)
+    monkeypatch.setattr(vs, "_cfg", lambda: {})
+    workers, requests = [], []
+    monkeypatch.setattr(vs, "_start_job", lambda cfg, kind, tool, worker, **kw: workers.append(worker))
+    def respond(request):
+        requests.append(request)
+        return httpx.Response(200, json={"choices": [{"message": {"audio": {
+            "data": base64.b64encode(wav_bytes()).decode()}}}]})
+    mock_api(monkeypatch, respond)
+    tts = build_cloud_tts(voice_character(tmp_path), tmp_path)
+    assert tts.prepare("你好")
+    monkeypatch.setattr(tts, "_play", lambda path: None)
+    tts._speak_blocking("你好", prosody={"rate": "+20%", "pitch": "+8Hz"})
+    for _ in range(2):
+        assert "已经受理" in str(vs.handle_speak({"text": "你好", "emotion": "happy"}))
+        ok, artifact = workers[-1]()
+        assert ok and Path(artifact["path"]).read_bytes() == wav_bytes()
+    assert len(requests) == 1
 
 
 def test_voice_design_uses_description_without_preset_voice(tmp_path, monkeypatch):

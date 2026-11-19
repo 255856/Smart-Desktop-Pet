@@ -11,7 +11,8 @@ from app.modules.chat.stickers import STICKER_TOOL_NAME, resolve_sticker_artifac
 from .message import Message
 from .utils import (_VOICE_KIND, _format_time_short, _html_escape, _img_open_key,
                     _tool_status, _unpack_tool, _voice_play_key, resolve_voice_artifact,
-                    voice_bar_count, voice_play_icon_data_url, voice_waveform_bars)
+                    voice_bar_count, voice_play_icon_data_url, voice_waveform_bars,
+                    voice_waveform_data_url)
 
 log = logging.getLogger(__name__)
 
@@ -77,18 +78,15 @@ class MessageRendering:
         dur_txt = ("%.1f 秒" % dur) if dur > 0 else "时长未知"
         path = str(art.get("path") or "")
         bars = voice_waveform_bars(path, dur, buckets=voice_bar_count(dur))
-        wave_html = "".join(
-            '<i class="voice-bar" style="height:%dpx"></i>'
-            % max(2, int(round(h * 0.16)))
-            for h in bars
-        )
+        wave_html = ('<img class="voice-wave voice-bar" src="%s" width="%d" height="24"/>'
+                     % (voice_waveform_data_url(bars, _mood_color("chat-text-quiet")), len(bars) * 5))
         if art.get("exists"):
             key = _voice_play_key(path)
             self._voice_play_map[key] = path
             self._voice_dur_map[path] = dur
             play = (
                 '<a href="#vp-%s" class="voice-btn" title="播放这条语音">'
-                '<img class="voice-ico" src="%s" alt=""/>'
+                '<img class="voice-ico" src="%s" width="14" height="14" alt=""/>'
                 '</a>' % (key, voice_play_icon_data_url())
             )
             cls = "voice-bubble vkey-%s" % key
@@ -96,12 +94,14 @@ class MessageRendering:
             play = '<span class="voice-missing">音频文件已不在</span>'
             cls = "voice-bubble voice-missing"
         return (
-            '<div class="%s">'
-            '%s'
-            '<span class="voice-wave">%s</span>'
-            '<span class="voice-dur">%s</span>'
-            '</div>'
-        ) % (cls, play, wave_html, dur_txt)
+            '<table class="%s" cellspacing="0" cellpadding="6" '
+            'style="background:%s;border:1px solid %s;margin:4px 0 8px 0;"><tr>'
+            '<td valign="middle" style="border:0;">%s</td>'
+            '<td valign="middle" style="border:0;">%s</td>'
+            '<td valign="middle" style="border:0;color:%s;font-size:9pt;">%s</td>'
+            '</tr></table>'
+        ) % (cls, _mood_color("chat-bg-voice"), _mood_color("chat-border-voice"),
+             play, wave_html, _mood_color("chat-text-quiet"), dur_txt)
 
     # ------------------------------------------------------------------
     # 表情包（send_sticker）
@@ -497,6 +497,10 @@ class MessageRendering:
             manager = getattr(app, "_pet_theme_manager", None) if app else None
             if manager is not None:
                 bubble_style = manager.translate(bubble_style)
+            else:
+                from app.core.qt.ui_theme import current_token
+                bubble_style = re.sub(r"@([A-Za-z0-9_-]+)",
+                                      lambda m: current_token(m[1], app), bubble_style)
             # 用户气泡跟着内容宽度走：不写死百分比宽度，
             # 只写一个「好」字时气泡也只包住那一个字，不再拖一条半屏宽的色带。
             content_html = (

@@ -67,12 +67,16 @@ class CloudTTS(TTS):
             except OSError:
                 reference = str(path)
         # 相同文本在不同服务、模型、参考音色或风格下不可共用缓存。
-        identity = (self.protocol, self.base_url, self.model, self.voice,
+        identity = ("stable-clone-v1", self.protocol, self.base_url, self.model, self.voice,
                     self.instruction, reference)
         return "cloud:" + hashlib.sha256(repr(identity).encode()).hexdigest()
 
     def _voice_tag(self) -> str:
         return self._profile_tag(None)
+
+    def _speak_blocking(self, text: str, profile=None, prosody=None) -> None:
+        # 克隆请求不随情绪改变，缓存身份也必须一致，避免重合成抽到另一种声线。
+        super()._speak_blocking(text, profile, None if self.cloning else prosody)
 
     def set_voice(self, profile=None) -> None:
         if self.cloning and profile is not None and getattr(profile, "ref_audio", ""):
@@ -106,7 +110,8 @@ class CloudTTS(TTS):
                    else {"Authorization": f"Bearer {self.api_key}"})
         if self.protocol == "xiaomi":
             style = self.instruction
-            if prosody:
+            # 克隆以保存的参考和指令为准，情绪标签不应隐式改变声线与语速。
+            if prosody and not self.cloning:
                 style += " 用自然的情绪朗读，语速变化为" + str(prosody.get("rate", "+0%")) + "。"
             payload = {
                 "model": self.model,
@@ -156,6 +161,9 @@ class CloudTTS(TTS):
         if not self.service_enabled:
             raise RuntimeError("语音服务已关闭")
         out_path.write_bytes(audio)
+        # 聊天工具、试听与自动朗读的响度处理保持一致，不改变音高。
+        from app.modules.voice.voice import _normalize_wav_loudness
+        _normalize_wav_loudness(out_path)
 
 
 def build_cloud_tts(character, root: Path) -> CloudTTS:

@@ -169,6 +169,20 @@ def test_chat_opens_before_model_dependencies_are_loaded(controller, tmp_path, m
     chat.return_value.show.assert_called_once()
 
 
+def test_hidden_chat_is_reused_with_pending_audio_and_draft(controller, monkeypatch):
+    from app.ui import ui_controller
+    existing = MagicMock()
+    existing.isVisible.return_value = False
+    controller._chat_window = existing
+    factory = MagicMock(side_effect=AssertionError("隐藏窗口必须复用"))
+    monkeypatch.setattr(ui_controller, "ChatWindow", factory)
+    controller._show_chat_window()
+    assert controller._chat_window is existing
+    existing.show.assert_called_once()
+    existing.activateWindow.assert_called_once()
+    factory.assert_not_called()
+
+
 # =============================================================================
 # _fire_alarm —— 闹钟/提醒到点统一处理（覆盖置顶窗 + 提示音 + 系统通知）
 # =============================================================================

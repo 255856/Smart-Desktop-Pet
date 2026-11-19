@@ -1049,6 +1049,27 @@ def test_cold_rerank_does_not_burn_the_budget(tmp_path):
     assert res["results"], "词面腿照常回答"
     store.close()
 
+
+def test_small_memory_pool_keeps_native_reranker_unloaded(tmp_path, monkeypatch):
+    reranker = store_mod.TransformersReranker()
+    calls = []
+    monkeypatch.setattr(reranker, "score", lambda q, texts: calls.append(texts) or [1.] * len(texts))
+    store = make_store(tmp_path, reranker=reranker)
+    store.init()
+    store.upsert(CARDS)
+    store.warmup()
+    result = store.search("主人不吃辣")
+    assert result["results"]
+    assert calls == [], "预热和少量候选不应加载精排模型"
+    texts = ["候选"] * reranker.min_candidates
+    scores, _ = store._rerank_in_budget("查询", texts)
+    # 冷加载在后台；不用模型的请求仍可继续回答。
+    store._model_warm_thread.join(timeout=3)
+    scores, _ = store._rerank_in_budget("查询", texts)
+    assert scores == [1.] * len(texts)
+    assert calls
+    store.close()
+
 # ── DEFECT 3：category 要跟着卡一起出去（/list 与 /search 同一套字段） ────
 def test_public_card_keeps_category_key_and_status(tmp_path):
     store = make_store(tmp_path, min_similarity=0.0)

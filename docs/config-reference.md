@@ -131,6 +131,16 @@ multimodal:
 
 详细 Live2D 配置见 [live2d-integration.md](live2d-integration.md)。
 
+桌面显示默认将 PNG 贴图的最长边限制为 2048 像素，保持宽高比与透明通道，
+原模型文件不变。派生缓存位于系统临时目录的 `desktop-pet/live2d-textures/`，
+可以在退出后删除，下次自动重建。需要放大展示时，可在启动前设置环境变量
+`DESKTOP_PET_LIVE2D_TEXTURE_LIMIT=4096`；设置为 `0` 使用原图，占用会相应增加。
+Live2D 的模型计算与绘制共用帧率限制，隐藏到托盘时一并暂停。
+
+语音识别模型在首次按麦克风时加载，首次识别会稍慢；纯文字聊天和云端语音合成
+不加载本地 Whisper。记忆向量模型按需加载，内置精排模型在检索候选达到 12 条时
+才加载；少量记忆仍保留向量、词面融合与状态加权排序。
+
 ## companion（状态自适应配置）
 
 不在 `config.yaml` 里，默认读 `app/core/configuration/companion_config.yaml`，本机覆盖保存在 `data/companion_config.yaml`：

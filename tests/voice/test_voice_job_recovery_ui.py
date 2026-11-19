@@ -125,6 +125,36 @@ def test_recovery_does_not_replay_done_job(tmp_path, monkeypatch):
     assert "这是重启前那次" not in cw.chat_view.toPlainText()
 
 
+def test_accepted_voice_resolves_after_completion_and_history_reload(tmp_path, monkeypatch):
+    import app.ui.chat_window as module
+    from app.modules.chat.chat_store import ChatStore
+    from app.ui.chat_window.utils import resolve_voice_artifact
+    from app.ui.chat_window.message import Message
+    out = _patch_voice_out(monkeypatch, tmp_path)
+    monkeypatch.setattr(module, "ChatStore", lambda *a, **kw: ChatStore(data_file=tmp_path / "history.db"))
+    job_id = "speak_20261119-183711_6356"
+    result = "已经受理，任务号：" + job_id
+    args = '{"text":"这回声音正常吧？"}'
+    _write_job(out, job_id, _job(job_id, "pending", tool="mcp_voice_speak"))
+    assert resolve_voice_artifact("mcp_voice_speak", args, result) == {}
+    cw = _cw()
+    msg = Message(role="assistant", content="等我一下", tools=[("mcp_voice_speak", args, result, "ok")])
+    cw.history.append(msg)
+    cw._on_tool(*msg.tools[0])
+    wav = _write_wav(out, job_id + ".wav")
+    _write_job(out, job_id, _job(job_id, "done", tool="mcp_voice_speak", path=str(wav), duration=3.4))
+    cw._check_voice_jobs()
+    assert len(cw._voice_play_map) == 1
+    assert not cw._voice_arrived, "产物应附在原消息中，不能重绘出两条"
+    assert cw._voice_bubbles_html(msg.tools).count('class="voice-bubble') == 1
+    cw.chat_store.add("assistant", msg.content, tools=[list(t) for t in msg.tools])
+    cw.close()
+    reopened = _cw()
+    assert str(wav) in reopened._voice_play_map.values()
+    assert not reopened._voice_arrived, "恢复历史附件不应追加旧播报"
+    reopened.close()
+
+
 def test_recovery_does_not_replay_failed_job(tmp_path, monkeypatch):
     """重启前失败的旧任务 → 不吭声（失败在上一次会话里已经报过了）。"""
     out_dir = _patch_voice_out(monkeypatch, tmp_path)

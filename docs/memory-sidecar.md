@@ -47,8 +47,10 @@ python -m memory_sidecar serve --port 8788
 
 - **数据目录**：默认 `<repo>/data/memory_sidecar`，可用 `--data-dir` 或环境变量
   `DESKTOP_PET_MEMORY_DIR` 覆盖。
-- **模型懒加载**：服务起来时只读卡片（BM25 也是脏了才建），两个 transformers 模型在
-  后台线程里**串行**预热（并发加载会炸 `Cannot copy out of meta tensor`）。
+- **模型懒加载**：服务起来时只读卡片（BM25 也是脏了才建），首次检索或写卡时
+  在后台预热向量模型并补索引。内置 cross-encoder 仅在检索候选达到 12 条时加载，
+  少量候选使用向量、词面融合及状态加权排序，避免为几张卡常驻大型精排模型。
+  模型加载仍串行执行（并发加载会炸 `Cannot copy out of meta tensor`）。
   所以 `/health` / `/list` 在服务起来后几毫秒内就能回答，不用等模型。
 - **预热完补索引**：冷启动期间写进来的卡先挂在「待写向量」队列上，预热结束时一次性
   补进 Chroma；之后的新写由下一次 `/search` 补（见第 5 节）。

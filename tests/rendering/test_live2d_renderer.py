@@ -9,6 +9,51 @@ os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 import pytest  # noqa: E402
 
 
+def test_display_texture_preserves_alpha_original_and_invalidates_cache(tmp_path):
+    from PIL import Image
+    from app.infra.rendering.texture_cache import display_texture
+    source = tmp_path / "texture.png"
+    Image.new("RGBA", (3072, 1536), (40, 70, 90, 128)).save(source)
+    original = source.read_bytes()
+    cache = tmp_path / "cache"
+    result = display_texture(source, 1024, cache_dir=cache)
+    assert result != source and source.read_bytes() == original
+    with Image.open(result) as image:
+        assert image.size == (1024, 512)
+        assert image.getpixel((500, 250))[3] == 128
+    assert display_texture(source, 1024, cache_dir=cache) == result
+    assert display_texture(source, 0, cache_dir=cache) == source
+    Image.new("RGBA", (3072, 1536), (20, 40, 80, 255)).save(source)
+    assert display_texture(source, 1024, cache_dir=cache) != result
+
+
+def test_model_http_only_downsizes_registered_textures(tmp_path, monkeypatch):
+    import io
+    import json
+    import threading
+    from http.server import ThreadingHTTPServer
+    from urllib.request import urlopen
+    from PIL import Image
+    from app.infra.rendering.live2d_renderer import _make_handler
+    monkeypatch.setenv("DESKTOP_PET_LIVE2D_TEXTURE_LIMIT", "512")
+    image = Image.new("RGBA", (1024, 512), (10, 20, 30, 128))
+    for name in ("texture.png", "preview.png"):
+        image.save(tmp_path / name)
+    payload = json.dumps({"FileReferences": {"Textures": ["texture.png"]}}).encode()
+    server = ThreadingHTTPServer(("127.0.0.1", 0), _make_handler(tmp_path, "test.model3.json", payload))
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    try:
+        for name, size in (("texture.png", (512, 256)), ("preview.png", (1024, 512))):
+            with urlopen(f"http://127.0.0.1:{server.server_port}/model/{name}", timeout=5) as response:
+                with Image.open(io.BytesIO(response.read())) as served:
+                    assert served.size == size
+    finally:
+        server.shutdown()
+        server.server_close()
+        thread.join(timeout=2)
+
+
 # ---------- 抽象基类：每个 abstract 方法都必须被覆盖 ----------
 def test_pet_renderer_is_abstract():
     """PetRenderer 不能直接实例化（abstract class）。"""

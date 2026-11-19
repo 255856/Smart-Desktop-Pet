@@ -476,11 +476,18 @@ def _resolve_voice_meta(name: str, args: str, result: str,
     text = (result or "").strip()
     if not text:
         return {}
-    # 两段式：结果里带**任务号** = 合成**还没好** → 现在没有产物。
-    # 直接返回，别去扫产物目录（那是一次无谓的全目录扫描，
-    # 而且流式重渲时每字都要扫一遍）。
-    if voice_job_id(text):
-        return {}
+    # 历史保存的是受理结果，不能把「带任务号」永远当作「没有音频」。
+    # 只读取对应任务，避免按时间猜测或扫描整个产物目录。
+    job_id = voice_job_id(text)
+    if job_id:
+        job = read_voice_job(job_id)
+        if job.get("state") != "done" or not job.get("path"):
+            return {}
+        path = Path(str(job["path"]))
+        return {"kind": kind, "path": str(path), "file_name": path.name,
+                "duration": float(job.get("duration") or 0),
+                "size": int(job.get("size") or 0),
+                "text": str(job.get("text") or _voice_spoken_text(args))}
     dur_m = _VOICE_DUR_RE.search(text)
     size_m = _VOICE_SIZE_RE.search(text)
     dur = float(dur_m.group(1)) if dur_m else 0.0
@@ -532,7 +539,9 @@ def resolve_voice_artifact(name: str, args: str, result: str,
         cached = _resolve_voice_meta(name, args, result, at)
         if len(_VOICE_ARTIFACT_CACHE) >= _VOICE_ARTIFACT_CACHE_MAX:
             _VOICE_ARTIFACT_CACHE.clear()
-        _VOICE_ARTIFACT_CACHE[key] = cached
+        # pending 之后会变 done，空结果不能永久缓存。
+        if cached:
+            _VOICE_ARTIFACT_CACHE[key] = cached
     if not cached:
         return {}
     out = dict(cached)
@@ -952,6 +961,22 @@ def voice_play_icon_data_url() -> str:
     svg = VOICE_PLAY_ICON_SVG.format(fill=fill)
     b64 = _b64.b64encode(svg.encode("utf-8")).decode("ascii")
     return "data:image/svg+xml;base64," + b64
+
+
+def voice_waveform_data_url(bars: list[int], color: str) -> str:
+    """Qt 富文本不支持 inline-block 高度；用小幅 PNG 显示实际波形。"""
+    import base64
+    import io
+    from PIL import Image, ImageDraw
+    image = Image.new("RGBA", (max(1, len(bars)) * 5, 24))
+    draw = ImageDraw.Draw(image)
+    for index, level in enumerate(bars):
+        height = max(2, min(22, round(level * .22)))
+        top = (24 - height) // 2
+        draw.rounded_rectangle((index * 5, top, index * 5 + 2, top + height), radius=1, fill=color)
+    stream = io.BytesIO()
+    image.save(stream, format="PNG")
+    return "data:image/png;base64," + base64.b64encode(stream.getvalue()).decode("ascii")
 
 
 

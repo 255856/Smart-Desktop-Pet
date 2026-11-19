@@ -449,15 +449,18 @@ class MemorySidecarServer:
     def _on_search(self):
         """第一次检索到了 → 这才开始预热模型。
 
-        为什么推后：模型预热要 import torch + 加载两个 transformers 模型（本机约 12s+，
-        精排模型还要 2.2GB 内存）。这些都是**派生数据**（可以从卡片重建），
+        为什么推后：向量预热要 import torch 并加载模型，首次有明显开销。
+        这些都是**派生数据**（可以从卡片重建），
         而且只有语义检索用得上 —— 服务起来就热清白白浪费一轮 CPU，
         而主人启动桌宠那几秒正是最忙的时候。
 
-        功能不变：BM25 词面腿不依赖模型，从启动就能用；首次语义检索会自己把模型
-        加载起来（store.search 里那套“预算内等不完就先拿词面结果”的机制已经在）。
+        BM25 词面腿从启动就能用；有卡片时才预热向量，精排按候选数量单独加载。
+        store.search 在预算内等不完时仍先返回词面结果。
         """
         if not self._warmup_pending:
+            return
+        # 空库无候选可检索，保留延迟标记，首次真正写卡时再加载向量模型。
+        if not self.store.health().get("cards", 0):
             return
         self._warmup_pending = False
         self._start_warmup()

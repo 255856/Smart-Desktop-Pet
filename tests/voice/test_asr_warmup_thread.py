@@ -49,7 +49,22 @@ def _make_window() -> ChatWindow:
     """造一个聊天窗（asr 默认开启，走真实的预热代码路径）。"""
     llm_cfg = type("L", (), {"model": "test", "api_key": "test"})()
     char_cfg = CharacterConfig(name="预热测试娘", tts_enabled=False)
-    return ChatWindow(llm_cfg, char_cfg)
+    window = ChatWindow(llm_cfg, char_cfg)
+    # 生产仅首次按麦克风时触发；这里显式验证异步预热协议。
+    window._warmup_asr_model()
+    return window
+
+
+def test_text_chat_does_not_preload_asr(qapp, monkeypatch):
+    calls = []
+    from app.modules.voice.asr import SpeechRecognizer
+    monkeypatch.setattr(SpeechRecognizer, "_get_model", lambda self: calls.append(1))
+    cw = ChatWindow(type("L", (), {"model": "test", "api_key": "test"})(),
+                    CharacterConfig())
+    qapp.processEvents()
+    assert not getattr(cw, "_asr_warmup_scheduled", False)
+    assert calls == []
+    cw.close()
 
 
 def test_voice_service_can_enable_microphone_after_disabled_start(qapp, monkeypatch):

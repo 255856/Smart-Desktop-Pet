@@ -149,6 +149,9 @@ window.live2d = {
             this.model = await PIXI.live2d.Live2DModel.from(settingsUrl, {
                 autoHitTest: false,
                 autoFocus: false,
+                // SDK 默认用全速的共享 ticker；绑定应用 ticker 才能让降帧和暂停
+                // 同时约束模型计算与绘制，避免隐藏后仍在更新物理和动作。
+                ticker: this.app.ticker,
             });
             this.app.stage.addChild(this.model);
 

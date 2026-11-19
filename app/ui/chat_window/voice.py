@@ -665,6 +665,18 @@ class ChatVoice:
         if not path or not Path(path).is_file():
             self._voice_job_failed({"error": "合成完了但音频文件不在了：%s" % path})
             return
+        # 把产物显示在发起它的消息下面；历史也能由任务号恢复同一条语音。
+        # 没有对应消息（启动捡回的任务）时才单独补消息，避免重绘后出现两条。
+        job_id = str(job.get("id") or "")
+        messages = list(getattr(self, "history", []) or [])
+        current = getattr(self, "_current_bot_msg", None)
+        if current is not None:
+            messages.append(current)
+        if job_id and any(voice_job_id(t[2]) == job_id
+                          for msg in messages for t in msg.tools if len(t) >= 3):
+            self._rebuild_chat_view_from_history()
+            self._finish_voice_run("success", str(job.get("note") or ""))
+            return
         # 结果文本按生产端的约定写（界面靠它解析路径 / 时长 / 体积）
         text = ("语音合成好了（%.1f 秒，%.1f KB）。音频在 %s。"
                 % (dur, size / 1024.0, path))

@@ -925,7 +925,7 @@ class UIController(QObject):
     def _show_chat_window(self) -> None:
         """打开聊天窗口（托盘菜单或右键菜单触发）。重复打开复用已存在的窗口。"""
         cw = self._chat_window
-        if cw is None or not cw.isVisible():
+        if cw is None:
             # 创建 trace recorder（聊天每次会写一条 run 到 SQLite，Dashboard 显示）
             from app.agents.runtime.trace import TraceRecorder
             trace = TraceRecorder(self.root / "data" / "traces.db")
@@ -976,6 +976,8 @@ class UIController(QObject):
             except Exception:  # noqa: BLE001
                 log.warning("启动扫描语音合成任务失败（不影响聊天）", exc_info=True)
         else:
+            # close() 默认只是隐藏；重建会丢掉后台语音任务，还会重复加载 ASR 模型。
+            cw.show()
             cw.raise_()
             cw.activateWindow()
 

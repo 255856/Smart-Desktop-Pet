@@ -1779,6 +1779,13 @@ class ChatWindow(QWidget, VoiceJobActions, ToolRendering, ReplyStream, ChatVoice
                           ts=float(getattr(sm, "ts", 0) or 0) or time.time())
             self._render_message(msg)
             self.history.append(msg)
+            # 重启时只恢复历史确实引用的在途任务；完成的直接渲染语音条，
+            # 不向聊天追加旧的成功/失败通知。
+            for tool in tools_loaded:
+                name, args, result, _status = _unpack_tool(tool)
+                job_id = voice_job_id(result) if name in _VOICE_KIND else ""
+                if job_id and read_voice_job(job_id).get("state") == "pending":
+                    self._track_voice_job(name, args, result)
         # 历史是从磁盘读的，可能远超过条数/字符上限（ChatStore 存 200 条）。
         # 不在这里裁一次的话，启动后第一轮会把整份历史发给模型。
         self._trim_history()
@@ -2808,13 +2815,12 @@ class ChatWindow(QWidget, VoiceJobActions, ToolRendering, ReplyStream, ChatVoice
         self.asr.error.connect(self._on_asr_error)
         self.asr.recording_started.connect(self._on_recording_start)
         self.asr.recording_finished.connect(self._on_recording_finish)
-        # 预热：延迟 1s 后在**后台线程**加载模型，让首次说话瞬时返回。
+        # 首次按麦克风时才在后台预热，纯文字/云端朗读不应常驻 Whisper。
         # （模型加载绝不能放 GUI 主线程：ctranslate2 在主线程初始化 OpenMP
         #  会触发 Windows fatal access violation，整个进程秒崩。）
         self._asr_warmup_scheduled = False
-        self._asr_warmup_delay_ms = 1000
+        self._asr_warmup_delay_ms = 0
         self._asr_warmup_relay = None
-        self._warmup_asr_model()
 
     def set_voice_service_enabled(self, enabled: bool) -> None:
         self.char_cfg.voice_service_enabled = bool(enabled)
@@ -2833,6 +2839,7 @@ class ChatWindow(QWidget, VoiceJobActions, ToolRendering, ReplyStream, ChatVoice
         if not getattr(self.char_cfg, "voice_service_enabled", True) or self._mic_busy or self.asr is None:
             return
         self._mic_busy = True
+        self._warmup_asr_model()
         self.mic_btn.setText("录音中…")
         # 录音态用语义令牌：红底 + 主题底色文字，两个主题都够对比度，
         # 跟常态底色也拉得开（浅 5.49:1 / 深 7.08:1，一眼看出在录音）
@@ -2862,7 +2869,7 @@ class ChatWindow(QWidget, VoiceJobActions, ToolRendering, ReplyStream, ChatVoice
         初始化 OpenMP 时会触发 *Windows fatal exception: access violation*，
         try/except 接不住，整个桌宠进程秒崩（pytest 直接 exit 139）。
 
-        所以这里只做「排程」：延迟 1s（别跟聊天窗首屏抢 CPU）后把真正的加载
+        所以这里只做「排程」：首次按麦克风时把真正的加载
         丢给后台线程；GUI 线程只在收到完成信号时收尾（记一条日志）。
 
         - 幂等：一个窗口只预热一次（_asr_warmup_scheduled 标记）。
@@ -4397,8 +4404,8 @@ class ChatWindow(QWidget, VoiceJobActions, ToolRendering, ReplyStream, ChatVoice
     # 气泡内联样式（Qt 富文本对多 class 选择器 / td border-radius 支持不稳定，
     # 直接内联最可靠）
     _BUBBLE_STYLE_USER = (
-        "background:#F2E4E7;border:1px solid #E4DDD5;padding:10px 14px;"
-        "color:#302E2D;font-size:11pt;line-height:1.7;")
+        "background:@chat-bg-user;border:1px solid @chat-border-soft;padding:10px 14px;"
+        "color:@chat-text-body;font-size:11pt;line-height:1.7;")
 
     # -------------------- 窗口位置持久化 --------------------
 

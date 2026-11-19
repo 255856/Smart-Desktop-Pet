@@ -218,10 +218,11 @@ def test_search_answers_through_the_vector_leg_after_a_write(tmp_path):
 
 
 def test_search_still_triggers_the_warmup(tmp_path):
-    """老行为不能丢：第一次检索也会把预热叫醒。"""
+    """已有记忆时，第一次检索仍会把预热叫醒。"""
     embedder = CountingEmbedder()
     store = make_store(tmp_path, embedder=embedder)
     store.init()
+    store.upsert([{"id": "existing", "kind": "fact", "text": "主人喜欢柠檬茶"}])
     srv = MemorySidecarServer(store, port=0, warmup=True)
     port = srv.start()
     try:
@@ -231,6 +232,29 @@ def test_search_still_triggers_the_warmup(tmp_path):
         while time.time() < deadline and embedder.calls == 0:
             time.sleep(0.05)
         assert embedder.calls >= 1, "检索也该触发预热"
+    finally:
+        srv.stop()
+        store.close()
+
+
+def test_empty_search_keeps_models_unloaded_until_first_write(tmp_path):
+    embedder = CountingEmbedder()
+    store = make_store(tmp_path, embedder=embedder)
+    store.init()
+    srv = MemorySidecarServer(store, port=0, warmup=True)
+    port = srv.start()
+    try:
+        wait_until_up(port)
+        http_post(port, "/search", {"query": "柠檬茶"})
+        assert srv._warmup_pending
+        assert srv._warmup_thread is None
+        assert embedder.calls == 0
+        http_post(port, "/upsert", {"cards": [{"id": "first", "kind": "fact", "text": "喜欢柠檬茶"}]})
+        assert not srv._warmup_pending
+        deadline = time.monotonic() + 5
+        while embedder.calls == 0 and time.monotonic() < deadline:
+            time.sleep(.01)
+        assert embedder.calls > 0
     finally:
         srv.stop()
         store.close()

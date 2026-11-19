@@ -69,7 +69,7 @@ LIGHT = {
     #   border-* 各种描边（分隔线 / 引用 / 终端 / 摘要 / 文件改动 / 语音条）
     #   text-*   各种文字（正文 / 标题 / 弱化 / 工具行 / 终端 / 摘要 / 三点动画）
     #   accent   桌宠消息左侧色带；fg-terminal / voice-* 是终端与语音条专用
-    "chat-bg-page": "#FFFEFB", "chat-bg-user": "#F2E4E7",
+    "chat-bg-page": "#FFFEFB", "chat-bg-user": "#F1F0ED",
     "chat-bg-panel": "#EFEAE3", "chat-bg-soft": "#F6F3EE",
     "chat-bg-quote": "#F4EFE9", "chat-bg-code-inline": "#F2E4E7",
     "chat-bg-row-alt": "#F6F3EE", "chat-bg-file-edit": "#fef3c7",
@@ -148,7 +148,7 @@ DARK = {
     # 聊天正文调色板（chat-* 前缀）：值与浅色档一一对应，
     # 有 8 个值跟浅色档撞了（见报告：两表色值集合不许重叠），
     # 这里各加 1~2 个色阶，肉眼无差。
-    "chat-bg-page": "#2A2725", "chat-bg-user": "#493139",
+    "chat-bg-page": "#2A2725", "chat-bg-user": "#353330",
     "chat-bg-panel": "#24211F", "chat-bg-soft": "#211F1E",
     "chat-bg-quote": "#35302D", "chat-bg-code-inline": "#493139",
     "chat-bg-row-alt": "#262130", "chat-bg-file-edit": "#3a2f18",

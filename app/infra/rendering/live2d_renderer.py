@@ -182,6 +182,14 @@ def _make_handler(model_dir: Path, settings_name: str, settings_payload: bytes):
     sdk_dir = _SDK_DIR.resolve()
     bridge = _BRIDGE_HTML.resolve()
     allowed_roots = [str(model_dir), str(sdk_dir), str(bridge.parent)]
+    from app.infra.rendering.texture_cache import display_texture, texture_limit
+    limit = texture_limit()
+    try:
+        settings = json.loads(settings_payload)
+        textures = {(model_dir / name).resolve()
+                    for name in settings.get("FileReferences", {}).get("Textures", [])}
+    except (ValueError, TypeError):
+        textures = set()
 
     def _safe_resolve(base: Path, rel: str) -> Optional[Path]:
         """安全拼接路径，防 ../../ 穿越。"""
@@ -201,6 +209,11 @@ def _make_handler(model_dir: Path, settings_name: str, settings_payload: bytes):
                 self.send_error(404, f"Not found: {fpath.name}")
                 return
             try:
+                if fpath.resolve() in textures:
+                    try:
+                        fpath = display_texture(fpath, limit)
+                    except (OSError, ValueError) as error:
+                        log.warning("贴图缓存不可用，使用原图 %s：%s", fpath.name, error)
                 data = fpath.read_bytes()
             except OSError:
                 self.send_error(500)
