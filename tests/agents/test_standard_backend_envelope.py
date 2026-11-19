@@ -99,7 +99,7 @@ def test_standard_stream_reconstructs_interleaved_tool_arguments():
     calls = [event for event in events if event[0] == 'tool']
     assert [json.loads(event[2]) for event in calls] == [{'text':'second'}, {'text':'Example Domain'}]
     assert all(event[4]=='ok' for event in calls)
-    assert events[-1] == ('done', 'Example Domain')
+    assert events[-1] == ('done', 'Example Domain', {"emotion": ""})
 
 
 def test_standard_failure_is_visible_where_it_used_to_be_ok():

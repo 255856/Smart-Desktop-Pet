@@ -43,13 +43,6 @@ class UIController(QObject):
     # 口型同步信号桥（TTS 工作线程 emit，自动 queued 到主线程）
     _lipSyncChanged = Signal(bool)
 
-    # 聊天/主动搭话情绪 → Live2D 固定场景 id（未列出的情绪回退直接切表情）
-    _EMOTION_SCENES = {
-        "happy": "chat_happy", "shy": "chat_shy", "angry": "chat_angry",
-        "sad": "chat_sad", "surprised": "chat_surprised",
-        "thinking": "chat_thinking",
-    }
-
     def __init__(self, root: Path, cfg, state_mgr: StateManager,
                  pet: PetWindow, tts, brain, motion,
                  parent: QObject | None = None) -> None:
@@ -741,7 +734,7 @@ class UIController(QObject):
     def _on_state_expression(self, snapshot):
         target = self.pet._map_state_to_emotion(snapshot.quantize())
         if target:
-            self.pet._animate("set_emotion", target)
+            self.pet._animate("set_state_emotion", target)
 
     def _proactive_environment(self):
         cw = getattr(self, "_chat_window", None)
@@ -769,16 +762,12 @@ class UIController(QObject):
         """聊天 / 主动搭话情绪 → 触发对应聊天情绪场景；未知情绪回退直接切表情。"""
         ev = str(getattr(emotion, "value", emotion)).lower()
         anim = getattr(self.pet, "animator", None)
-        scene = self._EMOTION_SCENES.get(ev)
         if anim is None:
             return
-        if scene is not None and hasattr(anim, "trigger_scene"):
-            anim.trigger_scene(scene)
-        else:
-            try:
-                anim.set_emotion(ev)
-            except Exception as e:  # noqa: BLE001
-                log.warning("切聊天表情失败：%s", e)
+        try:
+            anim.set_chat_emotion(ev)
+        except Exception as e:  # noqa: BLE001
+            log.warning("切聊天表情失败：%s", e)
 
     def _on_proactive_emotion(self, emotion) -> None:
         """主动搭话携带的情绪：复用聊天情绪场景。"""
@@ -798,6 +787,8 @@ class UIController(QObject):
             return
         try:
             if getattr(anim, "is_sleeping", lambda: False)():
+                return
+            if getattr(anim, "is_expression_busy", lambda: False)():
                 return
             now = time.time()
             last = float(getattr(self.state, "_last_interact_ts", 0.0) or 0.0)

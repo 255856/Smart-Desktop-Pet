@@ -9,6 +9,30 @@ from app.agents.runtime.request_budget import RequestBudget
 from app.core.configuration.config import LLMConfig
 
 
+@pytest.mark.parametrize("stream", [True, False])
+def test_provider_preserves_emotion_metadata_separately_from_text(monkeypatch, stream):
+    from app.agents.llm import provider
+    from langchain_core.messages import AIMessage, AIMessageChunk
+
+    class Model:
+        async def ainvoke(self, messages):
+            return AIMessage(content="<think>不要显示</think>谢谢你 [love]")
+
+        async def astream(self, messages):
+            for part in ("<think>不要显示</think>谢谢你 [lo", "ve]"):
+                yield AIMessageChunk(content=part)
+
+    monkeypatch.setattr(provider, "create_model", lambda *a, **kw: Model())
+
+    async def run():
+        async with provider.LangChainModelProvider(LLMConfig(stream=stream)) as client:
+            events = [e async for e in client.stream([])]
+            assert events[-1].payload["text"] == "谢谢你"
+            assert events[-1].payload["emotion"] == "shy"
+
+    asyncio.run(run())
+
+
 def test_closing_one_real_model_does_not_close_sibling_or_next_model():
     """使用真实 SDK 客户端，覆盖 LangChain 默认连接缓存导致的跨实例误关闭。"""
     from app.agents.llm.provider import create_model, close_model

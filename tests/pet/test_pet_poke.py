@@ -392,3 +392,19 @@ def test_the_memory_card_is_updated_in_place_not_stacked(brain):
     assert len(fake.cards) == 1, fake.cards
     assert list(fake.cards)[0] == first, "同一天必须是同一条记忆"
     assert "主人今天拍了我 2 次" in list(fake.cards.values())[0]["text"]
+
+def test_tool_action_dispatch_reaches_model_hooks_including_feed():
+    """喂食不能只切开心表情；所有真实动作必须经过模型/用户动作映射。"""
+    from types import SimpleNamespace
+    from unittest.mock import MagicMock
+
+    from app.agents.runtime.brain_controller import BrainController
+
+    pet = MagicMock()
+    brain = SimpleNamespace(_pet_ref=pet)
+    for name in ("eat", "file", "spin", "jump", "tongue", "cheek"):
+        BrainController._do_play_animation(brain, name)
+        pet.animator.play_animation.assert_called_with(name)
+    pet.play_emotion.assert_not_called()
+    BrainController._do_play_animation(brain, "emotion_happy")
+    pet.play_emotion.assert_called_with("happy")

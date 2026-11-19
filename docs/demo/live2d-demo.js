@@ -1567,22 +1567,20 @@ ToolRegistry.register("send_notification", {
 
 // —— 宠物表情 / 动作 / 状态（对齐桌面 change_pet_emotion / play_animation / get_pet_status） ——
 function applyEmotion(em) {
-  em = String(em || "neutral").toLowerCase().replace(/[^a-z0-9_]/g, "");
+  em = String(em || "neutral").trim().toLowerCase();
   const im = window.demo.model && window.demo.model.internalModel;
   const list = (im && im.settings && im.settings.expressions) || [];
-  const match = list.find(e => String(e.Name || e.name || "").toLowerCase() === em);
+  const aliases = { love: ["shy", "blush"], surprised: ["surprise", "shock"],
+    scared: ["fear"], confused: ["doubt", "puzzle"], proud: ["pride"], thinking: ["think"] };
+  const candidates = [em, ...(aliases[em] || [])];
+  const match = candidates.map(name => list.find(e => String(e.Name || e.name || "").toLowerCase() === name)).find(Boolean);
   if (match) {
     window.demo.setExpression(match.Name || match.name);
     return `已切换表情: ${match.Name || match.name}`;
   }
-  if (list.length && em !== "neutral") {
-    const pick = list[randIndex(list.length)];
-    window.demo.setExpression(pick.Name || pick.name);
-    return `模型无「${em}」表情，已随机切换: ${pick.Name || pick.name}`;
-  }
+  // 未绑定时保留外观；随机条目可能是发型/服装，不能冒充对应表情。
   window.demo._emitEmotion(em);
-  window.demo.pulse();
-  return `已应用情绪: ${em}`;
+  return `模型未绑定「${em}」表情，保持当前外观`;
 }
 ToolRegistry.register("change_pet_emotion", {
   type: "function",
@@ -1772,7 +1770,7 @@ function spawnHearts(x, y, count = 5) {
 // 10. 聊天入口：本地 LangChain 事件流与独立离线演示
 // ============================================================
 // LLM 输出中的情绪标签（[happy] 等）→ 移出正文并应用到模型表情
-const EMOTION_TAGS = "happy|sad|angry|surprised|sleepy|neutral|talk|joy|smile|laugh|shy|confuse|shock|worry|anger|disgust|love|fun|bored|excited|thinking|greeting";
+const EMOTION_TAGS = "happy|sad|angry|surprised|scared|confused|proud|sleepy|neutral|talk|joy|smile|laugh|shy|confuse|shock|worry|anger|disgust|love|fun|bored|excited|thinking|greeting";
 function extractEmotion(raw) {
   const m = String(raw || "").match(new RegExp(`\\[\\s*(${EMOTION_TAGS})\\s*\\]`, "i"));
   return { emotion: m ? m[1].toLowerCase() : null, text: m ? String(raw).replace(m[0], " ") : raw };
@@ -1811,7 +1809,7 @@ async function _handleUserInput(text) {
   const bubble = showTyping();
   const cancel = document.getElementById("chat-cancel");
   cancel.hidden = false;
-  let full = "", status = "unknown";
+  let full = "", status = "unknown", replyEmotion = null;
   try {
     await window.localChat.chat(txt, event => {
       const p = event.payload || {};
@@ -1829,11 +1827,14 @@ async function _handleUserInput(text) {
       } else if (event.kind === "completed") {
         status = p.status || "unknown";
         full = p.text || full;
+        replyEmotion = p.emotion || null;
       }
     });
     hideTyping();
-    const reply = sanitizeLLMText(extractEmotion(full).text, true);
+    const parsed = extractEmotion(full);
+    const reply = sanitizeLLMText(parsed.text, true);
     if (reply) appendChatBubble("assistant", reply);
+    if (reply && (replyEmotion || parsed.emotion)) applyEmotion(replyEmotion || parsed.emotion);
     window.trace.add("completed", status);
     if (!["chat", "success"].includes(status)) appendChatBubble("assistant", `本轮状态：${status}。详情见执行记录。`);
     await mirrorBackendState();

@@ -9,7 +9,7 @@
 - `_ChatOnceWorker.run()` 在 _prepare 返 (None, None) 时发 done("") 不发 LLM 请求
 """
 from __future__ import annotations
-from types import SimpleNamespace
+from app.agents.llm.response import ModelReply
 
 import asyncio
 import os
@@ -348,7 +348,7 @@ def test_prepare_runs_normally_when_not_idle_no_meeting():
             await self.aclose()
 
         async def complete(self, messages, **kwargs):
-            return SimpleNamespace(text="主人好, 今天精神不错~")
+            return ModelReply(text="主人好, 今天精神不错~")
 
         async def aclose(self):
             self.closed = True
@@ -540,7 +540,7 @@ def test_prepare_injects_screen_excerpt_when_conditions_met():
         async def complete(self, messages, **kwargs):
             # 把系统提示保存, 我们在外面检查它是否包含 screen_excerpt
             captured_messages.append(self.system)
-            return SimpleNamespace(text="主人好~")
+            return ModelReply(text="主人好~")
 
         async def aclose(self):
             pass

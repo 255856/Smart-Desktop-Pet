@@ -256,6 +256,33 @@ def test_run_yields_event_protocol():
     assert result[2][0] == "text"
     # 最后一条是 ("done", 全文本)
     assert result[-1][0] == "done"
+    assert result[-1][1] == "你好"
+    assert result[-1][2] == {"emotion": "happy"}
+
+
+def test_completed_event_preserves_split_emotion_tag():
+    from langchain_core.messages import AIMessageChunk
+    from app.agents.runtime.events import RunContext
+    from app.agents.runtime.request_budget import RequestBudget
+
+    agent = LangChainAgent(LLMConfig(api_key="fake"), _make_registry(), "助手",
+                          cfg=LangChainAgentConfig(enable_checkpointer=False))
+    graph = MagicMock()
+    async def astream(*args, **kwargs):
+        for part in ("<think>推理</think>你好 [sur", "prised]"):
+            yield AIMessageChunk(content=part), {}
+    graph.astream = astream
+    agent._agent = graph
+    events = []
+    try:
+        agent.run_sync_streaming([{"role": "user", "content": "你好"}],
+            context=RunContext("emotion", "emotion", "emotion", RequestBudget()),
+            on_event=events.append)
+    finally:
+        agent.close()
+    assert events[-1].kind == "completed"
+    assert events[-1].payload["text"] == "你好"
+    assert events[-1].payload["emotion"] == "surprised"
 
 
 def test_run_propagates_error():

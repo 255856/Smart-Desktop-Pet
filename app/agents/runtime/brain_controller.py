@@ -889,25 +889,16 @@ class BrainController(QObject):
     def _do_play_animation(self, name: str) -> None:
         """工具触发的动画。"""
         try:
-            if name == "eat":
-                self._pet_ref.play_emotion("happy")
-            elif name == "stretch":
-                self._pet_ref.animator.play_stretch()
-            elif name == "jump":
-                self._pet_ref.animator.play_jump()
-            elif name == "spin":
-                self._pet_ref.animator.play_spin()
-            elif name == "swim":
-                self._pet_ref.animator.play_swim()
-            elif name == "file":
-                self._pet_ref.animator.play_file()
-            elif name == "thinking":
+            from app.agents.tools._pet import EMOTIONS
+            if name == "thinking":
                 self._pet_ref.animator.set_thinking()
             elif name.startswith("emotion_"):
-                self._pet_ref.play_emotion(name.replace("emotion_", ""))
-            else:
-                # 尝试当作情绪播放
+                self._pet_ref.play_emotion(name.removeprefix("emotion_"))
+            elif name in EMOTIONS:
                 self._pet_ref.play_emotion(name)
+            else:
+                # 动作统一交给模型能力映射，包含用户绑定的 eat 等工具动作。
+                self._pet_ref.animator.play_animation(name)
         except Exception as e:  # noqa: BLE001
             log.warning("工具动画播放失败：%s", e)
 

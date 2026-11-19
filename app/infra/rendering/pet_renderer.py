@@ -54,6 +54,14 @@ class PetRenderer(ABC):
         # sprite 默认实现调 set_emotion；Live2D 可重写
         self.set_emotion(emotion)
 
+    def set_state_emotion(self, emotion: str) -> None:
+        """背景养成表情，Live2D 按当前表达优先级处理。"""
+        self.set_emotion(emotion)
+
+    def set_chat_emotion(self, emotion: str) -> None:
+        """一次回复的情绪表达，Live2D 映射到模型场景并短时保持。"""
+        self.set_emotion(emotion)
+
     def get_emotion_options(self) -> list[tuple[str, str]]:
         """返回当前渲染器支持的 (id, 标签) 情绪选项。
 

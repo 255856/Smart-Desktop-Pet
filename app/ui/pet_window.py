@@ -679,7 +679,7 @@ class PetWindow(QWidget):
             self._refresh_status_bar()
 
     def _refresh_status_bar(self) -> None:
-        """刷新状态栏进度条 + 状态映射到 Live2D 表情。"""
+        """刷新数值；表情由 UIController 的统一状态信号驱动。"""
         if self._attached_state is None or not self._status_visible:
             return
         s = self._attached_state
@@ -695,18 +695,6 @@ class PetWindow(QWidget):
             label = self._status_values.get(key)
             if label is not None:
                 label.setText(str(value))
-        # 状态量化 → Live2D 表情
-        try:
-            q = s.quantize()
-        except Exception:  # noqa: BLE001
-            return
-        target = self._map_state_to_emotion(q)
-        if target and target != getattr(self, "_last_state_emotion", None):
-            self._last_state_emotion = target
-            try:
-                self._animate("set_emotion", target)
-            except Exception:  # noqa: BLE001
-                pass
 
     @staticmethod
     def _map_state_to_emotion(q: dict) -> str:

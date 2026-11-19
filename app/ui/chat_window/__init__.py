@@ -3151,6 +3151,8 @@ class ChatWindow(QWidget, VoiceJobActions, ToolRendering, ReplyStream, ChatVoice
     def _start_turn(self) -> None:
         """一轮开始：记下起跑时刻 + 挂上「首字」预算。"""
         self._turn.start(time.time())
+        self._reply_emotion_hint = ""
+        self._runtime_outcome_status = None
         self._user_stopped = False
         self._arm_turn_budget(first=True)
 
@@ -3906,6 +3908,7 @@ class ChatWindow(QWidget, VoiceJobActions, ToolRendering, ReplyStream, ChatVoice
         """
         if kind == "completed":
             self._runtime_outcome_status = payload.get("status", "unknown")
+            self._reply_emotion_hint = payload.get("emotion", "")
         # LangChainAgent 把 LLM API 返回的 usage 字典当作 meta 事件透传过来
         # (event="usage", 含 prompt_tokens / completion_tokens / total_tokens / got_real)
         # 累加到 self._accum_tokens, 状态栏用真实值显示 (替代旧 "字符/4" 估算)
@@ -4235,6 +4238,11 @@ class ChatWindow(QWidget, VoiceJobActions, ToolRendering, ReplyStream, ChatVoice
         self._lc_agent = None
         # 解析 [emotion] 标签
         parsed = parse_reply(full)
+        hint = getattr(self, "_reply_emotion_hint", "")
+        self._reply_emotion_hint = ""
+        if hint in Emotion._value2member_map_:
+            parsed.emotion = Emotion(hint)
+            parsed.tag_found = True
         # 最终清洗（每个 chunk 内 sanitize 过，但跨 chunk 的长括号段要等全文）
         from app.agents.llm.response import (sanitize_text)
         parsed.text = sanitize_text(parsed.text, grounded_texts=self._reply_source_texts())

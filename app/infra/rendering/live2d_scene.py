@@ -17,7 +17,7 @@ SCENE_GROUP_CHAT = "聊天情绪"
 SCENE_GROUP_STATE = "状态"
 SCENE_GROUP_INTERACT = "互动"
 
-# 常见情绪只列 6 种；scene_id 与通用情绪键的映射见 _CHAT_ALIAS_KEY
+# 聊天情绪与通用情绪键的映射见 _CHAT_ALIAS_KEY；过程态另列。
 BUILTIN_SCENES: list[tuple[str, str, str, str]] = [
     # 聊天情绪（回复结束 / 主动搭话带情绪时触发）
     ("chat_happy",     "开心",                  "persist",  SCENE_GROUP_CHAT),
@@ -26,6 +26,9 @@ BUILTIN_SCENES: list[tuple[str, str, str, str]] = [
     ("chat_sad",       "难过",                  "persist",  SCENE_GROUP_CHAT),
     ("chat_surprised", "惊讶",                  "persist",  SCENE_GROUP_CHAT),
     ("chat_thinking",  "思考",                  "persist",  SCENE_GROUP_CHAT),
+    ("chat_scared",    "害怕",                  "persist",  SCENE_GROUP_CHAT),
+    ("chat_confused",  "困惑",                  "persist",  SCENE_GROUP_CHAT),
+    ("chat_proud",     "得意",                  "persist",  SCENE_GROUP_CHAT),
     # 持续状态
     ("thinking",       "AI 思考中",             "persist",  SCENE_GROUP_STATE),
     ("sleeping",       "睡觉",                  "persist",  SCENE_GROUP_STATE),
@@ -62,9 +65,13 @@ _CHAT_ALIAS_KEY = {
     "chat_shy": "shy",
     "chat_angry": "angry",
     "chat_sad": "sad",
-    "chat_surprised": "surprise",
+    "chat_surprised": "surprised",
     "chat_thinking": "thinking",
+    "chat_scared": "scared",
+    "chat_confused": "confused",
+    "chat_proud": "proud",
 }
+CHAT_EMOTION_SCENES = {emotion: scene for scene, emotion in _CHAT_ALIAS_KEY.items()}
 
 # 场景表情选「自然」时的内部标记；模型 YAML 里写下列任意别名即表示
 # 「触发该场景时恢复普通眼」（而不是切换到某个特殊表情）。
@@ -169,7 +176,7 @@ class SceneStore:
 
         # 聊天情绪 → 通用情绪别名映射的模型表情
         if scene_id in _CHAT_ALIAS_KEY:
-            target = p.emotion_aliases.get(_CHAT_ALIAS_KEY[scene_id])
+            target = p.resolve_emotion(_CHAT_ALIAS_KEY[scene_id])
             if target:
                 token = str(target).strip().lower()
                 if token in _NATURAL_EMOTION_ALIASES:

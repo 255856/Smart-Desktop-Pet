@@ -32,11 +32,12 @@ TAG_TO_EMOTION: dict[str, Emotion] = {
     "proud": Emotion.PROUD,
     "thinking": Emotion.THINKING,
     "talking": Emotion.TALKING,
+    "love": Emotion.SHY,
 }
 
 # 匹配「整串末尾 1 个」[emotion] 标签，允许前后空格
 _EMOTION_TAG_RE = re.compile(
-    r"\s*\[(happy|sad|angry|surprised|scared|confused|shy|proud|thinking|talking)\]\s*$",
+    r"\s*\[(happy|sad|angry|surprised|scared|confused|shy|proud|thinking|talking|love)\]\s*$",
     re.IGNORECASE,
 )
 

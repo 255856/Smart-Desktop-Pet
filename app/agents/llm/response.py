@@ -17,6 +17,7 @@ class ModelReply:
     finish_reason: str = ""
     tool_calls: tuple[dict, ...] = ()
     raw_text: str = ""
+    emotion: str = ""
 
 THINK_TAG_START = "<think>"
 

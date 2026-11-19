@@ -184,10 +184,13 @@ class LangChainModelProvider:
             try:
                 reply = await self._wait(model.ainvoke(converted), context, cancel_check)
                 usage = self._usage(reply, context, request_index, retry)
+                from app.modules.voice.character import parse_reply
+                parsed = parse_reply(_text(reply.content))
                 return ModelReply(sanitize_text(_text(reply.content)), usage,
                                   (reply.response_metadata or {}).get("finish_reason", ""),
                                   tuple(getattr(reply, "tool_calls", ()) or ()),
-                                  _text(reply.content))
+                                  _text(reply.content),
+                                  parsed.emotion.value if parsed.tag_found else "")
             except Exception as exc:
                 if getattr(exc, "status_code", None) not in _TRANSIENT or retry == 2:
                     raise
@@ -203,7 +206,8 @@ class LangChainModelProvider:
             if reply.text:
                 yield AgentEvent("text", context.run_id, {"text": reply.text})
             yield AgentEvent("completed", context.run_id,
-                             {"text": reply.text, "usage": reply.usage, "status": "chat"})
+                             {"text": reply.text, "usage": reply.usage, "status": "chat",
+                              "emotion": reply.emotion})
             return
         model = self._get_model()
         request_index = next_request_index()
@@ -233,9 +237,11 @@ class LangChainModelProvider:
                     yield AgentEvent("text", context.run_id, {"text": tail})
                 usage = self._usage(aggregate, context, request_index, retry)
                 usage_recorded = True
+                from app.modules.voice.character import parse_reply
+                parsed = parse_reply("".join(pieces))
                 yield AgentEvent("completed", context.run_id,
                                  {"text": sanitize_text("".join(pieces)), "usage": usage,
-                                  "status": "chat"})
+                                  "status": "chat", "emotion": parsed.emotion.value if parsed.tag_found else ""})
                 return
             except Exception as exc:
                 if emitted or getattr(exc, "status_code", None) not in _TRANSIENT or retry == 2:

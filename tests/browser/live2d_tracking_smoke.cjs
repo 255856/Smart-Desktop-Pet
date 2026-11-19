@@ -52,3 +52,18 @@ now += 1;
 pet._write_track_params();
 assert(pet._poseAnim.start === start, 'gesture phase must start at invocation');
 console.log('Live2D tracking checks passed: eye lead, signs, bounds, 12/30/60 fps, pose transitions and gesture phase.');
+
+// A missing semantic binding must not select an arbitrary hairstyle or accessory.
+const demoSource = fs.readFileSync(path.join(__dirname, '../../docs/demo/live2d-demo.js'), 'utf8');
+const expressionCalls = [];
+const demoContext = {window: {demo: {
+  model: {internalModel: {settings: {expressions: [{Name: 'shy'}, {Name: '发型 双马尾'}]}}},
+  setExpression: name => expressionCalls.push(name), _emitEmotion() {},
+}}};
+vm.createContext(demoContext);
+vm.runInContext(demoSource.match(/function applyEmotion\(em\) \{[\s\S]*?^\}/m)[0], demoContext);
+assert.match(demoContext.applyEmotion('love'), /已切换/);
+assert.deepEqual(expressionCalls, ['shy']);
+assert.match(demoContext.applyEmotion('scared'), /未绑定/);
+assert.deepEqual(expressionCalls, ['shy'], 'unsupported emotions must preserve appearance');
+console.log('Demo emotion checks passed: semantic alias and no random fallback.');

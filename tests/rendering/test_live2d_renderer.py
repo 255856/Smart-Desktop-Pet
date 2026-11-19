@@ -70,6 +70,134 @@ def test_live2d_renderer_implements_all_abstract():
     assert missing == [], f"Live2DRenderer 缺方法：{missing}"
 
 
+@pytest.fixture
+def expressive_renderer(tmp_path, monkeypatch):
+    """只替换 JS 传输和时钟，使用真实场景/别名/表情调度代码。"""
+    import app.infra.rendering.live2d_renderer as lr
+    from app.infra.rendering.live2d_model_profile import Live2DModelProfile, Category, MenuItem
+    from app.infra.rendering.live2d_scene import SceneStore
+    from unittest.mock import MagicMock
+
+    r = object.__new__(lr.Live2DRenderer)
+    face = Category("face", "表情", emotion=True, items=[
+        MenuItem(name, name, "face", {param: 1.0})
+        for name, param in (("笑", "Happy"), ("哭", "Sad"), ("羞", "Shy"), ("想", "Think"))
+    ])
+    r.profile = Live2DModelProfile(tmp_path, "fake", categories=[face],
+        emotion_aliases={"happy": "笑", "sad": "哭", "shy": "羞"}, thinking_expr="想")
+    r.scene_store = SceneStore(tmp_path / "scenes.json", r.profile)
+    r._closed = r._sleeping = r._thinking = r._chat_emotion_active = False
+    r._state_emotion_pending = r._random_enabled = r._random_busy = False
+    r._ready = True
+    r._current_emotion = r._state_emotion = "natural"
+    r._chat_emotion_seq = 0
+    r._current_scene = ""
+    r._persist_sig = None
+    r._scene_toggles, r._overlay_items, r._transient_toggles, r._expressions = [], [], [], []
+    r._active_toggles = {}
+    r._random_timer = MagicMock()
+    js, timers = [], []
+    r._js = js.append
+    monkeypatch.setattr(lr.QTimer, "singleShot", lambda delay, callback: timers.append(callback))
+    return r, js, timers
+
+
+def test_reply_survives_state_ticks_then_restores_latest_background(expressive_renderer):
+    r, js, timers = expressive_renderer
+    assert r.set_chat_emotion("love")
+    assert r._current_emotion == "羞" and '"Shy"' in js[-1]
+    count = len(js)
+    for _ in range(10):
+        r.set_state_emotion("sad")
+    assert len(js) == count  # 每秒状态刷新不能盖住聊天表情。
+    timers[-1]()
+    assert r._current_emotion == "哭" and '"Sad"' in js[-1]
+    assert not r._chat_emotion_active
+
+
+def test_old_reply_timer_cannot_overwrite_new_reply_or_manual_selection(expressive_renderer):
+    r, js, timers = expressive_renderer
+    r.set_chat_emotion("happy")
+    old = timers[-1]
+    r.set_chat_emotion("sad")
+    newer = timers[-1]
+    old()
+    assert r._current_emotion == "哭" and r._chat_emotion_active
+    r.set_emotion("羞")
+    newer()
+    assert r._current_emotion == "羞" and '"Shy"' in js[-1]
+
+
+def test_same_reply_emotion_replays_after_thinking_and_releases_thinking_flag(expressive_renderer):
+    r, js, timers = expressive_renderer
+    r.set_chat_emotion("happy")
+    old = timers[-1]
+    r.set_thinking()
+    assert '"Think"' in js[-1]
+    r.set_idle()
+    assert not r._thinking
+    assert r.set_chat_emotion("happy")
+    assert '"Happy"' in js[-1]
+    old()
+    assert r._chat_emotion_active
+
+
+def test_chat_timeout_during_thinking_does_not_erase_thinking_expression(expressive_renderer):
+    r, js, timers = expressive_renderer
+    r.set_chat_emotion("happy")
+    done = timers[-1]
+    r.set_thinking()
+    r.set_state_emotion("sad")
+    count = len(js)
+    done()
+    assert len(js) == count and r._thinking
+    r.set_idle()
+    assert '"Sad"' in js[-1]
+
+
+def test_reply_does_not_interrupt_sleep_and_empty_override_is_respected(expressive_renderer):
+    from app.infra.rendering.live2d_scene import SceneBundle
+    r, js, timers = expressive_renderer
+    r.set_chat_emotion("happy")
+    done = timers[-1]
+    r.set_sleep()
+    count = len(js)
+    done()
+    assert not r.set_chat_emotion("sad") and len(js) == count
+    r.set_wake()
+    r.scene_store.overrides["chat_happy"] = SceneBundle()
+    count, timer_count = len(js), len(timers)
+    assert r.set_chat_emotion("happy")
+    assert len(js) == count and len(timers) == timer_count
+
+
+def test_random_expression_waits_for_reply_and_missing_binding_is_reported(expressive_renderer, caplog):
+    r, js, timers = expressive_renderer
+    r._random_enabled = True
+    r.set_chat_emotion("happy")
+    count = len(js)
+    r._on_random_timeout()
+    assert len(js) == count
+    assert not r.set_chat_emotion("not_supported")
+    assert "未绑定表情" in caplog.text
+
+
+def test_transient_and_action_timers_do_not_end_current_thinking(expressive_renderer):
+    from app.infra.rendering.live2d_scene import SceneBundle
+    r, js, timers = expressive_renderer
+    r.set_thinking()
+    r._play_transient_bundle(SceneBundle(emotion="哭"), 700)
+    assert '"Sad"' in js[-1]
+    for timer in list(timers):
+        timer()
+    r._idle_if_awake()
+    assert r._thinking and '"Think"' in js[-1]
+    r.set_sleep()
+    count = len(js)
+    r.set_thinking()
+    assert len(js) == count and r._sleeping
+
+
 # ---------- 工厂 ----------
 
 

@@ -192,7 +192,8 @@ class _ChatOnceWorker(QThread):
                     timeout_s=self.request_timeout_s,
                 ) as client:
                     reply = await client.complete(messages, cancel_check=self._cancelled.is_set)
-                    return reply.text
+                    # 标签已从可见正文移除，主动消息仍通过既有字符串信号传递情绪。
+                    return reply.text + (f"[{reply.emotion}]" if reply.emotion else "")
 
             text = asyncio.run(drive())
             self.done.emit("" if self._cancelled.is_set() or not self._allowed() else text)

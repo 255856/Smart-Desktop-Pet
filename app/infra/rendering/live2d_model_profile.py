@@ -174,6 +174,30 @@ class Live2DModelProfile:
                 return it
         return None
 
+    def resolve_emotion(self, name: str) -> Optional[str]:
+        """统一回复标签与旧模型别名；只返回真实条目或显式自然表情。"""
+        name = str(name or "").strip()
+        key = name.lower()
+        if key in ("", "natural", "default", "none", "null", "idle", "talking"):
+            return "natural"
+        if self.find_item(name) is not None:
+            return name
+        aliases = {
+            "surprised": ("surprise", "shock"), "surprise": ("surprised", "shock"),
+            "scared": ("fear",), "fear": ("scared",),
+            "confused": ("doubt", "puzzle"), "doubt": ("confused", "puzzle"),
+            "proud": ("pride",), "pride": ("proud",),
+            "love": ("shy", "blush"), "shy": ("blush",),
+            "thinking": ("think",), "think": ("thinking",),
+        }
+        for candidate in (key, *aliases.get(key, ())):
+            target = self.emotion_aliases.get(candidate)
+            if target and target.lower() in ("natural", "default", "none", "null", "普通", "自然", "普通眼", "无"):
+                return "natural"
+            if target and self.find_item(target) is not None:
+                return target
+        return None
+
     def all_item_params(self) -> list[str]:
         """所有分类条目涉及的参数（reset_all 用）。"""
         out: list[str] = []

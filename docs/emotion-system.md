@@ -22,33 +22,36 @@ class Emotion(str, Enum):
 
 ## 标签解析
 
-模型回复末尾应保留 `[happy]` / `[shy]` / `[thinking]` / `[sad]` / `[surprised]` / `[angry]` / `[love]` 之一（见 `app/agents/prompting/prompt_layer.py: CHINESE_SYSTEM_SUFFIX`）。
+模型面向用户的自然语言回复末尾附带一个情绪标签（见 `app/agents/prompting/prompt_layer.py: REPLY_EMOTION_SUFFIX`）；严格格式的 JSON、代码等产物不附加标签。`[love]` 归一为 `shy`。
 
-`parse_reply(text)` 走 3 层兜底：
+回复处理顺序：
 
 1. 正则提取末尾标签：`r"\[(happy|sad|angry|surprised|scared|confused|shy|proud|thinking|talking|love)\]"`
-2. 关键词匹配：`guess_emotion()` 关键词 → 情绪映射（例「生气」「愤怒」→ angry）
-3. fallback：默认 IDLE
+2. 在清洗正文前提取情绪，经 `completed.payload.emotion` 独立传递；聊天界面消费它并保存至记录，正文和语音不带标签。
+3. 只有缺少显式标签时才调用 `guess_emotion()`；空文本为 IDLE，普通文本默认 HAPPY。
 
 ## 与 Live2D 模型 profile 的对接
 
-`assets/live2d_profiles/*.model.yaml` 的 `emotions` 段：
+`assets/live2d_profiles/*.model.yaml` 的 `triggers.emotions` 将通用情绪映射到该模型真实的表情条目名：
 
 ```yaml
-emotions:
-  happy:    [心心眼, 微笑]
-  sad:      [哭哭眼, 泪眼]
-  shy:      [脸红]
-  surprised: [四周星星]
+triggers:
+  emotions:
+    happy: 爱心眼
+    sad: 流泪
+    shy: 脸红
+    surprised: "＞＜"
 ```
 
-模型缺少对应能力时跳过表达，不使用帧动画兜底。
+兼容模型配置中的 `surprise`、`fear`、`doubt` 等旧别名。用户的聊天场景覆盖优先，显式空场景保持外观；未绑定的情绪记录诊断日志并跳过表达，不使用帧动画兜底。
+
+回复结束后调用 `set_chat_emotion()`，默认展示约 8 秒，再恢复最新养成状态的背景表情。状态刷新只更新背景目标，随机表情等待聊天展示结束。新回复和手动选择使旧回复计时器失效；睡眠不被回复打断，思考期间到期只更新恢复目标。用户可以在控制台 Live2D 页调整各场景的表情与配件组合。
 
 ## 过程态切换
 
-- THINKING：Agent 开始调用工具 → 桌宠切到 `thinking` 动画（随机 `thinking` 或 `thinking_2` 循环）
-- TALKING：TTS 合成完成开始播放 → `on_speak_start` 钩子 → 桌宠切到 `talking`；播放结束 `on_speak_end` → 回 idle
-- IDLE：默认；持续 60 秒触发「特殊待机」（歪头 / 打哈欠 / 摇尾巴）
+- THINKING：一轮模型请求开始时显示模型的思考场景；收尾解除思考标记，随后应用回复情绪。
+- TALKING：TTS 播放回调或关闭语音时的流式文字驱动口型，与回复表情独立。
+- IDLE：恢复当前背景或仍在展示的回复表情；随机动作是否启用及间隔由模型和设置决定。
 
 ## 状态自适应决策与结果反馈
 
@@ -99,14 +102,10 @@ python -m app.eval.companion_balance --output docs/Develop/companion-balance.jso
 
 上述权重是可配置的工程参数。结果经根请求归约、持久回执去重和主线程应用，下一轮再读取新版本；模型自然语言中的承诺不能代替工具执行证据。详见 [配置参考](config-reference.md) 与 [架构](architecture.md)。
 
-## 强制输出中文 + 标签
+## 输出约定
 
-`CHINESE_SYSTEM_SUFFIX` 在 system prompt 末尾追加：
+共享提示词要求用简体中文直接回复，工具调用走 schema。最终自然语言回复可用的情绪标签为：
 
-1. 唯一允许的输出语言是简体中文。禁止出现英文/日文/韩文整段、禁止英文工具独白
-2. 禁止使用任何 emoji 表情、图标符号和装饰性符号
-3. 回复末尾保留一个情绪标签：[happy] / [shy] / [thinking] / [sad] / [surprised] / [angry] / [love] 之一
-4. 简短自然（1~3 句），不要解释你在做什么、不要列 bullet、不要 markdown 标题
-5. 工具调用只能通过工具 schema 完成
+`[happy]` / `[shy]` / `[sad]` / `[angry]` / `[surprised]` / `[scared]` / `[confused]` / `[proud]` / `[thinking]` / `[love]`。
 
-`sanitize_text()` 在流式 + final 双重清洗：剥 `<think>` 标签、剥 emoji、剥尾部英文段落（CJK 占比 < 30%）。
+`sanitize_text()` 清理模型工件和显示用标签，保留正常正文、emoji 和括注。情绪在最终清洗前提取；流式半截标签由界面隐藏，收到完成事件后按元数据应用表情。

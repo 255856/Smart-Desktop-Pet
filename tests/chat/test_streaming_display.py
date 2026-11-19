@@ -83,6 +83,34 @@ def test_short_tail_flushes_without_another_network_chunk(window, monkeypatch):
     assert "主人早点休息" in window.chat_view.toPlainText()
 
 
+def test_worker_completion_emotion_reaches_reply_signal(window):
+    """真实 worker/meta/done/收尾链路；显式 sad 不应被正文「开心」覆盖。"""
+    from app.agents.runtime.events import AgentEvent
+    from app.modules.voice.character import Emotion
+    window.tts = None
+    window._voice_auto_read_enabled = lambda: False
+    window._reply_pacing_on = False
+    window._generating = True
+    replies, errors = [], []
+    window.reply_ready.connect(lambda *args: replies.append(args))
+    class Agent:
+        thread_id = "emotion-test"
+        def run_sync_streaming(self, messages, *, context, on_event, **kwargs):
+            on_event(AgentEvent("completed", context.run_id,
+                               {"text": "今天本来很开心", "status": "chat", "emotion": "sad"}))
+        def close(self):
+            pass
+    worker = _AgentWorker(Agent(), [])
+    worker.meta.connect(window._on_meta)
+    worker.done.connect(window._on_done)
+    worker.failed.connect(errors.append)
+    worker.run()
+    assert not errors
+    assert replies == [("今天本来很开心", Emotion.SAD, False)]
+    assert window.chat_store.all()[-1].emotion == "sad"
+    assert not window._reply_emotion_hint
+
+
 def test_stream_switch_takes_effect_on_next_turn(window):
     window.llm_cfg.stream = False
     window._reply_pacing_reset()

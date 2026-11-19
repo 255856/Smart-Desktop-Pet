@@ -135,6 +135,14 @@ def test_stream_setting_keeps_current_model_config(controller):
     assert controller.cfg.llm.base_url == "https://current.example/v1"
 
 
+def test_reply_and_proactive_emotions_share_renderer_entrypoint(controller):
+    from app.modules.voice.character import Emotion
+    controller._on_chat_reply_ready("你好", Emotion.SAD, False)
+    controller.pet.animator.set_chat_emotion.assert_called_with("sad")
+    controller._on_proactive_emotion(Emotion.SHY)
+    controller.pet.animator.set_chat_emotion.assert_called_with("shy")
+
+
 def test_chat_opens_before_model_dependencies_are_loaded(controller, tmp_path, monkeypatch):
     import builtins
     from app.agents.runtime.langchain_config import LangChainAgentConfig

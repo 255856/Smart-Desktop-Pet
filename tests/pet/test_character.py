@@ -4,6 +4,19 @@ from app.modules.voice.character import Emotion, parse_reply, guess_emotion, Par
 
 
 class TestCharacter:
+    def test_prompt_emotion_contract_is_understood_by_parser(self):
+        import re
+        from app.agents.prompting.prompt_layer import REPLY_EMOTION_SUFFIX, build_system_prompt
+        tags = re.findall(r"\[([a-z]+)\]", REPLY_EMOTION_SUFFIX)
+        assert REPLY_EMOTION_SUFFIX in build_system_prompt(
+            persona="角色", style_guide="", tool_handbook="", dynamic="")
+        assert {"happy", "love", "sad", "surprised", "scared", "confused", "proud"} <= set(tags)
+        assert all(parse_reply(f"回复 [{tag}]").tag_found for tag in tags)
+
+    def test_love_is_explicit_shy_emotion(self):
+        result = parse_reply("喜欢和你聊天 [LOVE]")
+        assert result == ParsedReply("喜欢和你聊天", Emotion.SHY, True)
+
     def test_parse_happy_tag(self):
         result = parse_reply("你好呀~ [happy]")
         assert result.emotion == Emotion.HAPPY

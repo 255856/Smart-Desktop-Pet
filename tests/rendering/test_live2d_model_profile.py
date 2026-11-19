@@ -135,6 +135,23 @@ def test_emotion_alias_resolution(fake_model):
     assert profile.emotion_options()[0] == ("natural", "自然表情")
 
 
+@pytest.mark.parametrize("name,alias", [
+    ("surprised", "surprise"), ("scared", "fear"), ("confused", "doubt"),
+    ("proud", "pride"), ("love", "shy"), ("thinking", "think"),
+])
+def test_canonical_emotions_resolve_legacy_model_aliases(fake_model, name, alias):
+    from app.infra.rendering.live2d_scene import SceneStore, CHAT_EMOTION_SCENES
+    profile = load_model_profile(fake_model)
+    profile.emotion_aliases = {alias: "心心眼"}
+    assert profile.resolve_emotion(name) == "心心眼"
+    if name in CHAT_EMOTION_SCENES:
+        store = SceneStore(fake_model / "scenes.json", profile)
+        assert store.default_bundle(CHAT_EMOTION_SCENES[name]).emotion == "心心眼"
+    profile.emotion_aliases[alias] = "null"
+    assert profile.resolve_emotion(name) == "natural"
+    assert profile.resolve_emotion("unavailable") is None
+
+
 def test_random_pool_defaults_to_emotion_items(fake_model):
     profile = load_model_profile(fake_model)
     profile.random_pool = []

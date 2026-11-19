@@ -238,7 +238,7 @@ def test_think_state_resets_at_next_model_call_and_preserves_grounded_result():
         return [ev async for ev in agent.run([])]
 
     events = asyncio.run(run())
-    assert ("done", "Python 3.10") in events
+    assert ("done", "Python 3.10", {"emotion": ""}) in events
     assert all("推理" not in ev[1] for ev in events if ev[0] == "text")
 
 

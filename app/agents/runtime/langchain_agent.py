@@ -368,6 +368,7 @@ class _VisibleModelText:
         self._filter = ThinkBlockFilter()
         self._key = None
         self.parts = []
+        self.emotion = ""
 
     def end_call(self):
         tail = self._filter.flush()
@@ -392,7 +393,11 @@ class _VisibleModelText:
 
     def final(self, grounded_texts=()):
         self.end_call()
-        return sanitize_text("".join(self.parts), grounded_texts=tuple(grounded_texts))
+        from app.modules.voice.character import parse_reply
+        raw = "".join(self.parts)
+        parsed = parse_reply(raw)
+        self.emotion = parsed.emotion.value if parsed.tag_found else ""
+        return sanitize_text(parsed.text, grounded_texts=tuple(grounded_texts))
 
 
 class LangChainAgent:
@@ -1318,7 +1323,7 @@ class LangChainAgent:
                             "plan_mode: 模型在 plan 阶段调了工具 %r —— 忽略(plan 模式不允许)",
                             chunk.name,
                         )
-            yield ("done", visible_text.final())
+            yield ("done", visible_text.final(), {"emotion": visible_text.emotion})
         except asyncio.CancelledError:
             raise
         except Exception as e:  # noqa: BLE001
@@ -1428,7 +1433,7 @@ class LangChainAgent:
                             grounded_texts.append(result)
                         yield ("tool", name, args_text, result, status,
                                {"tool_call_id": chunk.tool_call_id})
-            yield ("done", visible_text.final(grounded_texts))
+            yield ("done", visible_text.final(grounded_texts), {"emotion": visible_text.emotion})
             return
         except Exception as e:
             msg = str(e)
@@ -1528,6 +1533,7 @@ class LangChainAgent:
             budget_token = current_request_budget.set(context.budget)
             seen = []
             final = ""
+            emotion = ""
             def emit(kind, payload):
                 forward(AgentEvent(kind, context.run_id, payload))
             def forward(event):
@@ -1547,6 +1553,7 @@ class LangChainAgent:
                             emit("text", {"text": parts[0]})
                         elif kind == "done":
                             final = str(parts[0] or "")
+                            emotion = parts[1].get("emotion", "") if len(parts) > 1 else ""
                         elif kind == "tool":
                             name, args, content = parts[:3]
                             status = parts[3] if len(parts) > 3 else "unknown"
@@ -1585,6 +1592,7 @@ class LangChainAgent:
                 if not final:
                     final = "".join(e.payload.get("text", "") for e in seen if e.kind == "text")
                 emit("completed", {"text": final, "status": outcome.status,
+                                   "emotion": emotion,
                                    "outcome": asdict(outcome)})
                 current_request_budget.reset(budget_token)
                 current_run_context.reset(ctx_token)

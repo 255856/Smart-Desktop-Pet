@@ -314,6 +314,10 @@ class Live2DRenderer(PetRenderer):
         self._page = None
         self._httpd = None
         self._current_emotion: str = "natural"
+        self._state_emotion: str = "natural"
+        self._state_emotion_pending = False
+        self._chat_emotion_active = False
+        self._chat_emotion_seq = 0
         # 手动叠加的 toggle 条目（配件/手势/特殊），记录激活项便于再点取消
         self._active_toggles: dict[str, list[str]] = {}   # item 名 -> 参数列表
         # 思考期间叠加的手势条目（set_idle 恢复时收起）
@@ -684,8 +688,12 @@ class Live2DRenderer(PetRenderer):
             QTimer.singleShot(int(hold_ms), self._restore_emotion_if_awake)
 
     def _restore_emotion_if_awake(self) -> None:
-        """一次性表情结束后恢复当前情绪（睡觉中不打断）。"""
-        if not self._sleeping:
+        """一次性表情结束后恢复前台状态；睡眠不打断，思考不提前结束。"""
+        if self._sleeping:
+            return
+        if self._thinking:
+            self.set_thinking()
+        else:
             self._restore_emotion()
 
     def _restore_emotion(self) -> None:
@@ -696,19 +704,14 @@ class Live2DRenderer(PetRenderer):
             if item is not None:
                 self._play_item_expr(item)
                 return
+            if self._current_emotion in self._expressions:
+                self._js(f"window.live2d.setExpression({json.dumps(self._current_emotion)});")
+                return
         self._js("window.live2d.resetExpressionState();")
 
     def _resolve_emotion(self, name: str) -> Optional[str]:
-        """把通用情绪名 / 模型表情名解析为模型表情名；自然 / 无法解析返回 None。"""
-        if name in (None, "", "natural", "default", "none"):
-            return None
-        cat = self.profile.emotion_category()
-        if cat and cat.item(name) is not None:
-            return name
-        target = self.profile.emotion_aliases.get(str(name).lower())
-        if target and self.profile.find_item(target) is not None:
-            return target
-        return None
+        """解析通用名 / 模型名；自然返回 natural，未绑定返回 None。"""
+        return self.profile.resolve_emotion(name)
 
     def _arm_random_timer(self) -> None:
         lo = max(1, self.profile.random_min_s)
@@ -717,7 +720,7 @@ class Live2DRenderer(PetRenderer):
 
     def _on_random_timeout(self) -> None:
         if self._random_enabled and self._ready:
-            if not self._sleeping and not self._thinking and not self._random_busy:
+            if not self.is_expression_busy() and not self._random_busy:
                 pool = self.profile.random_pool_items()
                 if pool:
                     name = random.choice(pool)
@@ -836,6 +839,7 @@ class Live2DRenderer(PetRenderer):
         表情类临时效果（吃饭/思考等）通过 ExpressionManager 切回当前情绪恢复；
         用户主动选择的情绪与发型不会被覆盖。
         """
+        self._thinking = False
         for p in self.profile.pose_angle_params:
             self._js(f"window.live2d.setParam({json.dumps(p)}, 0.0, 400);")
         # 模型用自己的跟踪参数时，姿态偏移也要回正（否则拖拽歪头会一直挂着）
@@ -849,11 +853,14 @@ class Live2DRenderer(PetRenderer):
                 if item is not None:
                     self._apply_params(list(item.params.keys()), {})
         if not self._sleeping:
+            if self._state_emotion_pending and not self._chat_emotion_active:
+                self._current_emotion = self._resolve_emotion(self._state_emotion) or "natural"
+                self._state_emotion_pending = False
             self._restore_emotion()
 
     def _idle_if_awake(self) -> None:
         """一次性动作结束后回待机（睡觉中不打断）。"""
-        if not self._sleeping:
+        if not self._sleeping and not self._thinking:
             self.set_idle()
 
     def is_sleeping(self) -> bool:
@@ -861,6 +868,9 @@ class Live2DRenderer(PetRenderer):
         return self._sleeping
 
     def set_sleep(self) -> None:
+        if self._chat_emotion_active:
+            self._cancel_chat_emotion()
+            self._current_emotion = self._resolve_emotion(self._state_emotion) or "natural"
         self._sleeping = True
         # 回正头身（角度参数仍可用 setParam 平滑）
         for p in self.profile.pose_angle_params:
@@ -908,6 +918,8 @@ class Live2DRenderer(PetRenderer):
 
     def set_thinking(self) -> None:
         """AI 思考中：持续思考表情 + 可选叠加手势（回复后 set_idle 恢复）。"""
+        if self._sleeping:
+            return
         self._thinking = True
         # 用户在「触发场景配置」里覆盖的 AI 思考组合优先
         b = self.scene_store.effective_bundle("thinking") if self.scene_store else None
@@ -1178,23 +1190,105 @@ class Live2DRenderer(PetRenderer):
             return super().get_emotion_options()
         return options
 
-    def set_emotion(self, name: str) -> None:
+    def set_state_emotion(self, name: str) -> None:
+        """养成状态作为背景表情；聊天展示、思考和睡眠期间仅更新背景。"""
+        if name == self._state_emotion:
+            return
+        self._state_emotion = name
+        if not (self._chat_emotion_active or self._thinking or self._sleeping):
+            self._set_emotion(name)
+        else:
+            self._state_emotion_pending = True
+
+    def is_expression_busy(self) -> bool:
+        return self._chat_emotion_active or self._thinking or self._sleeping
+
+    def _cancel_chat_emotion(self) -> None:
+        """手动选择或其他持续场景取得控制权后，旧回复计时器不再恢复背景。"""
+        self._chat_emotion_seq += 1
+        self._chat_emotion_active = False
+        if self._current_scene.startswith("chat_"):
+            self._clear_toggle_items(self._scene_toggles)
+            self._scene_toggles = []
+            self._current_scene = ""
+            self._persist_sig = None
+
+    def set_chat_emotion(self, name: str, hold_ms: int = 8000) -> bool:
+        """回复表情至少展示一个短时段，再恢复最新背景；旧计时器不覆盖新回复。"""
+        if self._sleeping:
+            return False
+        from app.infra.rendering.live2d_scene import CHAT_EMOTION_SCENES
+        key = str(getattr(name, "value", name)).lower()
+        if key == "love":
+            key = "shy"
+        scene_id = CHAT_EMOTION_SCENES.get(key)
+        bundle = self.scene_store.effective_bundle(scene_id) if self.scene_store and scene_id else None
+        if bundle is not None and bundle.is_empty():
+            return True  # 显式禁用：保持当前外观，也不安排恢复。
+        self._persist_sig = None  # 同一情绪的新回复也要覆盖思考临时表情。
+        applied = self.trigger_scene(scene_id) if scene_id else False
+        if not applied:
+            applied = self._set_emotion(key)
+        if not applied:
+            return False
+        self._chat_emotion_active = True
+        self._chat_emotion_seq += 1
+        seq = self._chat_emotion_seq
+        QTimer.singleShot(max(1000, hold_ms), lambda: self._finish_chat_emotion(seq))
+        log.debug("Live2D 回复表情：%s → %s（场景 %s）", key, self._current_emotion, scene_id)
+        return True
+
+    def _finish_chat_emotion(self, seq: int) -> None:
+        if self._closed or not self._chat_emotion_active or seq != self._chat_emotion_seq:
+            return
+        self._chat_emotion_active = False
+        if self._current_scene.startswith("chat_"):
+            self._clear_toggle_items(self._scene_toggles)
+            self._scene_toggles = []
+            self._current_scene = ""
+            self._persist_sig = None
+        # 正在思考或睡眠时只更新恢复目标，不覆盖正在播放的临时表达。
+        target = self._resolve_emotion(self._state_emotion) or "natural"
+        self._current_emotion = target
+        self._state_emotion_pending = False
+        if not (self._thinking or self._sleeping):
+            self._restore_emotion()
+
+    def set_emotion(self, name: str) -> bool:
+        self._cancel_chat_emotion()
+        self._state_emotion_pending = False
+        return self._set_emotion(name)
+
+    def _set_emotion(self, name: str) -> bool:
         """切换情绪（走 ExpressionManager，与发型独立共存）；'natural' 恢复自然。"""
         self.note_activity()
         if name in (None, "", "natural", "default", "none"):
-            self.reset_emotion()
-            return
+            self._reset_emotion()
+            return True
         key = self._resolve_emotion(name)
+        if key == "natural":
+            self._reset_emotion()
+            return True
         item = self.profile.find_item(key) if key else None
         if item is not None:
             self._current_emotion = item.name
             self._play_item_expr(item)
+            return True
         else:
             # 兜底：模型注册了但 profile 没覆盖的名字，直接交给 ExpressionManager
-            self._current_emotion = "natural"
-            self._js(f"window.live2d.setExpression({json.dumps(name)});")
+            if name in self._expressions:
+                self._current_emotion = name
+                self._js(f"window.live2d.setExpression({json.dumps(name)});")
+                return True
+            log.warning("Live2D 模型 %s 未绑定表情：%s", self.profile.name, name)
+            return False
 
     def reset_emotion(self) -> None:
+        self._cancel_chat_emotion()
+        self._state_emotion_pending = False
+        self._reset_emotion()
+
+    def _reset_emotion(self) -> None:
         """恢复自然表情（ExpressionManager 回到空表情），发型保持不变。"""
         self._current_emotion = "natural"
         self._js("window.live2d.resetExpressionState();")
@@ -1275,6 +1369,8 @@ class Live2DRenderer(PetRenderer):
 
     def reset_all_appearance(self) -> None:
         """复位全部外观：所有分类参数归零 + 表情回自然（相当于 VTS 的 F6）。"""
+        self._cancel_chat_emotion()
+        self._state_emotion_pending = False
         self._active_toggles.clear()
         self._overlay_items.clear()
         self._current_emotion = "natural"
@@ -1343,7 +1439,7 @@ class Live2DRenderer(PetRenderer):
         self._clear_toggle_items(self._scene_toggles)
         self._scene_toggles = []
         if b.emotion:
-            self.set_emotion(b.emotion)
+            self._set_emotion(b.emotion)
         if b.hairstyle:
             self.set_hairstyle(b.hairstyle)
         self._scene_toggles = self._add_toggle_items(b.toggles)
@@ -1368,30 +1464,37 @@ class Live2DRenderer(PetRenderer):
                 self._transient_toggles.remove(n)
         if not self._sleeping:
             self._clear_toggle_items(added)
-            self._restore_emotion()
+            self._restore_emotion_if_awake()
 
-    def trigger_scene(self, scene_id: str, hold_ms: Optional[int] = None) -> None:
+    def trigger_scene(self, scene_id: str, hold_ms: Optional[int] = None) -> bool:
         """外部触发一个固定场景（情绪 / 开机 / 提醒 / 闲置 / 深夜等）。
 
         无配置（用户未覆盖且模型默认也没有）时直接返回，不改变外观。
         """
         if self.scene_store is None:
-            return
+            return False
         b = self.scene_store.effective_bundle(scene_id)
-        if b is None or b.is_empty():
-            return
+        if b is None:
+            return False
+        if b.is_empty():
+            return True  # 用户显式留空表示此场景不改外观。
+        if scene_id not in self._TRANSIENT_SCENES and not scene_id.startswith("chat_"):
+            self._cancel_chat_emotion()
         if scene_id in self._TRANSIENT_SCENES:
             hold = hold_ms or b.hold_ms or self._SCENE_DEFAULT_HOLD.get(
                 scene_id, DEFAULT_TRANSIENT_HOLD_MS)
             self._play_transient_bundle(b, hold)
         else:
             self._play_persistent_bundle(b, scene_id)
+        return True
 
     def restore_scene_appearance(self) -> None:
         """退出环境场景（闲置/深夜）后恢复自然外观：收起场景叠加、表情回自然。
 
         发型保留（用户可能手动选了发型），只清场景带来的 toggle 与情绪。
         """
+        if self.is_expression_busy():
+            return
         self._clear_toggle_items(self._scene_toggles)
         self._scene_toggles = []
         self._persist_sig = None

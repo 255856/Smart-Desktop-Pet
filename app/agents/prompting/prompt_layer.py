@@ -70,6 +70,14 @@ CHINESE_SYSTEM_SUFFIX = (
     "必须调 web_search 拿真实信息，不允许编造或说「我不知道」。"
 )
 
+# 输出协议独立追加，中文说话方式与历史自然度录制片段仍保持原文。
+REPLY_EMOTION_SUFFIX = (
+    "给主人的最终自然语言回复末尾附加一个情绪标签："
+    "[happy]、[shy]、[sad]、[angry]、[surprised]、[scared]、[confused]、[proud]、[thinking] 或 [love]。"
+    "标签表示这句话的情绪，由界面读取并隐藏；不要解释标签。"
+    "工具参数和要求严格格式的 JSON、代码等结构化产物不附加标签。"
+)
+
 #: 长度策略
 #:
 #: 原来是一句硬上限「回复 1~3 句」—— 20 条评测回复长度恒定，看着像机器人。
@@ -670,6 +678,7 @@ def build_system_prompt(*, persona, style_guide, tool_handbook, dynamic,
         LENGTH_STRATEGY,
         SPEECH_STYLE_SECTION,
         TASK_PROTOCOL_SECTION,
+        REPLY_EMOTION_SUFFIX,
     ]
     parts: list[str] = []
     for text in sections:
