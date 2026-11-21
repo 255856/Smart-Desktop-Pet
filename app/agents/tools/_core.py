@@ -471,12 +471,15 @@ def wrap_tool_fn(name: str, fn: Callable[..., Any],
         limit = TOOL_CALL_TIMEOUT_SECONDS if timeout is None else timeout
         from app.agents.runtime.request_budget import current_request_budget
         budget = current_request_budget.get()
+        from app.core.execution_context import current_browser_dispatch
+        delegated = name == "browser" and current_browser_dispatch.get() is not None
         if budget is not None:
-            remaining = min(budget.remaining, budget.tool_remaining)
+            remaining = budget.remaining if delegated else min(budget.remaining, budget.tool_remaining)
             if remaining <= 0:
-                text = "工具预算已用尽，未执行工具。"
+                text = ("整体时间预算已用尽，未执行新工具。" if budget.remaining <= 0
+                        else f"工具累计执行时间已达 {budget.tool_budget_seconds:g} 秒，未执行新工具。")
                 return (text, {"status": "blocked", "content": text}) if return_artifact else text
-            limit = min(limit, remaining) if limit and limit > 0 else remaining
+            limit = remaining if delegated else min(limit, remaining) if limit and limit > 0 else remaining
         value, error, timed_out = _call_tool_with_timeout(fn, kwargs, limit)
         if timed_out:
             log.warning("工具 %s 超时（%s）", name, _fmt_tool_seconds(limit))
@@ -952,7 +955,9 @@ class ToolRegistry:
             if not grant or grant[0] != context.root_run_id or grant[2:] != (name, args_digest(args)):
                 return ToolResult("denied", "错误：工具没有通过本次请求的执行授权。", error_code="missing_grant")
             try:
-                ticket = context.budget.begin_tool(name)
+                from app.core.execution_context import current_browser_dispatch
+                if name != "browser" or current_browser_dispatch.get() is None:
+                    ticket = context.budget.begin_tool(name)
             except RequestBudgetExceeded as exc:
                 return ToolResult("blocked", str(exc), error_code="budget_exhausted")
         try:

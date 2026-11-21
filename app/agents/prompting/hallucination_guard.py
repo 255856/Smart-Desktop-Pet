@@ -330,6 +330,26 @@ class RiskyToolConfirm:
             with outer._lock:
                 outer._executing.add(key)
             grant = current_tool_grant.set(binding)
+            from app.core.execution_context import current_browser_dispatch
+            loop = asyncio.get_running_loop()
+            def dispatch(registry, tool_name, tool_args):
+                async def invoke_child():
+                    from app.agents.runtime.langchain_agent import _internal_tool_to_langchain
+                    from app.agents.tools._core import ToolResult
+                    child_tool = _internal_tool_to_langchain(registry._tools[tool_name], registry)
+                    child_request = request.override(tool=child_tool, tool_call={
+                        "type": "tool_call", "id": call_id + ":browser", "name": tool_name, "args": tool_args})
+                    async def execute_child(req):
+                        return await child_tool.ainvoke(req.tool_call)
+                    reply = await gate.awrap_tool_call(child_request, execute_child)
+                    artifact = reply.artifact if isinstance(reply.artifact, dict) else {}
+                    if artifact:
+                        return ToolResult(artifact.get("status", "unknown"), reply.content,
+                                          error_code=artifact.get("error_code", ""))
+                    payload = json.loads(reply.content)
+                    return ToolResult(payload.get("status", "unknown"), payload.get("message", reply.content))
+                return asyncio.run_coroutine_threadsafe(invoke_child(), loop).result()
+            dispatch_token = current_browser_dispatch.set(dispatch if name == "browser" else None)
             try:
                 result = await handler(clean_request)
                 with outer._lock:
@@ -340,6 +360,7 @@ class RiskyToolConfirm:
                     outer._resolved[key] = (binding, stopped("unknown", "执行结果未能确认，请勿重放此调用。"))
                 raise
             finally:
+                current_browser_dispatch.reset(dispatch_token)
                 with outer._lock:
                     outer._executing.discard(key)
                 current_tool_grant.reset(grant)

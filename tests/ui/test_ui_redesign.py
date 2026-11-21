@@ -30,24 +30,24 @@ def test_pet_panel_routes_model_actions_and_stays_on_screen(qapp):
         panel.open_near(screen.bottomRight())
         qapp.processEvents()
         assert screen.contains(panel.frameGeometry())
-        assert [panel.tabs.tabText(i) for i in range(4)] == ["陪伴", "装扮", "动作", "消息"]
+        assert [panel.tabs.tabText(i) for i in range(panel.tabs.count())] == ["陪伴", "装扮", "消息"]
         find_button(panel, "聊一会儿").click()
         assert chat == [True]
+        panel.open_near(screen.bottomRight())
         find_button(panel, "每日签到 · +100 金币").click()
         qapp.processEvents()
         assert not find_button(panel, "今日已签到").isEnabled()
         panel.tabs.setCurrentIndex(1)
         find_button(panel, "开心").click()
-        find_button(panel, "短发").click()
         find_button(panel, "帽子").click()
         qapp.processEvents()
-        assert pet.events[:2] == [("emotion", "happy"), ("hair", "short")]
+        assert pet.events == [("emotion", "happy")]
         assert find_button(panel, "帽子").isChecked()
-        panel.tabs.setCurrentIndex(2)
-        find_button(panel, "挥手").click()
+        panel.tabs.setCurrentIndex(0)
         find_button(panel, "五子棋").click()
-        assert pet.events[-1] == ("play", "wave") and games == ["gomoku"]
-        panel.tabs.setCurrentIndex(3)
+        assert games == ["gomoku"]
+        panel.open_near(screen.bottomRight())
+        panel.tabs.setCurrentIndex(2)
         find_button(panel, "打开收件箱").click()
         assert inbox == [True]
         panel.hide()
@@ -58,6 +58,34 @@ def test_pet_panel_routes_model_actions_and_stays_on_screen(qapp):
         panel.deleteLater()
         pet.deleteLater()
         qapp.processEvents()
+
+
+def test_panel_reopens_without_replacing_buttons_or_changing_size(qapp):
+    from PyQt5.QtTest import QTest
+    from app.core.qt.qt_compat import Qt
+    from app.ui.pet_panel import PetPanel
+    pet = PanelPet()
+    panel = PetPanel(pet)
+    point = qapp.primaryScreen().availableGeometry().bottomRight()
+    try:
+        panel.open_near(point)
+        qapp.processEvents()
+        size = panel.size()
+        hat = find_button(panel, "帽子")
+        for _ in range(8):
+            panel.hide()
+            panel.open_near(point)
+            panel.tabs.setCurrentIndex(1)
+            qapp.processEvents()
+            QTest.mouseClick(hat, Qt.MouseButton.LeftButton)
+            assert hat is find_button(panel, "帽子")
+            assert panel.size() == size
+            assert hat.isChecked()
+    finally:
+        panel.close()
+        pet.close()
+        panel.deleteLater()
+        pet.deleteLater()
 
 
 def test_pet_panel_foods_are_direct_actions_with_category_and_price(qapp):

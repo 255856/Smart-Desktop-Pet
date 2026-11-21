@@ -333,6 +333,8 @@ class Live2DRenderer(PetRenderer):
         self._chat_emotion_seq = 0
         # 手动叠加的 toggle 条目（配件/手势/特殊），记录激活项便于再点取消
         self._active_toggles: dict[str, list[str]] = {}   # item 名 -> 参数列表
+        self._exclusive_items: dict[str, str] = {}
+        self._saved_appearance: dict = {}
         # 思考期间叠加的手势条目（set_idle 恢复时收起）
         self._overlay_items: list[str] = []
 
@@ -638,6 +640,7 @@ class Live2DRenderer(PetRenderer):
             self.trigger_scene("startup")
         except Exception:  # noqa: BLE001
             log.exception("开机场景应用失败")
+        self.restore_appearance(self._saved_appearance)
 
     def set_lifecycle_hooks(self, *, ready=None, failed=None) -> None:
         self._ready_hook, self._failure_hook = ready, failed
@@ -1358,6 +1361,7 @@ class Live2DRenderer(PetRenderer):
                 self.reset_emotion()
             else:
                 self._apply_params(cat.params(), {})
+                self._exclusive_items.pop(group_id, None)
             return
         item = cat.item(item_id)
         if item is None:
@@ -1367,6 +1371,7 @@ class Live2DRenderer(PetRenderer):
             return
         if cat.mode == "exclusive":
             self._apply_params(cat.params(), item.params)
+            self._exclusive_items[group_id] = item_id
             return
         # toggle 组：再点一次取消（toggle_off=False 时保持）
         if item_id in self._active_toggles and toggle_off:
@@ -1385,6 +1390,7 @@ class Live2DRenderer(PetRenderer):
         self._cancel_chat_emotion()
         self._state_emotion_pending = False
         self._active_toggles.clear()
+        self._exclusive_items.clear()
         self._overlay_items.clear()
         self._current_emotion = "natural"
         self._apply_params(self.profile.all_item_params(), {})
@@ -1401,13 +1407,45 @@ class Live2DRenderer(PetRenderer):
     def get_active_items(self) -> set:
         """当前激活的分类条目名集合（供设置面板 chip 初始化选中态）。
 
-        包含 toggle 组（配件/手势/特殊）叠加项 + 当前情绪；发型为互斥组、
-        不做持久选中追踪（与右键菜单一致）。
+        包含 toggle 组（配件/手势/特殊）叠加项和当前情绪；互斥组的
+        当前选择（含默认项）通过 get_appearance_selection 单独返回。
         """
         active = set(self._active_toggles.keys())
         if self._current_emotion and self._current_emotion != "natural":
             active.add(self._current_emotion)
         return active
+
+    def get_appearance_selection(self) -> dict:
+        """装扮选中态，不包含临时情绪、动作与思考叠加。"""
+        return {cat.id: self._exclusive_items.get(cat.id, "__default__")
+                for cat in self.profile.categories
+                if not cat.emotion and not cat.play and cat.mode == "exclusive"}
+
+    def export_appearance(self) -> dict:
+        temporary = set(self._overlay_items) | set(self._transient_toggles) | set(self._scene_toggles)
+        return {cat.id: ([self._exclusive_items[cat.id]] if cat.id in self._exclusive_items else [])
+                if cat.mode == "exclusive" else [it.name for it in cat.items
+                    if it.name in self._active_toggles and it.name not in temporary]
+                for cat in self.profile.categories if not cat.emotion and not cat.play}
+
+    def restore_appearance(self, selection: dict) -> None:
+        # 首帧未到时仅记住选择；模型加载与开机场景之后再应用。
+        self._saved_appearance = selection if isinstance(selection, dict) else {}
+        if not self._ready:
+            return
+        for cat in self.profile.categories:
+            if cat.emotion or cat.play or cat.id not in self._saved_appearance:
+                continue
+            items = self._saved_appearance[cat.id]
+            if not isinstance(items, list):
+                continue
+            self._apply_params(cat.params(), {})
+            self._exclusive_items.pop(cat.id, None)
+            for item in cat.items:
+                self._active_toggles.pop(item.name, None)
+            valid = [name for name in items if isinstance(name, str) and cat.item(name)]
+            for name in valid[:1] if cat.mode == "exclusive" else valid:
+                self.activate_menu_item(cat.id, name, toggle_off=False)
 
     #  触发场景动作（设置面板「触发场景配置」可视化驱动）
     # 一次性场景集合（播放后恢复当前持续外观）
@@ -1617,12 +1655,12 @@ class Live2DRenderer(PetRenderer):
         if cat is None:
             return
         if name in (None, "", "default", "natural", "__default__"):
-            self._apply_params(cat.params(), {})
+            self.activate_menu_item(cat.id, "__default__")
             return
         item = cat.item(name)
         if item is None:
             return
-        self._apply_params(cat.params(), item.params)
+        self.activate_menu_item(cat.id, name)
 
 
 __all__ = ["Live2DRenderer", "_WEB_ENGINE_AVAILABLE"]

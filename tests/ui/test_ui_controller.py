@@ -400,6 +400,24 @@ def test_home_pet_panel_action_opens_native_panel(controller):
     controller.pet._show_pet_panel.assert_called_once()
 
 
+def test_outfit_choice_is_saved_per_model_and_restored_from_disk(controller, tmp_path):
+    from app.core.configuration.settings_store import SettingsStore
+    r = controller.pet.renderer
+    r.get_renderer_type.return_value = 'live2d'
+    r.model_dir = tmp_path / 'model-a'
+    r.export_appearance.return_value = {'hair':['short'], 'outfit':['hat']}
+    controller._on_live2d_item_activated('outfit', 'hat')
+    saved = SettingsStore(controller.settings_store.path)
+    key = str(r.model_dir.resolve())
+    assert saved.get('live2d_appearance')[key] == r.export_appearance.return_value
+    controller.settings_store = saved
+    controller._restore_live2d_appearance()
+    r.restore_appearance.assert_called_with({'hair':['short'], 'outfit':['hat']})
+    r.model_dir = tmp_path / 'model-b'
+    controller._restore_live2d_appearance()
+    r.restore_appearance.assert_called_with({})
+
+
 def test_proactive_is_persisted_before_chat_is_opened(controller):
     from app.modules.chat.chat_store import ChatStore
     controller._chat_window = None

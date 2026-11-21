@@ -81,6 +81,10 @@ def register(reg: ToolRegistry) -> None:
         if args is not None and not isinstance(args, dict):
             return "错误：args 必须是 JSON 对象，例如 {\"url\":\"https://example.com\"}。"
         payload = args if args is not None else {}
+        from app.core.execution_context import current_browser_dispatch
+        dispatch = current_browser_dispatch.get()
+        if dispatch is not None:
+            return dispatch(reg, full, payload)
         return reg.execute(full, payload)
 
     reg.register(browser)

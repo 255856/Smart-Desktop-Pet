@@ -247,7 +247,7 @@ def test_plan_early_close_stops_graph_before_checkpoint_maintenance(monkeypatch)
 def test_standard_model_calls_use_shared_budget_and_retry_transient_errors():
     from app.agents.runtime.request_budget import (RequestBudget, RequestBudgetExceeded,
                                          current_request_budget, model_budget_middleware)
-    from langchain.agents.middleware.types import ModelResponse
+    from langchain.agents.middleware.types import ModelResponse, ModelRequest
     from langchain_core.messages import AIMessage
 
     class TransientError(Exception):
@@ -267,12 +267,13 @@ def test_standard_model_calls_use_shared_budget_and_retry_transient_errors():
         token = current_request_budget.set(budget)
         try:
             middleware = model_budget_middleware()
+            request = ModelRequest(model=None, messages=[], state={}, runtime=None)
             with patch("asyncio.sleep", return_value=None):
-                result = await middleware.awrap_model_call(NS(), handler)
+                result = await middleware.awrap_model_call(request, handler)
             assert result.result[0].content == "合成回复"
             assert budget.requests == 2 and budget.tokens == 5
             with pytest.raises(RequestBudgetExceeded):
-                await middleware.awrap_model_call(NS(), handler)
+                await middleware.awrap_model_call(request, handler)
         finally:
             current_request_budget.reset(token)
 

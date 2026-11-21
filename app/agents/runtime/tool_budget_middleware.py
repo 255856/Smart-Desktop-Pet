@@ -89,7 +89,8 @@ class ToolPhaseBudget:
             if root is not None:
                 if root.tool_remaining <= 0:
                     import json
-                    return ToolMessage(content=json.dumps({"status": "blocked", "message": "工具预算已用尽"}),
+                    return ToolMessage(content=json.dumps({"status": "blocked", "message":
+                        f"工具累计执行时间已达 {root.tool_budget_seconds:g} 秒，未执行新工具。"}, ensure_ascii=False),
                                        tool_call_id=tool_call_id or "", name=tool_name or "")
             elif outer.budget_seconds <= 0:
                 return await handler(request)          # 没设预算 = 不拦

@@ -3,7 +3,7 @@ from __future__ import annotations
 
 from collections import OrderedDict
 from contextlib import contextmanager
-from dataclasses import asdict, dataclass, field
+from dataclasses import asdict, dataclass, field, replace
 import threading
 from concurrent.futures import ThreadPoolExecutor
 import uuid
@@ -26,6 +26,7 @@ class _Run:
     text: str = ""
     size: int = 0
     observed_at: float = field(default_factory=time.monotonic)
+    owns_budget: bool = False
 
 
 class ChatRuntimeService:
@@ -69,7 +70,7 @@ class ChatRuntimeService:
             snapshot = self.snapshot_provider() if self.snapshot_provider else None
             ctx = context or RunContext(rid, rid, thread_id, RequestBudget(),
                                         origin=origin, snapshot=snapshot)
-            record = _Run(ctx, request_id)
+            record = _Run(ctx, request_id, owns_budget=context is None)
             self._runs[ctx.run_id] = record
             self._requests[key] = ctx.run_id
             self._active_threads.add(thread_id)
@@ -94,6 +95,8 @@ class ChatRuntimeService:
         return record.context.run_id
 
     def _drive(self, record, agent, messages, on_event, cancel_check=None, plan=False):
+        if record.owns_budget and hasattr(agent, "cfg"):
+            record.context = replace(record.context, budget=RequestBudget.from_config(agent.cfg))
         def cancelled():
             stale = (record.context.thread_id.startswith("web:")
                      and time.monotonic() - record.observed_at > 30)

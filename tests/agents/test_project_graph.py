@@ -151,6 +151,8 @@ def project(tmp_path, monkeypatch):
 @pytest.mark.parametrize("query,expected", [
     ("/project 做一个待办工具", True), ("请帮我开发一个小型项目", True),
     ("帮我写一个小游戏", True), ("请实现一个网页计时器", True),
+    ("我想让学习更有效率，大肥鱼你能不能帮我做一个番茄钟小应用", True),
+    ("能不能做项目？", False),
     ("你好", False), ("打开记事本", False), ("LangGraph 是否适合做项目？", False),
     ("帮我开发项目，先给计划", False), ("解释一下如何开发应用", False),
 ])

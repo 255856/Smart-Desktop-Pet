@@ -313,6 +313,7 @@ def test_dashboard_tool_stats_respect_structured_status(tmp_path):
 
 
 def test_standard_model_cancel_closes_stalled_handler():
+    from langchain.agents.middleware.types import ModelRequest
     from app.agents.runtime.request_budget import (RequestBudget, RequestBudgetExceeded,
         current_request_budget, current_request_cancel, model_budget_middleware)
     cancelled, closed = threading.Event(), []
@@ -329,7 +330,8 @@ def test_standard_model_cancel_closes_stalled_handler():
         cancel_token = current_request_cancel.set(cancelled.is_set)
         try:
             with pytest.raises(RequestBudgetExceeded, match="cancelled"):
-                await model_budget_middleware().awrap_model_call(None, handler)
+                await model_budget_middleware().awrap_model_call(
+                    ModelRequest(model=None, messages=[], state={}, runtime=None), handler)
             assert closed == [True]
         finally:
             current_request_cancel.reset(cancel_token)

@@ -31,7 +31,7 @@ def test_atomic_shared_tool_subtask_limits_and_state_scaling():
     from app.agents.runtime.request_budget import RequestBudget, RequestBudgetExceeded
     from app.modules.pet.state import PetState
     from app.modules.pet.feedback import StateSnapshot
-    budget = RequestBudget(max_tool_calls=10, max_subtasks=2)
+    budget = RequestBudget(max_requests=12, max_tool_calls=10, max_subtasks=2)
     snapshot = StateSnapshot.from_state(PetState(feeling=20, level=1))
     budget.apply_policy(snapshot)
     assert budget.max_tool_calls == 6 and budget.max_requests == 7
@@ -55,6 +55,46 @@ def test_atomic_shared_tool_subtask_limits_and_state_scaling():
     assert zero.max_requests == zero.max_tool_calls == zero.max_subtasks == 0
     with pytest.raises(RequestBudgetExceeded):
         zero.begin_tool("calculate")
+
+
+@pytest.mark.parametrize('requests,expected_tools,status', [(32, 15, 'success'), (4, 3, 'partial')])
+def test_real_agent_uses_configured_budget_and_reserves_final_reply(monkeypatch, requests, expected_tools, status):
+    from langchain_core.language_models.chat_models import BaseChatModel
+    from langchain_core.messages import AIMessage, ToolMessage
+    from langchain_core.outputs import ChatGeneration, ChatResult
+    from app.agents.runtime.langchain_agent import LangChainAgent, LangChainAgentConfig
+    from app.agents.tools import Tool, ToolRegistry
+    from app.core.configuration.config import LLMConfig
+
+    class Model(BaseChatModel):
+        enabled: bool = False
+        @property
+        def _llm_type(self):
+            return 'budget-fixture'
+        def bind_tools(self, tools, **kwargs):
+            return self.model_copy(update={'enabled':bool(tools)})
+        def _generate(self, messages, stop=None, run_manager=None, **kwargs):
+            count = sum(isinstance(m, ToolMessage) for m in messages)
+            calls = [{'id':f'calc-{count}', 'name':'calculate', 'args':{}}] if self.enabled and count < 15 else []
+            return ChatResult(generations=[ChatGeneration(message=AIMessage(
+                content='' if calls else f'已执行 {count} 次计算。', tool_calls=calls))])
+    from app.agents.llm import provider
+    monkeypatch.setattr(provider, 'create_model', lambda *a, **kw: Model())
+    reg = ToolRegistry()
+    executed = []
+    reg.register(Tool('calculate', '计算', {'type':'object','properties':{}},
+                      lambda: executed.append(True) or '计算结果：1'))
+    cfg = LangChainAgentConfig(enable_checkpointer=False, max_model_requests=requests, max_tool_calls=80)
+    agent = LangChainAgent(LLMConfig(api_key='test', model='fixture'), reg, '测试', cfg=cfg)
+    events = []
+    try:
+        agent.run_sync_streaming([{'role':'user','content':'进行多步计算'}], on_event=events.append)
+        assert len(executed) == expected_tools
+        assert events[-1].payload['status'] == status
+        assert f'已执行 {expected_tools} 次计算' in events[-1].payload['text']
+        assert any(e.payload.get('event') == 'budget_closing' for e in events) is (status == 'partial')
+    finally:
+        agent.close()
 
 
 def _usage(prompt=100, completion=10, hit=0, miss=100, write=0):

@@ -348,6 +348,9 @@ class PetWindow(QWidget):
         self._setup_click_mask()
         self._setup_sticker_overlay()
         self._animate("set_idle")
+        restore = getattr(self, "appearance_ready", None)
+        if callable(restore):
+            restore()
         if not self.isVisible():
             self._animate("pause")
             self._suspend_timers()

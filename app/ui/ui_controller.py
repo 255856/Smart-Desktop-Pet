@@ -106,6 +106,8 @@ class UIController(QObject):
         except Exception:
             log.exception("apply stored aw cfg")
         self.settings_store = _SS()
+        self.pet.appearance_selected = self._on_live2d_item_activated
+        self.pet.appearance_ready = self._restore_live2d_appearance
         self.settings = SettingsService(self.settings_store, cfg=self.cfg,
                                         project_root=root)
         self.settings.apply_hook = self._apply_settings_changed
@@ -146,6 +148,7 @@ class UIController(QObject):
         self._setup_lipsync()
         # 启动时应用 settings.json 里保存的窗口类设置（缩放/透明度/置顶/随机开关）
         self._apply_stored_window_settings()
+        self._restore_live2d_appearance()
         # 控制服务：控制台（浏览器）改设置走它
         self._start_control_server()
         # 闲置 30 分钟 / 深夜时段的 Live2D 场景
@@ -1205,13 +1208,28 @@ class UIController(QObject):
         r = self._live2d_renderer()
         if r is not None:
             r.activate_menu_item(group_id, item_id)
+            choices = self.settings_store.get("live2d_appearance", {})
+            choices = dict(choices) if isinstance(choices, dict) else {}
+            choices[str(Path(r.model_dir).resolve())] = r.export_appearance()
+            self.settings_store.set("live2d_appearance", choices)
             log.info("Live2D 外观已切换：%s", item_id)
+
+    def _restore_live2d_appearance(self) -> None:
+        renderer = self._live2d_renderer()
+        if renderer is not None:
+            choices = self.settings_store.get("live2d_appearance", {})
+            if isinstance(choices, dict):
+                renderer.restore_appearance(choices.get(str(Path(renderer.model_dir).resolve()), {}))
 
     def _on_live2d_reset(self) -> None:
         """Live2D：复位全部外观。"""
         r = self._live2d_renderer()
         if r is not None:
             r.reset_all_appearance()
+            choices = self.settings_store.get("live2d_appearance", {})
+            choices = dict(choices) if isinstance(choices, dict) else {}
+            choices[str(Path(r.model_dir).resolve())] = r.export_appearance()
+            self.settings_store.set("live2d_appearance", choices)
             log.info("Live2D 外观已全部复位")
 
     def _on_random_exp_changed(self, enabled: bool) -> None:

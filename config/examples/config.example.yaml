@@ -99,9 +99,10 @@ brain:
     project_max_replans: 1       # 最多修复 1 次（0~2），仍共享根请求预算
     enable_checkpointer: true     # 是否启用 SqliteSaver 记忆持久化
     checkpoint_db: "data/langchain_checkpoints.db"
-    max_model_requests: 12
-    max_tool_calls: 24
-    tool_budget_seconds: 120
+    max_model_requests: 24         # 含规划、执行、模型协议重试；最后一次留给汇报
+    max_tool_calls: 64
+    tool_budget_seconds: 240      # 累计工具执行时间，不包含模型思考与确认等待
+    request_timeout_seconds: 600  # 整体墙钟上限
     max_subtasks: 2
     max_iterations: 10
     return_intermediate_steps: false

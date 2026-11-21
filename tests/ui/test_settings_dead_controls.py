@@ -410,7 +410,7 @@ def test_control_tab_dropped_shortcut_and_emotion_panel():
     src = _src("app/ui/pet_window.py")
     assert "PetPanel" in src
     panel = _src("app/ui/pet_panel.py")
-    for method in ("get_emotion_options", "get_hairstyle_options", "get_menu_groups"):
+    for method in ("get_emotion_options", "get_menu_groups"):
         assert method in panel
     from app.core.configuration.pet_settings import SETTING_SCHEMA
     for name in ("btn_chat", "btn_sleep", "emo_btns"):

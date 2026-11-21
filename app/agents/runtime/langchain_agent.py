@@ -582,7 +582,9 @@ class LangChainAgent:
                 sub.run_sync_streaming([{"role": "user", "content": task_str}],
                                        context=child_context, cancel_check=cancel,
                                        on_event=event, timeout=budget.remaining if budget else 300)
-                if final.get("status") in ("provider_error", "failure", "blocked_by_policy", "cancelled", "unknown"):
+                if final.get("status") == "cancelled":
+                    return "错误：用户已取消子任务。"
+                if final.get("status") in ("provider_error", "failure", "blocked_by_policy", "unknown"):
                     return f"错误：子任务未完成（{final.get('status')}）。"
                 return final.get("text", "")
             except TimeoutError:
@@ -908,7 +910,7 @@ class LangChainAgent:
             from app.agents.tools._subagent import current_subagent_factory
             from app.agents.runtime.events import RunContext, current_run_context
             import uuid
-            budget = current_request_budget.get() or RequestBudget()
+            budget = current_request_budget.get() or RequestBudget.from_config(self.cfg)
             budget.apply_policy(getattr(self, "_companion_state", None), self.cfg)
             context_token = None
             if current_run_context.get() is None:
@@ -1002,7 +1004,11 @@ class LangChainAgent:
         lc_msgs.append(HumanMessage(content=last_user))
 
         input_payload: dict[str, Any] = {"messages": self._checkpoint_input(lc_msgs)}
-        config = {"configurable": {"thread_id": self.thread_id}}
+        from app.agents.runtime.request_budget import current_request_budget
+        budget = current_request_budget.get()
+        # LangGraph 默认 25 个节点步会先于合法的请求额度耗尽；每轮模型/工具约两步。
+        config = {"configurable": {"thread_id": self.thread_id},
+                  "recursion_limit": max(25, 4 * (budget.max_requests if budget else self.cfg.max_model_requests) + 8)}
 
         try:
             # 最多重试一次：清 ckpt → 重跑
@@ -1518,7 +1524,7 @@ class LangChainAgent:
                                                  cancel_check=cancel_check or self.cancel_check)
 
     def run_sync_streaming(self, messages: list[dict], *, context=None,
-                          cancel_check=None, timeout: float = 300.0,
+                          cancel_check=None, timeout: float | None = None,
                           on_event=None, plan=False) -> None:
         """唯一同步执行桥；每个图事件立即规范化并投递，完成只发送一次。"""
         from dataclasses import asdict
@@ -1527,15 +1533,17 @@ class LangChainAgent:
         from app.agents.runtime.events import AgentEvent, RunContext, current_run_context, current_event_sink
         from app.agents.runtime.request_budget import RequestBudget, current_request_budget
         from app.agents.runtime.outcomes import reduce_run_outcome
+        timeout = self.cfg.request_timeout_seconds if timeout is None else timeout
         rid = uuid.uuid4().hex
         context = context or current_run_context.get() or RunContext(
-            rid, rid, self.thread_id, RequestBudget(timeout_s=timeout),
+            rid, rid, self.thread_id, RequestBudget.from_config(self.cfg, timeout=timeout),
             origin="background" if plan else "user", snapshot=getattr(self, "_companion_state", None))
 
         context.budget.apply_policy(context.snapshot, self.cfg)
         if context.snapshot is not None:
             self.set_companion_state(context.snapshot)
 
+        completed = threading.Event()
         async def drive():
             ctx_token = current_run_context.set(context)
             budget_token = current_request_budget.set(context.budget)
@@ -1578,6 +1586,8 @@ class LangChainAgent:
                                  "status": "awaiting_confirmation"})
                         elif kind == "budget_exhausted":
                             emit("error", {"status": "blocked", "message": str(parts[0])})
+                            if not final:
+                                final = str(parts[0]) + "\n本轮任务尚未全部完成，已执行操作和文件均保留。"
                         elif kind == "error":
                             message = str(parts[0])
                             emit("error", {"message": message,
@@ -1602,11 +1612,19 @@ class LangChainAgent:
                 emit("completed", {"text": final, "status": outcome.status,
                                    "emotion": emotion,
                                    "outcome": asdict(outcome)})
+                completed.set()
                 current_request_budget.reset(budget_token)
                 current_run_context.reset(ctx_token)
                 current_event_sink.reset(sink_token)
-        self._get_loop().run_coro(drive(), timeout=timeout,
-                                  cancel_check=cancel_check or self.cancel_check)
+        import concurrent.futures
+        try:
+            self._get_loop().run_coro(drive(), timeout=timeout,
+                                      cancel_check=cancel_check or self.cancel_check)
+        except concurrent.futures.CancelledError:
+            # 同步等待层可能先观察到取消；协程 finally 已发完成事件时，
+            # 不再把同一次正常取消作为第二个异常交给界面。
+            if not completed.is_set():
+                raise
 
     def run_sync(self, messages: list[dict],
                  cancel_check: Optional[Callable[[], bool]] = None,

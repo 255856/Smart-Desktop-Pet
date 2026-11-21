@@ -1,4 +1,4 @@
-"""桌宠的陪伴、装扮、动作与消息面板。"""
+"""桌宠的陪伴、装扮与消息面板。"""
 from __future__ import annotations
 
 import logging
@@ -15,21 +15,27 @@ log = logging.getLogger(__name__)
 
 class PetPanel(QWidget):
     def __init__(self, pet):
-        super().__init__(pet, Qt.WindowType.Popup | Qt.WindowType.FramelessWindowHint)
+        # Chromium 会抢走 Popup 的鼠标抓取；工具窗口由下面的事件过滤器收起。
+        super().__init__(pet, Qt.WindowType.Tool | Qt.WindowType.FramelessWindowHint
+                         | Qt.WindowType.NoDropShadowWindowHint)
         self.pet = pet
         self.setObjectName("pet_panel")
         self.setWindowTitle("桌宠面板")
         self.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground)
-        self.resize(404, 560)
+        self.setFixedSize(404, 560)
+        self._renderer = None
+        self._outfit_buttons = []
         self.setStyleSheet(ui_style.DIALOG_QSS + ui_style.WINDOW_CARD_QSS + """
-            QWidget#pet_panel QPushButton {{ font-size:9pt; padding:9px 8px; border-radius:9px; }}
-            QTabWidget::pane {{ border:0; background:transparent; }}
-            QTabBar::tab {{ background:transparent; border:0; border-bottom:2px solid transparent;
-                color:@sub; padding:10px 14px; margin:0; border-radius:0; }}
-            QTabBar::tab:selected {{ background:transparent; color:@accent;
-                border-bottom-color:@accent; }}
-            QPushButton:checked {{ background:@accent-bg; color:@accent;
-                border-color:@accent-lt; }}
+            QWidget#pet_panel { background:transparent; border:0; }
+            QWidget#pet_panel QPushButton { font-size:9pt; padding:9px 8px; border-radius:9px; }
+            QTabWidget::pane { border:0; background:transparent; }
+            QTabBar::tab { background:transparent; border:0; border-bottom:2px solid transparent;
+                color:@sub; padding:10px 14px; margin:0; border-radius:0; }
+            QTabBar::tab:selected { background:transparent; color:@accent;
+                border-bottom-color:@accent; }
+            QPushButton:checked { background:@accent-bg; color:@accent;
+                border-color:@accent-lt; }
+            QScrollArea, QScrollArea>QWidget>QWidget { background:transparent; border:0; }
         """)
         layout = QVBoxLayout(self)
         layout.setContentsMargins(6, 6, 6, 6)
@@ -64,10 +70,11 @@ class PetPanel(QWidget):
         self.tabs = QTabWidget()
         self.tabs.setAccessibleName("桌宠面板分类")
         self.tabs.tabBar().setExpanding(True)
+        self.tabs.tabBar().setDrawBase(False)
         self.tabs.setDocumentMode(True)
         body.addWidget(self.tabs, 1)
         footer = QHBoxLayout()
-        self._button(footer, "打开控制台", pet.open_settings_requested.emit)
+        self._button(footer, "打开控制台", lambda: self._leave(pet.open_settings_requested.emit))
         self._button(footer, "隐藏", lambda: (self.hide(), pet.hide()))
         quit_signal = getattr(pet, "quit_requested", None)
         if quit_signal is not None:
@@ -81,6 +88,8 @@ class PetPanel(QWidget):
         area = QScrollArea()
         area.setWidgetResizable(True)
         area.setFrameShape(QFrame.Shape.NoFrame)
+        area.setMinimumSize(0, 0)
+        area.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Ignored)
         content = QWidget()
         content.setObjectName("petPanelPage")
         content.setStyleSheet("QWidget#petPanelPage{background:transparent;}")
@@ -135,7 +144,11 @@ class PetPanel(QWidget):
             state = snapshot.get("pet") or {}
             self.summary.setText(
                 f"Lv.{state.get('level', 1)}   ·   金币 {float(state.get('money', 0)):g}   ·   "
-                f"心情 {float(state.get('feeling', 0)):g}   ·   饱食 {float(state.get('strength_food', 0)):g}")
+                f"心情 {float(state.get('feeling', 0)):.1f}   ·   饱食 {float(state.get('strength_food', 0)):.1f}")
+            if hasattr(self, "_checkin_button"):
+                checked = bool(self.pet.checkin_status_fn()) if callable(getattr(self.pet, "checkin_status_fn", None)) else False
+                self._checkin_button.setText("今日已签到" if checked else "每日签到 · +100 金币")
+                self._checkin_button.setEnabled(not checked)
         except Exception:
             self.summary.setText("状态暂不可用")
 
@@ -148,15 +161,21 @@ class PetPanel(QWidget):
             widget.deleteLater()
         self._refresh_summary()
         pet, renderer = self.pet, self.pet.renderer
+        self._renderer = renderer
+        self._outfit_buttons.clear()
         companion = self._page("陪伴")
         daily = self._grid(companion)
-        self._button(daily, "聊一会儿", pet.chat_requested.emit, primary=True)
+        self._button(daily, "聊一会儿", lambda: self._leave(pet.chat_requested.emit), primary=True)
         checked = bool(pet.checkin_status_fn()) if callable(getattr(pet, "checkin_status_fn", None)) else False
         def checkin():
             pet.checkin_requested.emit()
-            self.rebuild()
-        self._button(daily, "今日已签到" if checked else "每日签到 · +100 金币", checkin, enabled=not checked)
+            QTimer.singleShot(0, self._refresh_summary)
+        self._checkin_button = self._button(daily, "今日已签到" if checked else "每日签到 · +100 金币", checkin, enabled=not checked)
         self._build_foods(companion)
+        self._label(companion, "一起玩")
+        games = self._grid(companion)
+        for game_id, label in (("gomoku", "五子棋"), ("xiangqi", "中国象棋"), ("werewolf", "狼人杀")):
+            self._button(games, label, lambda _=False, key=game_id: self._leave(lambda: pet.game_requested.emit(key)))
         companion.addStretch()
 
         outfit = self._page("装扮")
@@ -166,62 +185,72 @@ class PetPanel(QWidget):
             grid = self._grid(outfit)
             for name, label in emotions:
                 self._button(grid, label, lambda _=False, n=name: pet.animator.set_emotion(n))
-        if renderer and getattr(renderer, "supports_hairstyles", lambda: False)():
-            self._label(outfit, "发型")
-            grid = self._grid(outfit)
-            for name, label in renderer.get_hairstyle_options():
-                self._button(grid, label, lambda _=False, n=name: pet.animator.set_hairstyle(n))
         groups = renderer.get_menu_groups() if renderer else []
         for group in groups:
-            if group.get("kind") in {"emotion", "hairstyle"}:
+            if group.get("kind") in {"emotion", "action"}:
                 continue
             self._label(outfit, group["label"])
             grid = self._grid(outfit)
             for item_id, label in group.get("items", []):
                 def activate(_=False, gid=group["id"], iid=item_id):
-                    renderer.activate_menu_item(gid, iid)
-                    self.rebuild()
+                    callback = getattr(pet, "appearance_selected", renderer.activate_menu_item)
+                    callback(gid, iid)
+                    self._refresh_outfit()
                 button = self._button(grid, label, activate)
-                active = getattr(renderer, "get_active_items", lambda: [])()
                 button.setCheckable(True)
-                button.setChecked(item_id in active)
+                self._outfit_buttons.append((button, group["id"], item_id))
         if not emotions and not groups:
             self._label(outfit, "当前模型没有可切换的装扮。")
         outfit.addStretch()
 
-        actions = self._page("动作")
-        motions = self._grid(actions)
-        if renderer is not None:
-            for name, label in renderer.get_play_options():
-                self._button(motions, label, lambda _=False, n=name: pet.animator.play_animation(n))
-            for item in renderer.get_custom_actions():
-                self._button(motions, item.get("name") or "自定义动作",
-                             lambda _=False, key=item["id"]: pet.animator.play_custom_action(key))
-        self._label(actions, "一起玩")
-        games = self._grid(actions)
-        for game_id, label in (("gomoku", "五子棋"), ("xiangqi", "中国象棋"), ("werewolf", "狼人杀")):
-            self._button(games, label, lambda _=False, key=game_id: pet.game_requested.emit(key))
-        actions.addStretch()
-
         messages = self._page("消息")
-        try:
-            fn = getattr(pet, "notification_summary_fn", None)
-            data = fn() if callable(fn) else {}
-            self._label(messages, f"{data.get('counts', {}).get('unread', 0)} 条未读消息")
-            for item in data.get("items", []):
-                self._button(messages, item["title"], pet.inbox_requested.emit)
-            if not data.get("items"):
-                self._label(messages, "还没有消息，提醒与任务结果会保存在收件箱。")
-        except Exception:
-            self._label(messages, "暂时无法读取消息，请打开收件箱重试。")
-        messages.addStretch()
-        self._button(messages, "打开收件箱", pet.inbox_requested.emit, primary=True)
+        self._messages_layout = messages
+        self._message_signature = None
+        self._refresh_messages()
+        self._refresh_outfit()
         self.tabs.setCurrentIndex(min(current, self.tabs.count()-1))
         def restore_scrolls():
             for i, value in enumerate(scrolls):
                 if i < self.tabs.count():
                     self.tabs.widget(i).verticalScrollBar().setValue(value)
         QTimer.singleShot(0, restore_scrolls)
+
+    def _refresh_messages(self):
+        try:
+            fn = getattr(self.pet, "notification_summary_fn", None)
+            data = fn() if callable(fn) else {}
+        except Exception:
+            data = {"error": True}
+        if data == self._message_signature:
+            return
+        self._message_signature = data
+        messages = self._messages_layout
+        while messages.count():
+            item = messages.takeAt(0)
+            if item.widget():
+                item.widget().hide()
+                item.widget().deleteLater()
+        if data.get("error"):
+            self._label(messages, "暂时无法读取消息，请打开收件箱重试。")
+        else:
+            self._label(messages, f"{data.get('counts', {}).get('unread', 0)} 条未读消息")
+            for item in data.get("items", []):
+                self._button(messages, item["title"], lambda: self._leave(self.pet.inbox_requested.emit))
+            if not data.get("items"):
+                self._label(messages, "还没有消息，提醒与任务结果会保存在收件箱。")
+        messages.addStretch()
+        self._button(messages, "打开收件箱", lambda: self._leave(self.pet.inbox_requested.emit), primary=True)
+
+    def _leave(self, callback):
+        self.hide()
+        callback()
+
+    def _refresh_outfit(self):
+        renderer = self.pet.renderer
+        active = getattr(renderer, "get_active_items", lambda: set())() if renderer else set()
+        selections = getattr(renderer, "get_appearance_selection", lambda: {})() if renderer else {}
+        for button, group, item in self._outfit_buttons:
+            button.setChecked(item in active or selections.get(group) == item)
 
     def _build_foods(self, layout):
         self._label(layout, "喂食与饮水")
@@ -260,11 +289,16 @@ class PetPanel(QWidget):
         populate(0)
 
     def open_near(self, position: QPoint):
-        self.rebuild()
+        # 打开、签到、切换装扮不销毁按钮，避免 mouse press/release 之间接收者消失。
+        if not self.tabs.count() or self._renderer is not self.pet.renderer:
+            self.rebuild()
+        self._refresh_summary()
+        self._refresh_outfit()
+        self._refresh_messages()
         screen = QGuiApplication.screenAt(position) or QGuiApplication.primaryScreen()
         if screen:
             bounds = screen.availableGeometry().adjusted(8, 8, -8, -8)
-            self.resize(min(404, bounds.width()), min(560, bounds.height()))
+            self.setFixedSize(min(404, bounds.width()), min(560, bounds.height()))
             x = position.x() if position.x()+self.width() <= bounds.right() else position.x()-self.width()
             y = min(position.y(), bounds.bottom()-self.height()+1)
             self.move(max(bounds.left(), x), max(bounds.top(), y))

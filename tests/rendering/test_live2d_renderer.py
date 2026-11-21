@@ -140,6 +140,8 @@ def expressive_renderer(tmp_path, monkeypatch):
     r._persist_sig = None
     r._scene_toggles, r._overlay_items, r._transient_toggles, r._expressions = [], [], [], []
     r._active_toggles = {}
+    r._exclusive_items = {}
+    r._saved_appearance = {}
     r._random_timer = MagicMock()
     js, timers = [], []
     r._js = js.append
@@ -158,6 +160,37 @@ def test_reply_survives_state_ticks_then_restores_latest_background(expressive_r
     timers[-1]()
     assert r._current_emotion == "哭" and '"Sad"' in js[-1]
     assert not r._chat_emotion_active
+
+
+def test_outfit_roundtrip_keeps_hair_and_accessories_but_not_emotion(expressive_renderer, tmp_path):
+    import json
+    from app.infra.rendering.live2d_model_profile import Category, MenuItem
+    r, js, _ = expressive_renderer
+    r.hide_watermark = False
+    r.profile.categories.extend([
+        Category('hair', '发型', mode='exclusive', hairstyle=True,
+                 items=[MenuItem('short', '短发', 'hair', {'HairShort': 1})]),
+        Category('outfit', '装扮', items=[MenuItem('hat', '帽子', 'outfit', {'Hat': 1})]),
+        Category('motion', '动作', play=True, items=[MenuItem('wave', '挥手', 'motion', {})])])
+    r.set_hairstyle('short')
+    r.activate_menu_item('outfit', 'hat')
+    r.set_emotion('笑')
+    saved = r.export_appearance()
+    assert saved == {'hair':['short'], 'outfit':['hat']}
+    path = tmp_path / 'outfit.json'
+    path.write_text(json.dumps(saved), encoding='utf-8')
+    r.reset_all_appearance()
+    r._ready = False
+    r.restore_appearance(json.loads(path.read_text('utf-8')))
+    assert r.get_appearance_selection()['hair'] == '__default__'
+    r._ready = True
+    r.restore_appearance(r._saved_appearance)
+    assert r.get_appearance_selection()['hair'] == 'short'
+    assert 'hat' in r.get_active_items() and r._current_emotion == 'natural'
+    assert any('HairShort' in item for item in js)
+    r.set_hairstyle('default')
+    r.activate_menu_item('outfit', 'hat')
+    assert r.export_appearance() == {'hair':[], 'outfit':[]}
 
 
 def test_old_reply_timer_cannot_overwrite_new_reply_or_manual_selection(expressive_renderer):

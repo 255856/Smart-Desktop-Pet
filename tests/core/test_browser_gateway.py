@@ -2,7 +2,9 @@
 """browser 网关：playwright 的工具不原生下发，只经网关按需调用。"""
 import os
 import sys
+import asyncio
 from pathlib import Path
+import pytest
 
 ROOT = Path(__file__).resolve().parents[2]
 os.environ.setdefault('QT_QPA_PLATFORM', 'offscreen')
@@ -128,3 +130,40 @@ def test_gateway_enforces_underlying_unlock_level(monkeypatch):
     assert result.status == 'denied'
     assert result.error_code == 'level_locked'
     assert 'navigated:' not in result.data
+
+
+@pytest.mark.parametrize("approval,expected", [(True, "ok"), (False, "rejected")])
+def test_gateway_uses_bound_child_authorization_and_budget(monkeypatch, approval, expected):
+    from langchain.agents.middleware.types import ToolCallRequest
+    from app.agents.prompting.hallucination_guard import RiskyToolConfirm
+    from app.agents.runtime.events import RunContext, current_run_context
+    from app.agents.runtime.request_budget import RequestBudget, current_request_budget
+    from app.agents.runtime.langchain_agent import _internal_tool_to_langchain
+    from app.agents.tools import _risk
+
+    reg = _reg_with_fake_browser()
+    # 外层网关可用也不能跳过具体动作自己的高风险确认。
+    monkeypatch.setitem(_risk.TOOL_RISK_LEVEL, 'mcp_playwright_browser_navigate', _risk.HIGH)
+    gate = RiskyToolConfirm()
+    confirmations = []
+    gate.on_blocked(lambda cid, name, args: confirmations.append((name, args)) or approval)
+    budget = RequestBudget()
+    ctx = RunContext('browser-root', 'browser-root', 'browser-test', budget)
+    async def run():
+        a, b = current_run_context.set(ctx), current_request_budget.set(budget)
+        try:
+            tool = _internal_tool_to_langchain(reg._tools['browser'], reg)
+            req = ToolCallRequest(tool=tool, tool_call={'type':'tool_call', 'id':'gw',
+                'name':'browser', 'args':{'action':'browser_navigate','args':{'url':'https://example.com'}}},
+                state={}, runtime=None)
+            async def invoke(request):
+                return await tool.ainvoke(request.tool_call)
+            reply = await gate.as_middleware().awrap_tool_call(req, invoke)
+            assert reply.artifact['status'] == expected, reply.content
+            assert ('navigated:' in reply.content) is approval
+        finally:
+            current_request_budget.reset(b)
+            current_run_context.reset(a)
+    asyncio.run(run())
+    assert confirmations == [('mcp_playwright_browser_navigate', {'url':'https://example.com'})]
+    assert budget.tool_calls == int(approval)

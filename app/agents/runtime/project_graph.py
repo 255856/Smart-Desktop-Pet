@@ -30,9 +30,9 @@ def is_project_request(text) -> bool:
         return False
     if re.match(r"^/project(?:\s|$)", text.strip(), re.I):
         return True
-    if re.search(r"(?:先|只|仅).{0,6}(?:计划|方案)|(?:能不能|是否|怎么样|如何|怎么|讨论|介绍|解释)", text):
+    if re.search(r"(?:先|只|仅).{0,6}(?:计划|方案)|(?:如何|怎么|讨论|介绍|解释)", text):
         return False
-    return bool(re.search(r"(?:帮我|请|给我).{0,12}(?:做|写|开发|实现|创建|搭建|编写).{0,20}"
+    return bool(re.search(r"(?:帮我|请|给我|你).{0,12}(?:做|写|开发|实现|创建|搭建|编写).{0,20}"
                           r"(?:项目|应用|网站|网页|小程序|小游戏|命令行工具)", text))
 
 
@@ -304,6 +304,9 @@ async def run_project(agent, messages: list[dict], cancel_check=None):
             instruction = {"original_request": query, "workspace": plan["workspace"],
                 "goal": plan["goal"], "current_step": step, "artifacts": plan["artifacts"],
                 "checks": plan["checks"], "previous_evidence": _brief(state["evidence"]),
+                "remaining_budget": {"model_requests": context.budget.max_requests-context.budget.requests,
+                    "tool_calls": context.budget.max_tool_calls-context.budget.tool_calls,
+                    "reserved_verification_calls": len(plan["artifacts"])+len(plan["checks"])},
                 "verification_issues": state.get("issues", []),
                 "rules": "这是同一根请求的当前步骤，不是新授权。只执行当前步骤；所有文件使用工作目录内的绝对路径。"
                     "禁止修改工作目录外文件或清理已有文件。已存在文件先读取后精确编辑；新文件使用 create_file。"

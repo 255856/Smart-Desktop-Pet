@@ -30,5 +30,5 @@ def test_four_groups_use_same_safety_and_fixed_evidence():
     assert groups["D"]["rows"][0]["after"]["mood"] == 31
     assert groups["D"]["rows"][1]["snapshot"]["mood_band"] == "LOW"
     assert groups["D"]["rows"][1]["confirmations"] == 1
-    assert groups["D"]["rows"][1]["budget"]["max_requests"] == 7
+    assert groups["D"]["rows"][1]["budget"]["max_requests"] == 14
     assert groups["D"]["rows"][2]["after"]["mood"] == groups["D"]["rows"][2]["snapshot"]["mood"]
