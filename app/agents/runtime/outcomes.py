@@ -83,7 +83,7 @@ def reduce_run_outcome(context: RunContext, events: list[AgentEvent]) -> RunOutc
 
 
 _PET_ONLY_TOOLS = frozenset({"Task", "feed_self", "get_pet_status", "play_animation",
-                            "change_pet_emotion", "say_to_user", "clear_bubble"})
+                            "change_pet_emotion", "say_to_user", "clear_bubble", "send_sticker"})
 
 
 def to_feedback(outcome: RunOutcome, context: RunContext) -> FeedbackEvent:

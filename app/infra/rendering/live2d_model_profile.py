@@ -130,12 +130,7 @@ class Live2DModelProfile:
     random_min_s: int = 25
     random_max_s: int = 70
     random_pool: list[str] = field(default_factory=list)   # 表情名（默认=全部情绪组条目）
-    # 表情包（模型目录旁的贴纸 PNG，随机弹在桌宠右上角）
-    stickers_dir: str = ""
-    stickers_min_s: int = 30
-    stickers_max_s: int = 90
-    stickers_duration_s: int = 4
-    stickers_size: int = 180
+
     # 口型同步驱动参数（说话时嘴开合；模型 cdi3 里的标准嘴参数）
     lipsync_param: str = "ParamMouthOpenY"
     # 头身姿态角度参数（走路/拖拽偏转，回待机回正）
@@ -238,7 +233,6 @@ class Live2DModelProfile:
         """能力矩阵：设置面板按它显隐功能入口（能力驱动显隐）。
 
         这里只看 profile 自身声明；贴纸目录是否真实有效由渲染层再校验一次
-        （Live2DRenderer.capabilities() 会覆盖 has_stickers）。
         """
         toggle_groups = [c for c in self.categories
                          if not c.emotion and not c.hairstyle and not c.play]
@@ -248,7 +242,7 @@ class Live2DModelProfile:
             has_toggle_groups=bool(toggle_groups),
             toggle_group_count=len(toggle_groups),
             has_random_expressions=bool(self.random_enabled),
-            has_stickers=bool(self.stickers_dir),
+            has_stickers=False,
             has_watermark=self.watermark_mode != "none",
             has_actions=bool(self.actions),
         )
@@ -574,14 +568,6 @@ def load_model_profile(model_dir: str | Path,
         profile.random_enabled = bool(random_cfg.get("enabled", profile.random_enabled))
         profile.random_min_s = int(random_cfg.get("min_s") or profile.random_min_s)
         profile.random_max_s = int(random_cfg.get("max_s") or profile.random_max_s)
-
-    # 表情包（贴纸）：相对 model_dir 解析
-    st = cfg.get("stickers") or {}
-    profile.stickers_dir = str(st.get("dir") or "")
-    profile.stickers_min_s = int(st.get("min_s") or 30)
-    profile.stickers_max_s = int(st.get("max_s") or 90)
-    profile.stickers_duration_s = int(st.get("duration_s") or 4)
-    profile.stickers_size = int(st.get("size") or 180)
 
     # 分类与条目（依赖 watermark 排除项，最后解析）
     scanned = _scan_expression_files(model_dir, "")

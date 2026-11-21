@@ -110,6 +110,7 @@ class TestImageDataUrlCache:
 
             def __init__(self):
                 self._img_data_url_cache = {}
+                self._img_open_map = {}
                 self._doc_has_inline_images = False
                 self.reads = 0
 
@@ -144,6 +145,7 @@ class TestImageDataUrlCache:
         assert "data:image/png;base64," in out1
         assert len(reads) == 1, f"第二次应命中缓存，实际读了 {len(reads)} 次"
         assert fake._doc_has_inline_images is True
+        assert set(fake._img_open_map.values()) == {img.resolve().as_uri()}
 
     def test_changed_file_invalidates_cache(self, tmp_path):
         from app.ui.chat_window import ChatWindow

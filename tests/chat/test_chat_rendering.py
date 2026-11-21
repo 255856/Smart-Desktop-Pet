@@ -2916,15 +2916,8 @@ def test_v20_render_markdown_image_thumb_and_click_to_zoom():
     assert len(cw._img_open_map) >= 1, (
         f"v20 应填 _img_open_map, 实际为空"
     )
-    # 至少有一个 value 跟 file_url 等价 (data: url 转了 base64)
-    found = False
-    for v in cw._img_open_map.values():
-        if v.startswith("data:") or v == file_url:
-            found = True
-            break
-    assert found, (
-        f"v20 _img_open_map 应含 file_url 或 data: 转码值. 实际: {list(cw._img_open_map.values())[:2]}"
-    )
+    # 缩略图可用 data URL，放大必须保留经过 URL 编码的本地原图地址。
+    assert cw._img_open_map[_m.group(1)] == png.as_uri()
 
     # v20 验证 5: 移除 v17 固定 width=240
     assert 'width="240"' not in html, (

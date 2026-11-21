@@ -7,7 +7,6 @@ import mimetypes
 import random
 import threading
 import urllib.parse
-from dataclasses import replace
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import Optional
@@ -413,8 +412,6 @@ class Live2DRenderer(PetRenderer):
         # 挂机随机表情定时器（模型 ready 后才真正开始触发）
         self._random_enabled = bool(self.profile.random_enabled)
         self._random_busy = False
-        # 贴纸目录列表缓存：(目录, mtime) -> [Path, ...]
-        self._sticker_files_cache: Optional[tuple] = None
         self._random_timer = QTimer()
         self._random_timer.setSingleShot(True)
         self._random_timer.timeout.connect(self._on_random_timeout)
@@ -809,44 +806,6 @@ class Live2DRenderer(PetRenderer):
 
     def is_random_expressions_enabled(self) -> bool:
         return self._random_enabled
-
-    def get_sticker_config(self) -> Optional[dict]:
-        """模型表情包贴纸配置；无配置或目录不存在返回 None。
-
-        返回 {"files": [绝对路径], "min_s", "max_s", "duration_s", "size"}。
-
-        目录列表按 (目录, mtime) 缓存：原来每次展示都 iterdir() + sorted()
-        （纯重复磁盘 I/O，值几乎不变）。
-        """
-        if not self.profile.stickers_dir:
-            return None
-        d = Path(self.profile.stickers_dir)
-        if not d.is_absolute():
-            d = self.model_dir / self.profile.stickers_dir
-        if not d.is_dir():
-            log.info("Live2D 表情包目录不存在: %s", d)
-            return None
-        try:
-            dir_key = (str(d), d.stat().st_mtime)
-        except OSError:
-            dir_key = (str(d), 0.0)
-        cached = self._sticker_files_cache
-        if cached is not None and cached[0] == dir_key:
-            files = cached[1]
-        else:
-            files = sorted(
-                p for p in d.iterdir()
-                if p.suffix.lower() in (".png", ".jpg", ".jpeg", ".webp"))
-            self._sticker_files_cache = (dir_key, files)
-        if not files:
-            return None
-        return {
-            "files": [str(p) for p in files],
-            "min_s": self.profile.stickers_min_s,
-            "max_s": self.profile.stickers_max_s,
-            "duration_s": self.profile.stickers_duration_s,
-            "size": self.profile.stickers_size,
-        }
 
     def set_idle(self) -> None:
         """待机：头身姿态回正、临时姿态参数复位，并恢复当前情绪（发型保持）。
@@ -1330,15 +1289,8 @@ class Live2DRenderer(PetRenderer):
         return groups
 
     def capabilities(self) -> ModelCapabilities:
-        """能力矩阵：设置面板按它显隐功能入口（能力驱动显隐）。
-
-        profile 只声明了贴纸目录名，这里再校验目录真实存在且有图片 ——
-        目录空/不存在时面板不该显示贴纸相关控件。
-        """
-        caps = self.profile.capabilities()
-        if caps.has_stickers and self.get_sticker_config() is None:
-            caps = replace(caps, has_stickers=False)
-        return caps
+        """模型支持的外观、表情与动作能力。"""
+        return self.profile.capabilities()
 
     def activate_menu_item(self, group_id: str, item_id: str,
                            toggle_off: bool = True) -> None:

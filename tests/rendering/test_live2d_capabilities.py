@@ -135,7 +135,6 @@ def test_profile_capabilities_reflects_profile_flags():
                  items=[MenuItem(name="c", label="C", category="gear")]),
     ]
     prof.random_enabled = True
-    prof.stickers_dir = "../贴纸"
     prof.watermark_mode = "part"
     prof.actions = {"jump": object()}
 
@@ -145,7 +144,7 @@ def test_profile_capabilities_reflects_profile_flags():
     assert caps.has_toggle_groups is True
     assert caps.toggle_group_count == 1
     assert caps.has_random_expressions is True
-    assert caps.has_stickers is True
+    assert caps.has_stickers is False
     assert caps.has_watermark is True
     assert caps.has_actions is True
 
@@ -171,19 +170,13 @@ def test_profile_capabilities_minimal_model_all_false():
     assert caps.has_actions is False
 
 
-def test_renderer_capabilities_drops_missing_sticker_dir():
-    """渲染层再校验贴纸目录：目录不存在/没图 → has_stickers 必须降为 False。
-
-    profile 只声明目录名，真实有效性要渲染层查文件系统 —— 否则面板会显示
-    贴纸控件，用户调半天什么也不弹。
-    """
+def test_renderer_capabilities_does_not_load_removed_stickers():
+    """模型能力不再扫描已移除的头顶贴纸目录。"""
     node = _func_node("app/infra/rendering/live2d_renderer.py", "capabilities")
     assert node is not None, "Live2DRenderer.capabilities() 缺失"
     body = _ast.dump(node)
-    assert "get_sticker_config" in body, (
-        "Live2DRenderer.capabilities() 没校验贴纸目录是否真实可用"
-    )
-    assert "has_stickers" in body
+    assert "get_sticker_config" not in body
+    assert "capabilities" in body
 
 
 # ---------- 能力矩阵：设置项分流 ----------

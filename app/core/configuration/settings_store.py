@@ -24,7 +24,8 @@ _PATH_LOCKS_GUARD = threading.Lock()
 
 OBSOLETE_SETTINGS = frozenset({"renderer", "frame_ms", "lock_first_idle",
     "motion_idle_s", "motion_walk_s", "motion_decide_s", "crossfade_ms",
-    "agent_backend", "brain_backend", "crossfade_enabled"})
+    "agent_backend", "brain_backend", "crossfade_enabled", "random_sticker_enabled",
+    "sticker_size", "sticker_rotation", "sticker_min_s", "sticker_max_s", "sticker_duration_s"})
 
 
 def migrate_settings(data):

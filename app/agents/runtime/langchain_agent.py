@@ -893,10 +893,13 @@ class LangChainAgent:
         token = current_action_intent.set(intent)
         try:
             async with self._request_session(cancel_check):
-                iterator = run_project(self, messages, cancel_check) if project else self._run(messages, cancel_check=cancel_check)
-                async with aclosing(iterator) as stream:
-                    async for event in stream:
-                        yield event
+                from app.modules.chat.sticker_policy import sticker_turn
+                with sticker_turn(self.thread_id, text, user=not project and not (context and
+                        (context.parent_run_id or context.origin != "user"))):
+                    iterator = run_project(self, messages, cancel_check) if project else self._run(messages, cancel_check=cancel_check)
+                    async with aclosing(iterator) as stream:
+                        async for event in stream:
+                            yield event
         finally:
             current_action_intent.reset(token)
 

@@ -371,7 +371,7 @@ def test_sticker_show_forces_mask_update():
     _update_click_mask 是 1.5s 一次的定时采样, 贴纸矩形加进 mask 是按当前
     isVisible() 算的 —— show 之后不立即触发, 就被旧 mask 裁到下一轮采样。
     """
-    node = _func_node("app/ui/pet_window.py", "_present_sticker")
+    node = _func_node("app/ui/pet_window.py", "_present_food_image")
     assert node is not None, "pet_window 缺 _present_sticker"
     # _ast.dump 会把 QTimer.singleShot(0, ...) 里的数字字面量归一化成 Constant(value=0)
     # 所以不能用字符串匹配, 直接扫所有 Call 节点找 singleShot(_, _update_click_mask)

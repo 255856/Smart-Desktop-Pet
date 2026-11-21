@@ -39,7 +39,7 @@ try:
         Qt.BrushStyle = _Qt
 
     from PyQt5.QtGui import (
-        QColor, QCursor, QDragEnterEvent, QDragLeaveEvent, QDragMoveEvent,
+        QColor, QCursor, QDragEnterEvent, QDragLeaveEvent, QDragMoveEvent, QMovie, QDesktopServices,
         QDropEvent, QFont, QGuiApplication, QIcon, QImage, QKeyEvent, QKeySequence,
         QMouseEvent, QPainter, QPainterPath, QLinearGradient, QPaintEvent, QPixmap,
         QRegion, QTextCursor, QTextDocument, QTransform,
@@ -65,7 +65,7 @@ except ImportError:
     from PySide6.QtCore import Signal, Slot, QObject, QThread, QTimer, QSize, QPoint, QRect, Qt, QEventLoop, QEvent, QUrl, QBuffer, QByteArray, QSettings, QMimeData, QStringListModel
     from PySide6.QtCore import Slot as pyqtSlot
     from PySide6.QtGui import (
-        QAction, QColor, QCursor, QDragEnterEvent, QDragLeaveEvent,
+        QAction, QColor, QCursor, QDragEnterEvent, QDragLeaveEvent, QMovie, QDesktopServices,
         QDragMoveEvent, QDropEvent, QFont, QGuiApplication, QIcon, QImage,
         QKeyEvent, QKeySequence, QMouseEvent, QPainter, QPainterPath, QLinearGradient,
         QPaintEvent, QPixmap, QRegion, QTextCursor, QTextDocument, QTransform,
@@ -136,6 +136,7 @@ __all__ = [
     "QEventLoop", "QEvent", "QUrl", "QBuffer", "QByteArray", "QSettings",
     "QMimeData",
     "QAction", "QColor", "QCursor", "QFont", "QGuiApplication", "QIcon", "QImage",
+    "QMovie", "QDesktopServices",
     "QKeyEvent", "QKeySequence", "QMouseEvent", "QPainter", "QPainterPath", "QLinearGradient",
     "QPaintEvent", "QPixmap", "QTextCursor", "QTextDocument", "QTransform",
     "QPen", "QBrush", "QRadialGradient", "QWheelEvent", "QFontMetrics",

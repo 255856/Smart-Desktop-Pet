@@ -56,7 +56,7 @@ def build_default_tools(
     # 技能（行为覆盖包）：模型自己用 use_skill 去取
     _skills.register(reg, skills_dir=skills_dir)
     _pet.register(reg, state=state, items=items, hooks=hooks)
-    # 表情包：send_sticker（把已有的 Emotion_* 素材当消息发进聊天）
+    # 表情包：send_sticker（按本地语义索引发送聊天表情包）
     _sticker.register(reg)
     # 自我记忆：update_self（模型改自己的身份/价值/程序性三个区域）
     _self.register(reg, memory=memory)

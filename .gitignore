@@ -60,6 +60,7 @@ models/
 assets/live2d/
 assets/live2d_profiles/
 assets/sprites/
+assets/Emoji/
 voice/**
 !voice/
 !voice/**/

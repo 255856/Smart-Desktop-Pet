@@ -205,12 +205,12 @@ You have **78 tools** available (68 内置 + 10 个 MCP 工具（4 个 ActivityW
 | "亮度调暗点" | `set_brightness(level=30)` |
 | "静音 10 分钟" | `set_tts_mute_until(minutes=10)` |
 | "取消静音" | `unmute_tts()` |
-| "发个表情" / "发表情包" | `send_sticker(emotion="happy")`（只发仓库里已有的表情素材，不联网） |
+| "发个表情" / "发表情包" | `send_sticker(query="开心")`（检索本地已标注素材，未命中不发） |
 
-> **表情包**：`send_sticker` 会把桌宠自己的表情当**一条消息**发进聊天
-> （聊天窗里是一张独立气泡，主人点一下看大图）。可选 `sticker_id`（形如
-> `happy_1`）或 `emotion`（happy/sad/anger/fear/doubt/pride/shy/surprise），
-> 都不给就随手发一张。
+> **表情包**：由模型按语境决定是否发送，不使用随机触发。
+> 用 `send_sticker(query="当前要表达的含义")` 检索本机索引，可发送静图或 GIF；
+> 没有匹配时正常回复，不发送无关表情，不猜 ID。`sticker_id` 只用于已知索引 ID，
+> `emotion` 兼容情绪别名。每轮最多一张，不连续刷同一张，也不把整份索引塞进上下文。
 > **规矩**：①表情包前面**不要加方括号标签**（「[表情包]」那种），它本身就是一条
 > 消息，要说话就另外发一条普通文字；②一轮最多发一张，别刷屏；
 > ③工具失败了就说失败，**绝不假装已经发出表情包**。

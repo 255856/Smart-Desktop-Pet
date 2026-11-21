@@ -139,23 +139,29 @@ class MessageRendering:
     def _sticker_bubble_html(self, art: dict) -> str:
         """一张表情包的气泡 HTML —— 图片 + 名字，点图看大图。
 
-        图读不出来（文件没了 / 不是 png）就返回空串 —— **绝不画坏图**。
+        图读不出来就返回空串，避免显示坏图。
         """
         path = str(art.get("path") or "")
-        url = sticker_data_url(path)
+        if art.get("kind") == "animated":
+            from app.ui.widgets.chat_images import ChatAnimations
+            if not hasattr(self, "_chat_animations"):
+                self._chat_animations = ChatAnimations(self.chat_view)
+            url = self._chat_animations.register(path)
+        else:
+            url = sticker_data_url(path)
         if not url:
             return ""
         label = _html_escape(str(art.get("label") or "表情包"))
         # 点开看大图：跟聊天里的普通图片走同一套 img-open 锚点
         key = _img_open_key(path)
-        self._img_open_map[key] = "file:///" + path.replace("\\", "/")
+        self._img_open_map[key] = Path(path).resolve().as_uri()
         return (
-            '<div class="sticker-bubble">'
-            '<a href="#img-%s" title="点击看大图">'
+            '<table class="sticker-bubble" width="176" cellspacing="0" cellpadding="6"><tr><td align="center">'
+            '<p style="margin:0;line-height:100%%;"><a href="#img-%s" title="点击看大图">'
             '<img class="sticker-img" src="%s" alt="%s" width="160" height="160"/>'
-            '</a>'
-            '<div class="sticker-cap">%s</div>'
-            '</div>'
+            '</a></p>'
+            '<p class="sticker-cap" style="margin:2px 0;line-height:100%%;">%s</p>'
+            '</td></tr></table>'
         ) % (key, url, label, label)
 
     def _handle_sticker_tool(self, name: str, args: str, result: str,
@@ -599,6 +605,7 @@ class MessageRendering:
             cached = self._img_data_url_cache.get(cache_key)
             if cached is not None:
                 self._doc_has_inline_images = True
+                self._img_open_map[_img_open_key(cached)] = p.resolve().as_uri()
                 return f"![{alt}]({cached})"
             try:
                 data = p.read_bytes()
@@ -621,6 +628,7 @@ class MessageRendering:
                     self._img_data_url_cache.clear()
                 self._img_data_url_cache[cache_key] = data_url
             self._doc_has_inline_images = True
+            self._img_open_map[_img_open_key(data_url)] = p.resolve().as_uri()
             return f"![{alt}]({data_url})"
 
         return pattern.sub(_replace, text)

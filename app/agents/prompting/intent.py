@@ -16,11 +16,18 @@ def intent_middleware():
         from app.core.execution_context import current_project_workspace, PROJECT_PATH_ARGUMENTS
         intent = current_action_intent.get()
         allowed = _INTENT_TOOL_NAMES.get(intent)
+        from app.modules.chat.sticker_policy import current_sticker_turn
+        turn = current_sticker_turn.get()
         if current_project_workspace.get() is not None:
             request = request.override(tools=[t for t in request.tools if t.name in PROJECT_PATH_ARGUMENTS])
         elif allowed:
             names = set(allowed) | set(_ALWAYS_TOOL_NAMES)
+            if turn is not None and turn.allowed and not turn.sent:
+                names.add("send_sticker")
             request = request.override(tools=[t for t in request.tools if t.name in names])
+        if turn is not None:
+            if not turn.allowed or turn.sent:
+                request = request.override(tools=[t for t in request.tools if t.name != "send_sticker"])
         return await handler(request)
     return select_tools
 from typing import Optional

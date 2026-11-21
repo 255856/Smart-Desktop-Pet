@@ -195,15 +195,8 @@ class PetWindow(QWidget):
             log.warning("Live2D 恢复模式：%s", exc)
         self.animator = self.renderer
 
-        # 表情包贴纸（live2d 模型自带表情包时，随机弹在角色右上角）
-        self._sticker_label: QLabel | None = None
-        self._sticker_files: list[str] = []
-        self._sticker_timer: QTimer | None = None
-        self._sticker_cache: dict[str, QPixmap] = {}
-        self._stickers_enabled = True
-        self._sticker_rotation = 45            # 倾斜角度（顺时针）
-        self._sticker_overrides: dict = {}     # 设置面板运行时覆盖（大小/角度/间隔/时长）
-        self._setup_sticker_overlay()
+        self._food_label = None
+        self._setup_food_overlay()
 
         # 食物库（右键「喂食」子菜单：食物图片贴纸 + 气泡 desc + 状态变化）
         self.food_store = None
@@ -335,18 +328,18 @@ class PetWindow(QWidget):
     def _on_renderer_ready(self) -> None:
         self.lifecycle = "ready"
         self.recovery_reason = ""
-        for timer in (self._look_timer, self._mask_timer, self._sticker_timer):
+        for timer in (self._look_timer, self._mask_timer):
             if timer is not None:
                 timer.stop()
                 timer.deleteLater()
-        self._look_timer = self._mask_timer = self._sticker_timer = None
-        if self._sticker_label is not None:
-            self._sticker_label.hide()
-            self._sticker_label.deleteLater()
-            self._sticker_label = None
+        self._look_timer = self._mask_timer = None
+        if self._food_label is not None:
+            self._food_label.hide()
+            self._food_label.deleteLater()
+            self._food_label = None
         self._setup_look_at()
         self._setup_click_mask()
-        self._setup_sticker_overlay()
+        self._setup_food_overlay()
         self._animate("set_idle")
         restore = getattr(self, "appearance_ready", None)
         if callable(restore):
@@ -364,10 +357,10 @@ class PetWindow(QWidget):
     def enter_recovery(self, reason: str) -> None:
         self.lifecycle, self.recovery_reason = "recovery", str(reason)
         self._suspend_timers()
-        for timer in (self._mask_timer, self._look_timer, self._sticker_timer):
+        for timer in (self._mask_timer, self._look_timer):
             if timer is not None:
                 timer.deleteLater()
-        self._mask_timer = self._look_timer = self._sticker_timer = None
+        self._mask_timer = self._look_timer = None
         renderer, self.renderer = self.renderer, None
         self.animator = None
         if renderer is not None:
@@ -880,13 +873,11 @@ class PetWindow(QWidget):
         tail.setPixmap(self._make_tail_pixmap())
 
     def _suspend_timers(self) -> None:
-        """隐藏时暂停所有常驻定时器（mask / look / sticker / frame / bubble）。"""
+        """隐藏时暂停视线、遮罩、气泡等常驻定时器。"""
         if self._mask_timer is not None:
             self._mask_timer.stop()
         if self._look_timer is not None:
             self._look_timer.stop()
-        if self._sticker_timer is not None:
-            self._sticker_timer.stop()
         self._bubble_timer.stop()
 
     def _resume_timers(self) -> None:
@@ -897,8 +888,6 @@ class PetWindow(QWidget):
             self._mask_timer.start(self._mask_timer.interval())
         if self._look_timer is not None and not self._idle_mask_stopped:
             self._look_timer.start(33)
-        if self._sticker_timer is not None:
-            self._arm_sticker_timer()
         if self._bubble_text:
             self._bubble_timer.start()
 
@@ -1501,106 +1490,23 @@ class PetWindow(QWidget):
         except Exception:  # noqa: BLE001
             pass
 
-    def _setup_sticker_overlay(self) -> None:
-        """初始化右上角贴纸层（随机表情包 + 喂食食物图共用）。"""
-        # 贴纸 label 无条件创建
-        self._sticker_label = QLabel(self)
-        self._sticker_label.setAttribute(
-            Qt.WidgetAttribute.WA_TransparentForMouseEvents, True)
-        self._sticker_label.setStyleSheet("background: transparent;")
-        self._sticker_label.hide()
+    def _setup_food_overlay(self) -> None:
+        self._food_label = QLabel(self)
+        self._food_label.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents)
+        self._food_label.setStyleSheet("background:transparent;")
+        self._food_label.hide()
 
-        cfg = None
-        if self.renderer is not None and hasattr(self.renderer, "get_sticker_config"):
-            try:
-                cfg = self.renderer.get_sticker_config()
-            except Exception:  # noqa: BLE001
-                cfg = None
-        if not cfg:
-            # 无随机表情包：保留 label 供食物贴纸用，不启动随机定时器
-            self._sticker_timer = None
-            return
-        import random as _random
-        self._sticker_random = _random
-        self._sticker_files = list(cfg["files"])
-        self._sticker_duration_ms = int(cfg.get("duration_s", 4) * 1000)
-        self._sticker_size = int(cfg.get("size", 180))
-        self._sticker_min_s = int(cfg.get("min_s", 30))
-        self._sticker_max_s = int(cfg.get("max_s", 90))
-
-        self._sticker_timer = QTimer(self)
-        self._sticker_timer.setSingleShot(True)
-        self._sticker_timer.timeout.connect(self._show_random_sticker)
-        self._arm_sticker_timer()
-
-    def _arm_sticker_timer(self) -> None:
-        if not getattr(self, "_stickers_enabled", True):
-            return
-        import random as _random
-        lo = max(5, getattr(self, "_sticker_min_s", 30))
-        hi = max(lo, getattr(self, "_sticker_max_s", 90))
-        if self._sticker_timer is not None:
-            self._sticker_timer.start(_random.randint(lo, hi) * 1000)
-
-    def set_sticker_options(self, size=None, rotation=None, min_s=None,
-                            max_s=None, duration_s=None) -> None:
-        """运行时调整贴纸参数（设置面板 Live2D 页；不传的项保持不变）。"""
-        ov = self._sticker_overrides
-        if size is not None:
-            ov["size"] = max(40, min(400, int(size)))
-        if rotation is not None:
-            ov["rotation"] = max(0, min(90, int(rotation)))
-        if min_s is not None:
-            ov["min_s"] = max(5, int(min_s))
-        if max_s is not None:
-            ov["max_s"] = max(5, int(max_s))
-        if duration_s is not None:
-            ov["duration_s"] = max(1, min(30, int(duration_s)))
-        if "min_s" in ov or "max_s" in ov:
-            self._sticker_min_s = ov.get("min_s", getattr(self, "_sticker_min_s", 40))
-            self._sticker_max_s = ov.get("max_s", getattr(self, "_sticker_max_s", 120))
-
-    def get_sticker_options(self) -> dict:
-        """贴纸当前生效参数（YAML 配置 + 面板覆盖合并），供设置页初始化。"""
-        cfg = {}
-        if self.renderer is not None and hasattr(self.renderer, "get_sticker_config"):
-            try:
-                cfg = self.renderer.get_sticker_config() or {}
-            except Exception:  # noqa: BLE001
-                cfg = {}
-        ov = getattr(self, "_sticker_overrides", {})
-        return {
-            "size": int(ov.get("size", cfg.get("size", 120))),
-            "rotation": int(ov.get("rotation", getattr(self, "_sticker_rotation", 45))),
-            "min_s": int(ov.get("min_s", cfg.get("min_s", 40))),
-            "max_s": int(ov.get("max_s", cfg.get("max_s", 120))),
-            "duration_s": int(ov.get("duration_s", cfg.get("duration_s", 4))),
-        }
-
-    def set_random_stickers(self, enabled: bool) -> None:
-        """开关随机表情包贴纸（设置面板 Live2D 页）。"""
-        self._stickers_enabled = bool(enabled)
-        if enabled:
-            self._arm_sticker_timer()
-        elif self._sticker_timer is not None:
-            self._sticker_timer.stop()
-            if self._sticker_label is not None:
-                self._sticker_label.hide()
-
-    def is_random_stickers_enabled(self) -> bool:
-        return bool(getattr(self, "_stickers_enabled", True))
-
-    def _present_sticker(self, path: str, *, size: int, rotation: int = 0,
+    def _present_food_image(self, path: str, *, size: int, rotation: int = 0,
                          duration_ms: int = 4000,
                          cache: Optional[dict] = None) -> bool:
         """把一张图片弹到角色右上角，展示 duration_ms 后消失。
 
-        随机表情包与食物图片的统一入口（均向右倾斜）。
+        仅用于喂食图片提示。
         加载成功返回 True；图片不存在 / 无 label 返回 False。
         """
-        if self._sticker_label is None or not path:
+        if self._food_label is None or not path:
             return False
-        cache = cache if cache is not None else self._sticker_cache
+        cache = cache if cache is not None else self._food_sticker_cache
         key = (str(path), int(size), int(rotation))
         pix = cache.get(key)
         if pix is None:
@@ -1617,17 +1523,17 @@ class PetWindow(QWidget):
                                       Qt.TransformationMode.SmoothTransformation)
             cache[key] = pix
 
-        self._sticker_label.setPixmap(pix)
-        self._sticker_label.adjustSize()
+        self._food_label.setPixmap(pix)
+        self._food_label.adjustSize()
         # 定位到「模型」右上方：按当前渲染剪影的包围盒（而非窗口角落），
         # 这样放大/缩小桌宠时贴纸始终贴着角色头顶右侧
         right, top = self._model_top_right()
         sw, sh = pix.width(), pix.height()
         x = int(min(max(2, right - sw * 0.55), self.width() - sw - 2))
         y = int(max(2, min(top - sh * 0.45 + 24, self.height() - sh - 2)))
-        self._sticker_label.move(x, y)
-        self._sticker_label.show()
-        self._sticker_label.raise_()
+        self._food_label.move(x, y)
+        self._food_label.show()
+        self._food_label.raise_()
         # 主人反馈：贴纸/食物图片有时候被遮罩挡住, 1.5s 之后才被纳入 mask 区域。
         # _update_click_mask 是 1.5s 一次定时采样, 期间角色 + 贴纸都在动,
         # 贴纸大概率落在旧 mask 外就被裁掉。show 之后立刻单跑一次 mask 更新,
@@ -1636,52 +1542,18 @@ class PetWindow(QWidget):
             QTimer.singleShot(0, self._update_click_mask)
         except Exception:  # noqa: BLE001
             pass
-        QTimer.singleShot(max(300, int(duration_ms)), self._sticker_label.hide)
+        QTimer.singleShot(max(300, int(duration_ms)), self._food_label.hide)
         return True
 
     def show_food_sticker(self, path: str, *, duration_ms: int = 4200) -> bool:
         """喂食时把食物图片弹到角色右上角。"""
         if not path:
             return False
-        base = int(getattr(self, "_sticker_size", 180) or 180)
-        # 不超过窗口宽 42%
-        size = max(96, min(int(base * 1.05), int(self.width() * 0.42)))
-        # 角度跟随表情包设置（默认向右 45°）
-        ov = getattr(self, "_sticker_overrides", {})
-        # 角度跟随表情包设置
-        ov = getattr(self, "_sticker_overrides", {})
-        rotation = int(ov.get("rotation", getattr(self, "_sticker_rotation", 45)))
-        return self._present_sticker(
+        size = max(96, min(180, int(self.width() * 0.42)))
+        rotation = 0
+        return self._present_food_image(
             path, size=size, rotation=rotation,
             duration_ms=duration_ms, cache=self._food_sticker_cache)
-
-    def _show_random_sticker(self) -> None:
-        """随机弹一张表情包到右上角，展示 duration_s 后消失并排下一次。"""
-        if not getattr(self, "_stickers_enabled", True):
-            return
-        cfg = None
-        if self.renderer is not None and hasattr(self.renderer, "get_sticker_config"):
-            try:
-                cfg = self.renderer.get_sticker_config()
-            except Exception:  # noqa: BLE001
-                cfg = None
-        if not cfg or self._sticker_label is None:
-            return
-        import random as _random
-        ov = getattr(self, "_sticker_overrides", {})
-        self._sticker_min_s = int(ov.get("min_s", cfg.get("min_s", 40)))
-        self._sticker_max_s = int(ov.get("max_s", cfg.get("max_s", 120)))
-        size = int(ov.get("size", cfg.get("size", self._sticker_size)))
-        rotation = int(ov.get("rotation", getattr(self, "_sticker_rotation", 45)))
-        self._sticker_duration_ms = int(ov.get("duration_s",
-                                               cfg.get("duration_s", 4))) * 1000
-        path = _random.choice(cfg["files"])
-        if not self._present_sticker(
-                path, size=size, rotation=rotation,
-                duration_ms=self._sticker_duration_ms):
-            self._arm_sticker_timer()
-            return
-        self._arm_sticker_timer()
 
     def _model_top_right(self) -> tuple[int, int]:
         """当前模型剪影的右上角（窗口坐标）；取不到时退化为窗口右上角。"""

@@ -61,7 +61,7 @@ def render_markdown(text: str, *, viewport_width=0, image_map=None) -> str:
             else:
                 thumb_w = 340  # 没 layout / 测试环境 fallback
             key = _img_open_key(url)
-            image_map[key] = url
+            image_map.setdefault(key, url)
             return (
                 f'<a href="#img-{key}" title="点击放大" '
                 f'style="text-decoration:none;display:inline-block;">'

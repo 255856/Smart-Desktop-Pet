@@ -67,17 +67,6 @@ SETTING_SCHEMA: dict[str, dict[str, Any]] = {
     "developer_mode": {"label": "开发者模式", "type": "bool", "group": "行为"},
     # -- Live2D ----------------------------------------------------------
     "random_exp_enabled": {"label": "挂机随机表情", "type": "bool", "group": "Live2D"},
-    "random_sticker_enabled": {"label": "随机表情包贴纸", "type": "bool", "group": "Live2D"},
-    "sticker_size": {"label": "贴纸大小（px）", "type": "int", "group": "Live2D",
-                     "min": 40, "max": 400, "step": 5},
-    "sticker_rotation": {"label": "贴纸倾斜（度）", "type": "int", "group": "Live2D",
-                         "min": -90, "max": 90, "step": 5},
-    "sticker_min_s": {"label": "贴纸最小间隔（秒）", "type": "int", "group": "Live2D",
-                      "min": 5, "max": 600, "step": 1},
-    "sticker_max_s": {"label": "贴纸最大间隔（秒）", "type": "int", "group": "Live2D",
-                      "min": 5, "max": 600, "step": 1},
-    "sticker_duration_s": {"label": "贴纸停留（秒）", "type": "int", "group": "Live2D",
-                           "min": 1, "max": 30, "step": 1},
     "random_min_s": {"label": "随机表情最小间隔（秒）", "type": "int", "group": "Live2D",
                      "min": 5, "max": 600, "step": 1},
     "random_max_s": {"label": "随机表情最大间隔（秒）", "type": "int", "group": "Live2D",
@@ -182,9 +171,7 @@ _PRODUCT_DEFAULTS = {
     "opacity": 1.0,  
       
       
-    "developer_mode": False, "random_sticker_enabled": True,
-    "sticker_size": 180, "sticker_rotation": 45, "sticker_min_s": 30,
-    "sticker_max_s": 90, "sticker_duration_s": 4,
+    "developer_mode": False,
 }
 
 

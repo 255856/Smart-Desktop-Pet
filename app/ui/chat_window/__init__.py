@@ -519,6 +519,7 @@ class ChatWindow(QWidget, VoiceJobActions, ToolRendering, ReplyStream, ChatVoice
         self._tools_collapsed_default: bool = True  # 新消息默认折叠
         # chat 图片缩略图 → 点击放大,页内锚点 #img-KEY 用 dict 查真 URL
         self._img_open_map: dict = {}
+        self._image_popups: set = set()
         # 语音条 → 点击播放：锚点用**页内锚点**（#vp-KEY），KEY → 音频路径。
         # 不用自定义 scheme —— QTextBrowser 点自定义 scheme 的链接会把它当成
         # 「新文档地址」重新加载，整份聊天区会被清空（空白），
@@ -3616,110 +3617,19 @@ class ChatWindow(QWidget, VoiceJobActions, ToolRendering, ReplyStream, ChatVoice
                 log.warning("打开外部链接失败: %s", url)
 
     def _show_image_popup(self, url: str) -> None:
-        """点击 chat 缩略图弹原图 QDialog, Esc / 点 × 关闭。
-
-        支持三种 src:
-          - file:/// 绝对路径 (本机落盘的 multimodal 文件)
-          - data:image/...;base64,... (chat 历史嵌图)
-          - http(s):// (网络图, 不下载, 提示"在线图无法放大")
-
-        对应不上 / 加载失败 / 空 QPixmap → 静默 return, 不弹错误框打扰主人。
-
-        v20 改为非模态 (show + 自管关闭)：旧版 exec_() 阻塞主事件循环,
-        关 × 时触发 chat_view 文档资源释放, 偶现整个 chat 区域擦白。
-        """
-        try:
-            from PyQt5.QtGui import QPixmap
-            from PyQt5.QtWidgets import (
-                QDialog, QVBoxLayout, QLabel, QScrollArea, QMessageBox,
-            )
-        except Exception:  # noqa: BLE001
-            return
+        from app.ui.widgets.chat_images import ImagePreview
         if url.startswith(("http://", "https://")):
-            try:
-                QMessageBox.information(
-                    self, "图片预览",
-                    f"网络图片无法直接放大:\n{url}\n\n"
-                    "主人可在浏览器里打开, 或让桌宠先把图下载到本地。",
-                )
-            except Exception:
-                pass
+            from app.core.qt.qt_compat import QUrl, QDesktopServices
+            QDesktopServices.openUrl(QUrl(url))
             return
-        pix = QPixmap()
-        try:
-            if url.startswith("data:"):
-                import base64, re as _re
-                m = _re.match(r"data:image/[^;]+;base64,([^,]*)", url)
-                if m:
-                    pix.loadFromData(base64.b64decode(m.group(1)))
-            elif url.startswith("file:///"):
-                local = url[len("file:///"):]
-                if (local.startswith("/")
-                        and len(local) > 2
-                        and local[2] == ":"):
-                    local = local.lstrip("/")
-                from urllib.parse import unquote
-                local = unquote(local)
-                pix = QPixmap(local)
-        except Exception as e:  # noqa: BLE001
-            log.warning("图片放大加载失败: %s (%s)", url, e)
+        preview = ImagePreview(url, self)
+        if not preview.valid:
+            preview.deleteLater()
+            log.warning("图片预览加载失败")
             return
-        if pix.isNull():
-            return
-        # top-level + 非模态:跟 chat_window 互不阻塞,关闭时由 _on_image_popup_closed
-        # 强制 chat_view 重绘,避免文档资源释放导致 chat 区域擦白。
-        dlg = QDialog(None)
-        dlg.setWindowTitle("图片预览")
-        dlg.setAttribute(Qt.WidgetAttribute.WA_DeleteOnClose, True)
-        try:
-            dlg.setWindowFlags(
-                dlg.windowFlags() | Qt.WindowType.WindowMaximizeButtonHint
-            )
-        except Exception:
-            pass
-        layout = QVBoxLayout(dlg)
-        layout.setContentsMargins(0, 0, 0, 0)
-        scroll = QScrollArea(dlg)
-        scroll.setWidgetResizable(True)
-        label = QLabel()
-        label.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        label.setPixmap(pix)
-        scroll.setWidget(label)
-        layout.addWidget(scroll)
-        try:
-            screen = (
-                QApplication.primaryScreen().availableGeometry()
-                if QApplication.primaryScreen() else None
-            )
-            if screen:
-                sw, sh = screen.width(), screen.height()
-                target_w = min(pix.width(), int(sw * 0.85))
-                target_h = min(pix.height(), int(sh * 0.85))
-            else:
-                target_w, target_h = pix.width(), pix.height()
-            target_w = max(320, target_w)
-            target_h = max(240, target_h)
-            dlg.resize(target_w, target_h)
-        except Exception:
-            dlg.resize(640, 480)
-        dlg.destroyed.connect(self._on_image_popup_closed)
-        dlg.show()
-
-    def _on_image_popup_closed(self, *_args) -> None:
-        """图片预览关闭后强制 chat_view 重绘,避免文档资源释放导致空白。
-
-        含 base64 图片的文档：仍然整份重建（setHtml(toHtml())）——这是
-        「资源被释放后整块擦白」的兜底，不能省。
-        纯文字文档：直接重绘即可。原来无条件做整份往返，文档里带图片时
-        是几 MB 的序列化 + 重新解析，全在 GUI 线程上。
-        """
-        try:
-            if hasattr(self, "chat_view") and self.chat_view is not None:
-                if getattr(self, "_doc_has_inline_images", False):
-                    self.chat_view.document().setHtml(self.chat_view.toHtml())
-                self.chat_view.viewport().update()
-        except Exception:  # noqa: BLE001
-            pass
+        self._image_popups.add(preview)
+        preview.destroyed.connect(lambda *_: self._image_popups.discard(preview))
+        preview.show()
 
     def _on_tool(self, name: str, args: str, result: str, status: str = "") -> None:
         """一次工具调用完成：在当前气泡里追加一行工具记录。

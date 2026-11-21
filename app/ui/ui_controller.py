@@ -1240,26 +1240,6 @@ class UIController(QObject):
             self.settings_store.set("random_exp_enabled", bool(enabled))
             log.info("挂机随机表情：%s", "开" if enabled else "关")
 
-    def _on_random_sticker_changed(self, enabled: bool) -> None:
-        """Live2D：随机表情包贴纸开关。"""
-        fn = getattr(self.pet, "set_random_stickers", None)
-        if callable(fn):
-            fn(bool(enabled))
-            self.settings_store.set("random_sticker_enabled", bool(enabled))
-            log.info("随机表情包贴纸：%s", "开" if enabled else "关")
-
-    def _on_sticker_options_changed(self, opts: dict) -> None:
-        """Live2D：贴纸参数（大小/角度/间隔/时长），即时生效并持久化。"""
-        fn = getattr(self.pet, "set_sticker_options", None)
-        if callable(fn):
-            fn(**opts)
-            store = self.settings_store
-            for key, skey in (("size", "sticker_size"), ("rotation", "sticker_rotation"),
-                              ("min_s", "sticker_min_s"), ("max_s", "sticker_max_s"),
-                              ("duration_s", "sticker_duration_s")):
-                if key in opts:
-                    store.set(skey, int(opts[key]))
-
     def _on_random_interval_changed(self, lo: int, hi: int) -> None:
         """Live2D：挂机随机间隔。"""
         r = self._live2d_renderer()
@@ -1502,17 +1482,6 @@ class UIController(QObject):
                     store.set("random_min_s", int(r.profile.random_min_s))
                     store.set("random_max_s", int(r.profile.random_max_s))
                 store.set("max_fps", int(getattr(r, "max_fps", 30)))
-            if hasattr(self.pet, "is_random_stickers_enabled"):
-                store.set("random_sticker_enabled",
-                          bool(self.pet.is_random_stickers_enabled()))
-            if hasattr(self.pet, "get_sticker_options"):
-                opts = self.pet.get_sticker_options()
-                for key, skey in (("size", "sticker_size"),
-                                  ("rotation", "sticker_rotation"),
-                                  ("min_s", "sticker_min_s"),
-                                  ("max_s", "sticker_max_s"),
-                                  ("duration_s", "sticker_duration_s")):
-                    store.set(skey, int(opts[key]))
             log.info("设置已手动保存")
         except Exception:  # noqa: BLE001
             log.exception("保存设置失败")
@@ -1537,19 +1506,7 @@ class UIController(QObject):
                 re_en = store.get("random_exp_enabled", None)
                 if re_en is not None:
                     r.set_random_expressions(bool(re_en))
-            rs = store.get("random_sticker_enabled", None)
-            if rs is not None and hasattr(self.pet, "set_random_stickers"):
-                self.pet.set_random_stickers(bool(rs))
-            # 贴纸参数 / 随机间隔 / 渲染帧率
-            kw = {}
-            for key, skey in (("size", "sticker_size"), ("rotation", "sticker_rotation"),
-                              ("min_s", "sticker_min_s"), ("max_s", "sticker_max_s"),
-                              ("duration_s", "sticker_duration_s")):
-                v = store.get(skey, None)
-                if v is not None:
-                    kw[key] = int(v)
-            if kw and hasattr(self.pet, "set_sticker_options"):
-                self.pet.set_sticker_options(**kw)
+
             r = self._live2d_renderer()
             if r is not None:
                 rmin = store.get("random_min_s", None)
@@ -1643,16 +1600,6 @@ class UIController(QObject):
         # -- Live2D ------------------------------------------------------
         if "random_exp_enabled" in changes:
             self._on_random_exp_changed(bool(changes["random_exp_enabled"]))
-        if "random_sticker_enabled" in changes:
-            self._on_random_sticker_changed(bool(changes["random_sticker_enabled"]))
-        if any(k.startswith("sticker_") for k in changes):
-            self._on_sticker_options_changed({
-                "size": int(self._setting("sticker_size", 120)),
-                "rotation": int(self._setting("sticker_rotation", 45)),
-                "min_s": int(self._setting("sticker_min_s", 40)),
-                "max_s": int(self._setting("sticker_max_s", 120)),
-                "duration_s": int(self._setting("sticker_duration_s", 4)),
-            })
         if "random_min_s" in changes or "random_max_s" in changes:
             self._on_random_interval_changed(
                 int(self._setting("random_min_s", 20)),

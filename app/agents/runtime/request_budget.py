@@ -141,6 +141,8 @@ def model_budget_middleware():
                   f"工具执行剩余 {budget.tool_remaining:.1f} 秒，整体剩余 {budget.remaining:.1f} 秒。"
                   "优先完成当前核心需求；合并独立读取，避免反复扫描整个项目。"
                   "不要追加需求，为文件检查和结果汇报留出额度。")
+        from app.modules.chat.sticker_policy import instruction
+        notice += instruction()
         if closing:
             notice += "本次只汇报已有证据：说明已完成的文件、尚未完成项和下一步，不能声称全部完成。"
             from app.agents.runtime.events import AgentEvent, current_event_sink, current_run_context
