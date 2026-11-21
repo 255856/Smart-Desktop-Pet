@@ -91,7 +91,7 @@ def build_catalogue(root=None):
         return {}
     result = {}
     for item in raw.get("items", []):
-        if not isinstance(item, dict) or item.get("enabled") is not True:
+        if not isinstance(item, dict) or item.get("enabled", True) is not True:
             continue
         sid, relative = str(item.get("id", "")), str(item.get("path", ""))
         if not re.fullmatch(r"[A-Za-z0-9_]+", sid) or not relative or Path(relative).is_absolute():
@@ -106,6 +106,11 @@ def build_catalogue(root=None):
         keywords = tuple(k for k in tags if isinstance(k, str)) if isinstance(tags, list) else ()
         if not label and not description and not keywords:
             continue
+        # 分类属于素材目录，不要求每条映射重复填写；旧索引仍可显式指定。
+        folder = Path(relative).parts[0]
+        default_kind = "animated" if folder == "动态" or path.suffix.lower() == ".gif" else "static"
+        if folder == "静态":
+            default_kind = "static"
         result[sid.lower()] = Sticker(
             sid.lower(),
             normalize_emotion(str(item.get("emotion", ""))),
@@ -113,7 +118,7 @@ def build_catalogue(root=None):
             path,
             description=description,
             keywords=keywords,
-            kind=str(item.get("kind", "static")),
+            kind=str(item.get("kind", default_kind)),
             character=str(item.get("character", "")),
         )
     return result

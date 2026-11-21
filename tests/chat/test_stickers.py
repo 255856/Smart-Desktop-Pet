@@ -207,28 +207,42 @@ def test_index_builder_only_numbers_target_pack_and_keeps_manual_labels(tmp_path
     picture = tmp_path / '001.png'
     Image.new('RGB',(16,16),'green').save(picture)
     original_gif, original_picture = gif.read_bytes(), picture.read_bytes()
+    (source/'来源与许可说明.txt').write_text('保留许可说明',encoding='utf-8')
+    (tmp_path/'index.json').write_text(json.dumps({'items':[{'id':'001',
+        'path':'dafeiyu-512/001-开心.gif','label':'开心','description':'开心',
+        'keywords':['开心'],'character':'大肥鱼','kind':'animated','enabled':True,
+        'width':16,'height':16,'source':'dafeiyu-512/001-开心.gif'}]}),encoding='utf-8')
     (tmp_path/'README.md').write_text('|001|[开心](docs/001.gif)|表达开心与高兴|常用|\n',encoding='utf-8')
     index = build(tmp_path,number_files=True)
     assert len(index['items']) == 1
     mapped = index['items'][0]
-    assert (mapped['id'], mapped['path'], mapped['label'], mapped['description']) == (
-        '001', 'dafeiyu-512/001.gif', '开心', '表达开心与高兴')
-    assert mapped['enabled'] and mapped['kind'] == 'animated'
-    assert (source/'001.gif').read_bytes() == original_gif and not gif.exists()
+    assert (mapped['id'], mapped['path'], mapped['label']) == ('001', '动态/001.gif', '开心')
+    assert set(mapped) == {'id','path','label','keywords','character'}
+    assert st.get_sticker('001',root=tmp_path).kind == 'animated'
+    assert (tmp_path/'动态/001.gif').read_bytes() == original_gif and not source.exists()
+    assert (tmp_path/'动态/来源与许可说明.txt').read_text('utf-8') == '保留许可说明'
     assert picture.read_bytes() == original_picture
-    assert not (tmp_path/'static').exists() and not (tmp_path/'animated').exists()
+    assert (tmp_path/'静态').is_dir() and not any((tmp_path/'静态').iterdir())
     mapped.update(description='手工标注的开心', keywords=['好耶'])
     # 用户以后自行标注其他素材时，刷新这套 GIF 不能覆盖手工映射。
     index['items'].append({'id':'101','path':'001.png','label':'喝水',
-        'description':'提醒喝水','keywords':['喝水'],'enabled':True})
+        'keywords':['喝水'],'character':'其他角色'})
     (tmp_path/'index.json').write_text(json.dumps(index),encoding='utf-8')
     rebuilt = build(tmp_path,number_files=True)
-    assert sum(i['enabled'] for i in rebuilt['items']) == 2
+    assert len(rebuilt['items']) == 2
     assert rebuilt['items'][0]['keywords'] == ['好耶']
     assert rebuilt['items'][0]['description'] == '手工标注的开心'
     assert st.search_stickers('喝水',root=tmp_path)[0].id == '101'
     assert picture.read_bytes() == original_picture
     assert not st.search_stickers('量子引擎',root=tmp_path)
+    # 精简索引默认启用，但用户手动禁用仍须生效。
+    rebuilt['items'][0]['enabled'] = False
+    rebuilt['items'][0].pop('description')
+    (tmp_path/'index.json').write_text(json.dumps(rebuilt),encoding='utf-8')
+    assert st.get_sticker('001',root=tmp_path) is None
+    refreshed = build(tmp_path)['items'][0]
+    assert refreshed['enabled'] is False
+    assert 'description' not in refreshed
 
 
 def test_real_agent_can_choose_and_send_sticker(monkeypatch):
