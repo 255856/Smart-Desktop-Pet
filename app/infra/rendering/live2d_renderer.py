@@ -317,7 +317,8 @@ class Live2DRenderer(PetRenderer):
         self.max_fps = max(5, int(max_fps))
         # 静置（无人看）帧率上限：交互时用 max_fps，静置 4s 后降到它。
         # 不能超过 max_fps（那是用户的硬上限）。
-        self.idle_fps = max(5, min(int(idle_fps), self.max_fps))
+        self._preferred_idle_fps = max(5, int(idle_fps))
+        self.idle_fps = min(self._preferred_idle_fps, self.max_fps)
         self._ready = False
         self._paused = False
         self._sleeping = False
@@ -798,8 +799,8 @@ class Live2DRenderer(PetRenderer):
     def set_max_fps(self, fps: int) -> None:
         """运行时调整渲染帧率上限。"""
         self.max_fps = max(5, int(fps))
-        # 静置帧率不能超过新上限（否则静置时会反向抬高帧率）
-        self.idle_fps = max(5, min(self.idle_fps, self.max_fps))
+        # 上限只约束当前帧率，调高后恢复设置页里原有的待机偏好。
+        self.idle_fps = min(self._preferred_idle_fps, self.max_fps)
         self._js(f"if(window.live2d){{window.live2d.setMaxFps({self.max_fps});"
                  f"window.live2d.setIdleFps({self.idle_fps});}}")
 
@@ -809,7 +810,8 @@ class Live2DRenderer(PetRenderer):
         只影响静置一段（无交互 4s 以后）的帧率；交互时仍然是 max_fps。
         不能超过 max_fps（用户的硬上限）。
         """
-        self.idle_fps = max(5, min(int(fps), self.max_fps))
+        self._preferred_idle_fps = max(5, int(fps))
+        self.idle_fps = min(self._preferred_idle_fps, self.max_fps)
         self._js(f"if(window.live2d){{window.live2d.setIdleFps({self.idle_fps});}}")
 
     def is_random_expressions_enabled(self) -> bool:

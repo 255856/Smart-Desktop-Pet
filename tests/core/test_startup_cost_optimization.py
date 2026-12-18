@@ -104,7 +104,8 @@ def _make_renderer(max_fps: int = 30, idle_fps: int = 12):
 
     r = object.__new__(Live2DRenderer)
     r.max_fps = max_fps
-    r.idle_fps = max(5, min(int(idle_fps), max_fps))
+    r._preferred_idle_fps = max(5, int(idle_fps))
+    r.idle_fps = min(r._preferred_idle_fps, max_fps)
     r._page = _FakePage()
     r._load_attempted = False
     return r
@@ -163,6 +164,19 @@ def test_set_max_fps_also_clamps_idle_fps():
     joined = "\n".join(r._page.calls)
     assert "setMaxFps(10)" in joined
     assert "setIdleFps(10)" in joined
+
+
+def test_raise_fps_limit_restores_idle_preference():
+    r = _make_renderer(max_fps=24, idle_fps=12)
+    r.set_max_fps(8)
+    assert r.idle_fps == 8
+    r.set_max_fps(24)
+    assert r.idle_fps == 12
+    assert "setIdleFps(12)" in r._page.calls[-1]
+    r.set_idle_fps(30)
+    assert r.idle_fps == 24
+    r.set_max_fps(36)
+    assert r.idle_fps == 30
 
 
 def test_bridge_sets_min_fps_before_max_fps():

@@ -99,7 +99,6 @@ const settle = async () => {for(let i=0;i<12;i++)await new Promise(resolve=>setI
   keyInput.value='sk-updated';
   w.captureSettingsDraft(keyInput);
   assert.equal(w.SETTINGS.draft.model_api_key,'sk-updated');
-  // 切换供应商只展示对应的设置；克隆音色不应把小米引擎改回本地。
   // 桌宠页的保存和放弃操作都只处理本页草稿。
   w.SETTINGS.schema=[
     {key:'model_api_key',group:'模型',type:'secret'},
@@ -126,7 +125,21 @@ const settle = async () => {for(let i=0;i<12;i++)await new Promise(resolve=>setI
   w.updateSettingsDirtyCount();
   assert(d.querySelector('#settingsSave').disabled);
   w.SETTINGS.connected=true;
+  w.SETTINGS.schema=['max_fps','live2d_idle_fps'].map(key=>({key,group:'帧时长',type:'int',min:5,max:60}));
+  Object.assign(w.SETTINGS.values,{max_fps:24,live2d_idle_fps:12});
+  w.SETTINGS.draft={};
+  w.renderSettings();
+  const limit=d.querySelector('#set_max_fps');
+  limit.value=8;
+  w.captureSettingsDraft(limit);
+  assert.match(d.querySelector('#idleFpsHint').textContent,/8 帧/);
+  assert.equal(d.querySelector('#set_live2d_idle_fps').value,'12');
+  limit.value=24;
+  w.captureSettingsDraft(limit);
+  assert(!d.querySelector('#idleFpsHint').textContent.includes('上限为 8 帧'));
+  assert.equal(Object.keys(w.SETTINGS.draft).length,0);
 
+  // 切换供应商只展示对应的设置，克隆音色不应把小米引擎改回本地。
   w.SETTINGS.schema=[
     {key:'tts_engine',label:'引擎',type:'str',group:'语音',options:['edge','xiaomi','openai']},
     {key:'xiaomi_api_key',label:'小米密钥',type:'secret',group:'语音',only_engine:'xiaomi'},
@@ -192,9 +205,11 @@ const settle = async () => {for(let i=0;i<12;i++)await new Promise(resolve=>setI
   w.renderToolCatalog(inventory);
   assert.equal(d.querySelectorAll('.tool-row > .warn').length,0);
   assert.match(d.querySelector('#toolMatches').textContent,/1/);
-  d.querySelector('#toolDetails').open=true;
-  await settle();
+  const stats=d.querySelector('#toolDetails');
+  const toggled=new Promise(resolve=>stats.addEventListener('toggle',resolve,{once:true}));
+  stats.open=true;
+  await toggled;
   assert.equal(d.querySelectorAll('#toolTable tbody tr').length,3);
   assert.equal(d.querySelectorAll('.tool-row').length,1);
-  console.log('Companion DOM checks passed: avatar sync/upload and secret reveal without draft mutation.');
+  console.log('Companion DOM checks passed: avatars, scoped drafts, frame limits and on-demand tool stats.');
 })().catch(error=>{console.error(error);process.exitCode=1;}).finally(()=>w.close());

@@ -112,13 +112,15 @@ function renderSettings(){
       const v=Object.prototype.hasOwnProperty.call(SETTINGS.draft,item.key)?SETTINGS.draft[item.key]:SETTINGS.values[item.key];
       const gate=_rowGateReason(item);
       const hint=SETTING_HINT[item.key]||"";
-      return '<div class="set-row"><label class="lbl" for="set_'+esc(item.key)+'">'+esc(SETTING_LABEL[item.key]||item.label)+(item.restart&&!item.locked?'<span class="restart">重启生效</span>':'')+(hint?'<small>'+esc(hint)+'</small>':'')+'</label>'+_setRowControl(item,v,!!gate)+'</div>'+(gate&&group!=="other"?'<div class="hint">'+esc(gate)+'</div>':'');
+      const description=item.key==="live2d_idle_fps"?'<small id="idleFpsHint"></small>':hint?'<small>'+esc(hint)+'</small>':"";
+      return '<div class="set-row"><label class="lbl" for="set_'+esc(item.key)+'">'+esc(SETTING_LABEL[item.key]||item.label)+(item.restart&&!item.locked?'<span class="restart">重启生效</span>':'')+description+'</label>'+_setRowControl(item,v,!!gate)+'</div>'+(gate&&group!=="other"?'<div class="hint">'+esc(gate)+'</div>':'');
     }).join("");}
     const basic=basicKeys?items.filter(i=>basicKeys.includes(i.key)):items;
     const advanced=basicKeys?items.filter(i=>!basicKeys.includes(i.key)):[];
     container.innerHTML=items.length?'<div class="set-card">'+rows(basic)+(advanced.length?'<details class="surface-details settings-more"'+(expanded?' open':'')+'><summary>'+(group==="model"?"超时、回复长度与高级参数":"引擎音色与参考音频")+'</summary>'+rows(advanced)+'</details>':"")+'</div>':'<div class="hint">当前没有可配置的项目。</div>';
   });
   updateSettingsDirtyCount();
+  updateIdleFpsHint();
   renderVoiceProfiles();
 
   // 外观（Live2D 分类 chip）
@@ -385,6 +387,13 @@ async function reloadPetSettings(){
   if(keys.length)renderSettings();
   await loadSettings();
 }
+function updateIdleFpsHint(){
+  const hint=$("#idleFpsHint");
+  if(!hint)return;
+  const limit=Number(SETTINGS.draft.max_fps??SETTINGS.values.max_fps);
+  const idle=Number(SETTINGS.draft.live2d_idle_fps??SETTINGS.values.live2d_idle_fps);
+  hint.textContent=idle>limit?"受渲染帧率限制，待机上限为 "+limit+" 帧/秒。":"静置 4 秒后生效。调低可减少待机绘制。";
+}
 function captureSettingsDraft(el){
   if(!el.dataset.set||el.disabled)return;
   const key=el.dataset.set;
@@ -392,6 +401,7 @@ function captureSettingsDraft(el){
   const old=SETTINGS.values[key];
   if(String(value)===String(old)||(el.dataset.secret&&(!value||value===el.dataset.secretOriginal)))delete SETTINGS.draft[key];
   else SETTINGS.draft[key]=value;
+  if(key==="max_fps"||key==="live2d_idle_fps")updateIdleFpsHint();
   updateSettingsDirtyCount();
 }
 
