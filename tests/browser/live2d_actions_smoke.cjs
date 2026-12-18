@@ -6,11 +6,8 @@ const vm = require("node:vm");
 const source = file => fs.readFileSync(path.join(__dirname, "../../app/infra/rendering", file), "utf8");
 const svg = source("chaopin_actions.svg");
 const sprites = [...svg.matchAll(/<g id="(\w+)" transform="translate\((\d+) (\d+)\)"/g)];
-assert.equal(sprites.length, 20);
-sprites.forEach(([, name, x, y], i) => {
-    assert.equal(Number(x), 112 + i%5*224, name);
-    assert.equal(Number(y), 112 + Math.floor(i/5)*224, name);
-});
+assert.equal(sprites.length, 22);
+const byCenter = new Map(sprites.map(([, name, x, y]) => [x + "," + y, name]));
 
 class Point {
     set(x, y = x) { this.x = x; this.y = y; }
@@ -35,9 +32,16 @@ class Container {
 const PIXI = {
     SCALE_MODES: {LINEAR: 1}, MIPMAP_MODES: {ON: 2, OFF: 0},
     Container, Sprite: Container, BaseTexture: {from: () => ({destroy() {}})},
-    Rectangle: class { constructor(x, y) { this.index = x/336 + y/336*5; } },
+    Rectangle: class {
+        constructor(x, y, w, h) {
+            this.name = byCenter.get([(x+w/2)/1.5, (y+h/2)/1.5].join(","));
+            assert(this.name, "texture center must match an SVG part");
+            assert.equal(w, ["forearm", "cuff", "palm", "grip"].includes(this.name) ? 168 : 336);
+            assert.equal(h, 336);
+        }
+    },
     Texture: class {
-        constructor(base, frame) { this.name = sprites[frame.index][1]; }
+        constructor(base, frame) { this.name = frame.name; }
         destroy() {}
     },
 };
@@ -83,6 +87,42 @@ function restored() {
     assert.deepEqual(app.stage.children, [model]);
     assert.equal(tick.size, 0);
 }
+function checkArms(visible, prop) {
+    const named = name => visible.filter(s => s.texture.name === name);
+    const arms = named("forearm"), cuffs = named("cuff");
+    assert.equal(arms.length, 2);
+    assert.equal(cuffs.length, 2);
+    arms.forEach((arm, i) => {
+        const cuff = cuffs[i];
+        assert(arm.scale.y > .35, "avoid a collapsed sleeve");
+        assert.equal(cuff.scale.x, arm.scale.x);
+        assert.equal(cuff.scale.y, 1/1.5);
+        assert.equal(cuff.rotation, arm.rotation);
+        const dx = arm.position.x-cuff.position.x, dy = arm.position.y-cuff.position.y;
+        const seam = 32*arm.scale.y*1.5;
+        assert(Math.abs(dx+(14+seam)*Math.sin(arm.rotation)) < 1e-6);
+        assert(Math.abs(dy-(14+seam)*Math.cos(arm.rotation)) < 1e-6);
+    });
+    const [palm] = named("palm"), [grip] = named("grip");
+    assert.equal(!!palm, !!grip);
+    if (!grip) {
+        assert.equal(named("bell").length + named("wand").length, 0);
+        return;
+    }
+    const [handle] = named(prop);
+    assert(visible.indexOf(palm) < visible.indexOf(handle));
+    assert(visible.indexOf(handle) < visible.indexOf(grip));
+    assert.deepEqual(palm.position, grip.position);
+    assert.equal(palm.rotation, grip.rotation);
+    assert.deepEqual(grip.position, cuffs[0].position);
+    const a = grip.rotation;
+    assert(Math.abs(handle.rotation-a-(prop === "bell" ? 1 : -1)*Math.PI/2) < 1e-6);
+    const length = prop === "bell" ? 57 : 0;
+    const x = handle.position.x+length*Math.sin(handle.rotation);
+    const y = handle.position.y-length*Math.cos(handle.rotation);
+    assert(Math.abs(x-grip.position.x-22*Math.sin(a)) < 1e-6);
+    assert(Math.abs(y-grip.position.y+22*Math.cos(a)) < 1e-6);
+}
 async function run() {
     const create = context.window.ChaopinActions.create;
     assert.equal(await create(app, {internalModel: {originalWidth: 512}}), null);
@@ -106,9 +146,7 @@ async function run() {
             assert.equal(front.rotation, model.rotation);
             assert.equal(back.children.filter(s => s.visible && s.texture.name === "upper").length, 2);
             const visible = front.children.filter(s => s.visible);
-            const arms = visible.filter(s => s.texture.name === "forearm");
-            assert.equal(arms.length, 2);
-            assert(arms.every(s => s.scale.y > .35), "avoid a collapsed sleeve");
+            checkArms(visible, prop);
             if (i === 18) assert(visible.some(s => s.texture.name === prop && s.alpha > 0), scene);
         }
         frame(2);

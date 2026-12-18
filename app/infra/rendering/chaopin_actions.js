@@ -2,8 +2,8 @@
 window.ChaopinActions = (() => {
     "use strict";
     const cells = [
-        "upper", "forearm", "armband", "hold", "loose",
-        "mitten", "cupEar", "grip", "chest", "shine",
+        "upper", ["forearm", "cuff"], "armband", "hold", "loose",
+        "mitten", "cupEar", ["palm", "grip"], "chest", "shine",
         "latte", "steam", "bowl", "book", "page",
         "bell", "clapper", "plush", "wand", "fish",
     ];
@@ -91,11 +91,20 @@ window.ChaopinActions = (() => {
             wrist = arc + (angle-target)*lift;
         }
         const foreAngle = Math.atan2(x-elbowX, elbowY-y);
+        const poseHand = lift < .28 ? "loose" : hand;
+        if (prop && poseHand === "grip") {
+            // 手柄横穿掌心 (0, -22)，由四指和拇指压住。摇动时整只手一起转。
+            front.put("palm", x, y, wrist, -side, 1);
+            prop(x+22*Math.sin(wrist), y-22*Math.cos(wrist), wrist);
+        }
+        front.put(poseHand, x, y, wrist, -side, 1);
+        // 只拉伸袖身。图中 -32 处缝在腕后 14 像素，+68 处包过肘尖 24 像素。
         const foreLength = Math.max(58, Math.hypot(x-elbowX, y-elbowY));
-        // 握柄始终穿过掌心，即使在抬手和收手过程中。
-        if (prop) prop(x+20*Math.sin(wrist), y-20*Math.cos(wrist), wrist);
-        front.put(lift < .28 ? "loose" : hand, x, y, wrist, -side, 1);
-        front.put("forearm", (x+elbowX)/2, (y+elbowY)/2, foreAngle, -side, foreLength/100);
+        const stretch = (foreLength+24-14)/100;
+        const offset = 14+32*stretch;
+        front.put("forearm", x-offset*Math.sin(foreAngle), y+offset*Math.cos(foreAngle),
+                  foreAngle, -side, stretch);
+        front.put("cuff", x, y, foreAngle, -side, 1);
     }
 
     function compose(back, front, scene, t, lift, mouthX, mouthY, eyeX, eyeY) {
@@ -150,25 +159,25 @@ window.ChaopinActions = (() => {
             const swing = Math.sin(10*Math.PI*t);
             const lag = Math.cos(10*Math.PI*t);
             prop = (x, y, wrist) => {
-                const a = wrist+1.15+.48*swing;
+                const a = wrist+Math.PI/2;
                 const bx = x-57*Math.sin(a), by = y+57*Math.cos(a);
                 front.put("bell", bx, by, a, 1, 1, reveal);
                 front.put("clapper", bx-24*Math.sin(a), by+24*Math.cos(a), a-.67*lag, 1, 1, reveal);
                 front.put("shine", x-59, y-35, a*.3, 1+.22*swing, 1+.22*swing, ease(.85, 1, lift));
             };
-            left = [-132+7*swing, 6*lag, -.22, -99, 91, "grip"];
+            left = [-132+7*swing, 6*lag, -.32+.42*swing, -99, 91, "grip"];
             right = [117, 6+14*sway, .25+.35*sway, 99, 99, "loose"];
             break;
         }
         case "idle_lonely": {
             const wave = Math.sin(6*Math.PI*t);
             prop = (x, y, wrist) => {
-                const a = wrist-1.12+.17*wave;
+                const a = wrist-Math.PI/2;
                 front.put("wand", x, y, a, 1, 1, reveal);
                 front.put("fish", x+91*Math.sin(a), y-91*Math.cos(a),
                           .06+.34*Math.cos(6*Math.PI*t), 1, 1, reveal);
             };
-            left = [-103+6*wave, 72+12*sway, .12*wave, -90, 148, "grip"];
+            left = [-103+6*wave, 72+12*sway, .21+.23*wave, -90, 148, "grip"];
             right = [39, 110, -1.31, 98, 121, "chest"];
             break;
         }
@@ -204,9 +213,14 @@ window.ChaopinActions = (() => {
             mipmap: app.renderer.context.webGLVersion >= 2 ? PIXI.MIPMAP_MODES.ON : PIXI.MIPMAP_MODES.OFF,
         });
         const textures = {};
-        cells.forEach((key, i) => {
-            textures[key] = new PIXI.Texture(base,
-                new PIXI.Rectangle((i%5)*336, Math.floor(i/5)*336, 336, 336));
+        // 窄分件在原格内左右排开，不扩大整张纹理。
+        cells.forEach((cell, i) => {
+            const names = Array.isArray(cell) ? cell : [cell];
+            const width = 336 / names.length;
+            names.forEach((key, j) => {
+                textures[key] = new PIXI.Texture(base,
+                    new PIXI.Rectangle((i%5)*336+j*width, Math.floor(i/5)*336, width, 336));
+            });
         });
         const back = new Layer(textures), front = new Layer(textures);
         const unit = im.originalHeight / 936;

@@ -2,7 +2,7 @@
      width="1680" height="1344" viewBox="0 0 1120 896" fill="none"
      stroke="#69485f" stroke-width="1.6" stroke-linejoin="round" stroke-linecap="round">
   <title>超频猫猫 · 晚安电台 / 动作分件</title>
-  <!-- 224 × 224 一格，中心为局部原点。正面视图，手型以画面左手为准。 -->
+  <!-- 224 × 224 一格，袖身与罗纹、后掌与弯指各占半格。局部原点取分件中心。 -->
   <defs>
     <linearGradient id="silk" x2="1" y2=".3">
       <stop stop-color="#b499c4"/><stop offset=".14" stop-color="#f2dcf1"/>
@@ -15,6 +15,33 @@
       <stop offset=".48" stop-color="white" stop-opacity=".82"/><stop offset=".7" stop-color="#8feafe" stop-opacity=".34"/>
       <stop offset="1" stop-color="#604381" stop-opacity=".4"/>
     </linearGradient>
+    <radialGradient id="satin" cx=".44" cy=".34" r=".71">
+      <stop stop-color="#fffdfd"/><stop offset=".33" stop-color="#e7f5ff"/>
+      <stop offset=".62" stop-color="#f7e7f5"/><stop offset=".81" stop-color="#cec7e2"/>
+      <stop offset="1" stop-color="#a498c6"/>
+    </radialGradient>
+    <linearGradient id="pleat" x1=".47" y1=".18" x2=".51" y2=".87">
+      <stop stop-color="#997e9f"/><stop offset=".25" stop-color="#efdef0"/>
+      <stop offset=".46" stop-color="#edffff"/><stop offset=".7" stop-color="#ccafd6"/>
+      <stop offset="1" stop-color="#f2deed"/>
+    </linearGradient>
+    <linearGradient id="pearl" x1=".5" y1=".03" x2=".47" y2=".96">
+      <stop stop-color="#fefcfd"/><stop offset=".13" stop-color="#d4fcff"/>
+      <stop offset=".31" stop-color="#e6ceea"/><stop offset=".48" stop-color="#f6e5f3"/>
+      <stop offset=".67" stop-color="#d9faff"/><stop offset=".8" stop-color="#fff"/>
+      <stop offset="1" stop-color="#e6c7e4" stop-opacity=".23"/>
+    </linearGradient>
+    <linearGradient id="fan" x1=".57" y1=".23" x2=".39" y2=".85">
+      <stop stop-color="#a590aa" stop-opacity=".1"/><stop offset=".23" stop-color="#cec2d2"/>
+      <stop offset=".46" stop-color="#fffafe"/><stop offset=".58" stop-color="#ecd4ed"/>
+      <stop offset=".68" stop-color="#d3faff"/><stop offset=".79" stop-color="#f7e9fb"/>
+      <stop offset="1" stop-color="#fffdfd" stop-opacity="0"/>
+    </linearGradient>
+    <linearGradient id="turn" x1=".61" y1=".33" x2=".29" y2=".71">
+      <stop stop-color="#dbffff" stop-opacity=".24"/><stop offset=".23" stop-color="#d4fafc"/>
+      <stop offset=".5" stop-color="#c4b4d1" stop-opacity=".62"/><stop offset=".75" stop-color="#fff"/>
+      <stop offset="1" stop-color="#faddf0" stop-opacity=".2"/>
+    </linearGradient>
     <linearGradient id="blue" x2="1" y2=".15">
       <stop stop-color="#1c356d"/><stop offset=".27" stop-color="#1672c4"/><stop offset=".53" stop-color="#43b6fe"/>
       <stop offset=".79" stop-color="#146cc1"/><stop offset="1" stop-color="#153670"/>
@@ -26,6 +53,15 @@
     <linearGradient id="skin" x2=".3" y2="1">
       <stop stop-color="#ffe2dc"/><stop offset=".38" stop-color="#fff9f7"/>
       <stop offset=".75" stop-color="#ffede8"/><stop offset="1" stop-color="#eda99d"/>
+    </linearGradient>
+    <linearGradient id="curl" x1=".25" y1="0" x2=".45" y2="1">
+      <stop stop-color="#ffe4dd"/><stop offset=".33" stop-color="#fffbf6"/>
+      <stop offset=".68" stop-color="#fff3ed"/><stop offset=".92" stop-color="#ffd3c6"/>
+      <stop offset="1" stop-color="#edb0a9"/>
+    </linearGradient>
+    <linearGradient id="thumb" x1=".32" y1=".12" x2=".62" y2="1">
+      <stop stop-color="#ffdfd7"/><stop offset=".29" stop-color="#fffaf9"/>
+      <stop offset=".7" stop-color="#ffefea"/><stop offset="1" stop-color="#ffded8" stop-opacity="0"/>
     </linearGradient>
     <linearGradient id="gold" x2=".87" y2=".15">
       <stop stop-color="#ab503a"/><stop offset=".2" stop-color="#ffac43"/><stop offset=".42" stop-color="#fff8bd"/>
@@ -61,19 +97,38 @@
     <path d="M-9-46Q-10-11-17 18M-22 24L-24 35" stroke="#fff" stroke-width="3"/>
     <path d="M-18-31L-10-36M-19-25L-11-30" stroke="#f278b6" stroke-width="2.4"/>
   </g>
-  <g id="forearm" transform="translate(336 112)">
-    <path d="M-22-40L19-40Q22-34 29-30Q36-27 34-18Q41-12 38-4L34 11Q39 15 36 22L34 39Q37 54 27 60Q21 75 3 75L-15 72Q-31 69-33 56Q-41 50-36 41L-40 20Q-42 15-37 8L-40-10Q-41-17-35-19Q-37-26-25-32Z" fill="url(#silk)"/>
-    <path stroke="none" fill="url(#fold)" d="M-36-19Q-8-27 22-33L34-19L-22 9Z"/>
-    <path stroke="none" fill="url(#fold)" d="M-36 9Q-12 10 37-10L34 10L-31 33Z"/>
-    <path stroke="none" fill="url(#fold)" d="M-37 41Q-9 31 35 16Q29 44 32 47L-26 63Z"/>
-    <path stroke="none" fill="#935b9b" opacity=".28" d="M-36 38Q-17 24 19 26Q-17 28-36 38M-28 60Q3 68 33 45Q29 71 4 75Q-18 73-28 60M-21-35L23-34L-6-26Z"/>
-    <path d="M-28-16Q0-14 28-22M-20 7L24-6M-16 33L23 23M-20 58L4 51" stroke="white" stroke-width="4" opacity=".88"/>
-    <path d="M-16-35L-23-26L-32-22L-31-14L-36-10L-32 10L-36 18L-30 42L-32 49L-20 64" stroke="#146eab" stroke-width="2.7"/>
-    <path d="M-25 17L-22 25M-21 31L-20 34M-19 39L-18 43" stroke="#ef7db5" stroke-width="2.5"/>
-    <path d="M-25-54Q0-50 25-54L23-34Q0-28-23-34Z" fill="url(#blue)" stroke="#23365e"/>
-    <path d="M-17-52L-16-33M-8-51L-7-32M2-51V-32M11-51L10-33M19-52L18-34" stroke="#223569" stroke-width="1.3" opacity=".7"/>
-    <path d="M-24-49Q0-44 24-49" stroke="#ff85bd" stroke-width="3"/>
-    <path d="M-22-46Q0-42 22-46" stroke="white"/>
+  <g id="forearm" transform="translate(280 112)">
+    <path fill="url(#satin)" stroke-width="1.35" d="M-19-35Q-22-29-33-23C-43-18-40-11-37-3
+      C-34 5-35 15-34 27Q-34 39-31 49C-27 63-18 67-4 68Q13 70 23 61
+      C33 53 33 43 31 34C33 28 39 21 36 12Q34 7 37-3C40-14 35-21 27-25Q20-29 19-35Z"/>
+    <!-- 外侧包边被收口挤出一个折角，从受力点向袖身散开。 -->
+    <g stroke="none">
+      <path fill="url(#pleat)" d="M-38-19Q-31-24-19-33L20-33Q21-28 31-22Q8-22-36-16Z"/>
+      <path fill="url(#pearl)" d="M-39-16Q-20-18 10-21Q30-23 34-18C39-11 32-6 27-5
+        Q7 1 32 14C26 21 8 10-12 2L-37-5Q-40-11-39-16Z"/>
+      <path fill="url(#fan)" d="M-36-5Q-7 2 14 10C25 14 33 12 36 19
+        Q34 29 24 35Q11 37-8 22Q-29 8-34 8Z"/>
+      <path fill="url(#turn)" d="M-34 8Q-4 22 15 43Q23 53 30 48Q27 59 16 64
+        Q2 65-16 44Q-33 25-34 8Z"/>
+      <path fill="#a990b8" opacity=".22" d="M35 21Q31 25 17 24Q26 28 27 36
+        Q24 54 5 60C-5 64-23 59-30 50Q-24 67-4 67Q20 69 28 53Q33 46 30 35Z"/>
+      <path fill="#fff" opacity=".63" d="M-32-19Q-17-23 7-28Q-9-23-32-19Z
+        M-31 25Q-29 49-13 54Q-25 47-31 25ZM13-18Q22-20 29-18L26-14Q25-18 13-18Z"/>
+    </g>
+    <path d="M-15-32Q-21-26-27-18L-25-14Q-30-8-30-5L-27 2Q-29 8-27 17
+      C-25 34-30 49-17 64" stroke="#224f75" stroke-width="2.35"/>
+    <path d="M-15-32Q-21-26-27-18L-25-14Q-30-8-30-5L-27 2Q-29 8-27 17
+      C-25 34-30 49-17 64" stroke="#258ac0" stroke-width="1.15"/>
+    <path stroke="none" fill="#84697d" opacity=".52" d="M-35-17Q-33-16-28-17Q9-23 29-22
+      Q6-22-28-16Q-33-15-35-17ZM-36-6C-26-4 3 5 13 11Q-10 1-36-6Z
+      M-34 8Q-14 18 7 42Q-15 19-34 8ZM-11-29Q8-30 18-27L10-31L21-27Q17-27-11-29Z"/>
+  </g>
+  <g id="cuff" transform="translate(392 112)">
+    <path d="M-25-4Q-1 2 25-4L22 14Q0 21-22 14Z" fill="url(#blue)" stroke="#25355c"/>
+    <path d="M-18-2L-16 15M-10-1L-9 16M0 0V17M10-1L9 16M18-2L16 15" stroke="#193469" stroke-width="1.1" opacity=".68"/>
+    <path d="M-24 0Q0 6 24 0" stroke="#ff83bd" stroke-width="2.6"/>
+    <path d="M-23 3Q0 9 23 3" stroke="#ffeffd" stroke-width="1.2"/>
+    <path d="M-20 13Q0 19 20 13" stroke="#92dcff" stroke-width="1" opacity=".63"/>
   </g>
   <g id="armband" transform="translate(560 112)">
     <path d="M-31-17Q-3-7 30-16L33 11Q2 25-34 12Z" fill="url(#berry)"/>
@@ -112,11 +167,30 @@
       <path fill="#e7a19e" stroke="none" opacity=".48" d="M-13-21Q-5-29 10-24Q1-20-5-9ZM8-9Q-10-17 11-24L19-18Z"/>
       <path d="M12-24Q1-19 6-12M-9-29L-8-26M-3-31L-2-28M5-32L5-27M-10-19Q-6-22-1-20" stroke="#df9798"/>
     </g>
-    <g id="grip" transform="translate(560 336)">
-      <path fill="url(#skin)" d="M-9 5L-10-6Q-19-10-16-25Q-15-34-8-35L9-35Q16-33 13-28Q18-25 14-20Q17-15 11-12Q13-7 7-6L7 5Z"/>
-      <path d="M-2-29L13-28M0-21L14-20M0-14L11-12M-9-8L6-6" stroke="#dc918d"/>
-      <path d="M-15-20Q-9-25-6-32Q-2-40 5-37Q9-35 4-31L1-27Q1-20-6-17" fill="url(#skin)"/>
-      <path d="M4-25H9M5-18L9-17M3-11H7" stroke="white" stroke-width="2"/>
+    <!-- 从正面看角色右掌，握轴沿 y=-22 水平穿过，拇指在画面右侧。 -->
+    <g id="palm" transform="translate(504 336)">
+      <path fill="url(#skin)" d="M-9 6C-8-3-13-4-15-12Q-18-19-15-25L-8-30L10-30
+        Q16-28 16-19Q18-11 12-6Q9-3 9 6Z"/>
+      <path fill="#ce7877" opacity=".38" stroke="none" d="M-15-22L15-26L12-12Q7-8 0-10
+        Q-6-8-10-12Q-14-12-15-22Z"/>
+      <path fill="#dd9691" opacity=".36" stroke="none" d="M-10-5Q-7-1 9-3L8 5H-8Z"/>
+    </g>
+    <g id="grip" transform="translate(616 336)" stroke-width="1.2">
+      <!-- 近侧指节随掌弓错开，小指收短；拇指斜压在食指和中指的末节。 -->
+      <g fill="url(#curl)">
+        <path d="M-9-28C-13-31-17-28-17-24L-16-19Q-15-15-12-15Q-9-15-9-18Z"/>
+        <path d="M-2-31C-6-34-11-32-11-27L-10-19Q-9-13-6-13Q-2-12-2-17Z"/>
+        <path d="M6-30C5-35-2-36-3-30Q-4-26-2-16C-1-11 4-11 5-15L6-21Z"/>
+        <path d="M5-26C5-34 12-35 14-29Q16-23 14-18C13-14 7-14 6-18Z"/>
+      </g>
+      <path d="M-15-23L-14-23.4M-9-24Q-8-25-6-25M-1-26Q0-27 2-26.8M9-26L11-26"
+            stroke="#eab2a9" stroke-width=".7"/>
+      <path fill="#fffaf8" stroke="none" opacity=".88" d="M-14.8-19Q-13-20.5-12-19L-11.7-17Q-14-16.4-14.8-19Z
+        M-8.5-18Q-7-20-4.8-18L-4.6-15Q-8-14-8.5-18ZM0-18Q1-19 3-18L3-15Q0-14 0-18Z"/>
+      <path fill="#b36261" opacity=".32" stroke="none" d="M2-21Q13-22 16-16Q11-10 5-14Q1-14 2-21Z"/>
+      <path fill="url(#thumb)" d="M10-3C13-7 17-9 17-15Q17-20 12-21L6-23
+        C1-25-1-20 2-18Q4-16 8-15Q7-11 4-10"/>
+      <path d="M2-21Q3-22.5 6-21L5.4-18.7Q2.2-18.9 2-21Z" fill="#fff6ef" stroke="#ebada4" stroke-width=".55"/>
     </g>
     <g id="chest" transform="translate(784 336)">
       <path fill="url(#skin)" d="M-10 5L-13-4L-19-17Q-22-21-18-23L-10-16L-14-36Q-14-40-10-39L-4-24L-7-44Q-7-48-3-47L3-26L2-45Q3-50 7-46L10-25L12-39Q14-43 17-39L16-14L9-2L9 6Z"/>
@@ -177,7 +251,7 @@
     <path d="M8-4Q31-27 60-26M11 3Q32-20 58-18M15 9Q37-12 57-10" stroke="#bd97af"/>
   </g>
   <g id="bell" transform="translate(112 784)">
-    <path d="M-6-19L-8-73C-30-94 26-99 7-73L6-19Z" fill="url(#gold)"/>
+    <path d="M-6-19Q-4-47-6-77C-22-98 22-98 6-77Q4-47 6-19Z" fill="url(#gold)"/>
     <path d="M-36 26Q-19 9-20-3Q-18-24 0-24Q18-24 20-3Q19 9 36 26Z" fill="url(#gold)" stroke-width="2"/>
     <path d="M-25 10Q0 5 25 10M-26 15Q0 9 26 15" stroke="#ce6b36" stroke-width="2"/>
     <ellipse cy="25" rx="37" ry="8" fill="#a95543" stroke="#fbc04a" stroke-width="4"/>
@@ -211,8 +285,9 @@
     <use xlink:href="#glint" x="50" y="-45" fill="white"/>
   </g>
   <g id="wand" transform="translate(784 784)">
-    <path d="M0 40V-90" stroke-width="8"/><path d="M0 40V-90" stroke="#76d7ff" stroke-width="5"/>
-    <path d="M0 40V-5" stroke="#ee619e" stroke-width="9"/>
+    <path d="M0 30V-90" stroke-width="8"/><path d="M0 30V-90" stroke="#76d7ff" stroke-width="5"/>
+    <path d="M0 30V-18" stroke="#b74379" stroke-width="10"/>
+    <path d="M0 30V-18" stroke="#f577af" stroke-width="7"/>
     <circle cy="-91" r="9" fill="url(#gold)"/>
     <use xlink:href="#ribbon" transform="translate(0 -86) scale(.84)"/>
   </g>
