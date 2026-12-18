@@ -29,6 +29,7 @@
 <script src="cubism-sdk/live2dcubismcore.min.js"></script>
 <script src="cubism-sdk/pixi.min.js"></script>
 <script src="cubism-sdk/cubism4.min.js"></script>
+<script src="chaopin_actions.js"></script>
 <!-- Qt 内置的 WebChannel 桥（PyQt5 自带该 qrc 资源） -->
 <script src="qrc:///qtwebchannel/qwebchannel.js"></script>
 
@@ -145,6 +146,9 @@ window.live2d = {
 
         try {
             console.log("loading model from:", settingsUrl);
+            if (this._actions) this._actions.destroy();
+            this._actions = null;
+            this.stopStateMotion();
             // from() 直接吃 model3.json 的 URL，内部自动解析 moc3/textures/physics
             this.model = await PIXI.live2d.Live2DModel.from(settingsUrl, {
                 autoHitTest: false,
@@ -250,6 +254,14 @@ window.live2d = {
             }
 
             this.fit();
+            if (window.ChaopinActions) {
+                try {
+                    this._actions = await window.ChaopinActions.create(
+                        this.app, this.model, scene => this._py("onActionMask", scene));
+                } catch (error) {
+                    console.warn("新动作不可用，沿用模型手势", error);
+                }
+            }
             this.ready = true;
             // 渲染帧率封顶（性能）：Live2D 待机 30fps 足够顺滑，rAF 满帧（60/144）
             // 只会让 GPU/CPU 空转、风扇狂转
@@ -684,21 +696,32 @@ window.live2d = {
     },
 
     playStateMotion(motion) {
+        this.stopStateMotion();
         this._stateMotion = {
             ...motion, start: performance.now(),
             params: Object.entries(motion.params), curves: Object.entries(motion.curves),
         };
+        if (motion.illustrated && !(this._actions && this._actions.start(this._stateMotion))) {
+            this._stateMotion.params.push(...Object.entries(motion.fallback || {}));
+        }
         this.markActive();
     },
 
+    stopIllustration() {
+        if (this._actions) this._actions.stop();
+        if (this._stateMotion) delete this._stateMotion.frameTime;
+    },
+
     stopStateMotion() {
+        this.stopIllustration();
         this._stateMotion = null;
     },
 
     // 用实际经过时间采样，待机降帧时动作节奏不变。只复用现有帧，不另开定时器。
     _applyStateMotion(core, now) {
         const m = this._stateMotion;
-        const elapsed = Math.max(0, now - m.start);
+        // 动作与参数使用同一帧的时刻，收尾不会跨入绘制中的下一帧。
+        const elapsed = Math.max(0, (m.frameTime === undefined ? now : m.frameTime) - m.start);
         if (!m.persistent && elapsed >= m.duration) {
             this.stopStateMotion();
             return;
@@ -707,7 +730,7 @@ window.live2d = {
         const fade = Math.min(1, elapsed / 180, m.persistent ? 1 : (m.duration - elapsed) / 280);
         const weight = fade * fade * (3 - 2 * fade);
         for (const [id, value] of m.params) core.setParameterValueById(id, value, weight);
-        // 看手机时只打一次瞌睡，思考时保持歪头。之后眨眼、视线仍交给模型。
+        // 闲置时只打一次瞌睡，思考时保持歪头。之后眨眼、视线仍交给模型。
         for (const [id, keys] of m.curves) {
             if (t === 1 && id.startsWith("ParamEye")) continue;
             let i = 1;
@@ -866,6 +889,9 @@ window.live2d = {
     },
 
     shutdown() {
+        this.stopStateMotion();
+        if (this._actions) this._actions.destroy();
+        this._actions = null;
         if (this.model) {
             try {
                 this.app.stage.removeChild(this.model);

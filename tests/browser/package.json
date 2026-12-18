@@ -2,7 +2,7 @@
   "name": "desktop-pet-browser-tests",
   "private": true,
   "scripts": {
-    "test": "node dashboard_ui_smoke.cjs && node mail_ui_smoke.cjs && node companion_ui_smoke.cjs && node live2d_tracking_smoke.cjs"
+    "test": "node dashboard_ui_smoke.cjs && node mail_ui_smoke.cjs && node companion_ui_smoke.cjs && node live2d_tracking_smoke.cjs && node live2d_actions_smoke.cjs"
   },
   "devDependencies": {
     "jsdom": "26.1.0"

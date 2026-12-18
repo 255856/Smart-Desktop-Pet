@@ -186,12 +186,18 @@ class SceneStore:
 
         if scene_id in CARE_SCENES:
             _, face, gesture, hold = CARE_SCENES[scene_id]
+            if p.name == "超频猫猫":
+                # 新绘动作无需选中原模型手势。用户在编辑器里选手势时以用户为准。
+                gesture = ""
             b = SceneBundle(emotion=face if _classify_item(p, face) == "emotion" else "",
                             toggles=[gesture] if gesture and _classify_item(p, gesture) == "toggle" else [],
                             hold_ms=hold)
             return None if b.is_empty() else b
-        if scene_id == "idle_lonely" and _classify_item(p, "拿手机") == "toggle":
-            return SceneBundle(toggles=["拿手机"])
+        if scene_id == "idle_lonely":
+            if p.name == "超频猫猫":
+                return SceneBundle(emotion=NATURAL_EMOTION_TOKEN)
+            if _classify_item(p, "拿手机") == "toggle":
+                return SceneBundle(toggles=["拿手机"])
 
         # 聊天情绪 → 通用情绪别名映射的模型表情
         if scene_id in _CHAT_ALIAS_KEY:
@@ -207,9 +213,9 @@ class SceneStore:
 
         if scene_id == "thinking":
             if p.thinking_expr or p.thinking_items:
-                return SceneBundle(
-                    emotion=p.thinking_expr or "",
-                    toggles=[n for n in p.thinking_items if p.find_item(n)])
+                items = [] if p.name == "超频猫猫" else p.thinking_items
+                return SceneBundle(emotion=p.thinking_expr or "",
+                                   toggles=[n for n in items if p.find_item(n)])
             return None
 
         if scene_id in ("touch_head", "touch_body"):

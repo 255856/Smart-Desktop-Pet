@@ -44,6 +44,9 @@ def test_model_http_only_downsizes_registered_textures(tmp_path, monkeypatch):
     thread = threading.Thread(target=server.serve_forever, daemon=True)
     thread.start()
     try:
+        for asset in ("chaopin_actions.svg", "chaopin_actions.js"):
+            with urlopen(f"http://127.0.0.1:{server.server_port}/{asset}", timeout=5) as response:
+                assert response.read() == (_PROJECT_ROOT / "app/infra/rendering" / asset).read_bytes()
         for name, size in (("texture.png", (512, 256)), ("preview.png", (1024, 512))):
             with urlopen(f"http://127.0.0.1:{server.server_port}/model/{name}", timeout=5) as response:
                 with Image.open(io.BytesIO(response.read())) as served:
@@ -174,6 +177,46 @@ def cat_renderer(expressive_renderer):
     r.profile.categories.append(Category("gesture", "手势", items=[
         MenuItem(n, n, "gesture", {n: 1.}) for n in ("右比耶", "右打招呼", "比心", "拿手机", "前倾")]))
     return r, js, timers
+
+
+def test_new_art_defaults_and_custom_gesture_priority(cat_renderer):
+    from app.infra.rendering.live2d_scene import SceneBundle
+    from app.infra.rendering.state_motion import MOTION_SCENES, state_motion
+    r, js, _ = cat_renderer
+    for scene in MOTION_SCENES:
+        bundle = r.get_scene_bundle(scene)
+        motion = state_motion(r.profile, scene, bundle)
+        assert motion["illustrated"] and not bundle.toggles
+        assert not set(motion["params"]).intersection(r.profile.category("gesture").params())
+    assert state_motion(r.profile, "fed", r.get_scene_bundle("fed"))["fallback"] == {"比心": 1.}
+    r.scene_store.overrides["idle_lonely"] = SceneBundle(toggles=["拿手机"])
+    assert r.trigger_scene("idle_lonely")
+    assert '"illustrated": false' in js[-1]
+    r.end_idle_scene()
+    r.activate_menu_item("gesture", "比心")
+    r.play_eat()
+    assert '"illustrated": false' in js[-1]
+    r._random_gesture = "比心"
+    r.play_eat()
+    assert '"illustrated": true' in js[-1]
+    r.set_sleep()
+    r.activate_menu_item("gesture", "右打招呼")
+    assert r.is_sleeping() and any("stopIllustration" in call for call in js)
+    assert r._random_gesture == ""
+
+
+@pytest.mark.parametrize("item", ["前倾", "飞头", "外套", "袖子"])
+def test_incompatible_appearance_skips_new_arms(cat_renderer, item):
+    from app.infra.rendering.state_motion import state_motion
+    r, _, _ = cat_renderer
+    bundle = r.get_scene_bundle("fed")
+    m = state_motion(r.profile, "fed", bundle, active_items=[item])
+    assert not m["illustrated"] and not m["fallback"]
+    bundle.toggles = [item]
+    assert not state_motion(r.profile, "fed", bundle)["illustrated"]
+    r.profile.name = "其他角色"
+    bundle.toggles.clear()
+    assert not state_motion(r.profile, "fed", bundle)["illustrated"]
 
 
 def test_state_motion_does_not_change_saved_outfit_or_use_restore_timers(cat_renderer):

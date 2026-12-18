@@ -53,9 +53,11 @@ _CURVES = {
 }
 _DURATION = {"thinking": 1750, "idle_lonely": 6200, "sleeping": 4200}
 MOTION_SCENES = set(CARE_SCENES) | set(_DURATION)
+INCOMPATIBLE_OUTFITS = frozenset({"飞头", "飞头（无脖）", "前倾", "外套", "袖子"})
 
 
-def state_motion(profile, scene: str, bundle: SceneBundle, *, preview=False, hold_ms=None):
+def state_motion(profile, scene: str, bundle: SceneBundle, *, preview=False, hold_ms=None,
+                 active_items=()):
     """把场景编译为只影响当前画面的参数，不改外观选择或模型文件。"""
     params = {}
     for category, selected in ((profile.emotion_category(), bundle.emotion),
@@ -77,12 +79,33 @@ def state_motion(profile, scene: str, bundle: SceneBundle, *, preview=False, hol
             params.update({k: v for k, v in item.params.items() if v or k not in params})
 
     curves = {}
+    illustrated = False
+    fallback = {}
     if profile.name == "超频猫猫":
+        # 手动手势、飞头、前倾和脱掉外套/袖子时，不覆盖用户的选择。
+        gestures = profile.category("gesture")
+        selected_items = set(bundle.toggles).union(active_items)
+        illustrated = not (
+            selected_items.intersection(INCOMPATIBLE_OUTFITS)
+            or (gestures and any(gestures.item(name) for name in selected_items))
+        )
+        if illustrated:
+            name = (CARE_SCENES[scene][2] if scene in CARE_SCENES else
+                    {"thinking": "思考", "idle_lonely": "拿手机"}.get(scene))
+            item = profile.find_item(name) if name else None
+            if item:
+                fallback = item.params
         curves = _CURVES[scene].copy()
+        if illustrated and scene == "thinking":
+            # 翻页时从右向左读，结束后让鼠标跟踪接回视线。
+            curves["ParamAngleY2"] = [(0, 0), (.32, -12), (.72, -9), (1, -6)]
+            curves["ParamEyeBallY"] = [(0, 0), (.26, -.65), (.8, -.55), (1, 0)]
+            curves["ParamEyeBallX"] = [(0, 0), (.32, .32), (.76, -.32), (1, 0)]
         if "ParamAngleZ" in curves:
             curves["Param221"] = curves["ParamAngleZ"]
         if scene == "sleeping":
             params.update(profile.sleep_params)
     duration = hold_ms or bundle.hold_ms or _DURATION.get(scene) or CARE_SCENES[scene][3]
-    return dict(scene=scene, params=params, curves=curves, duration=max(400, min(15000, int(duration))),
+    return dict(scene=scene, params=params, curves=curves, illustrated=illustrated, fallback=fallback,
+                duration=max(400, min(15000, int(duration))),
                 persistent=not preview and scene in _DURATION, loop=not preview and scene == "sleeping")

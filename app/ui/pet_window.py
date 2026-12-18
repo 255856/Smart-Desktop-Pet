@@ -226,6 +226,7 @@ class PetWindow(QWidget):
         # 等模型 ready 再启动跟随和遮罩采样，避免两组延迟回调同时改变视线。
         self._mask_timer = None
         self._mask_sample_epoch = 0
+        self._action_mask = ""
 
         # 把渲染器的 widget 嵌入到 PetWindow
         self._display_widget = None
@@ -358,6 +359,7 @@ class PetWindow(QWidget):
 
     def enter_recovery(self, reason: str) -> None:
         self.lifecycle, self.recovery_reason = "recovery", str(reason)
+        self._action_mask = ""
         self._suspend_timers()
         for timer in (self._mask_timer, self._look_timer):
             if timer is not None:
@@ -1285,6 +1287,7 @@ class PetWindow(QWidget):
 
     def _apply_display_size_now(self, scale: float) -> None:
         """真正改尺寸（窗口 + 显示控件 + 渲染器）。"""
+        previous_size = self._window_size
         self._scale = float(scale)
         self._window_size = QSize(
             int(self.DESIGN_SIZE.width() * self._scale),
@@ -1304,7 +1307,11 @@ class PetWindow(QWidget):
             self._place_bubble()
         # 尺寸变化后旧遮罩坐标失效，需要重建
         self._mask_base = None
-        self._body_region = None
+        if getattr(self, "_body_region", None) is not None and previous_size.width():
+            # 首次重新采样前沿用按比例缩放的剪影，避免动作被旧尺寸裁掉。
+            ratio = self._window_size.width() / previous_size.width()
+            self._body_region = QTransform.fromScale(ratio, ratio).map(self._body_region)
+            self._apply_overlay_mask()
         if self._controls and self._controls.visible:
             self._controls.reposition()
         self._mask_prev_region = None
@@ -1437,12 +1444,29 @@ class PetWindow(QWidget):
 
         QTimer.singleShot(450, grab)
 
+    def set_action_mask(self, scene: str) -> None:
+        """在下一次剪影采样前就放开手臂和道具的活动范围。"""
+        if self._action_mask != scene:
+            self._action_mask = scene
+            self._apply_overlay_mask()
+
     def _apply_overlay_mask(self) -> None:
         # 回复气泡变大时立即扩展点击范围，不必等待下一次模型截图。
         body = getattr(self, "_body_region", None)
         if body is None:
             return
         region = QRegion(body)
+        if self._action_mask:
+            # 以 1040 方窗为基准，收拢后只保留书、猫枕或逗猫棒的摆动范围。
+            # 单独合并临时区域，避免对话栏位置随动作改变。
+            left, top, right, bottom = {
+                "sleeping": (315, 220, 725, 530),
+                "thinking": (295, 195, 745, 520),
+                "idle_lonely": (198, 190, 724, 530),
+            }.get(self._action_mask, (114, 104, 853, 590))
+            w, h = self.width(), self.height()
+            region += QRegion(left*w//1040, top*h//1040,
+                              (right-left)*w//1040+1, (bottom-top)*h//1040+1)
         for child in self.children():
             if (isinstance(child, QWidget) and child is not self._display_widget
                     and not child.isWindow() and not child.isHidden()):

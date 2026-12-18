@@ -408,6 +408,25 @@ def test_quick_input_only_keeps_draft_and_cancels_hold(pet_window, qapp):
     assert pet._chat_input.text() == "保留这句"
 
 
+def test_action_mask_extends_for_props_and_resets_on_stop(pet_window):
+    from app.core.qt.qt_compat import QPoint, QRegion
+    pet = pet_window
+    original = QRegion(144, 56, 112, 305)
+    pet._body_region = original
+    pet.set_action_mask("moving")
+    assert pet.mask().contains(QPoint(80, 114))
+    assert not pet.mask().contains(QPoint(10, 14))
+    assert pet._body_region == original
+    pet.set_action_mask("sleeping")
+    assert not pet.mask().contains(QPoint(80, 114))
+    assert pet.mask().contains(QPoint(134, 114))
+    pet._apply_display_size_now(.8)
+    assert pet.mask().contains(QPoint(268, 228))
+    pet.set_action_mask("")
+    assert not pet.mask().contains(QPoint(268, 228))
+    assert pet.mask().contains(QPoint(390, 300))
+
+
 def test_right_click_bars_survive_transparent_gap_and_toggle(pet_window, qapp):
     from PyQt5.QtTest import QTest
     from app.core.qt.qt_compat import QEvent, QRegion, QToolButton

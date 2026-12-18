@@ -24,7 +24,7 @@ from app.infra.rendering.live2d_scene import (
     SceneBundle,
     SceneStore,
 )
-from app.infra.rendering.state_motion import MOTION_SCENES, state_motion
+from app.infra.rendering.state_motion import INCOMPATIBLE_OUTFITS, MOTION_SCENES, state_motion
 from app.infra.rendering.pet_renderer import ModelCapabilities, PetRenderer
 from app.core.qt.qt_compat import QObject, QTimer, QUrl, QVBoxLayout, QWidget
 
@@ -106,6 +106,15 @@ class _BridgeProxy(QObject):
     @Slot(str)
     def onIdleExit(self, _payload: str) -> None:
         self._renderer.on_idle_state(False)
+
+    @Slot(str)
+    def onActionMask(self, scene: str) -> None:
+        view = self._renderer.view
+        if view is None or self._renderer._closed:
+            return
+        window = view.window()
+        if getattr(window, "renderer", None) is self._renderer:
+            window.set_action_mask(scene)
 
     @Slot(str)
     def onBridgeReady(self, _payload: str) -> None:
@@ -241,6 +250,8 @@ def _make_handler(model_dir: Path, settings_name: str, settings_payload: bytes):
         def _route(self, path: str):
             if path in ("/", "/bridge.html"):
                 return bridge
+            if path in ("/chaopin_actions.js", "/chaopin_actions.svg"):
+                return bridge.with_name(path[1:])
             if path.startswith("/cubism-sdk/"):
                 rel = path[len("/cubism-sdk/"):]
                 return _safe_resolve(sdk_dir, rel)
@@ -421,6 +432,7 @@ class Live2DRenderer(PetRenderer):
         # 挂机随机表情定时器（模型 ready 后才真正开始触发）
         self._random_enabled = bool(self.profile.random_enabled)
         self._random_busy = False
+        self._random_gesture = ""
         self._random_timer = QTimer()
         self._random_timer.setSingleShot(True)
         self._random_timer.timeout.connect(self._on_random_timeout)
@@ -774,6 +786,8 @@ class Live2DRenderer(PetRenderer):
                             # 手势/动作：持久生效（保持到下次随机/手动切换）
                             self.activate_menu_item(item.category, item.name,
                                                     toggle_off=False)
+                            if item.category == "gesture":
+                                self._random_gesture = item.name
                             # 概率叠加一个随机表情（姿势+表情同时变化，更生动）
                             faces = [n for n in pool
                                      if (it := self.profile.find_item(n)) is not None
@@ -841,7 +855,10 @@ class Live2DRenderer(PetRenderer):
             self._stop_state_motion()
 
     def _play_state_motion(self, scene, bundle, *, hold_ms=None, preview=False):
-        motion = state_motion(self.profile, scene, bundle, hold_ms=hold_ms, preview=preview)
+        # 挂机随机抽到的手势可以被暂时盖住，否则第一次随机后新动作就无法再出现。
+        manual = self._active_toggles.keys() - {getattr(self, "_random_gesture", "")}
+        motion = state_motion(self.profile, scene, bundle, hold_ms=hold_ms, preview=preview,
+                              active_items=manual)
         if not motion["params"] and not motion["curves"]:
             return False
         self._motion_name = scene
@@ -1416,8 +1433,13 @@ class Live2DRenderer(PetRenderer):
         cat = self.profile.category(group_id)
         if cat is None:
             return
+        if group_id == "gesture":
+            self._random_gesture = ""
         if not self._sleeping:
             self._stop_state_motion()
+        elif group_id == "gesture" or item_id in INCOMPATIBLE_OUTFITS:
+            # 休息时允许用户换装，只收起画出的双臂，继续闭眼呼吸。
+            self._js("window.live2d.stopIllustration();")
         self.note_activity()
         if cat.play:
             # 动作分类：点了就播一下（不改变外观激活状态）

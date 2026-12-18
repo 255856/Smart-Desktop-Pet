@@ -321,7 +321,7 @@ class SceneEditDialog(_BaseAppearanceDialog):
 
     def _on_preview(self) -> None:
         try:
-            self.renderer.preview_bundle(self._current_bundle())
+            self.renderer.preview_bundle(self._current_bundle(), scene_id=self.scene_id)
         except Exception:  # noqa: BLE001
             log.exception("场景试穿失败")
 
