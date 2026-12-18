@@ -169,6 +169,7 @@ python scripts/eval_memory_recall.py      # 记忆召回评测
 | 长期记忆 | [docs/memory-sidecar.md](docs/memory-sidecar.md) |
 | 配置字段 | [docs/config-reference.md](docs/config-reference.md) |
 | Live2D 接入 | [docs/live2d-integration.md](docs/live2d-integration.md) |
+| 桌面交流、语音唤醒和隐私 | [docs/desktop-conversation.md](docs/desktop-conversation.md) |
 | 语音接入 | [docs/tts-integration.md](docs/tts-integration.md) |
 | 活动感知 | [docs/activitywatch-integration.md](docs/activitywatch-integration.md) |
 | 排错 | [docs/troubleshooting.md](docs/troubleshooting.md) |
