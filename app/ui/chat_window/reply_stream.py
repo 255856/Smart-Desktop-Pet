@@ -12,6 +12,8 @@ log = logging.getLogger(__name__)
 
 class ReplyStream:
     def _on_chunk(self, tok: str) -> None:
+        if getattr(self, "_user_stopped", False):
+            return
         if tok:
             # 第一个字到了 = 有进展，首字预算换成整轮预算
             self._note_turn_progress()

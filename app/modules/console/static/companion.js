@@ -9,6 +9,10 @@ let voiceJobItems=[];
 const VOICE_JOB_PAGE=8;
 const SETTING_HINT={voice_service_enabled:"关闭后停止语音合成、试听与唱歌，也不会自动启动本地 GPT-SoVITS 模型",model_base_url:"支持兼容 OpenAI 的接口",model_api_key:"留空保留当前密钥",model_name:"填写服务提供的模型名称",tts_enabled:"在支持的回复场景中自动朗读",tts_engine:"选择实际使用的语音服务",current_voice:"也可以在上方音色卡片中选择",notification_quiet:"普通消息保留在收件箱，不弹出提示",reminder_sound:"到点事项播放提示音",reminder_speech:"到点事项同时读给你听"};
 Object.assign(SETTING_HINT,{
+  voice_input_enabled:"按住录音，松开后在本机识别并发送文字。需要语音服务和本地 Whisper 模型。",
+  talk_hotkey:"例如 Ctrl+Alt+V。松开后识别并直接发送，留空关闭。",
+  silence_hotkey:"例如 Ctrl+Alt+M。保留文字回复，留空关闭。",
+  read_voice_replies:"同时需要开启语音服务和朗读。使用云端音色时，回复文字会交给所选语音服务。",
   quick_hotkey:"例如 Alt+Q。留空不占用系统快捷键。",
   chat_hotkey:"例如 Ctrl+Alt+Enter。留空时从托盘打开。",
   tts_engine:"服务分别保存地址和密钥；小米克隆使用现有参考音频，不启动本地模型",

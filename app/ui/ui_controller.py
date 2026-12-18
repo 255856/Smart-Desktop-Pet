@@ -256,6 +256,9 @@ class UIController(QObject):
         self.tray.act_chat.triggered.connect(self._show_chat_window)
         self.tray.act_quick.triggered.connect(self._quick_input)
         self.tray.act_stop.triggered.connect(self._stop_reply)
+        self.tray.act_silence.triggered.connect(self._silence)
+        self.pet.mic_pressed.connect(self._desktop_press)
+        self.pet.mic_released.connect(self._desktop_release)
         self.pet.stop_requested.connect(self._stop_reply)
         self.tray.act_inbox.triggered.connect(self._open_inbox)
         self.tray.act_console.triggered.connect(self._open_dashboard)
@@ -944,6 +947,8 @@ class UIController(QObject):
         failed = self.hotkeys.bind([
             (self._setting("quick_hotkey", ""), self._quick_input, None),
             (self._setting("chat_hotkey", ""), self._show_chat_window, None),
+            (self._setting("talk_hotkey", ""), self._desktop_press, self._desktop_release),
+            (self._setting("silence_hotkey", ""), self._silence, None),
         ])
         if failed:
             self.tray.notify("快捷键未生效", "已被占用或格式有误，仍可使用托盘菜单。" + "、".join(failed))
@@ -954,10 +959,55 @@ class UIController(QObject):
         self.pet.activateWindow()
         self.pet.toggle_chat_input(True)
 
+    def _desktop_press(self):
+        cw = self._ensure_chat()
+        if cw._mic_busy or cw._generating:
+            self.pet.quick_feedback("还在处理上一句，请先停止回复。")
+            return
+        if not self.cfg.character.voice_service_enabled or not cw.asr_enabled or not cw.asr or getattr(cw, "silent_mode", False):
+            self.pet.quick_feedback("语音不可用，请检查声音设置和识别组件。")
+            return
+        self.pet.show()
+        self._desktop_recording = True
+        cw._on_mic_pressed()
+
+    def _desktop_release(self):
+        if getattr(self, "_desktop_recording", False):
+            self._desktop_recording = False
+            self._chat_window._on_mic_released()
+
+    def _mic_state(self, state):
+        if state == "listening":
+            self.pet.begin_reply()
+            self.pet.reply_status("在听，松开发送")
+        elif state == "recognizing":
+            self.pet.reply_status("正在辨认声音…")
+        else:
+            self._desktop_recording = False
+            self.pet.stop_streaming_bubble()
+            notes = {"empty": "没听清，再说一次吧。", "busy": "上一句还在回复，语音未发送。",
+                     "error": "未能识别，请检查麦克风和本地模型。"}
+            if state in notes:
+                self.pet.show_bubble(notes[state])
+
+    def _silence(self):
+        if self._chat_window is not None:
+            self._chat_window.stop_reading()
+        elif hasattr(self.tts, "interrupt"):
+            self.tts.interrupt()
+        self._set_tts_talking(False)
+
     def _stop_reply(self):
         cw = self._chat_window
+        if cw is not None and cw._mic_busy:
+            cw.set_voice_service_enabled(bool(self.cfg.character.voice_service_enabled))
+            if cw.asr:
+                cw.asr.cancel_recording()
+            self._mic_state("idle")
         if cw is not None and cw._generating:
             cw._on_stop()
+        else:
+            self._silence()
 
     def _show_chat_window(self) -> None:
         cw = self._ensure_chat()
@@ -983,7 +1033,7 @@ class UIController(QObject):
                 log.warning("启动回收遗留 running run 失败（不影响聊天）", exc_info=True)
             cw = ChatWindow(
                 self.cfg.llm, self.cfg.character,
-                asr_enabled=self.cfg.asr.enabled,
+                asr_enabled=bool(self._setting("voice_input_enabled", self.cfg.asr.enabled)),
                 asr_model=self.cfg.asr.model_size,
                 asr_language=self.cfg.asr.language,
                 registry=self.brain.tool_registry,
@@ -1009,6 +1059,8 @@ class UIController(QObject):
             cw.reply_ready.connect(self._on_chat_reply_ready)
             cw.streaming_chunk.connect(self._on_streaming_chunk)
             cw.desktop_status.connect(self.pet.reply_status)
+            cw.mic_state.connect(self._mic_state)
+            cw.read_voice_replies = bool(self._setting("read_voice_replies", False))
             cw.streaming_done.connect(self._on_streaming_done)
             cw.thinking_started.connect(self._on_thinking_started)
             cw.thinking_stopped.connect(self._on_thinking_stopped)
@@ -1596,6 +1648,14 @@ class UIController(QObject):
         if not changes:
             return
 
+        if "voice_input_enabled" in changes and self._chat_window is not None:
+            cw = self._chat_window
+            cw.asr_enabled = bool(changes["voice_input_enabled"])
+            cw.set_voice_service_enabled(self.cfg.character.voice_service_enabled)
+            if not cw.asr_enabled:
+                self._mic_state("idle")
+        if "read_voice_replies" in changes and self._chat_window is not None:
+            self._chat_window.read_voice_replies = bool(changes["read_voice_replies"])
         if any(key.endswith("_hotkey") for key in changes):
             self._bind_hotkeys()
         if "ui_theme" in changes:
@@ -2055,7 +2115,12 @@ class UIController(QObject):
             return
         self.__class__._cleanup_done = True
         log.info("=== 退出清理开始 ===")
+        if getattr(self, "_chat_window", None) is not None:
+            if self._chat_window.asr:
+                self._chat_window.asr.cancel_recording()
+            self._chat_window.stop_reading()
         if getattr(self, "hotkeys", None):
+            self._desktop_recording = False
             self.hotkeys.close()
         # 闹钟 + 提示音
         alarm = getattr(self, "alarm", None)

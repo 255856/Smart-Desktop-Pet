@@ -2502,6 +2502,7 @@ class ChatWindow(QWidget, VoiceJobActions, ToolRendering, ReplyStream, ChatVoice
         """
         # 主人叫停 = 这一轮不是「成功」，trace 里要如实记 cancelled
         self._user_stopped = True
+        self.stop_reading()
         if self._worker is not None:
             self._worker.request_stop()
             self.stop_btn.setEnabled(False)
@@ -2519,7 +2520,12 @@ class ChatWindow(QWidget, VoiceJobActions, ToolRendering, ReplyStream, ChatVoice
                 self._reply_pacer.stop()
             except Exception:  # noqa: BLE001
                 pass
-            self._flush_pacing_tail()
+            if self._current_bot_msg is not None:
+                self._current_bot_msg.content = self._last_pet_text
+        if self._finalize_parsed is not None:
+            self._finalize_parsed.text = self._last_pet_text or "已停止。"
+            self._current_bot_msg.content = self._finalize_parsed.text
+            self._finalize_reply()
 
     # ------------------------------------------------------------------
     # 上传 / 拖放 / 多模态生成按钮
@@ -2874,21 +2880,24 @@ class ChatWindow(QWidget, VoiceJobActions, ToolRendering, ReplyStream, ChatVoice
 
     def set_voice_service_enabled(self, enabled: bool) -> None:
         self.char_cfg.voice_service_enabled = bool(enabled)
-        if enabled:
-            self._init_asr()
-        elif self.asr is not None:
+        if self.asr is not None:
             self.asr.cancel_recording()
+        if enabled and self.asr_enabled:
+            self._init_asr()
         self._mic_busy = False
         self.mic_btn.setText("语音")
         self.mic_btn.setStyleSheet("")
-        self.mic_btn.setEnabled(enabled and self.asr is not None)
+        self.mic_btn.setEnabled(enabled and self.asr_enabled and self.asr is not None)
         self.mic_btn.setToolTip("按住说话，松开自动识别并发送" if enabled else "语音服务已关闭")
 
     def _on_mic_pressed(self) -> None:
         """按住麦克风按钮：开始录音。"""
-        if not getattr(self.char_cfg, "voice_service_enabled", True) or self._mic_busy or self.asr is None:
+        if (not self.asr_enabled or not getattr(self.char_cfg, "voice_service_enabled", True) or self._mic_busy
+                or self.asr is None or getattr(self, "silent_mode", False) or self._generating):
             return
+        self.stop_reading()
         self._mic_busy = True
+        self.mic_state.emit("listening")
         self._warmup_asr_model()
         self.mic_btn.setText("录音中…")
         # 录音态用语义令牌：红底 + 主题底色文字，两个主题都够对比度，
@@ -2898,7 +2907,7 @@ class ChatWindow(QWidget, VoiceJobActions, ToolRendering, ReplyStream, ChatVoice
 
     def _on_mic_released(self) -> None:
         """松开麦克风按钮：停止录音并开始识别。"""
-        if self.asr is None:
+        if self.asr is None or not self._mic_busy:
             return
         self.mic_btn.setText("识别中…")
         self.mic_btn.setEnabled(False)
@@ -2910,7 +2919,9 @@ class ChatWindow(QWidget, VoiceJobActions, ToolRendering, ReplyStream, ChatVoice
 
     def _on_recording_finish(self) -> None:
         """录音已停止（等待识别结果）。"""
-        # 已在 _on_mic_released 处理
+        self.mic_btn.setText("识别中…")
+        self.mic_btn.setEnabled(False)
+        self.mic_state.emit("recognizing")
 
     def _warmup_asr_model(self) -> None:
         """预热 ASR 模型（ctranslate2 首次初始化 3~5s）。
@@ -3130,13 +3141,16 @@ class ChatWindow(QWidget, VoiceJobActions, ToolRendering, ReplyStream, ChatVoice
         if not self.char_cfg.voice_service_enabled:
             return
 
+        self.mic_state.emit("idle" if text.strip() else "empty")
         if not text.strip():
-            self.chat_view.append("未识别到语音")
             return
-
-        # 填入输入框并自动发送
-        self.input_edit.setText(text)
-        self._on_send()
+        if self._generating:
+            self.mic_state.emit("busy")
+            return
+        # 不经过草稿输入框，避免语音发送时附带待发附件或覆盖文字。
+        self._next_voice_reply = getattr(self, "read_voice_replies", False)
+        self._quick_send(text)
+        self._next_voice_reply = False
 
     def _on_asr_error(self, err: str) -> None:
         """语音识别出错：恢复按钮状态。"""
@@ -3145,7 +3159,8 @@ class ChatWindow(QWidget, VoiceJobActions, ToolRendering, ReplyStream, ChatVoice
         self.mic_btn.setStyleSheet("")
         self.mic_btn.setEnabled(self.char_cfg.voice_service_enabled)
         if self.char_cfg.voice_service_enabled:
-            self.chat_view.append(f"语音识别出错：{err}")
+            self.mic_state.emit("error")
+            self._append_system_msg(f"语音识别出错：{err}")
 
     def _dynamic_turn_context(self, query: str = "") -> str:
         """本轮易变上下文（当前时间 + 桌宠实时状态 + 召回的记忆）。
@@ -3221,6 +3236,9 @@ class ChatWindow(QWidget, VoiceJobActions, ToolRendering, ReplyStream, ChatVoice
         self._reply_emotion_hint = ""
         self._runtime_outcome_status = None
         self._user_stopped = False
+        self._reading_stopped = False
+        self._read_voice_turn = getattr(self, "_next_voice_reply", False)
+        self._next_voice_reply = False
         self._arm_turn_budget(first=True)
 
     def _arm_turn_budget(self, first: bool) -> None:
@@ -4219,6 +4237,8 @@ class ChatWindow(QWidget, VoiceJobActions, ToolRendering, ReplyStream, ChatVoice
         # 资源由聊天服务在执行彻底结束后关闭，完成信号只更新界面。
         self._lc_agent = None
         # 解析 [emotion] 标签
+        if self._user_stopped:
+            full = self._last_pet_text or "已停止。"
         parsed = parse_reply(full)
         hint = getattr(self, "_reply_emotion_hint", "")
         self._reply_emotion_hint = ""
@@ -4589,6 +4609,7 @@ class ChatWindow(QWidget, VoiceJobActions, ToolRendering, ReplyStream, ChatVoice
             self._refresh_streaming_message()
 
     reply_ready = Signal(str, object, bool)   # text, Emotion, tts_enabled
+    mic_state = Signal(str)
     desktop_status = Signal(str)
     streaming_chunk = Signal(str)              # 流式输出增量（已累积的完整文本）
     streaming_done = Signal()                  # 流式输出结束

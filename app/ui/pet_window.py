@@ -144,6 +144,8 @@ class PetWindow(QWidget):
     # 快捷聊天输入（底部输入框发送消息）
     chat_input_sent = Signal(str)
     stop_requested = Signal()
+    mic_pressed = Signal()
+    mic_released = Signal()
 
     # sprite 设计尺寸（与生成器一致）
     DESIGN_SIZE = QSize(1000, 1000)
@@ -723,7 +725,15 @@ class PetWindow(QWidget):
             "padding: 4px 8px; font-size: 11px; }")
         self._chat_input.returnPressed.connect(self._on_chat_input_sent)
         # 定位到窗口底部
-        self._chat_input.setFixedHeight(28)
+        from app.core.qt.qt_compat import QToolButton
+        self._chat_input.setFixedHeight(32)
+        self._chat_input.setTextMargins(0, 0, 72, 0)
+        self._quick_mic = QToolButton(self._chat_input)
+        self._quick_mic.setText("按住说话")
+        self._quick_mic.setFixedSize(68, 26)
+        self._quick_mic.pressed.connect(self.mic_pressed.emit)
+        self._quick_mic.released.connect(self.mic_released.emit)
+        self._quick_mic.setToolTip("松开后本地识别并发送，不会带上输入框中的草稿")
         self._chat_input.adjustSize()
         self._chat_input.hide()
 
@@ -734,6 +744,7 @@ class PetWindow(QWidget):
         if visible:
             self._chat_input.setFixedWidth(self._window_size.width() - 4)
             self._chat_input.move(2, self._window_size.height() - self._chat_input.height() - 2)
+            self._quick_mic.move(self._chat_input.width() - 71, 3)
             self._chat_input.show()
             self._chat_input.raise_()
             self._chat_input.setFocus()
@@ -955,6 +966,8 @@ class PetWindow(QWidget):
         try:
             if obj is getattr(self, "_chat_input", None) and evt.type() == QEvent.Type.KeyPress:
                 if evt.key() == Qt.Key.Key_Escape:
+                    if self._quick_mic.isDown():
+                        self.stop_requested.emit()
                     self.toggle_chat_input(False)
                     return True
             return self._filter_display_event(obj, evt)

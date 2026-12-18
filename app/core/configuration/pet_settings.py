@@ -25,6 +25,10 @@ log = logging.getLogger(__name__)
 SETTING_SCHEMA: dict[str, dict[str, Any]] = {
     "ui_theme": {"label": "界面主题", "type": "str", "group": "界面",
                  "options": ["system", "light", "dark"], "default": "system"},
+    "talk_hotkey": {"label": "按住说话组合键", "type": "str", "group": "界面", "default": ""},
+    "silence_hotkey": {"label": "停止朗读组合键", "type": "str", "group": "界面", "default": ""},
+    "voice_input_enabled": {"label": "启用本地语音输入", "type": "bool", "group": "语音"},
+    "read_voice_replies": {"label": "语音提问后自动朗读", "type": "bool", "group": "语音", "default": False},
     "quick_hotkey": {"label": "快捷输入组合键", "type": "str", "group": "界面", "default": ""},
     "chat_hotkey": {"label": "打开聊天组合键", "type": "str", "group": "界面", "default": ""},
     "notification_quiet": {"label": "普通消息免打扰", "type": "bool", "group": "界面"},
@@ -151,6 +155,7 @@ VOICE_CONFIG_KEYS = ("voice_service_enabled", "tts_enabled", "tts_engine", "tts_
 
 # 配置路径与产品默认值集中在这里，数值下限只用于校验。
 _CONFIG_DEFAULT_PATHS = {
+    "voice_input_enabled": "asr.enabled",
     "scale": "window.scale", "always_on_top": "window.always_on_top",
      "hide_watermark": "pet.live2d.hide_watermark",
     "max_fps": "pet.live2d.max_fps", "live2d_idle_fps": "pet.live2d.idle_fps",

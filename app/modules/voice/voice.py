@@ -215,6 +215,10 @@ class TTS:
         self.on_speak_end = None
         # 串行化：不要并发调用 speak() 抢同一个 mixer channel
         self._play_lock = threading.Lock()
+        self._epoch = 0
+        self._playing_process = None
+        self._worker_state = threading.local()
+        self._stop_player = None
         # 句子队列：所有 speak() 入队，由一个 daemon worker 顺序消费
         # 上限 20 条：狼人杀 + 聊天同时说话时会积压，宠物会补播一堆过期台词
         # （主人听到的是三分钟前的话）。满了丢最老的，不阻塞调用方。
@@ -272,13 +276,49 @@ class TTS:
     def set_service_enabled(self, enabled: bool) -> None:
         self._service_enabled = bool(enabled)
         if not enabled:
-            import queue
-            while True:
-                try:
-                    self._speak_queue.get_nowait()
-                    self._speak_queue.task_done()
-                except queue.Empty:
-                    break
+            self.interrupt()
+
+    @property
+    def busy(self):
+        return self._speak_queue.unfinished_tasks > 0
+
+    def interrupt(self):
+        """丢弃排队句子，中断本引擎持有的播放器，合成中的旧句也不再播。"""
+        import queue
+        self._epoch += 1
+        while True:
+            try:
+                self._speak_queue.get_nowait()
+                self._speak_queue.task_done()
+            except queue.Empty:
+                break
+        process = self._playing_process
+        if process is not None and process.poll() is None:
+            try:
+                process.terminate()
+            except OSError:
+                log.debug("播放器已退出", exc_info=True)
+        stop = self._stop_player
+        if stop is not None:
+            try:
+                stop()
+            except Exception:
+                log.debug("停止备用播放器失败", exc_info=True)
+
+    def _interrupted(self):
+        return getattr(self._worker_state, "epoch", self._epoch) != self._epoch
+
+    def _wait_player(self, process, timeout):
+        self._playing_process = process
+        try:
+            if self._interrupted():
+                process.terminate()
+            process.wait(timeout=timeout)
+        except subprocess.TimeoutExpired:
+            process.kill()
+            process.wait()
+        finally:
+            self._playing_process = None
 
     def set_enabled(self, v: bool) -> None:
         self._enabled = v
@@ -334,7 +374,7 @@ class TTS:
     def _enqueue_speak(self, text: str, profile, prosody: dict | None = None) -> None:
         """入队。队列满时丢最老的一条（不阻塞调用方，也不积压过期台词）。"""
         import queue as _queue
-        item = (text, profile, prosody or {})
+        item = (text, profile, prosody or {}, getattr(self, "_epoch", 0))
         try:
             self._speak_queue.put_nowait(item)
         except _queue.Full:
@@ -364,13 +404,16 @@ class TTS:
             except _queue.Empty:
                 continue
             # 兼容 v58 之前的 2 元组 (text, profile)
-            if len(item) == 3:
+            if len(item) == 4:
+                text, profile, prosody, self._worker_state.epoch = item
+            elif len(item) == 3:
                 text, profile, prosody = item
             else:
                 text, profile = item
                 prosody = {}
             try:
-                self._speak_blocking(text, profile, prosody)
+                if not self._interrupted():
+                    self._speak_blocking(text, profile, prosody)
             except Exception as e:  # noqa: BLE001
                 log.warning("TTS worker 单句失败：%s", e)
             finally:
@@ -471,7 +514,7 @@ class TTS:
                 asyncio.run(self._synthesize(text, cache_path, profile))
                 if not cache_path.is_file():
                     return
-            if not self.service_enabled:
+            if not self.service_enabled or self._interrupted():
                 return
             # 口型同步：播放开始（工作线程回调，UI 层自行保证线程安全）
             if self.on_speak_start:
@@ -481,7 +524,7 @@ class TTS:
                     pass
             # 串行排队，避免和上一段语音抢 mixer
             with self._play_lock:
-                if self.service_enabled:
+                if self.service_enabled and not self._interrupted():
                     self._play(cache_path)
             if self.on_speak_end:
                 try:
@@ -553,11 +596,7 @@ class TTS:
                         creationflags=(subprocess.CREATE_NO_WINDOW
                                        if hasattr(subprocess, "CREATE_NO_WINDOW") else 0),
                     )
-                    try:
-                        proc.wait(timeout=_dur + 3)   # 同步等播完
-                    except subprocess.TimeoutExpired:
-                        proc.kill()
-                        proc.wait()
+                    self._wait_player(proc, _dur + 3)
                     return
                 log.warning("ffplay 不在 PATH，跳过")
             except Exception as e:
@@ -577,10 +616,7 @@ class TTS:
                                    if hasattr(subprocess, "CREATE_NO_WINDOW") else 0),
                 )
                 try:
-                    proc.wait(timeout=15)   # PlaySync 最长等 15s（防 .NET 卡死）
-                except subprocess.TimeoutExpired:
-                    proc.kill()
-                    proc.wait()
+                    self._wait_player(proc, 15)
                 finally:
                     # 必须 close：原来只 flush 不 close，每句泄漏一个 fd
                     stderr_file.flush()
@@ -597,11 +633,12 @@ class TTS:
             # Path 3: winsound（兜底）
             try:
                 import winsound
-                winsound.PlaySound(
-                    str(mp3_path),
-                    winsound.SND_FILENAME | winsound.SND_ASYNC
-                    | winsound.SND_NODEFAULT,
-                )
+                self._stop_player = lambda: winsound.PlaySound(None, 0)
+                try:
+                    if not self._interrupted():
+                        winsound.PlaySound(str(mp3_path), winsound.SND_FILENAME | winsound.SND_NODEFAULT)
+                finally:
+                    self._stop_player = None
                 return
             except Exception as e:
                 log.warning("winsound 也失败：%s", e)
@@ -622,7 +659,10 @@ class TTS:
             _t.sleep(0.1)
             log.info("TTS: 播放 100ms 后 get_busy=%s", pygame.mixer.music.get_busy())
             while pygame.mixer.music.get_busy():
-                pygame.time.wait(100)
+                if self._interrupted():
+                    pygame.mixer.music.stop()
+                    break
+                pygame.time.wait(40)
         except Exception as e:  # noqa: BLE001
             log.warning("播放 TTS 失败：%s（文件=%s）", e, mp3_path.name)
 

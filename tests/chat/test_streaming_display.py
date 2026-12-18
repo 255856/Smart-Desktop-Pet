@@ -328,3 +328,25 @@ def test_pet_does_not_jump_over_pacing_queue(window):
     window._on_reply_pacer_tick()
     assert sent[-1] == "第一句。第二句。还有"
     window._reply_pacer.stop()
+
+
+def test_voice_does_not_replace_the_draft_or_send_pending_files(window, monkeypatch):
+    window.char_cfg.voice_service_enabled = True
+    window.input_edit.setPlainText("草稿")
+    sent = []
+    monkeypatch.setattr(window, "_quick_send", sent.append)
+    window._on_speech_text("问一句")
+    assert sent == ["问一句"]
+    assert window.input_edit.toPlainText() == "草稿"
+
+
+def test_cancelled_speech_cannot_return_late(window):
+    window._tts_seq_next = 3
+    window._pending_speak[2] = "过期"
+    window._tts_prepare_inflight = 2
+    window.stop_reading()
+    window._reading_stopped = False
+    window._on_sentence_ready(1, "过期")
+    assert window._pending_speak == {}
+    assert window._tts_seq_drain == 3
+    assert not window._tts_prepare_inflight

@@ -729,6 +729,20 @@ class ChatVoice:
         # 合成失败 → 那一轮从「进行中」变成「失败」
         self._finish_voice_run("failed", "合成失败：%s" % err)
 
+    def stop_reading(self):
+        # 序号在整个会话内递增。旧线程可以完成缓存，但不能恢复已经停止的播放。
+        self._reading_stopped = True
+        self._tts_tail = ""
+        self._tts_sent_tail = 0
+        self._pending_speak.clear()
+        self._tts_seq_drain = self._tts_seq_next
+        self._tts_prepare_inflight = 0
+        if hasattr(self.tts, "interrupt"):
+            self.tts.interrupt()
+        self._stop_voice_playback()
+        if self._finalize_pending and not self._user_stopped:
+            self._finalize_reply()
+
     def _voice_auto_read_enabled(self) -> bool:
         """自动朗读开关（默认**关**）。
 
@@ -758,10 +772,11 @@ class ChatVoice:
         为什么用 _tts_sent_tail 字符偏移而不依赖 startswith：累积是 sanitize_text 输
         出，可能跳变（修整段落 / 剥离 think 标签），前缀匹配会失效。
         """
-        if not self.char_cfg.tts_enabled or self.tts is None:
+        if (getattr(self, "_reading_stopped", False) or not self.char_cfg.tts_enabled
+                or self.tts is None or getattr(self, "silent_mode", False)):
             return
         # 默认不朗读：语音改成桌宠自己决定要不要发（voice.auto_read，默认 false）
-        if not self._voice_auto_read_enabled():
+        if not (getattr(self, "_read_voice_turn", False) or self._voice_auto_read_enabled()):
             return
         sent_tail = getattr(self, "_tts_sent_tail", 0)
         if sent_tail > len(accumulated):
@@ -812,6 +827,8 @@ class ChatVoice:
 
     def _on_sentence_ready(self, seq: int, sentence: str) -> None:
         """单句 TTS prepare 完成:把该句入队等按序播放。"""
+        if seq < self._tts_seq_drain or getattr(self, "_reading_stopped", False):
+            return
         self._committed_text = (self._committed_text or "") + sentence
         self._pending_speak[seq] = sentence
         self._drain_speak_queue()
@@ -842,7 +859,8 @@ class ChatVoice:
         """
         tail = (self._tts_tail or "").strip()
         if (tail and self.char_cfg.tts_enabled and self.tts is not None
-                and self._voice_auto_read_enabled()):
+                and (getattr(self, "_read_voice_turn", False) or self._voice_auto_read_enabled())
+                and not getattr(self, "_reading_stopped", False) and not getattr(self, "silent_mode", False)):
             self._launch_sentence_prepare(tail)
         # 重置（避免下次会话污染）
         self._tts_tail = ""
