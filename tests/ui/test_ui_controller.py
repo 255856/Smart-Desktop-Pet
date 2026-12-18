@@ -481,3 +481,43 @@ def test_shortcuts_require_specific_modifiers():
     for key in ("Q", "Alt+Alt+Q", "Alt+滚轮", "Alt+", "Shift+Ctrl"):
         with pytest.raises(ValueError):
             parse_shortcut(key)
+
+
+def test_meeting_mutes_bubbles_audio_and_wake(controller, monkeypatch):
+    from app.ui.companion_modes import MEETING, DAILY, GAME
+    controller._choose_mode(MEETING)
+    assert controller.pet.private_mode and controller.tts.silent_mode
+    assert controller._proactive_environment()["dnd"]
+    controller.alarm = MagicMock()
+    controller._fire_alarm("私密标题")
+    controller.alarm.fire.assert_not_called()
+    assert "私密标题" not in str(controller.tray.notify.call_args)
+    controller._choose_mode(DAILY)
+    assert not controller.pet.private_mode and not controller.tts.silent_mode
+    controller._choose_mode(GAME)
+    controller.pet.hide.assert_called()
+    controller._choose_mode(DAILY)
+    controller.pet.show.assert_called()
+
+
+def test_pet_position_negative_monitor_and_unplugged_screen():
+    from app.core.qt.qt_compat import QPoint, QRect, QSize
+    from app.ui.companion_modes import safe_position
+    first = QRect(0, 0, 1920, 1080)
+    second = QRect(-1680, 0, 1680, 1050)
+    pos = QPoint(-800, 550)
+    size = QSize(400, 400)
+    assert safe_position(pos, size, [first, second]) == pos
+    assert safe_position(pos, size, [first]) == QPoint(0, 550)
+
+
+def test_remark_cap_and_backoff(controller):
+    from datetime import datetime
+    import time
+    record = dict(day=datetime.now().date().isoformat(), count=2, unanswered=2, last_remark=time.time())
+    controller.state.feedback_ledger = {"proactive": record}
+    assert controller._quiet_for_remark()
+    record["last_remark"] -= 5401
+    assert not controller._quiet_for_remark()
+    controller.settings_store.set("daily_remark_limit", 2)
+    assert controller._quiet_for_remark()

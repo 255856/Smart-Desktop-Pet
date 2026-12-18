@@ -143,6 +143,7 @@ class PetWindow(QWidget):
 
     # 快捷聊天输入（底部输入框发送消息）
     chat_input_sent = Signal(str)
+    drag_finished = Signal()
     stop_requested = Signal()
     mic_pressed = Signal()
     mic_released = Signal()
@@ -534,6 +535,8 @@ class PetWindow(QWidget):
             self._hide_bubble()
 
     def show_bubble(self, text: str, duration_ms: int = 4000) -> None:
+        if getattr(self, "private_mode", False):
+            return
         # 闹钟有自己的独立窗口，其他临时提示过时即丢弃。
         if self._streaming_bubble or self._bubble_label.reply:
             return
@@ -545,6 +548,8 @@ class PetWindow(QWidget):
         self._bubble_timer.start()   # 有气泡，启动自动隐藏检查
 
     def begin_reply(self) -> None:
+        if getattr(self, "private_mode", False):
+            return
         self._hide_bubble()
         self.show_bubble("…", 60000)
         self._streaming_bubble = True
@@ -558,7 +563,7 @@ class PetWindow(QWidget):
             self._bubble_stream_last = time.time()
 
     def show_streaming_bubble(self, text: str) -> None:
-        if not text.strip():
+        if getattr(self, "private_mode", False) or not text.strip():
             return
         if not self._streaming_bubble:
             self._bubble_label.reset()
@@ -739,7 +744,12 @@ class PetWindow(QWidget):
 
     def toggle_chat_input(self, visible: bool) -> None:
         """显示/隐藏底部聊天输入框。"""
+        if visible and getattr(self, "private_mode", False):
+            self.chat_requested.emit()
+            return
         if self._chat_input is None:
+            if not visible:
+                return
             self._build_chat_input()
         if visible:
             self._chat_input.setFixedWidth(self._window_size.width() - 4)
@@ -1078,6 +1088,7 @@ class PetWindow(QWidget):
             if was_dragging:
                 # 拖动结束，回到待机
                 self._animate("end_drag", )
+                self.drag_finished.emit()
             else:
                 # 没拖动：算一次 click → 走 TouchArea.on_click 回调
                 area = self._hit_zone(event_local_pos(evt))

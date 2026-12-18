@@ -787,7 +787,12 @@ class ProactiveBrain(QObject):
         day = datetime.fromtimestamp(now).date().isoformat()
         record = ledger.setdefault("proactive", {})
         count = record.get("count", 0) if record.get("day") == day else 0
+        if record.get("day") != day:
+            record["unanswered"] = 0
         record.update(day=day, count=count+1)
+        if trigger == "remark":
+            record["last_remark"] = now
+            record["unanswered"] = record.get("unanswered", 0) + 1
         if trigger == "hunger":
             record["last_hunger"] = now
         if self.state.on_change:

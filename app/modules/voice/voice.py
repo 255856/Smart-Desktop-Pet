@@ -267,7 +267,7 @@ class TTS:
 
     @property
     def enabled(self) -> bool:
-        return self._enabled and self.service_enabled
+        return self._enabled and self.service_enabled and not getattr(self, "silent_mode", False)
 
     @property
     def service_enabled(self) -> bool:

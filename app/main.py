@@ -1426,11 +1426,14 @@ def _main_inner(instance=None) -> int:
     core = App(args, banner)
     # 把 App 实例挂到 QApplication，方便 UIController 调 Dashboard
     app._desktop_pet_app = core
-    core.pet.show()
+    core.ui._restore_pet_position()
+    if not core.ui._mode_hidden:
+        core.pet.show()
     _start_banner_checks(banner, core.brain.memory_client)
 
     if core.cfg.app.open_chat_on_start:
-        core.ui._show_chat_window()
+        if not core.ui._privacy:
+            core.ui._show_chat_window()
 
     if instance is not None:
         def activate_existing():

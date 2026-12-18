@@ -9,6 +9,7 @@ from pathlib import Path
 from app.core.qt.qt_compat import QObject, QTimer, Signal
 from .chat_window import ChatWindow
 from .desktop_voice import DesktopVoice
+from .companion_modes import CompanionModes
 from app.ui.pet_window import PetWindow
 from app.modules.pet.state_manager import StateManager
 from app.modules.pet.state import is_night
@@ -38,7 +39,7 @@ def _attr(obj, name: str, default=None):
         return default
 
 
-class UIController(QObject, DesktopVoice):
+class UIController(QObject, DesktopVoice, CompanionModes):
     """封装所有 UI 窗口管理和信号连接。"""
 
     # 口型同步信号桥（TTS 工作线程 emit，自动 queued 到主线程）
@@ -157,6 +158,7 @@ class UIController(QObject, DesktopVoice):
         from .desktop_hotkeys import DesktopHotkeys
         self.hotkeys = DesktopHotkeys()
         self._bind_hotkeys()
+        self._init_modes()
         self.tray.act_pause_wake.triggered.connect(self._configure_wake)
         self._configure_wake()
 
@@ -390,6 +392,10 @@ class UIController(QObject, DesktopVoice):
 
     def _fire_alarm(self, text: str, kind: str = "⏰ 提醒") -> None:
         """到点提醒的统一处理：气泡 + 置顶窗 + 提示音 + 系统通知。"""
+        if getattr(self, "_privacy", False):
+            self._record_alarm_notification(text, kind)
+            self.tray.notify("提醒到点", "请在收件箱查看。")
+            return
         self.pet.show_bubble(f"{kind}：{text}")
         anim = getattr(self.pet, "animator", None)
         if anim is not None and hasattr(anim, "trigger_scene"):
@@ -709,7 +715,9 @@ class UIController(QObject, DesktopVoice):
         text = str(text or "").strip()
         if not text:
             return
-        log.info("主动发言：%s", text)
+        if getattr(self, "_privacy", False):
+            return
+        log.info("收到主动发言")
         cw = self._chat_window
         if cw is not None:
             cw.append_proactive(text)
@@ -730,7 +738,7 @@ class UIController(QObject, DesktopVoice):
     def _proactive_environment(self):
         cw = getattr(self, "_chat_window", None)
         service = _attr(self, "runtime_service")
-        return {"dnd": bool(self._setting("notification_quiet", False)),
+        return {"dnd": bool(self._setting("notification_quiet", False) or self._quiet_for_remark()),
                 "chatting": bool((cw and getattr(cw, "_generating", False))
                                  or (service and service.is_active())),
                 "focus": bool(getattr(self, "_focus_active", False))}
@@ -848,6 +856,9 @@ class UIController(QObject, DesktopVoice):
     def _on_thinking_started(self) -> None:
         """模型开始思考：桌宠播放 think/think_2 动画。"""
         self._pause_wake()
+        record = getattr(self.state, "feedback_ledger", {})
+        if isinstance(record, dict) and "proactive" in record:
+            record["proactive"]["unanswered"] = 0
         self.pet._animate("set_thinking")
         self.pet.begin_reply()
 
@@ -963,6 +974,9 @@ class UIController(QObject, DesktopVoice):
             self.tray.notify("快捷键未生效", "已被占用或格式有误，仍可使用托盘菜单。" + "、".join(failed))
 
     def _quick_input(self):
+        if getattr(self, "_privacy", False):
+            self._show_chat_window()
+            return
         self.pet.show()
         self.pet.raise_()
         self.pet.activateWindow()
@@ -1077,6 +1091,7 @@ class UIController(QObject, DesktopVoice):
             cw.reply_ready.connect(self._on_chat_reply_ready)
             cw.streaming_chunk.connect(self._on_streaming_chunk)
             cw.desktop_status.connect(self.pet.reply_status)
+            cw.silent_mode = getattr(self, "_privacy", False)
             cw.mic_state.connect(self._mic_state)
             cw.read_voice_replies = bool(self._setting("read_voice_replies", False))
             cw.streaming_done.connect(self._on_streaming_done)
@@ -1467,6 +1482,7 @@ class UIController(QObject, DesktopVoice):
             old_tts = self.tts
             if old_tts is not None:
                 old_tts.set_service_enabled(False)
+            new_tts.silent_mode = getattr(self, "_privacy", False)
             self.tts = new_tts
             if getattr(self, "_chat_window", None) is not None:
                 # 聊天窗已打开时也必须替换实例，不能继续持有被停用的旧引擎。
@@ -1666,6 +1682,8 @@ class UIController(QObject, DesktopVoice):
         if not changes:
             return
 
+        if "desktop_mode" in changes:
+            self._choose_mode(changes["desktop_mode"], save=False)
         if "voice_input_enabled" in changes and self._chat_window is not None:
             cw = self._chat_window
             cw.asr_enabled = bool(changes["voice_input_enabled"])
