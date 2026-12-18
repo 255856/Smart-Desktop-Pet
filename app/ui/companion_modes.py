@@ -119,7 +119,7 @@ class CompanionModes:
         if private:
             self._close_wake()
             if cw is not None and cw._mic_busy:
-                cw.set_voice_service_enabled(self.cfg.character.voice_service_enabled)
+                cw.cancel_microphone()
                 self._desktop_recording = False
             self._silence()
             self.pet._hide_bubble()

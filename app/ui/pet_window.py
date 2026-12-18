@@ -143,6 +143,7 @@ class PetWindow(QWidget):
 
     # 快捷聊天输入（底部输入框发送消息）
     chat_input_sent = Signal(str)
+    chat_input_edited = Signal(str)
     composer_requested = Signal(object)
     drag_finished = Signal()
     stop_requested = Signal()
@@ -781,6 +782,7 @@ class PetWindow(QWidget):
             "QLineEdit { background-color: @input-bg; color: @text; "
             "border: 1px solid @field-border; border-radius: 4px; "
             "padding: 4px 8px; font-size: 11px; }")
+        self._chat_input.textEdited.connect(self.chat_input_edited.emit)
         self._chat_input.returnPressed.connect(self._on_chat_input_sent)
         # 定位到窗口底部
         from app.core.qt.qt_compat import QToolButton

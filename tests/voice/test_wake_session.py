@@ -72,3 +72,25 @@ def test_chinese_wake_above_speech(qapp):
     assert w.command_only("你好小西，设置闹钟。", ["小汐", "你好小汐"]) == "设置闹钟"
     assert w.command_only("小溪。", ["小汐"]) == ""
     assert w.command_only("查一下小溪", ["小汐"]) == "查一下小溪"
+
+
+def test_keyword_and_timestamps_are_read_together():
+    spotter = w.Spotter.__new__(w.Spotter)
+    spotter.elapsed = 1.0
+    spotter.stream = SimpleNamespace(accept_waveform=lambda *_: None)
+    results = iter([SimpleNamespace(keyword="小汐", timestamps=[.2, .6])])
+    spotter.engine = SimpleNamespace(
+        is_ready=lambda _: True, decode_stream=lambda _: None,
+        keyword_spotter=SimpleNamespace(get_result=lambda _: next(results)))
+    seconds = spotter.feed(np.zeros(w.BLOCK, dtype="float32"))
+    assert spotter.last_keyword == "小汐"
+    assert seconds == pytest.approx(1. + w.STEP - .6 - .12)
+
+
+def test_paused_wake_never_opens_device(qapp, monkeypatch):
+    monkeypatch.setattr(w, "microphone", lambda _: pytest.fail("不应访问设备"))
+    wake = w.WakeWordRecognizer(None, ["小汐"], None, lambda: False)
+    wake.spotter = SimpleNamespace(reset=lambda: None)
+    wake.suspend()
+    assert wake._listen(0) is None
+    wake.close()

@@ -36,14 +36,27 @@ def _failure_message(exc: BaseException) -> str:
 from app.modules.chat.runtime_service import ChatRuntimeService
 
 
+_imports_lock = threading.Lock()
+_imports_started = False
+
+
 def prepare_chat_imports() -> None:
     """首次输入时在后台导入聊天依赖，不创建客户端、读取对话或联网。"""
+    global _imports_started
+    with _imports_lock:
+        if _imports_started:
+            return
+        _imports_started = True
+
     def load():
+        global _imports_started
         try:
             from app.agents.runtime.langchain_agent import LangChainAgent  # noqa: F401
             from langchain.agents import create_agent  # noqa: F401
             from langchain_openai import ChatOpenAI  # noqa: F401
         except Exception:
+            with _imports_lock:
+                _imports_started = False
             # 发送时仍由正常路径加载并提供错误提示。
             log.debug("未能提前加载聊天依赖", exc_info=True)
 

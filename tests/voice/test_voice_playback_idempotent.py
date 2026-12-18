@@ -235,3 +235,17 @@ def test_voice_playing_hint_does_not_touch_chat(tmp_path, spy):
     cw._play_voice_artifact(str(wav))
     cw._play_voice_artifact(str(wav))
     assert cw.chat_view.toPlainText() == before
+
+
+def test_finished_clip_releases_wake_pause(tmp_path, spy):
+    cw = _cw()
+    states = []
+    cw.clip_playing.connect(states.append)
+    cw._play_voice_artifact(str(_wav(tmp_path, "clip.wav")))
+    spy.instances[0].still_playing = lambda: True
+    cw._on_voice_play_finished()
+    assert states == [True] and cw._voice_player_path
+    spy.instances[0].still_playing = lambda: False
+    cw._on_voice_play_finished()
+    assert states == [True, False] and not cw._voice_player_path
+    cw.close()

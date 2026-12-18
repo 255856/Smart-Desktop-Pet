@@ -350,3 +350,58 @@ def test_cancelled_speech_cannot_return_late(window):
     assert window._pending_speak == {}
     assert window._tts_seq_drain == 3
     assert not window._tts_prepare_inflight
+
+
+def test_closing_window_keeps_run_until_application_exit(window, monkeypatch):
+    ended = []
+    monkeypatch.setattr(window, "_end_trace_run", lambda *args, **kw: ended.append(args))
+    window._generating = True
+    window.show()
+    window.close()
+    assert window._generating and not ended
+    window.finish_background_runs()
+    assert ended[0][0] == "cancelled"
+
+
+@pytest.mark.parametrize("stopped,outcome,expected", [(False, "chat", True), (False, "failure", False),
+                                                     (True, "chat", False)])
+def test_chat_stop_and_error_do_not_start_open_microphone_window(window, stopped, outcome, expected):
+    window._user_stopped = stopped
+    window._runtime_outcome_status = outcome
+    window._reply_pacing_on = False
+    window._generating = True
+    window.tts = None
+    window._voice_auto_read_enabled = lambda: False
+    ready = []
+    window.streaming_done.connect(lambda: ready.append(window.allow_follow_up))
+    window._on_done("收到。")
+    assert ready == [expected]
+
+
+def test_chat_and_desktop_share_one_import_thread(monkeypatch):
+    from app.ui.chat_window import worker
+    from unittest.mock import Mock
+    thread = Mock()
+    monkeypatch.setattr(worker, "_imports_started", False)
+    monkeypatch.setattr(worker.threading, "Thread", thread)
+    worker.prepare_chat_imports()
+    worker.prepare_chat_imports()
+    thread.return_value.start.assert_called_once_with()
+
+
+def test_final_multiline_reply_matches_history_and_bubble(window):
+    window.tts = None
+    window._voice_auto_read_enabled = lambda: False
+    window._reply_pacing_on = True
+    window._generating = True
+    sent = []
+    window.streaming_chunk.connect(sent.append)
+    answer = "水蒸发了。\n水汽凝结。\n雨水落下。"
+    window._on_chunk(answer)
+    window._on_done(answer)
+    while window._reply_queue:
+        window._reply_pacer.stop()
+        window._on_reply_pacer_tick()
+    assert sent[-1] == answer
+    assert window.history[-1].content == answer
+    assert window.chat_store.all()[-1].content == answer

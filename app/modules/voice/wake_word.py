@@ -62,18 +62,20 @@ class Spotter:
     def reset(self):
         self.stream = self.engine.create_stream()
         self.elapsed = 0.0
+        self.last_keyword = ""
 
     def feed(self, samples):
         self.stream.accept_waveform(RATE, samples)
         self.elapsed += len(samples) / RATE
         while self.engine.is_ready(self.stream):
             self.engine.decode_stream(self.stream)
-            name = self.engine.get_result(self.stream)
-            if name:
-                self.last_keyword = name
-                times = self.engine.timestamps(self.stream)
-                # 保留从最后一个音节附近到检测完成的音频，避免漏掉紧跟名字的指令。
-                return max(0.15, min(0.85, self.elapsed - times[-1])) if times else 0.45
+            # 读取会消费这次结果。分两次取词和时间戳会丢掉定位信息。
+            result = self.engine.keyword_spotter.get_result(self.stream)
+            if result.keyword:
+                self.last_keyword = result.keyword.strip()
+                times = result.timestamps
+                # 末音时间指向韵母起点，略过约 120ms 尾音，保留紧跟称呼的指令。
+                return max(0.15, min(0.85, self.elapsed - times[-1] - .12)) if times else .45
         return 0.0
 
 
@@ -159,7 +161,7 @@ class WakeWordRecognizer(QObject):
                 if rev != self.revision or self.cancel.is_set():
                     continue
                 if not text or text in ("取消", "算了", "不用了", "停止", "结束对话", "再见", "結束對話", "再見"):
-                    self.follow_up = not text
+                    self.follow_up = False
                     self._event.emit(rev, "empty" if not text else "idle", "")
                     continue
                 self.paused.set()
@@ -174,11 +176,14 @@ class WakeWordRecognizer(QObject):
         self.follow_up = False
         ring = deque(maxlen=10)
         frames = []
+        if rev != self.revision or self.paused.is_set() or self.cancel.is_set() or self.playback_busy():
+            return None
         with microphone(BLOCK) as stream:
             self._event.emit(rev, "follow" if end else "ready", "")
             while rev == self.revision and not self.cancel.is_set() and not self.paused.is_set():
                 samples, overflow = stream.read(BLOCK)
                 if overflow or self.playback_busy():
+                    self._event.emit(rev, "idle", "")
                     return None
                 samples = samples.reshape(-1).copy()
                 ring.append(samples)

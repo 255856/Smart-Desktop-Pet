@@ -614,3 +614,58 @@ def test_temporary_chat_retry_and_session_context(qapp, monkeypatch):
     assert calls == [["第一句"], ["第一句"], ["第一句", "收到", "第二句"]]
     dlg.close()
     assert not dlg.history
+
+
+def test_rebinding_hold_key_discards_audio(controller):
+    cw = controller._chat_window = MagicMock()
+    controller._desktop_recording = True
+    controller.hotkeys.release.start()
+    controller._bind_hotkeys()
+    cw.cancel_microphone.assert_called_once()
+    cw._on_mic_released.assert_not_called()
+    assert not controller._desktop_recording
+
+
+@pytest.mark.parametrize("hands_free,finished,expected", [(True, True, True), (True, False, False),
+                                                        (False, True, False)])
+def test_only_finished_hands_free_turn_listens_for_followup(controller, hands_free, finished, expected):
+    controller._wake = MagicMock()
+    controller._hands_free = hands_free
+    controller._chat_window = MagicMock(allow_follow_up=finished)
+    controller._on_thinking_stopped()
+    controller._wake.resume.assert_not_called()
+    controller._on_streaming_done()
+    controller._wake.resume.assert_called_once_with(expected)
+
+
+def test_desktop_stop_prevents_followup(controller):
+    controller._wake = MagicMock()
+    controller._hands_free = True
+    controller._chat_window = MagicMock(_generating=True, allow_follow_up=True)
+    controller._stop_reply()
+    controller._wake.resume.assert_not_called()
+    controller._chat_window._on_stop.assert_called_once()
+    controller._on_streaming_done()
+    controller._wake.resume.assert_called_once_with(False)
+
+
+def test_typing_before_voice_finishes_discards_queued_transcript(controller):
+    controller._wake = MagicMock()
+    controller._desktop_recording = True
+    controller._chat_window = MagicMock(_mic_busy=True)
+    controller._on_thinking_started()
+    controller._chat_window.cancel_microphone.assert_called_once()
+    controller._wake.suspend.assert_called_once()
+    assert not controller._desktop_recording
+
+
+def test_desktop_input_prepares_imports_without_reading_history_or_starting_chat(controller, monkeypatch):
+    calls = []
+    monkeypatch.setattr("app.ui.chat_window.prepare_chat_imports", lambda: calls.append(1))
+    controller._prepare_desktop_chat("  ")
+    controller.cfg.llm.api_key = ""
+    controller._prepare_desktop_chat("打字")
+    assert calls == []
+    controller.cfg.llm.api_key = "test-key"
+    controller._prepare_desktop_chat("打字")
+    assert calls == [1] and controller._chat_window is None

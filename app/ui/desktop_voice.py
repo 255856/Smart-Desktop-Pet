@@ -30,10 +30,15 @@ class DesktopVoice:
         except Exception as exc:
             self._wake_failed(str(exc))
 
+    def _clip_playing(self, playing):
+        self._playing_clip = playing
+        if not playing:
+            self._echo_until = time.monotonic() + .45
+
     def _audio_busy(self):
         return (bool(getattr(self.tts, "busy", False)) or self._tts_talking
                 or time.monotonic() < getattr(self, "_echo_until", 0)
-                or bool(getattr(self._chat_window, "_voice_player_path", "")))
+                or getattr(self, "_playing_clip", False))
 
     def _close_wake(self):
         old = getattr(self, "_wake", None)
@@ -58,6 +63,7 @@ class DesktopVoice:
             return
         self._wake_listening = state in ("listening", "recognizing")
         if state == "listening":
+            self._prepare_desktop_chat()
             self.pet.begin_reply()
             self.pet.reply_status("嗯？我在听")
             self.pet._animate("play_reaction", "head")
@@ -68,15 +74,22 @@ class DesktopVoice:
         elif state in ("empty", "idle"):
             self.pet.stop_streaming_bubble()
         labels = {"ready": "等待唤醒词", "listening": "正在听", "recognizing": "本地识别中",
-                  "follow": "可以继续说话", "empty": "没听清，可以再说一次"}
+                  "follow": "可以继续说话", "empty": "没听清，请重新唤醒"}
         label = labels.get(state, "等待唤醒词")
-        self.tray.tray.setToolTip(self.tray.app_name + " · 麦克风开启 · " + label)
+        active = state in ("ready", "listening", "follow")
+        prefix = " · 麦克风开启 · " if active else " · "
+        self.tray.tray.setToolTip(self.tray.app_name + prefix + label)
         self.tray.act_pause_wake.setText("暂停唤醒 · " + label)
-        self.pet.set_listening_hint(label if state in ("follow", "empty") else "")
+        self.pet.set_listening_hint(label if state == "follow" else "")
 
     def _wake_command(self, text):
         cw = self._chat_window
         if self._wake is None or cw is None or cw._generating or cw._mic_busy:
+            return
+        if self._audio_busy() or getattr(self, "_privacy", False):
+            self._wake_listening = False
+            self.pet.stop_streaming_bubble()
+            self._resume_wake(False)
             return
         self._wake_listening = False
         self.pet.stop_streaming_bubble()

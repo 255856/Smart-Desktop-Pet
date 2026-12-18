@@ -128,6 +128,14 @@ class _VoiceClipPlayer:
             log.warning("播放语音失败（pygame）%s：%s", p.name, e)
             return False
 
+    def still_playing(self):
+        if self._proc is not None:
+            return self._proc.poll() is None
+        if self._backend == "pygame":
+            import pygame
+            return pygame.mixer.get_init() and pygame.mixer.music.get_busy()
+        return False
+
     def stop(self) -> None:
         """把正在放的这条停下来（切条 / 关窗 / 播新的之前都走这里）。"""
         proc, self._proc = self._proc, None
@@ -222,6 +230,14 @@ class ChatVoice:
             self._voice_play_hint("语音没放出来：本机没有可用的播放器")
             return
         self._voice_player_path = str(p)
+        self.clip_playing.emit(True)
+        if not dur and p.suffix.lower() == ".wav":
+            import wave
+            try:
+                with wave.open(str(p)) as clip:
+                    dur = clip.getnframes() / max(1, clip.getframerate())
+            except (wave.Error, OSError, EOFError):
+                pass
         # 正在播放：按钮高亮 + 定时撤掉
         key = _voice_play_key(str(p))
         self._voice_playing_key = key
@@ -231,9 +247,14 @@ class ChatVoice:
 
     def _on_voice_play_finished(self) -> None:
         """语音放完了：把「正在播放」的高亮撤掉（只动那一个按钮）。"""
+        if self._voice_player_path and getattr(self._voice_player, "still_playing", lambda: False)():
+            self._voice_play_timer.start(250)
+            return
+        self._voice_player_path = ""
         key = getattr(self, "_voice_playing_key", "") or ""
         self._voice_playing_key = ""
         if key:
+            self.clip_playing.emit(False)
             self._apply_voice_playing_format(key, False)
 
     def _apply_voice_playing_format(self, key: str, playing: bool) -> None:

@@ -447,6 +447,7 @@ class ChatWindow(QWidget, VoiceJobActions, ToolRendering, ReplyStream, ChatVoice
     #: 最近一次语音任务失败：(job_id, 一句话原因, 时间戳)。
     #: 用途见 _honesty_guard_voice_claim：这一轮里刚失败过，就不许在回复里说「搞定了」。
     _last_voice_failure = None
+    clip_playing = Signal(bool)
     _voice_retry_ready = Signal(str, str)
     _memory_count_ready = Signal(object, object)
 
@@ -660,6 +661,7 @@ class ChatWindow(QWidget, VoiceJobActions, ToolRendering, ReplyStream, ChatVoice
         self._deferred_run_jobs: dict = {}
         # 这一轮是不是主人主动叫停的（决定 trace 记 cancelled 还是 success）
         self._user_stopped: bool = False
+        self.allow_follow_up = False
         self.history = []
         self._MAX_HISTORY = 50  # 最多保留 50 条对话（超出则丢弃最早的）
         # 送给 LLM 的上下文字符预算,覆盖最近十来个来回
@@ -2205,6 +2207,7 @@ class ChatWindow(QWidget, VoiceJobActions, ToolRendering, ReplyStream, ChatVoice
         self._plan_buffer = []
         self._release_turn_state()
         self.thinking_stopped.emit()
+        self.streaming_done.emit()
         if not body.strip():
             self._render_message(Message(
                 role="assistant", content="plan 模式没产出内容,可能是模型拒绝"))
@@ -2217,6 +2220,7 @@ class ChatWindow(QWidget, VoiceJobActions, ToolRendering, ReplyStream, ChatVoice
         """plan 失败:提示主人,不影响普通 chat 后续使用。"""
         self._release_turn_state()
         self.thinking_stopped.emit()
+        self.streaming_done.emit()
         self._render_message(Message(
             role="assistant", content=f"plan 模式失败: {err}"))
         self._plan_worker = None
@@ -2445,22 +2449,22 @@ class ChatWindow(QWidget, VoiceJobActions, ToolRendering, ReplyStream, ChatVoice
             pass
 
     def closeEvent(self, event) -> None:  # noqa: N802 - Qt 的命名
-        """关窗前停掉正在放的语音、等一下后台摘要线程。"""
-        # 关窗 = 这一轮到此为止。run 必须落一个终态：不落的话，进程一退，
-        # 控制台上就多一条永远「进行中」的行（只能等下次启动的孤儿回收）
+        # 收起聊天窗后桌面气泡仍会继续回复，不能提前把运行记录写成已取消。
+        self._stop_voice_playback()
+        super().closeEvent(event)
+
+    def finish_background_runs(self) -> None:
+        """进程退出时才收尾未完成的追踪和摘要。"""
         deferred = getattr(self, "_deferred_run_jobs", None) or {}
         for rid in list(deferred.keys()):
-            self._end_trace_run("failed", "聊天窗口关闭了，后台合成没等到结果", rid=rid)
-        self._end_trace_run("cancelled", "聊天窗口关闭了，这一轮没跑完")
-        # 关窗了还响着（或者留个 ffplay 进程在后台）都是泄漏：先停干净
-        self._stop_voice_playback()
+            self._end_trace_run("failed", "应用退出，后台合成没等到结果", rid=rid)
+        self._end_trace_run("cancelled", "应用退出，这一轮没跑完")
         worker = getattr(self, "_compaction_worker", None)
         if worker is not None:
             try:
                 worker.wait(2000)
             except Exception:  # noqa: BLE001
                 pass
-        super().closeEvent(event)
 
     def _make_summary_entry(self, content: str) -> Message:
         """摘要条目 —— 作为历史里最老的一条，让对话读起来连续。"""
@@ -2880,10 +2884,14 @@ class ChatWindow(QWidget, VoiceJobActions, ToolRendering, ReplyStream, ChatVoice
 
     def set_voice_service_enabled(self, enabled: bool) -> None:
         self.char_cfg.voice_service_enabled = bool(enabled)
-        if self.asr is not None:
-            self.asr.cancel_recording()
         if enabled and self.asr_enabled:
             self._init_asr()
+        self.cancel_microphone()
+
+    def cancel_microphone(self) -> None:
+        if self.asr is not None:
+            self.asr.cancel_recording()
+        enabled = self.char_cfg.voice_service_enabled
         self._mic_busy = False
         self.mic_btn.setText("语音")
         self.mic_btn.setStyleSheet("")
@@ -3137,7 +3145,7 @@ class ChatWindow(QWidget, VoiceJobActions, ToolRendering, ReplyStream, ChatVoice
             on_done(False)
 
     def _on_speech_text(self, text: str) -> None:
-        """语音识别完成：填入输入框并自动发送。"""
+        """识别完成后独立发送，保留输入框和附件。"""
         self._mic_busy = False
         self.mic_btn.setText("语音")
         self.mic_btn.setStyleSheet("")
@@ -3145,16 +3153,21 @@ class ChatWindow(QWidget, VoiceJobActions, ToolRendering, ReplyStream, ChatVoice
         if not self.char_cfg.voice_service_enabled:
             return
 
-        self.mic_state.emit("idle" if text.strip() else "empty")
         if not text.strip():
+            self.mic_state.emit("empty")
             return
         if self._generating:
             self.mic_state.emit("busy")
             return
         # 不经过草稿输入框，避免语音发送时附带待发附件或覆盖文字。
+        self.mic_state.emit("sending")
         self._next_voice_reply = getattr(self, "read_voice_replies", False)
-        self._quick_send(text)
-        self._next_voice_reply = False
+        try:
+            self._quick_send(text)
+        finally:
+            self._next_voice_reply = False
+            if not self._generating:
+                self.mic_state.emit("idle")
 
     def _on_asr_error(self, err: str) -> None:
         """语音识别出错：恢复按钮状态。"""
@@ -3236,6 +3249,7 @@ class ChatWindow(QWidget, VoiceJobActions, ToolRendering, ReplyStream, ChatVoice
 
     def _start_turn(self) -> None:
         """一轮开始：记下起跑时刻 + 挂上「首字」预算。"""
+        self.allow_follow_up = False
         self._turn.start(time.time())
         self._reply_emotion_hint = ""
         self._runtime_outcome_status = None
@@ -3306,6 +3320,7 @@ class ChatWindow(QWidget, VoiceJobActions, ToolRendering, ReplyStream, ChatVoice
         _generating 一旦永久 True，主人就再也发不出下一句（本次故障的核心）。
         """
         self._turn.ended = True
+        self.allow_follow_up = False
         try:
             self._turn_budget_timer.stop()
         except Exception:  # noqa: BLE001
@@ -4099,8 +4114,11 @@ class ChatWindow(QWidget, VoiceJobActions, ToolRendering, ReplyStream, ChatVoice
             self._do_finalize_reply(parsed)
         except Exception as e:  # noqa: BLE001
             log.exception("回复收尾失败")
-            # 收尾半路炸了：run 也必须有个终态，不能留一条永远「进行中」
             self._end_trace_run("failed", "收尾的时候出错了：%s" % e)
+            if self._generating:
+                self._release_turn_state()
+                self.thinking_stopped.emit()
+                self.streaming_done.emit()
 
     def _finalize_trace_turn(self, parsed) -> None:
         """一轮正常结束时的 trace 收尾（含「还有合成在跑 → 先挂着」）。"""
@@ -4175,7 +4193,8 @@ class ChatWindow(QWidget, VoiceJobActions, ToolRendering, ReplyStream, ChatVoice
     def _do_finalize_reply(self, parsed) -> None:
         """_finalize_reply 的实际收尾逻辑（原来内联在 _on_done 里）。"""
         self._honesty_guard_voice_claim(parsed)
-        # 逐句投递会在 _handle_done 后继续覆盖正文，必须在最终落库前补产物。
+        # 逐句显示会去掉分隔空白。落库前恢复完整正文，再附上工具产物。
+        self._current_bot_msg.content = parsed.text
         self._reinject_multimodal_from_tools(self._current_bot_msg)
         self._record_chat_message(self._current_bot_msg)
         tools_list = [list(t) for t in self._current_bot_msg.tools] if self._current_bot_msg.tools else []
@@ -4200,6 +4219,8 @@ class ChatWindow(QWidget, VoiceJobActions, ToolRendering, ReplyStream, ChatVoice
         self._finalize_trace_turn(parsed)
         # 「生成中」这套状态的复位只走 _release_turn_state（顺手撤掉整轮预算闸）
         self._release_turn_state()
+        self.allow_follow_up = (not self._user_stopped and bool(parsed.text)
+                                and getattr(self, "_runtime_outcome_status", None) in (None, "chat", "success"))
         # 非流式、最后一小段和清洗后修订都以最终正文为准。
         if parsed.text and parsed.text != getattr(self, "_last_pet_text", ""):
             self.streaming_chunk.emit(parsed.text)

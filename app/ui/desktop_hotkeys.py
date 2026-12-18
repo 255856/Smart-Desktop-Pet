@@ -18,8 +18,9 @@ def parse_shortcut(text):
 
 
 class DesktopHotkeys(QtCore.QAbstractNativeEventFilter):
-    def __init__(self):
+    def __init__(self, cancel_hold=None):
         super().__init__()
+        self.cancel_hold = cancel_hold
         self.bindings = {}
         self.release = QTimer()
         self.release.setInterval(35)
@@ -52,13 +53,19 @@ class DesktopHotkeys(QtCore.QAbstractNativeEventFilter):
         if bytes(event_type) == b"windows_dispatcher_MSG" and message:
             msg = wintypes.MSG.from_address(int(message))
             if msg.message == 0x312 and msg.wParam in self.bindings:
-                key, down, up = self.bindings[msg.wParam]
+                ident = msg.wParam
+                binding = self.bindings[ident]
+                key, down, up = binding
                 if up:
                     if self.release.isActive():
                         return True, 0
                     self.key, self.up = key, up
                     self.release.start()
-                QTimer.singleShot(0, down)
+                # 重设快捷键时，队列里的旧按下事件也要失效。
+                def dispatch():
+                    if self.bindings.get(ident) is binding and (not up or self.release.isActive()):
+                        down()
+                QTimer.singleShot(0, dispatch)
                 return True, 0
         return False, 0
 
@@ -70,7 +77,8 @@ class DesktopHotkeys(QtCore.QAbstractNativeEventFilter):
     def clear(self):
         if self.release.isActive():
             self.release.stop()
-            self.up()
+            if self.cancel_hold:
+                self.cancel_hold()
         for ident in self.bindings:
             self.user.UnregisterHotKey(None, ident)
         self.bindings.clear()

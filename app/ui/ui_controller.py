@@ -156,7 +156,7 @@ class UIController(QObject, DesktopVoice, CompanionModes):
         # 闲置 30 分钟 / 深夜时段的 Live2D 场景
         self._setup_env_scenes()
         from .desktop_hotkeys import DesktopHotkeys
-        self.hotkeys = DesktopHotkeys()
+        self.hotkeys = DesktopHotkeys(self._cancel_hold)
         self._bind_hotkeys()
         self._init_modes()
         self.tray.act_pause_wake.triggered.connect(self._configure_wake)
@@ -284,6 +284,7 @@ class UIController(QObject, DesktopVoice, CompanionModes):
             lambda _: self.state_mgr.on_care_requested())
         self.pet.eat_requested.connect(self._on_eat_requested)
         self.pet.food_selected.connect(self._on_food_selected)
+        self.pet.chat_input_edited.connect(self._prepare_desktop_chat)
         self.pet.chat_input_sent.connect(self._on_quick_chat_sent)
         self.pet.game_requested.connect(self._on_game_requested)
         self.pet.checkin_requested.connect(self._on_checkin)
@@ -826,7 +827,10 @@ class UIController(QObject, DesktopVoice, CompanionModes):
         self._stream_talking = False
         self._update_talking()
         self.pet.stop_streaming_bubble()
-        self._resume_wake(getattr(self, "_hands_free", False))
+        if getattr(self, "_wake", None):
+            cw = self._chat_window
+            follow = self._hands_free and cw is not None and getattr(cw, "allow_follow_up", False)
+            self._resume_wake(follow)
 
     def _setup_lipsync(self) -> None:
         self._tts_talking = False
@@ -857,6 +861,11 @@ class UIController(QObject, DesktopVoice, CompanionModes):
     def _on_thinking_started(self) -> None:
         """模型开始思考：桌宠播放 think/think_2 动画。"""
         self._pause_wake()
+        cw = self._chat_window
+        if cw is not None and cw._mic_busy is True:
+            # 文字已先发出，丢弃按键录音和排队中的旧转写。
+            cw.cancel_microphone()
+            self._desktop_recording = False
         record = getattr(self.state, "feedback_ledger", {})
         if isinstance(record, dict) and "proactive" in record:
             record["proactive"]["unanswered"] = 0
@@ -866,8 +875,6 @@ class UIController(QObject, DesktopVoice, CompanionModes):
     def _on_thinking_stopped(self) -> None:
         """模型思考结束：回到待机。"""
         self.pet._animate("set_idle")
-        if getattr(self, "_wake", None) and not self._hands_free:
-            self._resume_wake()
 
     #  视觉设置
     def _setting(self, key, default=None):
@@ -1014,6 +1021,11 @@ class UIController(QObject, DesktopVoice, CompanionModes):
         self._desktop_recording = True
         cw._on_mic_pressed()
 
+    def _cancel_hold(self):
+        if getattr(self, "_desktop_recording", False):
+            self._chat_window.cancel_microphone()
+            self._mic_state("idle")
+
     def _desktop_release(self):
         if getattr(self, "_desktop_recording", False):
             self._desktop_recording = False
@@ -1021,6 +1033,7 @@ class UIController(QObject, DesktopVoice, CompanionModes):
 
     def _mic_state(self, state):
         if state == "listening":
+            self._prepare_desktop_chat()
             self._pause_wake()
             self.pet.begin_reply()
             self.pet.reply_status("在听，松开发送")
@@ -1028,7 +1041,7 @@ class UIController(QObject, DesktopVoice, CompanionModes):
             self.pet.reply_status("正在辨认声音…")
         else:
             self._desktop_recording = False
-            if not getattr(self, "_hands_free", False):
+            if state != "sending" and not getattr(self, "_hands_free", False):
                 self._resume_wake()
             self.pet.stop_streaming_bubble()
             notes = {"empty": "没听清，再说一次吧。", "busy": "上一句还在回复，语音未发送。",
@@ -1045,21 +1058,17 @@ class UIController(QObject, DesktopVoice, CompanionModes):
 
     def _stop_reply(self):
         self._hands_free = False
-        if getattr(self, "_wake", None):
-            self._wake.suspend()
-            self.pet.stop_streaming_bubble()
-            self.pet.set_listening_hint("")
-            self._wake.resume(False)
+        self._pause_wake()
         cw = self._chat_window
-        if cw is not None and cw._mic_busy:
-            cw.set_voice_service_enabled(bool(self.cfg.character.voice_service_enabled))
-            if cw.asr:
-                cw.asr.cancel_recording()
-            self._mic_state("idle")
         if cw is not None and cw._generating:
             cw._on_stop()
-        else:
-            self._silence()
+            return
+        if cw is not None and cw._mic_busy:
+            cw.cancel_microphone()
+            self._desktop_recording = False
+        self.pet.stop_streaming_bubble()
+        self._silence()
+        self._resume_wake()
 
     def _show_chat_window(self) -> None:
         cw = self._ensure_chat()
@@ -1114,6 +1123,7 @@ class UIController(QObject, DesktopVoice, CompanionModes):
             from .companion_modes import MEETING
             cw.silent_mode = getattr(self, "_privacy", False)
             cw.meeting_mode = getattr(self, "_mode", None) == MEETING
+            cw.clip_playing.connect(self._clip_playing)
             cw.mic_state.connect(self._mic_state)
             cw.read_voice_replies = bool(self._setting("read_voice_replies", False))
             cw.streaming_done.connect(self._on_streaming_done)
@@ -1129,6 +1139,14 @@ class UIController(QObject, DesktopVoice, CompanionModes):
             except Exception:  # noqa: BLE001
                 log.warning("启动扫描语音合成任务失败（不影响聊天）", exc_info=True)
         return cw
+
+    def _prepare_desktop_chat(self, text=None):
+        # 首次打字或开口时并行加载本地依赖，不触发创建会话或网络请求。
+        if text is not None and not text.strip():
+            return
+        from .chat_window import is_placeholder_key, prepare_chat_imports
+        if not is_placeholder_key(self.cfg.llm.api_key):
+            prepare_chat_imports()
 
     def _on_quick_chat_sent(self, text: str) -> bool:
         if not text.strip():
@@ -2186,6 +2204,7 @@ class UIController(QObject, DesktopVoice, CompanionModes):
             if self._chat_window.asr:
                 self._chat_window.asr.cancel_recording()
             self._chat_window.stop_reading()
+            self._chat_window.finish_background_runs()
         if getattr(self, "hotkeys", None):
             self._desktop_recording = False
             self.hotkeys.close()
