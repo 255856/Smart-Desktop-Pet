@@ -38,6 +38,36 @@ def pet_window(qapp, tmp_path):
     pet.deleteLater()   # 别在进程里留下隐藏的顶层 QWidget
 
 
+@pytest.mark.parametrize("system_moves", [False, True])
+def test_drag_threshold_moves_once_and_keeps_system_drag(pet_window, monkeypatch, system_moves):
+    from types import SimpleNamespace
+    from app.core.qt.qt_compat import QEvent, QMouseEvent, QPoint
+    pet = pet_window
+    moves, animations = [], []
+    handle = SimpleNamespace(startSystemMove=lambda: system_moves)
+    monkeypatch.setattr(pet, "windowHandle", lambda: handle)
+    monkeypatch.setattr(pet, "move", moves.append)
+    monkeypatch.setattr(pet, "_animate", animations.append)
+    origin = pet.frameGeometry().topLeft()
+
+    def event(kind, distance):
+        pos = QPoint(50 + distance, 50)
+        left = Qt.MouseButton.LeftButton
+        button = Qt.MouseButton.NoButton if kind == QEvent.Type.MouseMove else left
+        return QMouseEvent(kind, pos, origin + pos, button, left, Qt.KeyboardModifier.NoModifier)
+
+    pet.mousePressEvent(event(QEvent.Type.MouseButtonPress, 0))
+    pet.mouseMoveEvent(event(QEvent.Type.MouseMove, 4))
+    assert not moves and not animations
+    pet.mouseMoveEvent(event(QEvent.Type.MouseMove, 5))
+    assert moves == ([] if system_moves else [origin + QPoint(5, 0)])
+    pet.mouseMoveEvent(event(QEvent.Type.MouseMove, 12))
+    assert moves == ([] if system_moves else [origin + QPoint(5, 0), origin + QPoint(12, 0)])
+    pet.mouseReleaseEvent(event(QEvent.Type.MouseButtonRelease, 12))
+    assert animations == ["start_drag", "end_drag"]
+    assert not pet._dragging and not pet._system_moving
+
+
 def test_bubble_geometry_never_exceeds_narrow_window():
     """极窄窗时上限也不能超过窗宽本身（否则照样被裁）。"""
     from app.ui.pet_window import bubble_geometry

@@ -791,7 +791,6 @@ class PetWindow(QWidget):
                     self._animate("start_drag", )
                     # 交给系统拖动窗口：逐事件手动 move() 在带 WebGL 的透明窗口上会一卡一卡
                     handle = self.windowHandle()
-                    handle = self.windowHandle()
                     if handle is not None and hasattr(handle, "startSystemMove"):
                         try:
                             if handle.startSystemMove():
@@ -800,8 +799,8 @@ class PetWindow(QWidget):
                                 return
                         except Exception:  # noqa: BLE001
                             pass
-            elif not getattr(self, "_system_moving", False):
-                # 系统拖动不可用时的兜底：手动移动
+            if self._drag_animation_started and not getattr(self, "_system_moving", False):
+                # 系统拖动不可用时，越过阈值的这一次移动也要跟上。
                 self.move(event_global_pos(evt) - self._drag_start)
             evt.accept()
 
@@ -811,7 +810,7 @@ class PetWindow(QWidget):
         super().closeEvent(evt)
 
     def hideEvent(self, evt) -> None:
-        """隐藏（托盘）时暂停 live2d 渲染循环 + 所有常驻定时器：零 GPU/CPU 开销。"""
+        """隐藏时暂停 Live2D 动画与常驻计时器，保留模型资源以便快速恢复。"""
         pause = getattr(self.renderer, "pause", None)
         if callable(pause):
             pause()
