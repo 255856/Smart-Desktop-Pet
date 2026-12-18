@@ -473,7 +473,7 @@ class MessageRendering:
         label_html = (
             f'<div class="msg-label">'
             f'<span class="who">{role_label}</span>'
-            f'<span class="ts">{time_str}</span>'
+            f'&nbsp;&nbsp;<span class="ts">{time_str}</span>'
             f'</div>'
         )
         role_class = "msg-user" if is_user else "msg-assistant"

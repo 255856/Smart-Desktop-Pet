@@ -17,13 +17,22 @@ const dom = new JSDOM(html, {
 });
 const w = dom.window, d = w.document, context = dom.getInternalVMContext();
 w.matchMedia = () => ({matches:false, addEventListener(){}});
-w.HTMLCanvasElement.prototype.getContext = () => null;
+let graphAttempts=0;
+w.HTMLCanvasElement.prototype.getContext = type => {
+  if(type==='webgl')graphAttempts++;
+  return null;
+};
 w.WebSocket = class { static OPEN = 1; close(){} send(){} };
-w.setInterval = () => 0;
+const intervals = new Map();
+let nextInterval=0;
+w.setInterval = (run,ms) => {intervals.set(++nextInterval,{run,ms});return nextInterval;};
+w.clearInterval = id => intervals.delete(id);
+const inboxPolls=()=>[...intervals.values()].filter(item=>item.ms===1000);
 w.scrollTo = () => {};
 w.HTMLDialogElement.prototype.showModal = function(){this.setAttribute('open','');};
 w.HTMLDialogElement.prototype.close = function(){this.removeAttribute('open');};
 const requests=[], confirms=[];
+let activeRun={id:'a',goal:'取照片',status:'running',alive:true,started_at:1700000000};
 let stateValues={feeling:80,level:1,exp:0};
 w.confirm = text => {confirms.push(text);return true;};
 const overview = {cards:Array.from({length:8}, (_,i) => ({label:'指标'+i,value:i}))};
@@ -33,9 +42,15 @@ w.fetch = async (url,options={}) => ({ok:true, json:async () => {
     if(options.method==='POST')Object.assign(stateValues,JSON.parse(options.body).changes);
     return {ok:true,version:1,fields:[{key:'feeling',label:'心情',min:0,max:100,step:.1},{key:'level',label:'等级',min:1,max:10,step:1}],values:stateValues};
   }
-  if(url === '/api/overview') return overview;
-  if(url.startsWith('/api/runs')) return [];
-  if(url === '/api/today') return {pet:{},inbox:{counts:{}},runs:[]};
+  if(url === '/api/overview?runs_only=true') return {cards:overview.cards.slice(0,4),stats:{}};
+  if(url==='/api/runs/a') return {...activeRun,events:[{seq:0,kind:'text',payload:{accumulated:'四点'}}],events_next_offset:1};
+  if(url==='/api/runs/a?event_offset=1') return {...activeRun,events:[{seq:1,kind:'finish',payload:{}}]};
+  if(url.startsWith('/api/companion?')) return {
+    decisions:[{ts:1700000000,mood:'HIGH',tool:'提醒',decision:'允许'}],
+    outcomes:[{ts:1700000002,level_before:2,level_after:3},{ts:1700000001,level_before:1,level_after:2}],
+  };
+  if(url.startsWith('/api/runs?')) return [{id:'a',goal:activeRun.goal,status:activeRun.status,alive:true}];
+  if(url === '/api/today?compact=true') return {pet:{},inbox:{counts:{}},runs:[]};
   if(url === '/api/mail/status') return {configured:false};
   return {};
 }});
@@ -53,6 +68,47 @@ for(const script of d.querySelectorAll('script[src]')) {
 (async () => {
   try {
     await new Promise(resolve => setImmediate(resolve));
+    assert.equal(d.querySelector('#stats').children.length,4);
+    assert(requests.some(r=>r.url==='/api/runs?limit=100&compact=true'));
+    assert(!requests.some(r=>['/api/overview','/api/stats'].includes(r.url)));
+    assert.equal(graphAttempts,0);
+    await w.selectRun('a');
+    activeRun={...activeRun,status:'success',final_answer:'四点半去取照片。'};
+    await w.refresh();
+    const answer=d.querySelector('#detailPanel .answer');
+    assert.equal(answer.textContent.trim(),activeRun.final_answer);
+    assert(!requests.some(r=>r.url.startsWith('/api/companion')));
+    const execution=d.querySelector('#detailPanel .run-technical');
+    assert(!execution.querySelector('pre'));
+    const expanded=new Promise(resolve=>execution.addEventListener('toggle',resolve,{once:true}));
+    execution.open=true;
+    await expanded;
+    await new Promise(resolve=>setImmediate(resolve));
+    assert.equal(execution.querySelectorAll('.raw-event').length,1);
+    assert.equal(requests.filter(r=>r.url.startsWith('/api/companion')).length,1);
+    const feedback=execution.querySelector('#runCompanionBlock').textContent;
+    assert(feedback.includes('心情 高')&&feedback.includes('Lv.1→3'));
+    await w.refresh();
+    assert.equal(d.querySelector('#detailPanel .answer'),answer);
+    assert(execution.open);
+    assert.equal(requests.filter(r=>r.url==='/api/runs/a').length,2);
+    execution.querySelector('details[data-raw="events"]').open=true;
+    const reloaded=new Promise(resolve=>{
+      function onToggle(e){
+        if(e.target.matches('.run-technical')&&e.target!==execution){
+          d.removeEventListener('toggle',onToggle,true);
+          resolve();
+        }
+      }
+      d.addEventListener('toggle',onToggle,true);
+    });
+    await execution.querySelector('#moreRunEvents').onclick();
+    assert(d.querySelector('.run-technical').open);
+    await reloaded;
+    assert.equal(d.querySelectorAll('.run-technical .raw-event').length,2);
+    assert(d.querySelector('.run-technical details[data-raw="events"]').open);
+    assert(!d.querySelector('#moreRunEvents'));
+    assert.equal(requests.filter(r=>r.url.startsWith('/api/companion')).length,1);
     w.renderCards(overview);
     const stats = d.querySelector('#stats'), runs = d.querySelector('#view-runs');
     assert.equal(stats.closest('.view'), runs);
@@ -107,6 +163,42 @@ for(const script of d.querySelectorAll('script[src]')) {
     assert.deepEqual(JSON.parse(write.options.body).changes,{feeling:95});
     assert(d.querySelector('#stateEditorResult').textContent.includes('已保存'));
     d.querySelector('#stateEditorClose').click();assert(!d.querySelector('#stateEditor').open);
+    w.navigatePage('today');
+    await new Promise(resolve=>setImmediate(resolve));
+    requests.length=0;
+    await w.refresh();
+    assert.deepEqual(requests.map(r=>r.url),['/api/today?compact=true']);
+    assert.equal(d.querySelector('[aria-current="page"]').dataset.tab,'today');
+    assert.equal(d.querySelectorAll('[data-companion="open_chat"]').length,1);
+    assert(d.querySelector('[data-companion="open_chat"]').disabled);
+    assert.equal(inboxPolls().length,0);
+    w.navigatePage('inbox');
+    await new Promise(resolve=>setImmediate(resolve));
+    assert(!d.querySelector('[data-companion="open_chat"]').disabled);
+    assert.equal(d.title,'收件箱 · 桌宠手账');
+    assert.equal(inboxPolls().length,1);
+    requests.length=0;
+    await inboxPolls()[0].run();
+    assert.equal(requests.filter(r=>r.url.startsWith('/api/inbox?')).length,1);
+    Object.defineProperty(d,'hidden',{configurable:true,value:true});
+    d.dispatchEvent(new w.Event('visibilitychange'));
+    assert.equal(inboxPolls().length,0);
+    Object.defineProperty(d,'hidden',{configurable:true,value:false});
+    d.dispatchEvent(new w.Event('visibilitychange'));
+    assert.equal(inboxPolls().length,1);
+    w.navigatePage('memory');
+    await new Promise(resolve=>setImmediate(resolve));
+    assert.equal(inboxPolls().length,0);
+    assert.equal(graphAttempts,1);
+    d.querySelector('#memNetEmpty button').click();
+    assert(d.querySelector('#memListWrap').classList.contains('active'));
+    d.querySelector('#memMode [data-mode="net"]').click();
+    assert.equal(graphAttempts,1);
+    w.navigatePage('state');
+    await new Promise(resolve=>setImmediate(resolve));
+    requests.length=0;
+    await w.refreshCompanion();
+    assert.deepEqual(requests.map(r=>r.url),['/api/state']);
     assert.deepEqual(issues, []);
     console.log('dashboard DOM: script order, overview, scroll and keyboard controls OK');
   } finally {

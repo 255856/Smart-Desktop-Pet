@@ -92,6 +92,32 @@ def test_inbox_api_actions_and_local_origin(inbox_client):
     assert client.get("/static/companion.js").headers["content-type"].startswith("text/javascript")
 
 
+def test_dashboard_lists_only_fetch_summaries_when_requested(inbox_client):
+    client, store, _ = inbox_client
+    store.publish("提醒", "通知正文", category="reminder")
+    recorder = client.app.state.trace_recorder
+    rid = recorder.begin_run("查日期", meta={"detail": "执行参数"})
+    recorder.end_run(rid, final_answer="回复全文")
+    active = recorder.begin_run("新消息")
+    try:
+        today = client.get("/api/today?compact=true").json()
+        assert today["inbox"]["counts"]["unread"] == 1
+        assert "items" not in today["inbox"]
+        runs = client.get("/api/runs?limit=2&compact=true").json()
+        assert today["runs"] == runs
+        assert [r["id"] for r in runs] == [active, rid]
+        assert runs[0]["alive"] and runs[0]["status"] == "running"
+        assert runs[1]["goal"] == "查日期" and runs[1]["status"] == "success"
+        assert not {"meta", "final_answer", "events"} & runs[1].keys()
+        assert client.get("/api/runs?limit=1&compact=true").json() == runs[:1]
+        assert client.get("/api/runs/" + rid).json()["final_answer"] == "回复全文"
+        # 旧版控制台和其它本地调用仍能取得原有字段。
+        assert client.get("/api/runs").json()[1]["meta"] == {"detail": "执行参数"}
+        assert client.get("/api/today").json()["inbox"]["items"][0]["body"] == "通知正文"
+    finally:
+        recorder.end_run(active)
+
+
 def test_avatar_resolves_from_project_root_without_leaving_avatar_directory(inbox_client):
     client, store, _ = inbox_client
     avatars = store.path.parent / "assets" / "avatars"

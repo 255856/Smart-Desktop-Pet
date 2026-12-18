@@ -409,6 +409,20 @@ class TestAllEndpoints:
                        "累计 token", "累计花费", "缓存命中率"):
             assert wanted in labels, "顶部卡片少了：%s" % wanted
 
+    def test_run_overview_skips_unrelated_services(self, panel, monkeypatch):
+        from app.modules.console import dashboard
+
+        full = _get_json(panel["app"], "/api/overview")
+
+        def unexpected(*args, **kwargs):
+            pytest.fail("会话页不应读取记忆、用量或工具清单")
+
+        for name in ("_memory_payload", "_token_summary", "_tool_inventory"):
+            monkeypatch.setattr(dashboard, name, unexpected)
+        summary = _get_json(panel["app"], "/api/overview?runs_only=true")
+        assert summary["cards"] == full["cards"][:4]
+        assert summary["stats"] == full["stats"]
+
     def test_index_page_served(self, panel):
         r = _request(panel["app"], "GET", "/")
         assert r.status_code == 200

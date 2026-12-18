@@ -523,7 +523,6 @@ class App:
         self.root = root
         self.banner = banner
 
-        banner.section("① 加载配置")
         _ensure_config(root)
 
         cfg_path = Path(args.config)
@@ -554,6 +553,9 @@ class App:
                 banner.warn(f"--character={args.character} 不在 characters/ 下",
                             f"可用：{names}")
         self.cfg = cfg
+        if banner.enabled:
+            banner.title(cfg.character.name or "小汐")
+        banner.section("① 加载配置")
 
         # LLM 配置健康度
         if cfg.has_api_key():
@@ -563,8 +565,8 @@ class App:
             banner.warn("LLM API Key 未配置",
                         "打开设置面板填 key，或用 Ollama 本地模型")
 
-        # 检查 Ollama
-        ollama = detect_ollama()
+        # 仅供交互式终端展示，静默启动不应为打印模型列表等待 HTTP。
+        ollama = detect_ollama() if banner.enabled else None
         if ollama and ollama["models"]:
             banner.ok("检测到 Ollama", f"{len(ollama['models'])} 个模型已安装")
             # 列出常用模型（带简短说明）
@@ -575,7 +577,7 @@ class App:
                 elif "r1" in m.lower():
                     note = "  ← 推理模型"
                 banner.info(f"  · {m}{note}")
-        else:
+        elif banner.enabled:
             banner.info("未检测到 Ollama", "https://ollama.com 安装后可走本地")
 
         banner.section("② 加载存档 + 状态")
@@ -673,11 +675,10 @@ class App:
         )
         self.brain.set_sleeping_checker(
             lambda: self.pet.animator.is_sleeping())
-        tool_count = len(self.brain.tool_registry.names()) if self.brain.tool_registry else 0
-        mem_count = self.brain.memory_client.count()
-        backend_label = "LangChain"
-        banner.ok("BrainController",
-                  f"{tool_count} 个工具 · {mem_count} 条记忆 · 后端={backend_label}")
+        if banner.enabled:
+            tool_count = len(self.brain.tool_registry.names()) if self.brain.tool_registry else 0
+            mem_count = self.brain.memory_client.count()
+            banner.ok("BrainController", f"{tool_count} 个工具 · {mem_count} 条记忆 · 后端=LangChain")
         if self.brain.proactive is not None:
             banner.ok("主动行为", "已启用")
         if getattr(self.brain, "mcp_registry", None) is not None:
@@ -1393,18 +1394,6 @@ def _main_inner(instance=None) -> int:
 
     # 启动横幅
     banner = _Banner(enabled=not args.no_banner)
-    # 先读 config 拿角色名（横幅要用）
-    _ensure_config(_resolve_root())
-    char_name = "小汐"
-    try:
-        cfg = load_config(cfg_path)
-        char_name = cfg.character.name or char_name
-    except Exception as e:  # noqa: BLE001
-        # 这里只是为了横幅拿个角色名，属于「尽力而为」：任何配置问题都不该在这里
-        # 崩掉（yaml.ParserError / pydantic.ValidationError 都不在原捕获列表里）。
-        # 真正的加载在 AppContext 里做，那里会给出可操作的错误提示。
-        log.debug("ignored: %s", e)
-    banner.title(char_name)
 
     # 启用桌面 OpenGL：Live2D（WebGL/Canvas）经 PyQtWebEngine 走 Chromium 时，
     # 默认 Qt 用 software rasterizer；显式选 AA_UseDesktopOpenGL 让 Chromium 跑真正的 GPU 路径。

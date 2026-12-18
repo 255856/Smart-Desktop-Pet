@@ -18,9 +18,10 @@ class Banner:
     RESET = "\033[0m"
 
     def __init__(self, enabled: bool = True):
-        self.enabled = enabled and sys.stdout.isatty()
+        # 静默入口使用 pythonw.exe，没有控制台时 stdout 是 None。
+        self.enabled = enabled and sys.stdout is not None and sys.stdout.isatty()
         # Windows Terminal / 现代 PowerShell 支持 ANSI
-        if os.name == "nt":
+        if self.enabled and os.name == "nt":
             try:
                 import ctypes
                 kernel32 = ctypes.windll.kernel32

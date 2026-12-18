@@ -22,8 +22,7 @@ const TAB_LOADERS = {
     select.innerHTML='<option value="">全部类别</option>'+Array.from(new Set((data.items||[]).map(m=>m.category||m.kind||"未分类"))).sort().map(c=>'<option>'+esc(c)+'</option>').join("");
     select.value=selected;
     renderMemory(data);
-    MemNet.setData(data);
-    if(state.tab==="memory"&&memMode==="net"&&!document.hidden)MemNet.start();
+    syncMemoryGraph();
     await loadSleep();
     /* 记忆分区单独取：它不在 sidecar 里，取不到也不能拖垮整个 Tab */
     try{ renderMemPartitions(await api("/api/memory/partitions")); }
@@ -150,15 +149,20 @@ async function refresh(){
   const tab=state.tab;
   refreshPending=(async()=>{
     try{
-      const jobs=[api("/api/overview").then(renderCards)];
+      const jobs=[];
+      if(tab!=="today"&&tab!=="inbox")jobs.push(refreshUnread());
       if(tab==="runs")jobs.push((async()=>{
-        const [stats,runs]=await Promise.all([api("/api/stats"),api("/api/runs?limit=100")]);
-        state.stats=stats;state.runs=runs;
+        const [summary,runs]=await Promise.all([api("/api/overview?runs_only=true"),api("/api/runs?limit=100&compact=true")]);
         if(state.tab!=="runs")return;
+        state.stats=summary.stats;state.runs=runs;
+        renderCards(summary);
         renderRunList();
         const cur=state.runs.find(r=>r.id===state.selectedId);
-        if(cur&&runLive(cur))await selectRun(state.selectedId);
-        else if(state.detail)renderDetail(state.detail);
+        // 列表先于详情结束时再取一次最终正文。已结束的对话保留选区和展开状态。
+        if(cur && state.detail?.id===cur.id &&
+           (runLive(cur)||runStatus(cur)!==runStatus(state.detail))){
+          await selectRun(cur.id,true);
+        }
       })());
       if(tab==="today")jobs.push(loadToday());
       if(tab==="voice")jobs.push(loadVoiceJobs());
@@ -175,34 +179,66 @@ async function refresh(){
   if(tab!==state.tab)return refresh();
 }
 
+let companionRefreshing=false;
 async function refreshCompanion(){
-  await loadCompanionCache();
-  if(state.detail) renderDetail(state.detail);
+  const tab=state.tab;
+  if(companionRefreshing||!["decision","state"].includes(tab))return;
+  if(tab==="decision"&&$("#view-decision details[open]"))return;
+  companionRefreshing=true;
+  try{
+    const data=await api(tab==="state"?"/api/state":"/api/companion?decision_limit=200&outcome_limit=200");
+    if(state.tab!==tab||document.hidden||!state.auto)return;
+    if(tab==="state")renderState(data);
+    else if(!$("#view-decision details[open]")){
+      state.companion=data;
+      renderDecision(data);
+    }
+  }catch(_){
+    // 保留上一份可用记录。
+  }finally{companionRefreshing=false;}
 }
 
-const PAGES={
- today:["日常","今日","不着急。先看看桌宠，再开始今天的事。"],
- settings:["日常","桌宠","外观、互动和日常行为，按你的习惯来。"],
- inbox:["日常","收件箱","错过的提醒、任务结果与系统消息，都在这里。"],
- memory:["日常","记忆","在网络图中探索关联，或搜索你们记住的点滴。"],
- voice:["日常","声音","先听一小句，再选定她的声音。"],
- cost:["日常","用量与花费","这里的金额来自调用记录，计价口径会单独注明。"],
- runs:["高级","会话记录","先看回复与结果，需要时再展开执行详情。"],
- tools:["高级","工具与权限","能力解锁与权限授权分别管理。"],
- decision:["高级","行为记录","用易懂的记录，解释她为什么这样做。"],
- state:["高级","状态与成长","体力、心情、好感与成长进度。"],
- config:["高级","连接与偏好","模型连接、界面和通知偏好，各有自己的位置。"],
- health:["高级","诊断与维护","检查结果与维护操作，放在一起。"]
-};
+// 网络图第一次可见时才申请 WebGL。列表模式读取的新数据在切回时补上。
+let graphInitialized=false, graphData=null;
+function syncMemoryGraph(){
+  if(state.tab!=="memory"||memMode!=="net"||document.hidden){
+    MemNet.stop();
+    return;
+  }
+  if(!graphInitialized){
+    graphInitialized=true;
+    MemNet.init();
+  }
+  if(!MemNet.isReady||!state.memory)return;
+  if(graphData!==state.memory){
+    MemNet.setData(state.memory);
+    graphData=state.memory;
+  }
+  if(state.memory.items?.length)MemNet.start();
+  else MemNet.stop();
+}
+
+// 在插入图标和未读数前记录导航名称，标题和侧栏共用同一份文案。
+const PAGES=new Map($$(".tab").map(t=>[t.dataset.view,t.textContent.trim()]));
 function navigatePage(name,updateHash=true){
- if(!PAGES[name])name="today";
+ if(!PAGES.has(name))name="today";
  const changed=state.tab!==name;
- $$(".tab").forEach(t=>{const on=t.dataset.view===name;t.classList.toggle("active",on);if(on&&t.closest("details"))t.closest("details").open=true;});
+ $$(".tab").forEach(t=>{
+   const on=t.dataset.view===name;
+   t.classList.toggle("active",on);
+   if(on)t.setAttribute("aria-current","page");
+   else t.removeAttribute("aria-current");
+ });
  $$(".view").forEach(v=>v.classList.toggle("active",v.id==="view-"+name));
  state.tab=name; document.body.dataset.view=name;
- const p=PAGES[name];$("#crumbGroup").textContent=p[0]==="日常"?"我的桌宠":p[0];$("#crumbPage").textContent=p[1];$("#pageTitle").textContent=PAGE_TITLES[name]||p[1];document.title=p[1]+" · 陪伴手账";$("#pageDesc").textContent=p[2];
- $(".eyebrow").textContent="陪伴日常 / "+$("#pageTitle").textContent;
- if(name==="memory"&&memMode==="net"&&!document.hidden)MemNet.start();else MemNet.stop();
+ $("#pageTitle").textContent=PAGES.get(name);
+ document.title=PAGES.get(name)+" · "+$(".brand-text").textContent;
+ // 其他页没有定期获取桌宠快照，允许从顶栏直接重试连接。
+ const chat=$('[data-companion="open_chat"]');
+ if(name!=="today"&&!chat.hasAttribute("aria-busy"))chat.disabled=false;
+ syncInboxTimer();
+ $(".tab.active").scrollIntoView?.({inline:"nearest",block:"nearest"});
+ syncMemoryGraph();
  vmSyncIndicator($("#view-"+name));
  if(updateHash&&location.hash!=="#"+name)history.replaceState(null,"","#"+name);
  if(changed)window.scrollTo(0,0);
@@ -269,6 +305,7 @@ $("#filters").addEventListener("click",function(e){
 $("#search").addEventListener("input",function(e){state.kw=e.target.value.trim().toLowerCase();delete pgState.runs;renderRunList();});
 $("#liveBox").onclick=function(){
   state.auto=!state.auto;
+  syncInboxTimer();
   $("#liveBox").classList.toggle("off",!state.auto);
   $(".dot",$("#liveBox")).classList.toggle("pulse",state.auto);
   $("#liveText").textContent=state.auto?("自动刷新中"):"已暂停";
@@ -383,8 +420,8 @@ $$("#memMode .vm-btn").forEach(function(b){
     memMode=b.dataset.mode;
     document.querySelector("[data-memory-switch]").innerHTML=(memMode==="net"?"查看全部记忆":"回到网络图")+' '+icon("arrow-right");
     $$("#memMode .vm-btn").forEach(x=>x.setAttribute("aria-selected",String(x===b)));
-    if(memMode==="net"&&state.tab==="memory"&&!document.hidden){ MemNet.start(); }
-    else{ MemNet.stop(); $("#memNodeDetail").style.display="none"; }
+    syncMemoryGraph();
+    if(memMode!=="net")$("#memNodeDetail").style.display="none";
   });
 });
 
@@ -461,7 +498,7 @@ $("#memSleepSave").addEventListener("click",async function(){
 $("#memSleepRun").addEventListener("click",async function(){
   const btn=this;
   btn.disabled=true;
-  btn.textContent="睡梦中…";
+  btn.textContent="整理中…";
   $("#memSleepOut").innerHTML='<div class="sl-line">'+icon("hourglass")
     +' 正在整理记忆，模型在写摘要…</div>';
   try{
@@ -470,22 +507,22 @@ $("#memSleepRun").addEventListener("click",async function(){
     if(r&&r.ok){
       await loadSleep();
       $("#memSleepOut").insertAdjacentHTML("afterbegin",'<div class="sl-line">'+icon("check")
-        +' 睡好了：合并 '+(r.merged||0)+' 组，模糊 '+(r.blurred||0)+' 条，忘掉 '
+        +' 整理完成，合并 '+(r.merged||0)+' 组，模糊 '+(r.blurred||0)+' 条，忘掉 '
         +(r.forgotten||0)+' 条。</div>');
       const data=await api("/api/memory");
       state.memory=data;
       renderMemory(data);
-      MemNet.setData(data);
+      syncMemoryGraph();
     }else{
-      $("#memSleepOut").innerHTML='<div class="sl-line">'+icon("alert")+' 没睡成：'
+      $("#memSleepOut").innerHTML='<div class="sl-line">'+icon("alert")+' 整理失败：'
         +esc((r&&r.error)||"未知原因")+'</div>';
     }
   }catch(e){
-    $("#memSleepOut").innerHTML='<div class="sl-line">'+icon("alert")+' 没睡成：'
+    $("#memSleepOut").innerHTML='<div class="sl-line">'+icon("alert")+' 整理失败：'
       +esc(e.message)+'</div>';
   }finally{
     btn.disabled=false;
-    btn.textContent="现在睡一觉";
+    btn.textContent="立即整理";
   }
 });
 
@@ -503,14 +540,15 @@ initCompanion();
 initWorkspaceSurfaces();
 loadDiagnostics();
 navigatePage(location.hash.slice(1)||"today",false);
-refresh();
+if(!["today","inbox","runs"].includes(state.tab))refreshUnread();
 setInterval(function(){ if(state.auto&&!document.hidden) refresh(); },5000);
 setInterval(function(){ if(state.auto&&!document.hidden&&["decision","state"].includes(state.tab)) refreshCompanion(); },15000);
 
-// 初始化 3D 神经网络（WebGL 不可用则静默降级，不影响其它功能）
-MemNet.init();
-// 页面隐藏时暂停渲染，回到前台且在记忆视图 + net 模式时恢复
 document.addEventListener("visibilitychange",function(){
-  if(document.hidden)MemNet.stop();
-  else if(state.tab==="memory"&&memMode==="net")MemNet.start();
+  syncMemoryGraph();
+  syncInboxTimer();
+  if(state.auto&&!document.hidden){
+    if(state.tab==="inbox")pollInbox();
+    else refresh();
+  }
 });

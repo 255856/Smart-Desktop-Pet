@@ -221,6 +221,8 @@ class TraceRecorder:
                     ts REAL,
                     FOREIGN KEY(run_id) REFERENCES runs(id)
                 );
+                -- 首页和会话列表只读取最新几条，避免随历史增长反复排序整张表。
+                CREATE INDEX IF NOT EXISTS idx_runs_started_at ON runs(started_at);
                 CREATE INDEX IF NOT EXISTS idx_events_run ON events(run_id, seq);
                 -- stats() 要按 kind 过滤 tool 事件；没有索引就是全表扫描
                 CREATE INDEX IF NOT EXISTS idx_events_kind ON events(kind);
@@ -365,6 +367,23 @@ class TraceRecorder:
             )
 
     _tool_calls: dict[str, int] = {}
+
+    def list_run_summaries(self, limit: int = 50) -> list[dict]:
+        """列表只读标题和状态，跳过回复全文以及执行参数的 JSON 解码。"""
+        limit = max(1, min(int(limit), 100))
+        with self._conn() as c:
+            rows = c.execute(
+                "SELECT id, goal, started_at, finished_at, total_steps, tool_calls, status, pid "
+                "FROM runs ORDER BY started_at DESC, rowid DESC LIMIT ?", (limit,)
+            ).fetchall()
+        now = time.time()
+        summaries = []
+        for row in rows:
+            summary = dict(row)
+            summary["alive"] = run_is_live(summary, now)
+            del summary["pid"], summary["finished_at"]
+            summaries.append(summary)
+        return summaries
 
     def list_runs(self, limit: int = 50, *, include_events: bool = False) -> list[dict]:
         limit = max(1, min(int(limit), 100))

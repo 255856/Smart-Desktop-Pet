@@ -1,17 +1,18 @@
 "use strict";
-async function loadCompanionCache(){
-  try{
-    state.companion = await api("/api/companion?decision_limit=200&outcome_limit=200");
-  }catch(_){
-    state.companion = null;
+// 行为页的翻页数据独立保存。展开多条会话的详情时共用一次日志读取。
+let runFeedback=null, feedbackExpires=0;
+function loadCompanionCache(){
+  if(!runFeedback||Date.now()>=feedbackExpires){
+    feedbackExpires=Date.now()+15000;
+    runFeedback=api("/api/companion?decision_limit=200&outcome_limit=200").catch(()=>null);
   }
+  return runFeedback;
 }
 
-function renderCompanionForRun(run){
-  if(!state.companion){
-    return '<div class="hint" style="margin:10px 0;">桌宠养成 trace 加载失败 (主程序可能没在跑 / pet_state.json 没生成).</div>';
+function renderCompanionForRun(run,c){
+  if(!c){
+    return '<div class="hint" style="margin:10px 0;">暂时无法读取桌宠的行为记录。</div>';
   }
-  const c = state.companion;
   const t0 = run.started_at || 0;
   const t1 = run.finished_at || (Date.now()/1000);
   const inWindow = (r) => r.ts >= t0 - 5 && r.ts <= t1 + 5;
@@ -19,12 +20,16 @@ function renderCompanionForRun(run){
   const decs = (c.decisions||[]).filter(d => inWindow(d) && (!threadId || d.thread_id === threadId || d.thread_id === "default"));
   const outs = (c.outcomes||[]).filter(o => inWindow(o) && (!threadId || o.thread_id === threadId || o.thread_id === "default"));
 
-  const lastQ = decs.length > 0 ? decs[decs.length-1] : null;
-  const qtag = (k) => lastQ ? '<span class="qtag '+(lastQ[k]||"MID")+'">'+k+'='+esc(lastQ[k]||"?")+'</span>' : "";
+  const firstDecision = decs[decs.length-1]; // 接口按时间倒序返回。
+  const bands={LOW:"低",MID:"中",HIGH:"高"};
+  const qtag = (key,label) => {
+    const band=firstDecision?.[key];
+    return Object.hasOwn(bands,band)?'<span class="qtag '+band+'">'+label+' '+bands[band]+'</span>':"";
+  };
 
   let dFeeling=0, dFood=0, dFavor=0, dExp=0;
   let lv0=null, lv1=null;
-  outs.forEach(o => {
+  outs.reverse().forEach(o => {
     dFeeling += o.feeling_delta||0;
     dFood    += o.food_delta||0;
     dFavor   += o.favor_delta||0;
@@ -37,13 +42,13 @@ function renderCompanionForRun(run){
   const ruleHits = decs.map(d => '<span class="mini-tag" style="margin:2px 4px 2px 0;">'+esc(d.tool)+" "+esc(d.decision)+'</span>').join("");
 
   if (decs.length === 0 && outs.length === 0){
-    return '<div class="hint" style="margin:10px 0;">本会话没有桌宠 trace 记录 (调的工具都 SAFE / 时间窗外 / 主程序没跑).</div>';
+    return '<div class="hint" style="margin:10px 0;">近期记录中没有与这次会话相关的行为。</div>';
   }
 
-  return '<div class="section-title" data-icon="heart">桌宠养成反馈 (本次 run)</div>'
+  return '<div class="section-title" data-icon="heart">桌宠养成反馈</div>'
     + '<div class="cs-compact">'
-    + '<div class="cs-block"><b>调前 S = 量化</b> '+qtag("sat")+' '+qtag("mood")+' '+qtag("level")+' '+qtag("favor")+'</div>'
-    + '<div class="cs-block"><b>调后 Δ</b> · 心情 '+arr(dFeeling)+' · 饱食 '+arr(dFood)+' · 好感 '+arr(dFavor)+' · EXP '+arr(dExp)+esc(lvChg)+'</div>'
+    + (firstDecision?'<div class="cs-block"><b>操作前</b> '+qtag("sat","饱食")+' '+qtag("mood","心情")+' '+qtag("level","等级")+' '+qtag("favor","好感")+'</div>':"")
+    + '<div class="cs-block"><b>本次变化</b> · 心情 '+arr(dFeeling)+' · 饱食 '+arr(dFood)+' · 好感 '+arr(dFavor)+' · 经验 '+arr(dExp)+esc(lvChg)+'</div>'
     + (ruleHits ? '<div class="cs-block"><b>命中规则</b> · '+ruleHits+'</div>' : "")
     + '</div>';
 }

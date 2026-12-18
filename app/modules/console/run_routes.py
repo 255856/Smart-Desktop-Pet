@@ -10,7 +10,9 @@ def run_router(recorder):
         return recorder.stats()
 
     @router.get("/runs")
-    def runs(limit: int = Query(50, ge=1, le=100)):
+    def runs(limit: int = Query(50, ge=1, le=100), compact: bool = False):
+        if compact:
+            return recorder.list_run_summaries(limit)
         return recorder.list_runs(limit=limit, include_events=False)
 
     @router.get("/runs/{rid}")

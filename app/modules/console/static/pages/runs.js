@@ -1,6 +1,6 @@
 "use strict";
 /* ------------------------------------------------------------------
- * 顶部卡片（8 张）：/api/overview 一次拿全
+ * 会话概览默认读取四项，同时支持完整概览。
  * ------------------------------------------------------------------ */
 /* 金额：**币种跟着后端走**（本项目是人民币 ¥）。
    以前这里写死 "$"，面板显示的是美元，实际账单是人民币 —— 差 7 倍。 */
@@ -41,7 +41,7 @@ function renderCards(ov){
 }
 
 /* ------------------------------------------------------------------
- * Tab 运行：/api/stats /api/runs /api/runs/{rid}
+ * 会话列表读取摘要，点开后才读取回复和事件。
  * ------------------------------------------------------------------ */
 function renderRunList(){
   const box=$("#runList");
@@ -200,6 +200,29 @@ function renderDetail(r){
   const a=answer.trim(), m=errMsg.trim();
   const answerDupError=!!m && !!a && (a===m || a.includes(m) || m.includes(a));
   const dur=r.finished_at? r.finished_at-r.started_at:null;
+  const fallback=runLive(r)?"正在回复…":"暂无回复";
+  panel.setAttribute("data-run-id", String(r.id));
+  panel.innerHTML='<div class="detail">'
+    + '<div class="run-reading-head">'+badge(st)+'<span>'+fmtTime(r.started_at)+' · '+fmtDur(dur)+'</span></div>'
+    + '<h2 class="run-reading-title">'+esc(r.goal||"(无内容)")+'</h2>'
+    + (isFail&&errMsg?'<div class="section-title">'+icon("xcircle")+' 错误信息</div>'
+        + '<div class="error-banner"><span>'+icon("alert")+'</span><div>'+esc(errMsg)+'</div></div>':"")
+    + (answerDupError
+        ? '<div class="hint">'+icon("alert")+' 本次生成在出错前未产生有效回答，原因见上方错误信息。</div>'
+        : '<div class="answer '+((st==="failed"||st==="interrupted")?"error":"")+'">'+(miniMd(answer)||fallback)+'</div>')
+    + '<details class="surface-details run-technical" data-raw="execution"><summary>执行详情 · '+Number(r.tool_calls||0)+' 次工具调用</summary></details>'
+    + '</div>';
+  // 事件中的原始 JSON 可能远大于回复本身，只在用户展开后排版。
+  const execution=panel.querySelector(".run-technical");
+  execution.ontoggle=()=>{
+    if(!execution.open||!execution.isConnected||execution.childElementCount>1)return;
+    renderExecution(execution,r,answer,openRaw);
+  };
+  if(openRaw.execution)execution.open=true;
+}
+
+function renderExecution(execution,r,answer,openRaw){
+  const ev=r.events||[];
   const model=r.meta&&r.meta.model;
 
   const tl=ev.filter(e=>["plan","tool","reflection","meta"].includes(e.kind));
@@ -244,51 +267,47 @@ function renderDetail(r){
   const finish=ev.find(e=>e.kind==="finish");
   const emo=finish&&finish.payload&&finish.payload.emotion;
 
-  panel.setAttribute("data-run-id", String(r.id));
-  panel.innerHTML='<div class="detail">'
-    + '<div class="run-reading-head">'+badge(st)+'<span>'+fmtTime(r.started_at)+' · '+fmtDur(dur)+'</span></div>'
-    + '<h2 class="run-reading-title">'+esc(r.goal||"(无内容)")+'</h2>'
-    + (isFail&&errMsg?'<div class="section-title">'+icon("xcircle")+' 错误信息</div>'
-        + '<div class="error-banner"><span>'+icon("alert")+'</span><div>'+esc(errMsg)+'</div></div>':"")
-    + (answerDupError
-        ? '<div class="hint">'+icon("alert")+' 本次生成在出错前未产生有效回答，原因见上方错误信息。</div>'
-        : '<div class="answer '+((st==="failed"||st==="interrupted")?"error":"")+'">'+(miniMd(answer)||"(空)")+'</div>')
-    + '<div class="today-actions"><button type="button" class="btn primary" data-companion="open_chat">回到聊天 '+icon("arrow-right")+'</button></div>'
-    + '<details class="surface-details run-technical" data-raw="execution"><summary>执行详情 · '+Number(r.tool_calls||0)+' 次工具调用</summary>'
-    + '<div class="d-meta"><span class="meta-cell">模式 <b>'+(MODE_CN[r.mode]||esc(r.mode))+'</b></span>'
+  execution.insertAdjacentHTML("beforeend",
+      '<div class="d-meta"><span class="meta-cell">模式 <b>'+(MODE_CN[r.mode]||esc(r.mode))+'</b></span>'
     + '<span class="meta-cell">'+Number(r.total_steps||0)+' 步</span>'
     + (model?'<span class="meta-cell">模型 <b>'+esc(model)+'</b></span>':"")
     + (emo?'<span class="meta-cell">情绪 <b>'+esc(emo)+'</b></span>':"")+'</div>'
-    + tlHtml+'<div id="runCompanionBlock">'+renderCompanionForRun(r)+'</div>'+streamHtml+rawHtml
-    + (r.events_next_offset!=null?'<button class="btn" id="moreRunEvents">加载更多事件</button>':'')+'</details>'
-    + '</div>';
-  const moreEvents=$("#moreRunEvents");
+    + tlHtml+'<div id="runCompanionBlock"></div>'+streamHtml+rawHtml
+    + (r.events_next_offset!=null?'<button class="btn" id="moreRunEvents">加载更多事件</button>':''));
+  const feedback=execution.querySelector("#runCompanionBlock");
+  loadCompanionCache().then(data=>{
+    if(feedback.isConnected)feedback.innerHTML=renderCompanionForRun(r,data);
+  });
+  const moreEvents=execution.querySelector("#moreRunEvents");
   if(moreEvents) moreEvents.onclick=async function(){
     moreEvents.disabled=true;
     try{
       const next=await api("/api/runs/"+encodeURIComponent(r.id)+"?event_offset="+r.events_next_offset);
-      if(state.selectedId===r.id){
+      if(state.selectedId===r.id&&moreEvents.isConnected){
         state.detail={...next,events:[...r.events,...next.events]};
         renderDetail(state.detail);
       }
     }catch(e){moreEvents.disabled=false;moreEvents.textContent="加载失败，点击重试";}
   };
-  if(sameRun){
-    $$("#detailPanel details").forEach(function(d){
-      const k=d.getAttribute("data-raw")||"";
-      if(openRaw[k]) d.open=true;
-    });
-  }
+  execution.querySelectorAll("details[data-raw]").forEach(d=>{
+    if(openRaw[d.dataset.raw])d.open=true;
+  });
 }
 
-async function selectRun(id){
-  state.selectedId=id;
-  renderRunList();
-  $("#detailPanel").innerHTML='<div class="detail">'+skeletonBlock(9)+'</div>';
+let detailRequest=0;
+async function selectRun(id,background=false){
+  const revision=++detailRequest;
+  if(!background){
+    state.selectedId=id;
+    state.detail=null;
+    renderRunList();
+    $("#detailPanel").innerHTML='<div class="detail">'+skeletonBlock(9)+'</div>';
+  }
   try{
-    const r=await api("/api/runs/"+id);
-    if(state.selectedId===id){ state.detail=r; renderDetail(r); }
+    const r=await api("/api/runs/"+encodeURIComponent(id));
+    if(detailRequest===revision){ state.detail=r; renderDetail(r); }
   }catch(e){
+    if(detailRequest!==revision||background)return;
     $("#detailPanel").innerHTML='<div class="empty"><div class="big">'+icon("alert",40)+'</div><div>加载失败：'+esc(e.message)+'</div></div>';
   }
 }

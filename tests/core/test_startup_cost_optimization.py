@@ -24,6 +24,36 @@ import pytest  # noqa: E402
 _PROJECT_ROOT = Path(__file__).resolve().parents[2]
 
 
+def test_windowed_startup_without_terminal(monkeypatch):
+    """Windows 静默入口 pythonw.exe 没有标准输出。"""
+    from app.core.platform.terminal import Banner
+
+    with monkeypatch.context() as patch:
+        patch.setattr(sys, "stdout", None)
+        banner = Banner()
+    assert not banner.enabled
+
+
+def test_quiet_launch_does_not_probe_services_for_banner(monkeypatch, tmp_path):
+    from types import SimpleNamespace
+    from app import main
+    from app.core.platform.terminal import Banner
+
+    class ReachedStateManager(Exception):
+        pass
+
+    def start_state(*_):
+        raise ReachedStateManager
+
+    monkeypatch.setattr(main, "_resolve_root", lambda: tmp_path)
+    monkeypatch.setattr(main, "load_config", lambda _: SimpleNamespace(has_api_key=lambda: False))
+    monkeypatch.setattr(main, "detect_ollama", lambda: pytest.fail("静默启动不应等待模型列表"))
+    monkeypatch.setattr(main, "StateManager", start_state)
+    args = SimpleNamespace(config="config.yaml", character=None)
+    with pytest.raises(ReachedStateManager):
+        main.App(args, Banner(enabled=False))
+
+
 # --------------------------------------------------------------------------
 # Live2D 渲染器：帧率节流
 # --------------------------------------------------------------------------

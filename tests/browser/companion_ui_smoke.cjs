@@ -18,7 +18,7 @@ w.fmtNum = String;
 w.SETTINGS = {schema:[], values:{}, appearance:{}, avatars:[], draft:{}};
 w.updateSettingsDirtyCount = () => {};
 w.renderL2dModels = w.renderL2dScenes = w.renderL2dActions = () => {};
-w.api = async url => {assert.equal(url,'/api/today');return JSON.parse(JSON.stringify(snapshot));};
+w.api = async url => {assert.equal(url,'/api/today?compact=true');return JSON.parse(JSON.stringify(snapshot));};
 w.fetch = async (url, options) => {
   uploads.push({url, options});
   snapshot.avatar = 'assets/avatars/uploads/selected.png';
@@ -56,6 +56,18 @@ const settle = async () => {for(let i=0;i<12;i++)await new Promise(resolve=>setI
   const first = d.querySelector('.today-portrait img').src;
   assert(first.includes('first.png') && first.endsWith('&v=1'));
   assert.equal(d.querySelector('#sidebarCompanion img').src, first);
+  assert(!d.querySelector('[data-companion="open_chat"]').disabled);
+  snapshot.reminders=[{text:'后一个',fire_at:Date.now()/1000+7200},
+                      {text:'<早一点>',fire_at:Date.now()/1000+1200}];
+  await w.loadToday();
+  const reminders=d.querySelector('.today-reminder').textContent;
+  assert(reminders.includes('<早一点>') && reminders.indexOf('后一个')>reminders.indexOf('<早一点>'));
+  const checkin=d.querySelector('[data-companion="checkin"]');
+  checkin.focus();
+  snapshot.pet.feeling=77;
+  await w.loadToday();
+  assert.equal(d.activeElement,checkin);
+  assert.equal(d.querySelector('[role=meter][aria-label="心情"]').getAttribute('aria-valuenow'),'77');
   // A fixed file path with changed content must still produce a new image URL.
   snapshot.avatar_revision = 'next';
   await w.loadToday(true);

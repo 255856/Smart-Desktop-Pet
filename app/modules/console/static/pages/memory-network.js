@@ -619,7 +619,7 @@ const MemNet = (function(){
     if(!nodes.length){
       empty.style.display="flex";
       empty.innerHTML='<div class="ic">'+icon("brain",40)+'</div><div>'+
-        (data&&data.ok?"还没有记住任何事":"记忆 sidecar 没在跑，暂无可展示的记忆")+'</div>';
+        (data&&data.ok?"还没有记住任何事":"记忆服务未连接，暂时无法显示网络图")+'</div>';
     }else empty.style.display="none";
     /* 刷新后这一类可能已经没有卡了，别把一个筛不出东西的状态留着 */
     if(kindFilter && !nodes.some(n=>n.kind===kindFilter))kindFilter=null;

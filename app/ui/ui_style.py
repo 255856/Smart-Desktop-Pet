@@ -261,15 +261,20 @@ QWidget {{
 QMainWindow {{ background: transparent; }}
 QWidget#chat_root {{ background: transparent; }}
 
-/* 聊天气泡区 + 输入容器 - 统一为同一套视觉风格 */
 QTextBrowser#chat_view, QFrame#input_container {{
     background: @card;
-    border: 1px solid @card-border;
-    border-radius: 14px;
+    border: 1px solid transparent;
+    border-radius: 0;
     selection-background-color: @accent-bg;
 }}
+QFrame#input_container {{
+    border: none;
+    border-top: 1px solid @card-border;
+    border-bottom-left-radius: 16px;
+    border-bottom-right-radius: 16px;
+}}
 QTextBrowser#chat_view {{
-    padding: 10px 8px;
+    padding: 12px 16px;
 }}
 /* 聊天区聚焦：跟常态同色的边框等于没有焦点提示，改成主题色描边 */
 QTextBrowser#chat_view:focus {{ border-color: @accent; }}
@@ -316,7 +321,7 @@ QPushButton#send_btn {{
     padding: 2px 28px;
     font-size: 10pt;
     font-weight: 700;
-    border-radius: 14px;
+    border-radius: 8px;
 }}
 QPushButton#send_btn:hover {{ background: @accent-d; }}
 QPushButton#send_btn:pressed {{ background: @accent-d; }}
@@ -332,20 +337,19 @@ QPushButton#stop_btn {{
 QPushButton#stop_btn:focus {{ border-color: @accent; }}
 QPushButton#stop_btn:hover {{ background: @red-bg; border-color: @red; }}
 
-/* 麦克风 / 侧栏按钮（轻量幽灵按钮） */
-QPushButton#ghost_btn {{
+/* 低频操作只在悬停和键盘聚焦时描边。 */
+QPushButton#ghost_btn, QToolButton#ghost_btn {{
     background: transparent;
-    border: 1px solid @border;
-    border-radius: 9px;
-    padding: 3px 12px;
+    border: 1px solid transparent;
+    border-radius: 6px;
+    padding: 4px 9px;
     font-size: 9pt;
     color: @sub;
 }}
-QPushButton#ghost_btn:hover {{ background: @accent-bg; border-color: @accent-lt; }}
-QPushButton#ghost_btn:disabled {{ color: @faint; border-color: @line; }}
-QPushButton#ghost_btn:focus {{ border-color: @accent; }}
-/* 附件 / 生成 / 语音是 QToolButton#ghost_btn：id 选择器压过通用焦点规则 */
-QToolButton#ghost_btn:focus {{ border-color: @accent; }}
+QToolButton#ghost_btn[popupMode="2"] {{ padding-right: 16px; }}
+QPushButton#ghost_btn:hover, QToolButton#ghost_btn:hover {{ background: @accent-bg; }}
+QPushButton#ghost_btn:disabled, QToolButton#ghost_btn:disabled {{ color: @faint; }}
+QPushButton#ghost_btn:focus, QToolButton#ghost_btn:focus {{ border-color: @accent; }}
 
 /* 滚动条 */
 {SCROLLBAR_QSS}

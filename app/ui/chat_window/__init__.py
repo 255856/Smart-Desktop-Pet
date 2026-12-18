@@ -705,10 +705,17 @@ class ChatWindow(QWidget, VoiceJobActions, ToolRendering, ReplyStream, ChatVoice
         self._compaction_summariser: Optional[Callable] = None
         self._build_ui()
         self._register_avatar_resources()
-        self._append_system_welcome()
-        self._load_history()  # 从 JSON 加载上次的聊天记录
+        # 批量恢复时只在布局完成后滚动一次，有历史就直接续聊。
+        self._rebuilding_chat = True
+        try:
+            self._load_history()
+        finally:
+            self._rebuilding_chat = False
+        if self.history:
+            QTimer.singleShot(0, self._latest_messages.jump)
+        else:
+            self._append_system_welcome()
 
-        # 流式等待中的「三点跳动」动画：常驻定时器，仅在存在占位气泡时重绘
         self._current_bot_msg = None
         self._streaming_anchor_pos = None
         # 流式期间累积的「未送 TTS 的尾部文本」（没遇到句末标点的那一段）
@@ -771,7 +778,6 @@ class ChatWindow(QWidget, VoiceJobActions, ToolRendering, ReplyStream, ChatVoice
         # 又不至于把流式期间的整段重绘拖得太频繁。
         self._typing_timer.setInterval(260)
         self._typing_timer.timeout.connect(self._on_typing_tick)
-        self._typing_timer.start()
 
         # ---- 整轮预算（standard 后端零输出卡死的兜底闸）----
         # 模型的 timeout 只约束单次读；整轮预算必须从请求发出时单独起算。
@@ -1025,12 +1031,7 @@ class ChatWindow(QWidget, VoiceJobActions, ToolRendering, ReplyStream, ChatVoice
             self.set_avatar(self._avatar_path)
         except Exception as e:  # noqa: BLE001
             log.warning("刷新角色头像失败: %s", e)
-        subtitle = getattr(self, "subtitle_label", None)
-        if subtitle is not None:
-            try:
-                subtitle.setText(self._status_text())
-            except Exception:  # noqa: BLE001
-                pass
+        self._update_session_details()
 
     # 头像自定义入口
     def pick_bot_avatar(self, parent=None) -> bool:
@@ -1097,31 +1098,7 @@ class ChatWindow(QWidget, VoiceJobActions, ToolRendering, ReplyStream, ChatVoice
             pass
 
     def _build_ui(self) -> None:
-        """新版 UI：能力展示 + 聊天 + 多行输入 + 命令。
-
-        结构（从上到下）：
-            ┌──────────────────────────────────────────────┐
-            │ 头像  小汐                                    │
-            │       模型 · 工具数 · 记忆数   [清屏] [Demo]  │   ← 标题
-            ├──────────────────────────────────────────────┤
-            │ ┌──────────────────────────────────────────┐ │   ← 能力展示面板
-            │ │ [聊天陪伴] [定时提醒] [记住事实]          │ │
-            │ │ [打开应用] [查时间/单位/农历] [看桌面]      │ │
-            │ │ [多智能体协作] [Live2D Demo]              │ │
-            │ └──────────────────────────────────────────┘ │
-            ├──────────────────────────────────────────────┤
-            │                                              │
-            │          [聊天气泡区]                          │
-            │                                              │
-            ├──────────────────────────────────────────────┤
-            │ [设提醒] [记一条] [开应用] [看桌面] [问问题]    │   ← 一键示例
-            ├──────────────────────────────────────────────┤
-            │ [多行输入框                                  ]│
-            │                                               │
-            ├──────────────────────────────────────────────┤
-            │ [语音]  0 / 2000                  [停止][发送]   │
-            └──────────────────────────────────────────────┘
-        """
+        """标题栏、按需展开的会话详情、消息区和输入栏。"""
         root = QVBoxLayout(self)
         root.setContentsMargins(18, 14, 18, 18)
         root.setSpacing(0)
@@ -1141,7 +1118,7 @@ class ChatWindow(QWidget, VoiceJobActions, ToolRendering, ReplyStream, ChatVoice
         card.setGraphicsEffect(_shadow)
         cl = QVBoxLayout(card)
         cl.setContentsMargins(0, 0, 0, 0)
-        cl.setSpacing(8)
+        cl.setSpacing(0)
         root.addWidget(card, 1)
 
         header = QFrame(card)
@@ -1157,7 +1134,7 @@ class ChatWindow(QWidget, VoiceJobActions, ToolRendering, ReplyStream, ChatVoice
         self.avatar_label.setFixedSize(40, 40)
         hl.addWidget(self.avatar_label)
 
-        # 标题区（标题 + 副标题；按住可拖动窗口）
+        # 按住标题或头像可拖动窗口。
         drag_zone = QWidget(header)
         dz = QVBoxLayout(drag_zone)
         dz.setContentsMargins(0, 0, 0, 0)
@@ -1166,10 +1143,6 @@ class ChatWindow(QWidget, VoiceJobActions, ToolRendering, ReplyStream, ChatVoice
         title.setObjectName("titlebar_title")
         self.title_label = title    # 换角色时要改标题文字
         dz.addWidget(title)
-        self.subtitle_label = ElidedLabel("随时聊聊")
-        self.subtitle_label.setToolTip(self._status_text())
-        self.subtitle_label.setObjectName("titlebar_subtitle")
-        dz.addWidget(self.subtitle_label)
         hl.addWidget(drag_zone, 1)
 
         self.btn_history = QPushButton("历史")
@@ -1201,7 +1174,6 @@ class ChatWindow(QWidget, VoiceJobActions, ToolRendering, ReplyStream, ChatVoice
         more.addSeparator()
         self._details_action = more.addAction("会话与资源详情")
         self._details_action.setCheckable(True)
-        self._details_action.toggled.connect(lambda on: self._details_frame.setVisible(on))
         ui_style.style_menu(more)
         self.btn_more.setMenu(more)
         hl.addWidget(self.btn_more)
@@ -1224,14 +1196,14 @@ class ChatWindow(QWidget, VoiceJobActions, ToolRendering, ReplyStream, ChatVoice
         # 关闭按钮
         self.btn_close = QToolButton()
         self.btn_close.setObjectName("win_btn_close")
-        self.btn_close.setText("X")
+        self.btn_close.setText("×")
         self.btn_close.setToolTip("关闭")
         self.btn_close.clicked.connect(self.close)
         hl.addWidget(self.btn_close)
 
         cl.addWidget(header)
 
-        # 标题栏拖动（头像 / 标题 / 副标题区域）
+        # 标题栏拖动（头像 / 标题区域）
         self._titlebar = header
         self._drag_filter = _TitleBarDrag(self)
         drag_zone.installEventFilter(self._drag_filter)
@@ -1296,8 +1268,9 @@ class ChatWindow(QWidget, VoiceJobActions, ToolRendering, ReplyStream, ChatVoice
 
         self.input_edit = QPlainTextEdit()
         self.input_edit.setObjectName("chat_input")
-        self.input_edit.setPlaceholderText(
-            "输入消息，回车发送（Shift+回车 或 Ctrl+回车 换行）")
+        self.input_edit.setPlaceholderText("写消息…")
+        self.input_edit.setAccessibleName("消息")
+        self.input_edit.setToolTip("回车发送，Shift+回车 或 Ctrl+回车 换行")
         # 输入框：**两行高度起步**，随内容长高（上限 5 行）。
         # 原来只设了上限、没设下限 → 布局把它按 sizeHint 拉高，
         # 底部留一大片空白（owner 报的）。
@@ -1327,7 +1300,6 @@ class ChatWindow(QWidget, VoiceJobActions, ToolRendering, ReplyStream, ChatVoice
         self._status_timer = QTimer(self)
         self._status_timer.setInterval(1000)
         self._status_timer.timeout.connect(self._refresh_status_bar)
-        self._status_timer.start()
         self._status_label_token = QLabel("tokens: 0")
         self._status_label_cpu = QLabel("CPU: 0%")
         self._status_label_mem = QLabel("mem: 0 MB")
@@ -1342,15 +1314,7 @@ class ChatWindow(QWidget, VoiceJobActions, ToolRendering, ReplyStream, ChatVoice
         self._accum_tokens = 0
         self._accum_prompt = 0
         self._accum_completion = 0
-        # psutil 跨平台 CPU 计数器 (Windows 上 /proc 不存在, 走 psutil 路径)
         self._psutil_proc = None
-        try:
-            import psutil as _ps
-            self._psutil_proc = _ps.Process()
-            # 第一次 cpu_percent 必返 0 (无 prev), 预热一次
-            self._psutil_proc.cpu_percent(interval=None)
-        except Exception:
-            self._psutil_proc = None
 
         # 输入区底部：状态 + 按钮
         bottom_row = QHBoxLayout()
@@ -1417,6 +1381,7 @@ class ChatWindow(QWidget, VoiceJobActions, ToolRendering, ReplyStream, ChatVoice
         # 发送按钮（不再绑 Enter 快捷键，否则会和 input_edit.keyPressEvent 双发）
         self.send_btn = QPushButton("发送")
         self.send_btn.setObjectName("send_btn")
+        self.send_btn.setToolTip("发送消息（回车）")
         self.send_btn.setMinimumHeight(32)
         self.send_btn.setCursor(Qt.CursorShape.PointingHandCursor)
         self.send_btn.clicked.connect(self._on_send)
@@ -1425,10 +1390,10 @@ class ChatWindow(QWidget, VoiceJobActions, ToolRendering, ReplyStream, ChatVoice
         self._details_frame = QFrame()
         details_layout = QVBoxLayout(self._details_frame)
         details_layout.setContentsMargins(16, 4, 16, 4)
-        details_label = QLabel(self._status_text())
-        details_label.setWordWrap(True)
-        details_label.setStyleSheet("color:@sub;font-size:9pt;")
-        details_layout.addWidget(details_label)
+        self._details_label = QLabel()
+        self._details_label.setWordWrap(True)
+        self._details_label.setStyleSheet("color:@sub;font-size:9pt;")
+        details_layout.addWidget(self._details_label)
         resources = QHBoxLayout()
         for label in (self._status_label_token, self._status_label_cpu, self._status_label_mem):
             resources.addWidget(label)
@@ -1436,6 +1401,8 @@ class ChatWindow(QWidget, VoiceJobActions, ToolRendering, ReplyStream, ChatVoice
         details_layout.addLayout(resources)
         self._details_frame.hide()
         cl.insertWidget(1, self._details_frame)
+        self._details_action.toggled.connect(self._details_frame.setVisible)
+        self._details_action.toggled.connect(self._sync_resource_timer)
         self._update_input_count()
         il.addLayout(bottom_row)
         cl.addWidget(input_container)
@@ -1462,6 +1429,11 @@ class ChatWindow(QWidget, VoiceJobActions, ToolRendering, ReplyStream, ChatVoice
         self.stop_btn.setEnabled(True)
         self.stop_btn.setText("停止回复")
         self.stop_btn.setVisible(busy)
+        # 计划任务没有聊天占位。普通回复在后台仍需把短尾句交给气泡和语音。
+        if busy and self._streaming_anchor_pos is not None:
+            self._typing_timer.start()
+        else:
+            self._typing_timer.stop()
 
     def _update_input_count(self) -> None:
         count = len(self.input_edit.toPlainText())
@@ -1478,7 +1450,7 @@ class ChatWindow(QWidget, VoiceJobActions, ToolRendering, ReplyStream, ChatVoice
         dialog.raise_()
 
     def _status_text(self) -> str:
-        """副标题：模型 + 工具数 + 记忆数（无 emoji）。"""
+        """仅在展开会话详情后查询模型、工具数和记忆数。"""
         model = self.llm_cfg.model or "(未配置)"
         tool_n = len(self.registry.names()) if self.registry else 0
         mem_n = 0
@@ -1535,9 +1507,7 @@ class ChatWindow(QWidget, VoiceJobActions, ToolRendering, ReplyStream, ChatVoice
             return
         if self._memory_dlg is None:
             self._memory_dlg = MemoryDialog(self.memory_store, self)
-            # 增删后实时刷新副标题「N 记忆」
-            self._memory_dlg.changed.connect(
-                lambda: self.subtitle_label.setText(self._status_text()))
+            self._memory_dlg.changed.connect(self._update_session_details)
         self._memory_dlg.refresh()
         self._memory_dlg.show()
         self._memory_dlg.raise_()
@@ -1731,8 +1701,7 @@ class ChatWindow(QWidget, VoiceJobActions, ToolRendering, ReplyStream, ChatVoice
         # 全量重建（点「已执行操作」）时要把它一起重画，否则会凭空消失。
         self._welcome_msg = Message(
             role="assistant",
-            content=f"{self._persona_tone()}主人你好呀！我是 "
-                    f"{self.char_cfg.name}，有什么我能帮你的吗？",
+            content=f"{self._persona_tone()}你来啦。",
             emotion=Emotion.HAPPY,
             speaker=self.char_cfg.name,
         )
@@ -1767,7 +1736,7 @@ class ChatWindow(QWidget, VoiceJobActions, ToolRendering, ReplyStream, ChatVoice
             return
         log.info("加载 %d 条历史聊天记录", len(stored))
         for sm in stored:
-            # 跳过系统欢迎消息（已在 _append_system_welcome 中添加）
+            # 兼容旧版存入历史的开场白。
             if sm.role == "assistant" and "主人你好呀" in sm.content:
                 continue
             # 兜底再跳一次 (若 remove_empty_assistant SQLite 失败,界面上不渲染空白文件图标)
@@ -1799,7 +1768,7 @@ class ChatWindow(QWidget, VoiceJobActions, ToolRendering, ReplyStream, ChatVoice
                 job_id = voice_job_id(result) if name in _VOICE_KIND else ""
                 if job_id and read_voice_job(job_id).get("state") == "pending":
                     self._track_voice_job(name, args, result)
-        # 历史是从磁盘读的，可能远超过条数/字符上限（ChatStore 存 200 条）。
+        # 供界面恢复的历史可能远超过模型上下文的条数或字符上限。
         # 不在这里裁一次的话，启动后第一轮会把整份历史发给模型。
         self._trim_history()
 
@@ -3890,6 +3859,33 @@ class ChatWindow(QWidget, VoiceJobActions, ToolRendering, ReplyStream, ChatVoice
                     )
                     log.info("ChatWindow: verify_retry 事件已提示用户")
 
+    def _update_session_details(self) -> None:
+        if self._details_frame.isVisible() and not self.isMinimized():
+            self._details_label.setText(self._status_text())
+
+    def _sync_resource_timer(self) -> None:
+        if not self._details_frame.isVisible() or self.isMinimized():
+            self._status_timer.stop()
+            self._psutil_proc = None
+        elif not self._status_timer.isActive():
+            self._update_session_details()
+            try:
+                import psutil
+                self._psutil_proc = psutil.Process()
+            except Exception:
+                self._psutil_proc = None
+            self._refresh_status_bar()
+            self._status_timer.start()
+
+    def showEvent(self, event):
+        super().showEvent(event)
+        self._sync_resource_timer()
+
+    def hideEvent(self, event):
+        self._status_timer.stop()
+        self._psutil_proc = None
+        super().hideEvent(event)
+
     def _refresh_status_bar(self) -> None:
         """1 Hz 刷新: 桌宠进程的 CPU/内存占用。
 
@@ -4250,7 +4246,7 @@ class ChatWindow(QWidget, VoiceJobActions, ToolRendering, ReplyStream, ChatVoice
     # 气泡内联样式（Qt 富文本对多 class 选择器 / td border-radius 支持不稳定，
     # 直接内联最可靠）
     _BUBBLE_STYLE_USER = (
-        "background:@chat-bg-user;border:1px solid @chat-border-soft;padding:10px 14px;"
+        "background:@chat-bg-user;border:1px solid @chat-border-soft;padding:5px 12px;"
         "color:@chat-text-body;font-size:11pt;line-height:1.7;")
 
     # -------------------- 窗口位置持久化 --------------------
@@ -4321,6 +4317,8 @@ class ChatWindow(QWidget, VoiceJobActions, ToolRendering, ReplyStream, ChatVoice
         try:
             from app.core.qt.qt_compat import QEvent
             if event.type() == QEvent.Type.WindowStateChange:
+                if hasattr(self, "_status_timer"):
+                    self._sync_resource_timer()
                 if hasattr(self, "btn_max"):
                     if self.isMaximized():
                         self.btn_max.setText("[ ]")
@@ -4483,7 +4481,9 @@ class ChatWindow(QWidget, VoiceJobActions, ToolRendering, ReplyStream, ChatVoice
         # 短回复末尾不足一个批次时也要刷新，不能一直等下一个网络块。
         if self._san_len < len(self._streaming_raw or ""):
             self._on_chunk("")
-        self._refresh_streaming_message()
+        # 新文本已由 _on_chunk 重画。只在等首字时单独刷新动画。
+        if (not self._streaming_san or not self.llm_cfg.stream) and self.isVisible() and not self.isMinimized():
+            self._refresh_streaming_message()
 
     reply_ready = Signal(str, object, bool)   # text, Emotion, tts_enabled
     streaming_chunk = Signal(str)              # 流式输出增量（已累积的完整文本）

@@ -40,13 +40,14 @@ class ReplyStream:
             self._san_len = len(self._streaming_raw)
             sanitized = sanitize_text(self._streaming_raw,
                                       grounded_texts=self._reply_source_texts()).strip()
+            changed = sanitized != self._streaming_san
             self._streaming_san = sanitized
-            changed = True
         else:
             sanitized = self._streaming_san
-        self._current_bot_msg.content = sanitized
+        if changed:
+            self._current_bot_msg.content = sanitized
         show_live = bool(getattr(getattr(self, "llm_cfg", None), "stream", True))
-        if show_live and getattr(self, "_reply_pacing_on", False):
+        if show_live and changed and getattr(self, "_reply_pacing_on", False):
             # 逐句投递：成句的部分排队发出去；占位气泡显示「已发的句子 + 尾巴」
             self._pacing_feed(sanitized)
             # content 要存**已显示的全文**（已发句子 + 尾巴），不是只有尾巴：
@@ -54,8 +55,7 @@ class ReplyStream:
             # 这里只留尾巴的话，主人已经看到的句子会被整段抹掉。
             self._current_bot_msg.content = ("".join(self._reply_sent)
                                              + self._reply_tail)
-            if changed:
-                self._refresh_streaming_message()
+            self._refresh_streaming_message()
         elif show_live and changed and self._streaming_shows_live():
             self._refresh_streaming_message()
         # Trace：累计的原始文本。原先每个 token 写一行（一次 sqlite commit + fsync，
@@ -68,7 +68,7 @@ class ReplyStream:
             if not self._trace_flush_timer.isActive():
                 self._trace_flush_timer.start()
         # 同步桌宠头顶气泡（与聊天窗同一份清洗后文本，口型同步也用它）
-        if sanitized and show_live:
+        if changed and sanitized and show_live:
             self.streaming_chunk.emit(sanitized)
             # **逐句 prepare**：每收完一句话立即启动后台 QThread 准备 TTS
             self._tts_drain_sentences(sanitized)

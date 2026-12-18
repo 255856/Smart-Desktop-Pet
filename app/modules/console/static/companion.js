@@ -7,7 +7,6 @@ let voiceJobsSignature="";
 let voiceJobItems=[];
 //: 合成任务一页 8 条 —— 任务卡带音频控件，一页太多滚动起来会迷路。
 const VOICE_JOB_PAGE=8;
-const PAGE_TITLES={today:"今天，也一起慢慢来。",settings:"把喜欢的样子，留下来。",inbox:"每一条消息，都有去处。",memory:"一点一点，记得更清楚。",voice:"让声音，也有熟悉的温度。",cost:"知道花在哪里，用起来更安心。",runs:"聊过的事，都能回头看看。",tools:"她能做什么，你来决定。",decision:"每一次回应，都有来由。",state:"陪伴的日子，慢慢长大。",config:"连接好，剩下的交给陪伴。",health:"有问题，知道从哪里处理。"};
 const SETTING_HINT={voice_service_enabled:"关闭后停止语音合成、试听与唱歌，也不会自动启动本地 GPT-SoVITS 模型",model_base_url:"支持兼容 OpenAI 的接口",model_api_key:"留空保留当前密钥",model_name:"填写服务提供的模型名称",tts_enabled:"在支持的回复场景中自动朗读",tts_engine:"选择实际使用的语音服务",current_voice:"也可以在上方音色卡片中选择",notification_quiet:"普通消息保留在收件箱，不弹出提示",reminder_sound:"到点事项播放提示音",reminder_speech:"到点事项同时读给你听"};
 Object.assign(SETTING_HINT,{
   tts_engine:"服务分别保存地址和密钥；小米克隆使用现有参考音频，不启动本地模型",
@@ -98,20 +97,20 @@ async function refreshUnread(){
   try{inboxCounts((await api("/api/inbox/counts")).counts||{});}catch(_){}
 }
 async function companionAction(action,params={},button=null){
-  if(button)button.disabled=true;
+  if(button){button.disabled=true;button.setAttribute("aria-busy","true");}
   try{
     const data=await apiRaw("/api/settings/action",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({action,params})});
     if(!data.ok)throw new Error(data.error||"桌宠未连接");
     companionToast(data.message||"已完成");
     return data;
   }catch(e){companionToast(e.message);return null;}
-  finally{if(button)button.disabled=false;}
+  finally{if(button){button.removeAttribute("aria-busy");button.disabled=false;}}
 }
 async function refreshReminderManager(){
   const list=document.getElementById("reminderManagerList");
   list.textContent="正在读取提醒…";
   try{
-    const data=await api("/api/today");
+    const data=await api("/api/today?compact=true");
     if(!data.connected)throw new Error("桌宠未连接，请启动桌宠后刷新");
     const reminders=(data.reminders||[]).slice().sort((a,b)=>a.fire_at-b.fire_at);
     list.innerHTML=reminders.length?reminders.map(r=>'<div class="reminder-manager-row"><div><strong>'+esc(r.text)+'</strong><p class="hint">'+esc(new Date(r.fire_at*1000).toLocaleString('zh-CN',{hour12:false}))+'</p></div><button type="button" class="btn ghost" data-cancel-reminder="'+esc(r.id)+'">取消提醒</button></div>').join(""):'<p class="hint">当前没有待触发的提醒。</p>';
@@ -131,28 +130,74 @@ function loadToday(force=false){
   todayRequest=fetchToday().finally(()=>todayRequest=null);
   return todayRequest;
 }
+// 各区独立更新。心情数值变化时，保留正在操作的按钮、焦点和头像。
+const todayParts=new Map();
+function setTodayPart(selector,html){
+  if(todayParts.get(selector)===html)return;
+  const el=document.querySelector(selector);
+  if(!el)return;
+  el.innerHTML=html;
+  todayParts.set(selector,html);
+}
+function todayTime(seconds,now){
+  const date=new Date(seconds*1000);
+  if(!Number.isFinite(date.getTime()))return "";
+  const time=date.toLocaleTimeString("zh-CN",{hour:"2-digit",minute:"2-digit",hour12:false});
+  if(date.toDateString()===now.toDateString())return time;
+  const day=(date.getMonth()+1)+"月"+date.getDate()+"日";
+  return (now.getFullYear()===date.getFullYear()?"":date.getFullYear()+"年")+day+" "+time;
+}
+function renderTodayReminders(data,now){
+  if(!data.connected)return '<p class="hint today-blank">启动桌宠后可查看提醒。</p>';
+  const upcoming=(data.reminders||[]).filter(r=>r.fire_at!=null&&Number.isFinite(Number(r.fire_at)))
+    .sort((a,b)=>a.fire_at-b.fire_at);
+  if(!upcoming.length)return '<p class="hint today-blank">暂无提醒。可在聊天里说“十分钟后提醒我休息”。</p>';
+  return upcoming.slice(0,4).map((r,i)=>{
+    const left=Math.ceil((r.fire_at*1000-now.getTime())/60000);
+    const countdown=i===0&&left<=60?'<small>'+(left>0?left+' 分钟后':'已到时间')+'</small>':'';
+    return '<div class="reminder-line"><time>'+todayTime(r.fire_at,now)+'</time>'+
+      '<div>'+esc(r.text)+countdown+'</div></div>';
+  }).join("");
+}
+function renderTodayRuns(runs,now){
+  const statuses={ok:'已完成',done:'已完成',success:'已完成',chat:'对话',error:'未完成',failed:'未完成',failure:'未完成',provider_error:'模型请求失败',partial:'部分完成',unknown:'结果待核对',awaiting_confirmation:'等待确认',rejected_by_user:'已拒绝',blocked_by_policy:'策略限制',running:'进行中',pending:'等待中',interrupted:'已中断',cancelled:'已取消'};
+  return runs.slice(0,4).map(r=>{
+    const status=runStatus(r);
+    return '<button type="button" class="today-conversation" data-run-id="'+esc(r.id)+'">'+
+      '<span class="today-conversation-copy"><span>'+esc(r.goal||r.user_text||r.input||'未命名对话')+'</span>'+
+      '<small>'+esc(statuses[status]||r.status||'会话记录')+'</small></span>'+
+      '<time>'+(r.started_at?todayTime(r.started_at,now):'')+'</time>'+icon('arrow-right')+'</button>';
+  }).join('')||'<p class="hint today-blank">暂无对话记录</p>';
+}
 async function fetchToday(){
-  const data=await api("/api/today"),p=data.pet||{},name=data.character||"桌宠",inbox=data.inbox||{},now=Date.now();
-  inboxCounts(inbox.counts||{});
-  const signature=JSON.stringify([data,Math.floor(now/60000)]);
-  if(document.body.dataset.view==='today')document.getElementById("pageDesc").textContent='不着急。先看看'+name+'，再开始今天的事。';
+  const data=await api("/api/today?compact=true"),p=data.pet||{},name=data.character||"桌宠",now=new Date();
+  inboxCounts(data.inbox?.counts||{});
+  const connected=!!data.connected;
+  const signature=JSON.stringify([name,connected,data.checked_in,data.avatar,data.avatar_revision,
+    p.level,p.feeling,p.strength,p.strength_food,p.strength_drink,p.exists,p.error,
+    data.reminders,data.runs,Math.floor(now.getTime()/60000)]);
+  for(const button of document.querySelectorAll('[data-companion="checkin"],[data-companion="open_pet_panel"],[data-companion="open_chat"],[data-manage-reminders]')){
+    if(button.dataset.companion==="open_chat"&&document.body.dataset.view!=="today")continue;
+    if(!button.hasAttribute("aria-busy"))button.disabled=!connected||(button.dataset.companion==="checkin"&&!!data.checked_in);
+  }
   if(signature===todaySignature)return;
-  const avatar=companionAvatar(data,name),disabled=data.connected?'':' disabled';
-  const reminders=(data.reminders||[]).filter(r=>Number.isFinite(Number(r.fire_at))).sort((a,b)=>a.fire_at-b.fire_at),next=reminders[0];
-  const minutes=next?Math.ceil((next.fire_at*1000-now)/60000):0;
-  const reminder=next?'<div class="next-reminder">'+esc(new Date(next.fire_at*1000).toLocaleTimeString('zh-CN',{hour:'2-digit',minute:'2-digit',hour12:false}))+'</div><p class="reminder-text">'+esc(next.text)+'</p><p class="hint">照顾好自己，也是一件正经事。</p><div class="today-actions"><span class="today-pill">'+(minutes>0?'还有 '+minutes+' 分钟':'已到提醒时间')+'</span><button type="button" class="btn ghost" data-manage-reminders="true"'+disabled+'>管理提醒 '+icon('arrow-right')+'</button></div>':'<div class="next-reminder no-reminders">暂时没有提醒</div><p class="hint">'+(data.connected?'在聊天里说「十分钟后提醒我休息」，把小事交给我。':'连接桌宠后，待响铃的提醒会显示在这里。')+'</p><button type="button" class="btn ghost" data-companion="open_chat"'+disabled+'>聊聊今天的安排 '+icon('arrow-right')+'</button>';
-  const statuses={ok:'已完成',done:'已完成',success:'已完成',chat:'正常对话',error:'未完成',failed:'未完成',failure:'未完成',provider_error:'模型请求失败',partial:'部分完成',unknown:'结果待核对',awaiting_confirmation:'等待确认',rejected_by_user:'用户拒绝',blocked_by_policy:'策略限制',running:'进行中',pending:'等待中',interrupted:'已中断',cancelled:'已取消'};
-  const runs=(data.runs||[]).slice(0,2).map(r=>'<button type="button" class="today-conversation" data-run-id="'+esc(r.id)+'"><span class="today-symbol">'+icon('chat')+'</span><span class="today-conversation-copy"><span>'+esc(r.goal||r.user_text||r.input||'一段对话')+'</span><small>'+esc(r.started_at?new Date(r.started_at*1000).toLocaleTimeString('zh-CN',{hour:'2-digit',minute:'2-digit'}):'已保存')+' · '+esc(statuses[runStatus(r)]||r.status||'会话记录')+'</small></span>'+icon('arrow-right')+'</button>').join('');
-  const unread=Number((inbox.counts||{}).unread||0),stateAvailable=p.exists!==false&&!p.error;
-  document.getElementById("todayContent").innerHTML=
-    '<section class="today-card today-hero"><div class="today-hero-copy"><div class="today-caption">A LITTLE COMPANY, EVERY DAY</div><h2>有好好休息吗？<br>我一直都在。</h2><p>'+esc(name)+(data.connected?'在这里，想陪你聊聊。':'暂未连接，回忆和消息依然留在这里。')+'</p><div class="today-actions"><button type="button" class="btn primary" data-companion="open_chat"'+disabled+'>和我聊聊</button><button type="button" class="btn" data-go="settings">看看桌宠</button></div></div><div class="today-portrait">'+avatar+'</div></section>'+
-    '<section class="panel today-card today-reminder"><div class="today-heading"><h2>下一个提醒</h2>'+icon('clock')+'</div>'+reminder+'</section>'+
-    '<section class="today-daily"><div class="today-heading"><h2>陪伴小事</h2><span class="hint">今天想做什么？</span></div><div class="today-quick"><button type="button" class="btn" data-companion="open_chat"'+disabled+'>'+icon('chat')+'聊一会儿</button><button type="button" class="btn" data-companion="open_pet_panel"'+disabled+'>'+icon('cup')+'喂点好吃的</button><button type="button" class="btn" data-go="voice">'+icon('voice')+'听听声音</button><button type="button" class="btn" data-companion="checkin"'+(data.checked_in?' disabled':disabled)+'>'+icon('gift')+(data.checked_in?'今日已签到':'每日签到')+'</button></div><section class="panel today-card today-recent"><div class="today-heading"><h2>最近的对话</h2><button type="button" class="btn ghost" data-go="runs">全部记录 '+icon('arrow-right')+'</button></div>'+(runs||'<p class="hint today-blank">还没有会话记录。从一句问候开始吧。</p>')+'</section></section>'+
-    '<section class="panel today-card today-status"><div class="today-heading"><h2>桌宠的小状态</h2><span class="today-pill">'+(stateAvailable&&p.level!=null?'Lv. '+esc(p.level):'待连接')+'</span></div>'+todayMeter('心情',stateAvailable?p.feeling:null,'accent')+todayMeter('体力',stateAvailable?p.strength:null,'green')+todayMeter('饱食',stateAvailable?p.strength_food:null,'amber')+'<div class="today-status-footer"><span class="hint">'+(unread?'还有 '+unread+' 条未读消息':'消息都安顿好啦')+'</span><button type="button" class="btn ghost" data-go="inbox">去看看 '+icon('arrow-right')+'</button></div></section>';
-  document.getElementById("todayDate").textContent=new Date().toLocaleDateString('zh-CN',{month:'long',day:'numeric',weekday:'long'});
-  const preview=document.getElementById("petPreview");
-  if(preview)preview.innerHTML='<div class="pet-preview-stage">'+avatar+'<span class="today-pill">当前角色头像</span></div><div class="pet-preview-caption"><div><b>'+esc(name)+'</b><p>'+(data.connected?'陪你度过今天':'桌宠暂未连接')+'</p></div><button type="button" class="btn ghost" data-go="state">状态与成长 '+icon('arrow-right')+'</button></div>';
-  document.getElementById("sidebarCompanion").innerHTML=avatar+'<div><b>'+esc(name)+'</b><small>陪你度过今天</small></div>';
+  const avatar=companionAvatar(data,name);
+  const available=p.exists!==false&&!p.error;
+  const connection=connected?'已连接':'桌宠未连接';
+  const level=available&&p.level!=null?'Lv. '+p.level+' · ':'';
+  document.getElementById("todayName").textContent=name;
+  document.getElementById("todayMeta").textContent=level+(!connected&&available&&p.level!=null?'未连接 · 上次记录':connection);
+  document.getElementById("todayDate").textContent=now.toLocaleDateString('zh-CN',{month:'long',day:'numeric',weekday:'long'});
+  document.getElementById("checkinText").textContent=data.checked_in?'已签到':'签到';
+  setTodayPart(".today-portrait",avatar);
+  setTodayPart("#todayMeters",todayMeter('心情',available?p.feeling:null,'accent')+
+    todayMeter('体力',available?p.strength:null,'green')+
+    todayMeter('饱食',available?p.strength_food:null,'amber')+
+    todayMeter('饮水',available?p.strength_drink:null,'blue'));
+  setTodayPart("#todayRuns",renderTodayRuns(data.runs||[],now));
+  setTodayPart("#todayReminders",renderTodayReminders(data,now));
+  setTodayPart("#petPreview",'<div class="pet-preview-stage">'+avatar+'<span class="today-pill">当前角色头像</span></div><div class="pet-preview-caption"><div><b>'+esc(name)+'</b><p>'+connection+'</p></div><button type="button" class="btn ghost" data-go="state">状态与成长 '+icon('arrow-right')+'</button></div>');
+  setTodayPart("#sidebarCompanion",avatar+'<div><b>'+esc(name)+'</b><small>'+connection+'</small></div>');
   todaySignature=signature;
 }
 
@@ -276,6 +321,24 @@ function selectVoiceProfile(profile){
   }
   renderSettings();updateSettingsDirtyCount();renderVoiceProfiles();
 }
+// 收件箱可见时才做秒级刷新。慢请求未结束时跳过下一拍。
+let inboxTimer=null, pollingInbox=false;
+async function pollInbox(){
+  if(pollingInbox||!state.auto||state.tab!=="inbox"||document.hidden)return;
+  pollingInbox=true;
+  try{
+    await loadInbox();
+    if(INBOX.category==="email")await refreshUnread();
+  }catch(_){
+    // 自动刷新失败时保留已读内容，下一次重试。
+  }finally{pollingInbox=false;}
+}
+function syncInboxTimer(){
+  clearInterval(inboxTimer);
+  inboxTimer=null;
+  if(state.tab==="inbox"&&state.auto&&!document.hidden)inboxTimer=setInterval(pollInbox,1000);
+}
+
 function initCompanion(){
   initMail();
   document.addEventListener("input",e=>captureSettingsDraft(e.target));
@@ -335,7 +398,7 @@ function initCompanion(){
       const result=await companionAction("reminder_delete",{reminder_id:b.dataset.cancelReminder},b);
       if(result){todaySignature="";await refreshReminderManager();await loadToday();}
     }
-    if(b.dataset.companion){const result=await companionAction(b.dataset.companion,{},b);if(result&&b.dataset.companion==="checkin"){todaySignature="";await loadToday();}}
+    if(b.dataset.companion){const result=await companionAction(b.dataset.companion,{},b);if(result&&b.dataset.companion==="checkin"){todaySignature="";await loadToday(true);}}
     if(b.dataset.runId){navigatePage("runs");selectRun(b.dataset.runId);}
     if(b.dataset.inboxId){INBOX.category="all";INBOX.status="all";INBOX.archived=false;INBOX.offset=0;INBOX.selected=b.dataset.inboxId;navigatePage("inbox");await loadInbox();await selectNotification(b.dataset.inboxId);}
     if(b.dataset.notification)await selectNotification(b.dataset.notification);
@@ -354,19 +417,6 @@ function initCompanion(){
     const next=e.key==="Home"?0:e.key==="End"?buttons.length-1:(i+(e.key==="ArrowRight"?1:-1)+buttons.length)%buttons.length;
     e.preventDefault();buttons[next].focus();buttons[next].click();
   });
-  async function refreshMessages(){
-    try{
-      if(state.auto&&!document.hidden){
-        if(state.tab==="inbox"){
-          if(INBOX.category==="email")await Promise.all([loadInbox(),refreshUnread()]);else await loadInbox();
-        }else await refreshUnread();
-      }
-    }catch(_){}
-  }
-  async function pollMessages(){await refreshMessages();setTimeout(pollMessages,1000);}
-  pollMessages();
-  document.addEventListener("visibilitychange",()=>{if(!document.hidden)refreshMessages();});
-  window.addEventListener("focus",refreshMessages);
   window.addEventListener("beforeunload",e=>{if(Object.keys(SETTINGS.draft).length){e.preventDefault();e.returnValue="";}});
   document.addEventListener("play",e=>{if(e.target.tagName==="AUDIO")document.querySelectorAll("audio").forEach(a=>{if(a!==e.target)a.pause();});},true);
 }

@@ -57,7 +57,7 @@ function renderMemory(data){
   const sc=(data&&data.sidecar)||{};
   const ok=!!(data&&data.ok);
   $("#memCount").textContent=(data&&data.count!=null?data.count:items.length)+" 条";
-  $("#memorySummary").textContent=ok?"已经记住 "+fmtNum(data.count??allItems.length)+" 件小事":"记忆服务暂未连接";
+  $("#memorySummary").textContent=ok?"共 "+fmtNum(data.count??allItems.length)+" 条记忆":"记忆服务暂未连接";
 
   const byKind=(data&&data.by_kind)||{}, byImp=(data&&data.by_importance)||{};
   $("#memStoreHint").innerHTML = sidecarLine(sc)
@@ -67,7 +67,7 @@ function renderMemory(data){
     kpi("活跃卡片", fmtNum(allItems.length), "JSON 卡片（唯一真值）", ok?"green":"warn"),
     kpi("被召回过的卡片", fmtNum((data&&data.access_hits)||0), "hitCount > 0", "green"),
     kpi("向量索引", fmtNum(((data&&data.stats||{}).vector||{}).count||0), "Chroma 行数（派生）"),
-    kpi("BM25 文档", fmtNum(((data&&data.stats||{}).bm25||{}).docs||0), "关键词腿（派生）"),
+    kpi("BM25 文档", fmtNum(((data&&data.stats||{}).bm25||{}).docs||0), "关键词索引"),
   ].join("");
 
   const kTotal=Object.keys(byKind).reduce(function(a,k){return a+byKind[k];},0);
@@ -87,7 +87,7 @@ function renderMemory(data){
 
   const memGridPager=$("#memGridPager");
   if(!items.length){
-    $("#memGrid").innerHTML=emptyBox(allItems.length?"没有符合条件的记忆":ok?"还没有记住任何事":"记忆 sidecar 没在跑","brain");
+    $("#memGrid").innerHTML=emptyBox(allItems.length?"没有符合条件的记忆":ok?"还没有记住任何事":"记忆服务未连接","brain");
     if(memGridPager)memGridPager.innerHTML="";
     return;
   }
@@ -110,7 +110,7 @@ function renderSleep(d){
   const plan=(d&&d.plan)||{};
   const counts=plan.counts||{};
   const tag=$("#memSleepTag");
-  tag.textContent=st.enabled?("每天 "+st.time):"没开定时";
+  tag.textContent=st.enabled?("每天 "+st.time):"未启用定时";
   tag.className="mini-tag"+(st.enabled?"":" warn");
   const on=$("#memSleepOn");
   if(on)on.checked=!!st.enabled;
@@ -120,14 +120,14 @@ function renderSleep(d){
   const out=[];
   if(plan.ok===false){
     out.push('<div class="sl-line">'+icon("alert")+' '
-      +esc(plan.reason||"记忆 sidecar 没连上，算不出这一觉的计划。")+'</div>');
+      +esc(plan.reason||"记忆服务未连接，暂时无法预览整理计划。")+'</div>');
   }else{
-    out.push('<div class="sl-line">'+icon("info")+' 这一觉会：合并 <b>'+(counts.clusters||0)
+    out.push('<div class="sl-line">'+icon("info")+' 预计合并 <b>'+(counts.clusters||0)
       +'</b> 组相似记忆，模糊 <b>'+(counts.blur||0)+'</b> 条，忘掉 <b>'+(counts.forget||0)+'</b> 条。</div>');
   }
   const last=st.lastReport||{};
   if(last.at){
-    out.push('<div class="sl-line">'+icon("check")+' 上次睡觉（'+fmtTime(last.at/1000)
+    out.push('<div class="sl-line">'+icon("check")+' 上次整理（'+fmtTime(last.at/1000)
       +'）：合并 '+(last.merged||0)+' 组，模糊 '+(last.blurred||0)+' 条，忘掉 '
       +(last.forgotten||0)+' 条。</div>');
     (last.summaries||[]).forEach(function(s){

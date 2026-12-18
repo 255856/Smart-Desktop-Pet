@@ -85,7 +85,7 @@ def register_inbox_routes(app, *, data_dir: Path, project_root: Path, recorder, 
         return {"ok": True, "item": item}
 
     @app.get("/api/today")
-    def today():
+    def today(compact: bool = False):
         snapshot = control().action("companion_snapshot")
         connected = bool(snapshot.get("ok"))
         from app.modules.appearance.service import resolve_avatar, avatar_revision
@@ -104,7 +104,8 @@ def register_inbox_routes(app, *, data_dir: Path, project_root: Path, recorder, 
                 "avatar": snapshot.get("avatar", ""),
                 "avatar_revision": snapshot.get("avatar_revision", ""),
                 "checked_in": snapshot.get("checked_in", False),
-                "inbox": store.list(limit=4), "runs": recorder.list_runs(limit=4)}
+                "inbox": {"counts": store.counts()} if compact else store.list(limit=4),
+                "runs": recorder.list_run_summaries(4) if compact else recorder.list_runs(limit=4)}
 
     @app.get("/api/voice/jobs")
     def voice_jobs():

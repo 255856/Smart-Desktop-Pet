@@ -10,7 +10,7 @@
 </head>
 <body data-view="today" data-mem-max-nodes="__MEM_MAX_NODES__">
 <aside class="sidebar" aria-label="控制台导航">
-  <div class="brand"><span class="brand-mark" data-icon="heart"></span><span class="brand-text">桌宠<small>留一点时间，给陪伴</small></span></div>
+  <div class="brand"><span class="brand-mark" data-icon="heart"></span><span class="brand-text">桌宠手账</span></div>
   <div class="nav-label">日常</div><nav class="nav"><button type="button" class="tab active" data-tab="today" data-view="today" data-icon="home">今日</button>
 <button type="button" class="tab" data-tab="settings" data-view="settings" data-icon="heart">桌宠</button>
 <button type="button" class="tab" data-tab="inbox" data-view="inbox" data-icon="mail">收件箱<span class="inbox-badge" id="inboxBadge" hidden></span></button>
@@ -23,28 +23,50 @@
 <button type="button" class="tab" data-tab="state" data-view="state" data-icon="heart">状态与成长</button>
 <button type="button" class="tab" data-tab="config" data-view="config" data-icon="info">连接与偏好</button>
 <button type="button" class="tab" data-tab="health" data-view="health" data-icon="alert">诊断与维护</button></nav></div>
-  <div class="sidebar-bottom" id="sidebarCompanion"><span class="local-dot"></span><span class="sb-text">桌宠 · 本地工作区</span></div>
+  <div class="sidebar-bottom" id="sidebarCompanion"><span class="sb-text">本地控制台</span></div>
 </aside>
 
 <div class="workspace">
   <header class="topbar">
-    <div class="breadcrumb" id="crumb"><span id="crumbGroup">我的桌宠</span> <span class="sep">/</span> <span id="crumbPage">今日</span></div>
+    <div class="page-heading"><h1 id="pageTitle">今日</h1><span id="todayDate"></span></div>
     <div class="topbar-actions">
       <button type="button" class="btn" id="diagnosticSummary" data-go="health">检查服务中</button>
       <button type="button" class="btn" id="headerInboxBtn" data-go="inbox" aria-label="打开收件箱"><span data-icon="bell"></span> <span id="headerUnread"></span></button>
-      <button type="button" class="btn" data-companion="open_chat">打开聊天 <span data-icon="arrow-right"></span></button><div class="live" id="liveBox"><span class="dot pulse"></span><span id="liveText">自动刷新中</span></div>
+      <button type="button" class="btn primary" data-companion="open_chat"><span data-icon="chat"></span> 打开聊天</button><div class="live" id="liveBox"><span class="dot pulse"></span><span id="liveText">自动刷新中</span></div>
     </div>
   </header>
   <main id="mainContent">
     <div id="serviceNotice" hidden><span id="serviceNoticeText"></span><button type="button" class="btn" data-go="health">查看诊断</button><button type="button" class="btn" id="dismissServiceNotice" aria-label="收起服务提示">×</button></div>
-    <div class="page-heading"><span class="today-pill" id="todayDate"></span>
-      <div class="eyebrow">陪伴日常 / 今天，也一起慢慢来。</div>
-      <h1 id="pageTitle">今天，也一起慢慢来。</h1>
-      <p id="pageDesc">看看桌宠的近况，继续你们的日常。</p>
-    </div>
-
   <!-- ============ Tab 运行 ============ -->
-  <div class="view active" id="view-today"><div id="todayContent" class="today-grid"><div class="panel today-card">正在读取今日近况…</div></div></div>
+  <div class="view active" id="view-today">
+    <div id="todayContent" class="today-grid">
+      <section class="today-profile" aria-label="桌宠近况">
+        <div class="today-portrait"></div>
+        <div class="today-identity">
+          <h2 id="todayName">读取中…</h2>
+          <div id="todayMeta"></div>
+          <div class="today-actions">
+            <button type="button" class="btn" data-companion="open_pet_panel" disabled><span data-icon="cup"></span> 喂食</button>
+            <button type="button" class="btn" data-companion="checkin" disabled><span data-icon="gift"></span> <span id="checkinText">签到</span></button>
+            <button type="button" class="btn ghost" data-go="settings">桌宠设置</button>
+            <button type="button" class="btn ghost" data-go="voice">声音</button>
+          </div>
+        </div>
+        <div class="today-status">
+          <div id="todayMeters"></div>
+          <button type="button" class="btn ghost" data-go="state">状态与成长 <span data-icon="arrow-right"></span></button>
+        </div>
+      </section>
+      <section class="today-recent">
+        <div class="today-heading"><h2>最近对话</h2><button type="button" class="btn ghost" data-go="runs">全部记录 <span data-icon="arrow-right"></span></button></div>
+        <div id="todayRuns"></div>
+      </section>
+      <section class="today-reminder">
+        <div class="today-heading"><h2>待办提醒</h2><button type="button" class="btn ghost" data-manage-reminders="true" disabled>管理提醒 <span data-icon="arrow-right"></span></button></div>
+        <div id="todayReminders"></div>
+      </section>
+    </div>
+  </div>
   <div class="view" id="view-inbox">
     <div class="view-mode" id="inboxCategories" role="tablist" aria-label="消息类别">
       <button type="button" class="vm-btn active" data-category="all" role="tab" aria-selected="true">全部</button>
@@ -85,7 +107,7 @@
     <div class="sessions panel surface-master-detail">
       <div class="run-master">
         <div class="list-head">
-          <input class="search" id="search" placeholder="搜索对话内容…" aria-label="搜索对话内容">
+          <input class="search" id="search" placeholder="搜索最近 100 条会话标题…" aria-label="搜索最近 100 条会话标题">
           <div class="filters" id="filters">
             <button type="button" class="chip active" data-f="all" aria-pressed="true">全部</button>
             <button type="button" class="chip" data-f="success" aria-pressed="false">成功</button>
@@ -99,7 +121,7 @@
         <div id="runPager"></div>
       </div>
       <div id="detailPanel">
-        <div class="empty"><div class="big" data-icon="search" data-size="40"></div><div>选择一段对话，回头看看聊过的事</div></div>
+        <div class="empty"><div class="big" data-icon="search" data-size="40"></div><div>选择一段对话查看详情</div></div>
       </div>
     </div>
   </div>
@@ -142,13 +164,13 @@
 
       <!-- 睡觉：把记忆整理一遍 -->
       <details class="mem-sleep"><summary>记忆整理与定时</summary>
-        <div class="sub-head" style="margin-top:20px;" data-icon="hourglass">睡觉 · 整理记忆 <span id="memSleepTag" class="mini-tag">没开定时</span></div>
-        <div class="hint">睡觉做三件事：意思相近的几条合并成一条；不重要又久没碰的变模糊；不重要而且久到没救的直接忘掉。</div>
+        <div class="sub-head" style="margin-top:20px;" data-icon="hourglass">整理计划 <span id="memSleepTag" class="mini-tag">未启用定时</span></div>
+        <div class="hint">相似的记忆会合并为摘要。长期未使用且重要性低的记忆会降低权重，部分会被遗忘。</div>
         <div class="mem-sleep-bar">
-          <label class="switch"><input type="checkbox" id="memSleepOn">每天定时睡觉</label>
-          <input type="time" id="memSleepAt" class="mem-sleep-time" value="03:00">
+          <label class="switch"><input type="checkbox" id="memSleepOn">每天自动整理</label>
+          <input type="time" id="memSleepAt" aria-label="每日整理时间" class="mem-sleep-time" value="03:00">
           <button type="button" class="btn" id="memSleepSave">保存定时</button>
-          <button type="button" class="btn" id="memSleepRun">现在睡一觉</button>
+          <button type="button" class="btn" id="memSleepRun">立即整理</button>
         </div>
         <div id="memSleepOut" class="mem-sleep-out"></div>
       </details>
@@ -156,7 +178,7 @@
       <!-- 列表 / 分布 -->
       <div class="mem-list-wrap vm-pane" id="memListWrap" data-pane="list">
         <div class="memory-toolbar"><input type="search" id="memorySearch" class="search" placeholder="搜索记忆内容…" aria-label="搜索记忆"><select id="memoryCategory" aria-label="记忆类别"><option value="">全部类别</option></select></div>
-        <div class="hint">选择一条记忆可查看完整内容和记录信息。网络图保留旋转、缩放、分类与节点详情。</div>
+        <div class="hint">点击记忆可查看全文和来源。</div>
         <details class="memory-distribution"><summary>类别与重要性分布</summary><div id="memDist"></div></details>
         <div class="memory-rows" id="memGrid"></div>
         <div id="memGridPager"></div>

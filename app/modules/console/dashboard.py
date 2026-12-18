@@ -1734,9 +1734,18 @@ def create_app(trace_db: str | Path,
         return payload
 
     @app.get("/api/overview")
-    def overview():
-        """概览卡片数据（接口一次返回 8 张，页面只展示前 4 张；前端不用发 8 个请求）。"""
+    def overview(runs_only: bool = False):
+        """会话页只需前四项，完整概览仍保留八项和原有字段。"""
         stats = _recorder.stats()
+        run_cards = [
+            {"label": "总会话数", "value": stats.get("total_runs", 0)},
+            {"label": "成功率",
+             "value": str(round(float(stats.get("success_rate") or 0) * 100)) + "%"},
+            {"label": "工具调用次数", "value": stats.get("total_tool_calls", 0)},
+            {"label": "平均步骤", "value": stats.get("avg_steps", 0)},
+        ]
+        if runs_only:
+            return {"stats": stats, "cards": run_cards}
         tokens = _token_summary(_data_dir)
         # 概览只报记忆的条数/连通性，不要语义图（同上：别拖住概览）
         mem = _memory_payload(sidecar_url, with_graph=False)
@@ -1756,14 +1765,7 @@ def create_app(trace_db: str | Path,
                 "reconciliation_errors":
                     inv.get("reconciliation", {}).get("error_count", 0),
             },
-            "cards": [
-                {"label": "总会话数", "value": stats.get("total_runs", 0)},
-                {"label": "成功率",
-                 "value": str(round(float(stats.get("success_rate") or 0) * 100))
-                          + "%"},
-                {"label": "工具调用次数",
-                 "value": stats.get("total_tool_calls", 0)},
-                {"label": "平均步骤", "value": stats.get("avg_steps", 0)},
+            "cards": run_cards + [
                 {"label": "平均耗时",
                  "value": round(float(stats.get("avg_duration") or 0), 1)},
                 {"label": "累计 token", "value": tokens.get("total_tokens", 0)},

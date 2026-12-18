@@ -83,6 +83,74 @@ def test_short_tail_flushes_without_another_network_chunk(window, monkeypatch):
     assert "主人早点休息" in window.chat_view.toPlainText()
 
 
+def test_burst_only_forwards_new_display_text(window, monkeypatch):
+    from app.ui.chat_window import reply_stream
+    clock = [1.0]
+    monkeypatch.setattr(reply_stream.time, "monotonic", lambda: clock[0])
+    sent = []
+    window.streaming_chunk.connect(sent.append)
+    window._on_chunk("晚饭")
+    for part in ["吃", "什", "么"]:
+        window._on_chunk(part)
+    clock[0] += 0.3
+    window._on_typing_tick()
+    assert sent == ["晚饭", "晚饭吃什么"]
+    assert "晚饭吃什么" in window.chat_view.toPlainText()
+
+
+def test_idle_chat_only_samples_while_details_visible(qapp, tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    lookups = []
+    store = SimpleNamespace(count=lambda: lookups.append(1) or 42)
+    chat = ChatWindow(LLMConfig(), CharacterConfig(name="小汐"),
+                      memory_store=store, asr_enabled=False)
+    try:
+        chat.show()
+        qapp.processEvents()
+        assert not chat._typing_timer.isActive()
+        assert not chat._status_timer.isActive()
+        assert not lookups
+        chat._details_action.setChecked(True)
+        assert chat._status_timer.isActive()
+        assert len(lookups) == 1
+        chat.hide()
+        assert not chat._status_timer.isActive()
+        chat.show()
+        assert chat._status_timer.isActive()
+        chat._details_action.setChecked(False)
+        assert not chat._status_timer.isActive()
+    finally:
+        chat.close()
+        chat.deleteLater()
+        qapp.processEvents()
+
+
+def test_typing_timer_stops_when_turn_finishes(window):
+    window._generating = True
+    window._set_composer_busy(True)
+    assert window._typing_timer.isActive()
+    window._release_turn_state()
+    assert not window._typing_timer.isActive()
+
+
+def test_reopen_shows_saved_chat_without_an_extra_greeting(qapp, tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    store = ChatStore(data_file=tmp_path / "saved.db", legacy_json=None)
+    store.add("user", "回家路上记得买牛奶")
+    monkeypatch.setattr("app.ui.chat_window.ChatStore", lambda **kwargs: store)
+    chat = ChatWindow(LLMConfig(), CharacterConfig(name="小汐"), asr_enabled=False)
+    try:
+        before = chat.chat_view.toPlainText()
+        assert "回家路上记得买牛奶" in before
+        assert "小汐" not in before
+        chat._rebuild_chat_view_from_history()
+        assert chat.chat_view.toPlainText() == before
+    finally:
+        chat.close()
+        chat.deleteLater()
+        qapp.processEvents()
+
+
 def test_worker_completion_emotion_reaches_reply_signal(window):
     """真实 worker/meta/done/收尾链路；显式 sad 不应被正文「开心」覆盖。"""
     from app.agents.runtime.events import AgentEvent
