@@ -4175,6 +4175,9 @@ class ChatWindow(QWidget, VoiceJobActions, ToolRendering, ReplyStream, ChatVoice
         self._finalize_trace_turn(parsed)
         # 「生成中」这套状态的复位只走 _release_turn_state（顺手撤掉整轮预算闸）
         self._release_turn_state()
+        # 非流式、最后一小段和清洗后修订都以最终正文为准。
+        if parsed.text and parsed.text != getattr(self, "_last_pet_text", ""):
+            self.streaming_chunk.emit(parsed.text)
         # 通知桌宠：思考结束 + 流式结束（桌宠气泡停止）
         self.thinking_stopped.emit()
         self.streaming_done.emit()
@@ -4301,6 +4304,7 @@ class ChatWindow(QWidget, VoiceJobActions, ToolRendering, ReplyStream, ChatVoice
         self._finalize_pending = False
         self._finalize_parsed = None
         self._finalize_watchdog.stop()
+        self.streaming_chunk.emit("这次没能完成，点击查看详情。")
         if getattr(self, "_reply_pacing_on", False):
             # 这一轮已经结束了：逐句投递的节拍器停下、队列清空 —— 否则它
             # 还会隔几秒往气泡里塞老句子，把「这轮太久了我先停下」冲掉。

@@ -346,3 +346,33 @@ def test_petwindow_registers_the_hook():
         "表现就是「拖不动、右键没反应」")
 
 
+
+
+def test_reply_pages_priority_and_replacement(pet_window):
+    pet = pet_window
+    reply = "请先检查。"*40 + "现在好了。"
+    pet.show_streaming_bubble(reply)
+    assert "现在好了" in pet._bubble_text
+    pet.show_bubble("我饿了")
+    assert "现在好了" in pet._bubble_text
+    pet._bubble_label.browse(-1)
+    assert "现在好了" not in pet._bubble_text
+    pet._bubble_label.browse(1)
+    assert "现在好了" in pet._bubble_text
+    pet.show_streaming_bubble("重写后的 Qt Widgets")
+    pet.stop_streaming_bubble()
+    assert pet._bubble_text == "重写后的 Qt Widgets"
+    pet._bubble_until = 0
+    pet._bubble_label.pinned = True
+    pet._check_bubble_timeout()
+    assert pet._bubble_text
+    pet._bubble_label.pinned = False
+    pet._check_bubble_timeout()
+    assert not pet._bubble_text
+
+
+def test_bubble_hides_code_and_attachments(pet_window):
+    pet_window.show_streaming_bubble("例子\n```py\nsecret()\n```\n![图](file:///test.png)")
+    shown = pet_window._bubble_text
+    assert "secret" not in shown and "file:" not in shown
+    assert "代码" in shown and "图片" in shown

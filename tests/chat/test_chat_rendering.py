@@ -3507,27 +3507,16 @@ def test_v35_ui_controller_passes_state_provider():
     print("[OK] v35: ui_controller.py 创建 ChatWindow 已传 state_provider")
 
 
-def test_v35_main_passes_state_provider():
-    """v35 守门员: main.py 创建 ChatWindow 也必须传 state_provider (跟 ui_controller 对齐)."""
-    import ast as _ast
-    src_path = (Path(__file__).resolve().parents[2] / "app" / "main.py")
-    src = src_path.read_text(encoding="utf-8")
-    tree = _ast.parse(src)
-    found = False
-    for node in _ast.walk(tree):
-        if not isinstance(node, _ast.Call):
-            continue
-        func = node.func
-        if not isinstance(func, _ast.Name) or func.id != "ChatWindow":
-            continue
-        found = True
-        has_sp = any(kw.arg == "state_provider" for kw in node.keywords)
-        assert has_sp, (
-            "v35 regression: main.py 创建 ChatWindow 必须传 state_provider. "
-            f"实际: {[kw.arg for kw in node.keywords]}"
-        )
-    assert found, "v35: main.py 应该至少有一处 ChatWindow(...) 调用"
-    print("[OK] v35: main.py 创建 ChatWindow 已传 state_provider")
+def test_auto_open_reuses_controller_with_state_provider():
+    """启动和手动打开走同一入口，状态注入由上面的控制器测试覆盖。"""
+    import ast
+    tree = ast.parse((Path(__file__).resolve().parents[2] / "app/main.py").read_text("utf-8"))
+    startup = next(node for node in ast.walk(tree) if isinstance(node, ast.If)
+                   and ast.unparse(node.test) == "core.cfg.app.open_chat_on_start")
+    assert any(isinstance(node, ast.Call) and ast.unparse(node.func) == "core.ui._show_chat_window"
+               for node in ast.walk(startup))
+    assert not any(isinstance(node, ast.Call) and ast.unparse(node.func) == "ChatWindow"
+                   for node in ast.walk(tree))
 
 
 def test_summary_entry_is_not_labelled_as_the_owner():

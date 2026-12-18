@@ -53,8 +53,7 @@ class ReplyStream:
             # content 要存**已显示的全文**（已发句子 + 尾巴），不是只有尾巴：
             # 出错 / 叫停时走的是 _current_bot_msg 的渲染路径，
             # 这里只留尾巴的话，主人已经看到的句子会被整段抹掉。
-            self._current_bot_msg.content = ("".join(self._reply_sent)
-                                             + self._reply_tail)
+            self._current_bot_msg.content = self._paced_text()
             self._refresh_streaming_message()
         elif show_live and changed and self._streaming_shows_live():
             self._refresh_streaming_message()
@@ -69,7 +68,10 @@ class ReplyStream:
                 self._trace_flush_timer.start()
         # 同步桌宠头顶气泡（与聊天窗同一份清洗后文本，口型同步也用它）
         if changed and sanitized and show_live:
-            self.streaming_chunk.emit(sanitized)
+            visible = self._current_bot_msg.content
+            if visible and visible != getattr(self, "_last_pet_text", ""):
+                self._last_pet_text = visible
+                self.streaming_chunk.emit(visible)
             # **逐句 prepare**：每收完一句话立即启动后台 QThread 准备 TTS
             self._tts_drain_sentences(sanitized)
 
@@ -131,6 +133,7 @@ class ReplyStream:
             live = True
         self._reply_pacing_on = self._reply_pacing_enabled() and live
         self._reply_queue = []
+        self._last_pet_text = ""
         self._reply_sent = []
         self._reply_sent_pos = 0
         self._reply_tail = ""
@@ -245,20 +248,23 @@ class ReplyStream:
         if getattr(self, "_reply_final", False):
             self._finish_reply_pacing()
 
+    def _paced_text(self) -> str:
+        # 已经排队的整句先显示，再跟上未成句的尾巴，避免跳读。
+        return "".join(self._reply_sent) + ("" if self._reply_queue else self._reply_tail)
+
     def _reply_bubble_message(self) -> Message:
         """当前这条回复对应的**气泡**消息（一条回复只有一个气泡）。
 
         内容 = 已经发出的句子 + 还没成句的尾巴；工具块跟着这个气泡走。
         """
-        sent = "".join(str(s) for s in (getattr(self, "_reply_sent", None) or []))
-        tail = str(getattr(self, "_reply_tail", "") or "")
+        visible = self._paced_text()
         try:
             tools = list(getattr(self._current_bot_msg, "tools", None) or [])
         except Exception:  # noqa: BLE001
             tools = []
         return Message(
             role="assistant",
-            content=sent + tail,
+            content=visible,
             emotion=getattr(self._current_bot_msg, "emotion", None),
             speaker=self.char_cfg.name,
             tools=tools,
@@ -304,8 +310,10 @@ class ReplyStream:
             cursor.insertBlock()
             return
         # 正文与气泡保持一致（出错 / 收尾时都拿它当权威来源）
-        self._current_bot_msg.content = ("".join(str(s) for s in (getattr(self, "_reply_sent", None) or []))
-                                         + str(getattr(self, "_reply_tail", "") or ""))
+        self._current_bot_msg.content = self._paced_text()
+        if self.llm_cfg.stream and self._current_bot_msg.content != self._last_pet_text:
+            self._last_pet_text = self._current_bot_msg.content
+            self.streaming_chunk.emit(self._last_pet_text)
         # 从锚点重画整个气泡：正文变长、名字还是只有一个
         self._refresh_streaming_message()
 

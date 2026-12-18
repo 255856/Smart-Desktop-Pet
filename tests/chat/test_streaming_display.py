@@ -315,3 +315,16 @@ def test_project_command_reaches_shared_agent_entry(window, monkeypatch):
     window._handle_command("/project")
     assert sent == ["/project 做一个待办工具"]
     assert "用法：/project" in window.chat_view.toPlainText()
+
+
+def test_pet_does_not_jump_over_pacing_queue(window):
+    window._reply_pacing_on = True
+    sent = []
+    window.streaming_chunk.connect(sent.append)
+    window._on_chunk("第一句。第二句。还有")
+    assert all("第二句" not in msg and "还有" not in msg for msg in sent)
+    window._on_reply_pacer_tick()
+    assert sent[-1] == "第一句。"
+    window._on_reply_pacer_tick()
+    assert sent[-1] == "第一句。第二句。还有"
+    window._reply_pacer.stop()

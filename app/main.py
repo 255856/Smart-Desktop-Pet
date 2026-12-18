@@ -1430,43 +1430,7 @@ def _main_inner(instance=None) -> int:
     _start_banner_checks(banner, core.brain.memory_client)
 
     if core.cfg.app.open_chat_on_start:
-        from .ui.chat_window import ChatWindow
-        from app.agents.runtime.trace import TraceRecorder
-        from app.agents.runtime.langchain_config import LangChainAgentConfig
-        trace = TraceRecorder(core.root / "data" / "traces.db")
-        # 上一个进程（被杀 / 崩溃 / 直接关电）可能留下 status=running 的行：
-        # 启动时判死，否则控制台上会永远挂着「进行中」。正在跑的那条不受影响
-        # （回收只看属主进程还在不在 / 是不是本 recorder 未收尾的 run）。
-        try:
-            trace.reclaim_orphan_runs()
-        except Exception:  # noqa: BLE001
-            log.warning("启动回收遗留 running run 失败（不影响聊天）", exc_info=True)
-        cw = ChatWindow(
-            core.cfg.llm, core.cfg.character,
-            asr_enabled=core.cfg.asr.enabled,
-            asr_model=core.cfg.asr.model_size,
-            asr_language=core.cfg.asr.language,
-            registry=core.tool_registry,
-            context_provider=core._chat_context,
-            trace_recorder=trace,
-            langchain_cfg=LangChainAgentConfig(
-                **core.cfg.brain.langchain.model_dump(exclude={"checkpoint_db"}),
-                checkpoint_db=str(core.root / core.cfg.brain.langchain.checkpoint_db),
-            ),
-            # 长期记忆只有 sidecar 一份：standard 后端拿到的是同一个客户端
-            memory_store=core.brain.memory_client,
-            chat_cfg=core.cfg.chat,
-            # 桌宠状态拉取器 —— 每次 chat_window._kickoff_llm 创建新
-            # LangChainAgent 时拿当前 PetState 注入. 不传这个 callback 的话,
-            # 新 agent._companion_state 永远是 None, 工具调
-            # _get_companion_decision 返 None, middleware bypass 查表走
-            # "弹窗确认" fallback (主人实测 10-17 10:46: 设 state=0/0/0/0
-            # 后 lock_screen 还是被弹窗确认后调通).
-            state_provider=lambda: core.state,
-        )
-        cw.reply_ready.connect(core._on_chat_reply_ready)
-        cw.show()
-        core.ui._chat_window = cw
+        core.ui._show_chat_window()
 
     if instance is not None:
         def activate_existing():

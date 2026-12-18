@@ -3,7 +3,6 @@ from __future__ import annotations
 
 import logging
 import os
-import re
 import time
 from dataclasses import dataclass
 from pathlib import Path
@@ -227,7 +226,8 @@ class PetWindow(QWidget):
         self._mount_display()
 
         # 气泡 label
-        self._bubble_label = QLabel(self)
+        from .reply_bubble import ReplyBubble
+        self._bubble_label = ReplyBubble(self)
         self._bubble_label.setStyleSheet(
             "QLabel { background-color: @bubble-bg; color: @bubble-text; "
             "border: 1px solid @bubble-border; "
@@ -251,9 +251,6 @@ class PetWindow(QWidget):
         self._bubble_until: float = 0.0
         self._streaming_bubble: bool = False
         self._bubble_stream_last: float = 0.0
-        # 流式气泡的增量空白折叠缓存（见 show_streaming_bubble）
-        self._bubble_ws_src: str = ""   # 上次收到的累积原文
-        self._bubble_ws_out: str = ""   # 折叠空白后的累积结果
         # 气泡自动隐藏定时器（独立于渲染模式，帧动画 / Live2D 都生效）
         self._bubble_timer = QTimer(self)
         self._bubble_timer.setInterval(250)
@@ -508,11 +505,15 @@ class PetWindow(QWidget):
         self._bubble_tail.move(bx + (bw - tw) // 2,
                                10 + self._bubble_label.height() - 4)
         self._bubble_tail.show()
+        self._apply_overlay_mask()
 
     def _hide_bubble(self) -> None:
         self._bubble_text = ""
+        self._streaming_bubble = False
+        self._bubble_label.reset()
         self._bubble_label.hide()
         self._bubble_tail.hide()
+        self._apply_overlay_mask()
         self._bubble_timer.stop()   # 气泡已隐藏，停止自动检查定时器
 
     def _check_bubble_timeout(self) -> None:
@@ -525,60 +526,48 @@ class PetWindow(QWidget):
             if self._bubble_stream_last and now - self._bubble_stream_last > 60.0:
                 self.stop_streaming_bubble()
             return
+        if self._bubble_label.pinned or self._bubble_label.underMouse():
+            return
         if now >= self._bubble_until:
             self._hide_bubble()
 
     def show_bubble(self, text: str, duration_ms: int = 4000) -> None:
-        # 普通气泡按 duration 自动隐藏；复位流式标记，避免上次流式残留导致不消失
-        self._streaming_bubble = False
+        # 闹钟有自己的独立窗口，其他临时提示过时即丢弃。
+        if self._streaming_bubble or self._bubble_label.reply:
+            return
         self._bubble_text = text if len(text) <= 60 else text[:57] + "…"
         self._bubble_until = time.time() + duration_ms / 1000.0
         self._bubble_label.setText(self._bubble_text)
-        self._place_bubble()
         self._bubble_label.show()
+        self._place_bubble()
         self._bubble_timer.start()   # 有气泡，启动自动隐藏检查
 
-    def show_streaming_bubble(self, text: str) -> None:
-        """流式输出气泡：展示模型正在生成的文本（最多 120 字），不自动隐藏。"""
+    def begin_reply(self) -> None:
+        self._hide_bubble()
+        self.show_bubble("…", 60000)
         self._streaming_bubble = True
-        # 折叠换行和多余空白，避免气泡里出现大段空白。
-        # 累积文本每来一个 token 就整段 re.sub 一遍 → O(n²)。
-        # 这里改成增量：把「\s+ 替换成空串」拆成可分解的两段
-        # （a 结尾的空白与 b 开头的空白各自成组，整体结果与整段替换一致），
-        # 只有累积文本不是前缀延续时（正常不会发生）才整段重算。
-        if text.startswith(self._bubble_ws_src):
-            if len(text) > len(self._bubble_ws_src):
-                self._bubble_ws_out += re.sub(
-                    r'\s+', '', text[len(self._bubble_ws_src):])
-            self._bubble_ws_src = text
-        else:
-            self._bubble_ws_out = re.sub(r'\s+', '', text)
-            self._bubble_ws_src = text
-        display = self._bubble_ws_out
-        if len(display) > 120:
-            display = display[:117] + "…"
         self._bubble_stream_last = time.time()
-        self._bubble_until = time.time() + 9999.0  # 不自动隐藏
-        # 显示内容没变就不重排（setText + adjustSize 在长文本下不便宜）
-        if display == self._bubble_text and self._bubble_label.isVisible():
+
+    def show_streaming_bubble(self, text: str) -> None:
+        if not text.strip():
             return
-        self._bubble_text = display
-        self._bubble_label.setText(display)
-        self._place_bubble()
-        self._bubble_label.show()
-        self._bubble_timer.start()   # 流式气泡期间，启动兜底检查
+        if not self._streaming_bubble:
+            self._bubble_label.reset()
+        self._streaming_bubble = True
+        self._bubble_stream_last = time.time()
+        self._bubble_label.update_reply(text)
+        if not self._bubble_timer.isActive():
+            self._bubble_timer.start()
 
     def stop_streaming_bubble(self) -> None:
-        """流式输出结束：隐藏气泡，或保留 3 秒后自动消失。"""
+        if not self._streaming_bubble:
+            return
         self._streaming_bubble = False
-        # 下一轮流式从空文本重新开始 → 增量折叠缓存也要重置
-        self._bubble_ws_src = ""
-        self._bubble_ws_out = ""
-        if self._bubble_text:
-            # 保留最后内容 3 秒
-            self._bubble_until = time.time() + 3.0
-        else:
-            self._hide_bubble()     # 无内容，立即隐藏并停止定时器
+        if not self._bubble_label.reply:
+            self._hide_bubble()
+            return
+        self._bubble_label.render()
+        self._bubble_until = time.time() + max(4, min(14, len(self._bubble_text) / 6))
 
     def _build_status_bar(self) -> None:
         """构建状态栏：4 行，每行文字+进度条+数值，左下角显示。"""
@@ -1252,6 +1241,7 @@ class PetWindow(QWidget):
             resize(self._window_size.width(), self._window_size.height())
         # 尺寸变化后旧遮罩坐标失效，需要重建
         self._mask_base = None
+        self._body_region = None
         self._mask_prev_region = None
         self._mask_sig = None
         self._mask_stable_count = 0
@@ -1381,6 +1371,18 @@ class PetWindow(QWidget):
 
         QTimer.singleShot(450, grab)
 
+    def _apply_overlay_mask(self) -> None:
+        # 回复、输入框变大时立即扩展点击范围，不必等待下一次模型截图。
+        body = getattr(self, "_body_region", None)
+        if body is None:
+            return
+        region = QRegion(body)
+        for child in self.children():
+            if (isinstance(child, QWidget) and child is not self._display_widget
+                    and not child.isWindow() and not child.isHidden()):
+                region += QRegion(child.geometry())
+        self.setMask(region)
+
     def _update_click_mask(self) -> None:
         if not self.isVisible():
             return
@@ -1411,16 +1413,10 @@ class PetWindow(QWidget):
             self._mask_sig = sig
             self._mask_adapt_interval(False)
             region = self._region_from_mask(m)
-            # 与上一帧遮罩求并：视线甩动/物理摆动期间不会被当场裁掉
-            if self._mask_prev_region is not None:
-                region = region.united(self._mask_prev_region)
-            # 可见子控件（状态栏/输入框/气泡/贴纸）不被遮罩裁掉
-            for child in self.children():
-                if isinstance(child, QWidget) and child is not w \
-                        and child.isVisible() and not child.isHidden():
-                    region += QRegion(child.geometry())
-            self.setMask(region)
-            self._mask_prev_region = QRegion(region)
+            previous = self._mask_prev_region
+            self._mask_prev_region = region
+            self._body_region = region if previous is None else region.united(previous)
+            self._apply_overlay_mask()
         except Exception as _e:  # noqa: BLE001
             # 这里绝不能静默 pass：setMask 之前异常会导致整窗不透明、点不穿
             log.warning("[mask] 点击穿透遮罩更新失败：%s", _e)

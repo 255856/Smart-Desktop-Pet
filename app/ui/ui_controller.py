@@ -834,7 +834,7 @@ class UIController(QObject):
     def _on_thinking_started(self) -> None:
         """模型开始思考：桌宠播放 think/think_2 动画。"""
         self.pet._animate("set_thinking")
-        self.pet.show_bubble("思考中…", duration_ms=2000)
+        self.pet.begin_reply()
 
     def _on_thinking_stopped(self) -> None:
         """模型思考结束：回到待机。"""
