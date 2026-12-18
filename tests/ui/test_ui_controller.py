@@ -455,3 +455,29 @@ def test_reminder_failed_save_keeps_reminder_and_system_alarm(controller, tmp_pa
     result = controller._control_action("reminder_delete", {"reminder_id": item.id})
     assert not result["ok"] and "保存失败" in result["error"]
     assert store.list()[0].id == item.id and not disarmed
+
+
+def test_quick_chat_keeps_main_window_hidden_and_draft(controller):
+    cw = MagicMock()
+    cw._generating = False
+    cw.llm_cfg.api_key = "test-key"
+    controller._chat_window = cw
+    assert controller._on_quick_chat_sent("早安")
+    cw._quick_send.assert_called_once_with("早安")
+    cw.show.assert_not_called()
+    cw.input_edit.setText.assert_not_called()
+    controller.pet._chat_input.clear.assert_called_once()
+    cw._generating = True
+    assert not controller._on_quick_chat_sent("下一句")
+    cw._quick_send.assert_called_once()
+    controller.pet._chat_input.clear.assert_called_once()
+    controller.pet.quick_feedback.assert_called_once()
+
+
+def test_shortcuts_require_specific_modifiers():
+    from app.ui.desktop_hotkeys import parse_shortcut
+    assert parse_shortcut(" Alt + Q ") == (1, ord("Q"))
+    assert parse_shortcut("ctrl+alt+enter") == (3, 13)
+    for key in ("Q", "Alt+Alt+Q", "Alt+滚轮", "Alt+", "Shift+Ctrl"):
+        with pytest.raises(ValueError):
+            parse_shortcut(key)

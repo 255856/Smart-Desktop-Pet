@@ -25,6 +25,8 @@ log = logging.getLogger(__name__)
 SETTING_SCHEMA: dict[str, dict[str, Any]] = {
     "ui_theme": {"label": "界面主题", "type": "str", "group": "界面",
                  "options": ["system", "light", "dark"], "default": "system"},
+    "quick_hotkey": {"label": "快捷输入组合键", "type": "str", "group": "界面", "default": ""},
+    "chat_hotkey": {"label": "打开聊天组合键", "type": "str", "group": "界面", "default": ""},
     "notification_quiet": {"label": "普通消息免打扰", "type": "bool", "group": "界面"},
     "reminder_sound": {"label": "提醒提示音", "type": "bool", "group": "界面"},
     "reminder_speech": {"label": "朗读到点提醒", "type": "bool", "group": "界面"},

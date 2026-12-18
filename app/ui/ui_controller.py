@@ -153,7 +153,9 @@ class UIController(QObject):
         self._start_control_server()
         # 闲置 30 分钟 / 深夜时段的 Live2D 场景
         self._setup_env_scenes()
-        # 语音唤醒在 chat_window 创建后再启动（见 _show_chat_window）
+        from .desktop_hotkeys import DesktopHotkeys
+        self.hotkeys = DesktopHotkeys()
+        self._bind_hotkeys()
 
     #  控制服务
     def _start_control_server(self) -> None:
@@ -252,6 +254,9 @@ class UIController(QObject):
         self.tray.act_hide.triggered.connect(self.pet.hide)
         self.tray.act_show.triggered.connect(self.pet.show)
         self.tray.act_chat.triggered.connect(self._show_chat_window)
+        self.tray.act_quick.triggered.connect(self._quick_input)
+        self.tray.act_stop.triggered.connect(self._stop_reply)
+        self.pet.stop_requested.connect(self._stop_reply)
         self.tray.act_inbox.triggered.connect(self._open_inbox)
         self.tray.act_console.triggered.connect(self._open_dashboard)
         self.tray.act_demo.triggered.connect(self._open_demo)
@@ -935,8 +940,36 @@ class UIController(QObject):
 
 
     #  聊天窗口
+    def _bind_hotkeys(self):
+        failed = self.hotkeys.bind([
+            (self._setting("quick_hotkey", ""), self._quick_input, None),
+            (self._setting("chat_hotkey", ""), self._show_chat_window, None),
+        ])
+        if failed:
+            self.tray.notify("快捷键未生效", "已被占用或格式有误，仍可使用托盘菜单。" + "、".join(failed))
+
+    def _quick_input(self):
+        self.pet.show()
+        self.pet.raise_()
+        self.pet.activateWindow()
+        self.pet.toggle_chat_input(True)
+
+    def _stop_reply(self):
+        cw = self._chat_window
+        if cw is not None and cw._generating:
+            cw._on_stop()
+
     def _show_chat_window(self) -> None:
-        """打开聊天窗口（托盘菜单或右键菜单触发）。重复打开复用已存在的窗口。"""
+        cw = self._ensure_chat()
+        if cw.isMinimized() is True:
+            cw.showNormal()
+        else:
+            cw.show()
+        cw.raise_()
+        cw.activateWindow()
+
+    def _ensure_chat(self) -> ChatWindow:
+        """同一个会话可在不取得前台焦点的情况下接收桌面消息。"""
         cw = self._chat_window
         if cw is None:
             # 创建 trace recorder（聊天每次会写一条 run 到 SQLite，Dashboard 显示）
@@ -975,10 +1008,10 @@ class UIController(QObject):
             )
             cw.reply_ready.connect(self._on_chat_reply_ready)
             cw.streaming_chunk.connect(self._on_streaming_chunk)
+            cw.desktop_status.connect(self.pet.reply_status)
             cw.streaming_done.connect(self._on_streaming_done)
             cw.thinking_started.connect(self._on_thinking_started)
             cw.thinking_stopped.connect(self._on_thinking_stopped)
-            cw.show()
             self._chat_window = cw
             # 启动扫描：上次运行遗留、**还在跑**的语音合成任务（_voice_pending_jobs
             # 只在内存里，重启就丢）。只捞最近 voice.job_recover_minutes（默认 30）
@@ -988,20 +1021,24 @@ class UIController(QObject):
                 cw._recover_voice_jobs()
             except Exception:  # noqa: BLE001
                 log.warning("启动扫描语音合成任务失败（不影响聊天）", exc_info=True)
-        else:
-            # close() 默认只是隐藏；重建会丢掉后台语音任务，还会重复加载 ASR 模型。
-            cw.show()
-            cw.raise_()
-            cw.activateWindow()
+        return cw
 
-    def _on_quick_chat_sent(self, text: str) -> None:
-        """快捷输入框发送消息：打开聊天窗并发送。"""
+    def _on_quick_chat_sent(self, text: str) -> bool:
         if not text.strip():
-            return
-        self._show_chat_window()
-        cw = self._chat_window
-        if cw is not None:
-            cw._quick_send(text)
+            return False
+        cw = self._ensure_chat()
+        if cw._generating:
+            self.pet.quick_feedback("还在回复上一句，输入已保留。")
+            return False
+        from .chat_window import is_placeholder_key
+        if is_placeholder_key(cw.llm_cfg.api_key):
+            self.pet.quick_feedback("请先在控制台配置聊天模型。")
+            return False
+        self.pet.toggle_chat_input(False)
+        if self.pet._chat_input is not None:
+            self.pet._chat_input.clear()
+        cw._quick_send(text)
+        return True
 
     #  控制台
     def _publish_notification(self, title: str, body: str, **kwargs) -> dict | None:
@@ -1559,6 +1596,8 @@ class UIController(QObject):
         if not changes:
             return
 
+        if any(key.endswith("_hotkey") for key in changes):
+            self._bind_hotkeys()
         if "ui_theme" in changes:
             from app.ui.theme_manager import install_theme
             self.theme_manager = install_theme(changes["ui_theme"])
@@ -2016,6 +2055,8 @@ class UIController(QObject):
             return
         self.__class__._cleanup_done = True
         log.info("=== 退出清理开始 ===")
+        if getattr(self, "hotkeys", None):
+            self.hotkeys.close()
         # 闹钟 + 提示音
         alarm = getattr(self, "alarm", None)
         if alarm is not None:

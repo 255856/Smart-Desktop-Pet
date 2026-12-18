@@ -3678,6 +3678,9 @@ class ChatWindow(QWidget, VoiceJobActions, ToolRendering, ReplyStream, ChatVoice
         # 有工具动过 = 这一轮**有进展**（standard 后端第一件事常常是调工具，
         # 文字几十秒后才来）→ 首字预算换成整轮预算，别把正常轮次判死。
         self._note_turn_progress()
+        if not getattr(self, "_last_pet_text", "") and getattr(self, "_generating", False):
+            self.desktop_status.emit("已收到操作结果" if _tool_status(result, status) == "ok"
+                                     else "操作未完成，正在核对")
         # 语音工具是「两段式」的：结果里带任务号 → 登记成「在跑的合成」，
         # 合成好了 / 失败了再自己发进聊天（主人什么都不用做）。
         # 这一步**不能**被「没有当前气泡」挡住 —— 语音条是界面自己的事。
@@ -4586,6 +4589,7 @@ class ChatWindow(QWidget, VoiceJobActions, ToolRendering, ReplyStream, ChatVoice
             self._refresh_streaming_message()
 
     reply_ready = Signal(str, object, bool)   # text, Emotion, tts_enabled
+    desktop_status = Signal(str)
     streaming_chunk = Signal(str)              # 流式输出增量（已累积的完整文本）
     streaming_done = Signal()                  # 流式输出结束
     thinking_started = Signal()                # 模型开始思考（触发表情）

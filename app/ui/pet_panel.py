@@ -197,6 +197,9 @@ class PetPanel(QWidget):
         daily = self._grid(companion)
         self._button(daily, "聊一会儿", lambda: self._leave(pet.chat_requested.emit), primary=True)
 
+        if hasattr(pet, "_toggle_quick_chat_menu"):
+            self._button(daily, "快捷输入", lambda: self._leave(pet._toggle_quick_chat_menu))
+
         def checkin():
             pet.checkin_requested.emit()
             QTimer.singleShot(0, self._refresh_summary)

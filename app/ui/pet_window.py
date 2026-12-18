@@ -143,6 +143,7 @@ class PetWindow(QWidget):
 
     # 快捷聊天输入（底部输入框发送消息）
     chat_input_sent = Signal(str)
+    stop_requested = Signal()
 
     # sprite 设计尺寸（与生成器一致）
     DESIGN_SIZE = QSize(1000, 1000)
@@ -476,8 +477,7 @@ class PetWindow(QWidget):
         text = self._chat_input.text().strip()
         if text:
             self.chat_input_sent.emit(text)
-            self._chat_input.clear()
-            self._chat_input.hide()
+
 
     def play_reaction(self, where: str) -> None:
         """由外部调用（chat reply / mood trigger）：play reaction。"""
@@ -547,6 +547,13 @@ class PetWindow(QWidget):
         self.show_bubble("…", 60000)
         self._streaming_bubble = True
         self._bubble_stream_last = time.time()
+
+    def reply_status(self, message: str) -> None:
+        if self._streaming_bubble and not self._bubble_label.reply:
+            self._bubble_text = message
+            self._bubble_label.setText(message)
+            self._place_bubble()
+            self._bubble_stream_last = time.time()
 
     def show_streaming_bubble(self, text: str) -> None:
         if not text.strip():
@@ -707,7 +714,9 @@ class PetWindow(QWidget):
         if self._chat_input is not None:
             return
         self._chat_input = QLineEdit(self)
-        self._chat_input.setPlaceholderText("输入消息...")
+        self._chat_input.setPlaceholderText("直接问我，回车发送")
+        self._chat_input.setMaxLength(2000)
+        self._chat_input.installEventFilter(self)
         self._chat_input.setStyleSheet(
             "QLineEdit { background-color: @input-bg; color: @text; "
             "border: 1px solid @field-border; border-radius: 4px; "
@@ -726,9 +735,27 @@ class PetWindow(QWidget):
             self._chat_input.setFixedWidth(self._window_size.width() - 4)
             self._chat_input.move(2, self._window_size.height() - self._chat_input.height() - 2)
             self._chat_input.show()
+            self._chat_input.raise_()
             self._chat_input.setFocus()
         else:
             self._chat_input.hide()
+        self._apply_overlay_mask()
+
+    def quick_feedback(self, message):
+        from app.core.qt.qt_compat import QToolTip
+        if self._chat_input is not None and self._chat_input.isVisible():
+            QToolTip.showText(self._chat_input.mapToGlobal(QPoint(0, -28)), message, self._chat_input)
+        else:
+            self.show_bubble(message)
+
+    def keyPressEvent(self, event):
+        if event.key() == Qt.Key.Key_Escape:
+            if self._chat_input is not None and self._chat_input.isVisible():
+                self.toggle_chat_input(False)
+            else:
+                self.stop_requested.emit()
+            return
+        super().keyPressEvent(event)
 
 
 
@@ -926,6 +953,10 @@ class PetWindow(QWidget):
         兜一层 RuntimeError：窗口正在销毁时控件可能已经没了，异常冒进 Qt 会让进程直接 abort。
         """
         try:
+            if obj is getattr(self, "_chat_input", None) and evt.type() == QEvent.Type.KeyPress:
+                if evt.key() == Qt.Key.Key_Escape:
+                    self.toggle_chat_input(False)
+                    return True
             return self._filter_display_event(obj, evt)
         except RuntimeError:
             return False
@@ -1185,8 +1216,8 @@ class PetWindow(QWidget):
 
     def _toggle_quick_chat_menu(self) -> None:
         """切换底部快捷输入框显示/隐藏。"""
-        self._chat_input_visible = not getattr(self, '_chat_input_visible', False)
-        self.toggle_chat_input(self._chat_input_visible)
+        self.activateWindow()
+        self.toggle_chat_input(self._chat_input is None or self._chat_input.isHidden())
 
     def _toggle_random_expressions(self) -> None:
         """开关挂机随机表情（保留给程序化调用；菜单项已移入设置面板）。"""
