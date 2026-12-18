@@ -220,6 +220,18 @@ def test_invalid_audio_and_disabled_service_do_not_produce_cache(tmp_path, monke
     assert not (tmp_path / "result.wav").exists()
 
 
+def test_voice_character_ignores_desktop_input_and_wake_settings(tmp_path):
+    store = SettingsStore(tmp_path / "settings.json")
+    store.set_many({"wake_word_enabled": False, "wake_words": "你好小汐",
+                    "voice_input_enabled": True, "read_voice_replies": True,
+                    "tts_enabled": False, "tts_voice": "test-voice"})
+    character = voice_character(tmp_path)
+    assert character.tts_enabled is False
+    assert character.tts_voice == "test-voice"
+    assert not hasattr(character, "wake_word_enabled")
+    assert store.get("voice_input_enabled") is True
+
+
 def test_provider_settings_survive_switching_and_mask_secrets(tmp_path):
     store = SettingsStore(tmp_path / "settings.json")
     svc = SettingsService(store, cfg=Config(), project_root=tmp_path)
