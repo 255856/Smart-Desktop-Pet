@@ -202,6 +202,21 @@ def test_hidden_details_ignore_stale_result_and_reconnect(window, qapp):
     _wait_for_details(qapp, window, "7 记忆")
 
 
+def test_chat_prepares_local_imports_once_on_first_real_input(window, monkeypatch):
+    calls = []
+    monkeypatch.setattr("app.ui.chat_window.prepare_chat_imports", lambda: calls.append(1))
+    window.show()
+    window.input_edit.setPlainText("没配置模型")
+    assert not calls
+    window.llm_cfg.api_key = "test"
+    window.input_edit.setPlainText("/clear")
+    window.input_edit.setPlainText("   ")
+    assert not calls
+    window.input_edit.setPlainText("你好")
+    window.input_edit.insertPlainText("今天")
+    assert calls == [1]
+
+
 def test_typing_timer_stops_when_turn_finishes(window):
     window._generating = True
     window._set_composer_busy(True)

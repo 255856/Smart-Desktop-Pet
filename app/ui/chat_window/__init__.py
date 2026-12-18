@@ -219,7 +219,7 @@ from .message import Message  # noqa: F401
 
 
 # _AgentWorker / _StreamWorker / _PlanWorker — 拆到 chat_window.worker
-from .worker import _AgentWorker  # noqa: F401
+from .worker import _AgentWorker, prepare_chat_imports
 
 
 #  / 命令补全（QPlainTextEdit 没有 setCompleter，自己写一个轻量版）
@@ -1276,6 +1276,7 @@ class ChatWindow(QWidget, VoiceJobActions, ToolRendering, ReplyStream, ChatVoice
         self.pending_strip.setWidget(self._pending_strip_inner)
         il.addWidget(self.pending_strip)
 
+        self._chat_imports_started = False
         self.input_edit = QPlainTextEdit()
         self.input_edit.setObjectName("chat_input")
         self.input_edit.setPlaceholderText("写消息…")
@@ -1446,7 +1447,13 @@ class ChatWindow(QWidget, VoiceJobActions, ToolRendering, ReplyStream, ChatVoice
             self._typing_timer.stop()
 
     def _update_input_count(self) -> None:
-        count = len(self.input_edit.toPlainText())
+        text = self.input_edit.toPlainText()
+        count = len(text)
+        if (not self._chat_imports_started and self.isVisible() and text.strip()
+                and not text.lstrip().startswith("/")
+                and not is_placeholder_key(getattr(self.llm_cfg, "api_key", ""))):
+            self._chat_imports_started = True
+            prepare_chat_imports()
         self.input_status.setText(f"{count} / 2000" if count >= 1600 else "")
         self.input_status.setToolTip("单条消息最多 2000 字")
 

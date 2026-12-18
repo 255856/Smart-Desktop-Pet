@@ -36,6 +36,20 @@ def _failure_message(exc: BaseException) -> str:
 from app.modules.chat.runtime_service import ChatRuntimeService
 
 
+def prepare_chat_imports() -> None:
+    """首次输入时在后台导入聊天依赖，不创建客户端、读取对话或联网。"""
+    def load():
+        try:
+            from app.agents.runtime.langchain_agent import LangChainAgent  # noqa: F401
+            from langchain.agents import create_agent  # noqa: F401
+            from langchain_openai import ChatOpenAI  # noqa: F401
+        except Exception:
+            # 发送时仍由正常路径加载并提供错误提示。
+            log.debug("未能提前加载聊天依赖", exc_info=True)
+
+    threading.Thread(target=load, daemon=True, name="chat-imports").start()
+
+
 class _AgentWorker(QThread):
     """Qt 只消费统一事件；执行、取消和最终状态由应用聊天服务管理。"""
     chunk = Signal(str)
@@ -86,4 +100,4 @@ class _AgentWorker(QThread):
                 self.failed.emit(_failure_message(exc))
 
 
-__all__ = ["_AgentWorker"]
+__all__ = ["_AgentWorker", "prepare_chat_imports"]
