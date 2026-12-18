@@ -519,3 +519,16 @@ def test_list_endpoint_on_empty_store_and_no_model_load(tmp_path):
     finally:
         srv.stop()
         store.close()
+
+
+def test_client_edit_keeps_source_and_rejects_stale_replay(sidecar):
+    from app.agents.memory.memory_client import MemoryClient
+    _, _, port = sidecar
+    client = MemoryClient(base_url=f"http://127.0.0.1:{port}", cooldown=0)
+    card = client.add("原来的偏好", source="panel")
+    assert client.edit_text(card["id"], card["text"], "更正的偏好")
+    assert not client.edit_text(card["id"], card["text"], "又一版")
+    assert not client.upsert([card])
+    edited = next(c for c in client.all() if c.id == card["id"])
+    assert edited.content == "更正的偏好" and edited.source == "panel"
+    assert client.edit_text(card["id"], edited.content, card["text"])

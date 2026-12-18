@@ -41,7 +41,8 @@ class _DangerConfirmDialog(QDialog):
         # 中文标签
         from app.ui.chat_window.utils import _DANGEROUS_LABELS
         label = _DANGEROUS_LABELS.get(name, name)
-        self.setWindowTitle("危险工具确认")
+        memory = name == "remember_fact"
+        self.setWindowTitle("确认保存记忆" if memory else "危险工具确认")
         self.setMinimumSize(QSize(420, 200))
 
         # --- 布局:标题 + 参数,下方拒绝 / 允许按钮 ---
@@ -50,7 +51,7 @@ class _DangerConfirmDialog(QDialog):
         layout.setSpacing(12)
 
         # 标题行(粗体红字)
-        title = QLabel(f"桌宠想要调用危险工具：{label}")
+        title = QLabel("要将这些个人信息保存到长期记忆吗？" if memory else f"桌宠想要调用危险工具：{label}")
         title.setStyleSheet(
             "font-size:13pt; font-weight:600; color:@danger;"
             "padding-bottom:4px;"
@@ -63,6 +64,7 @@ class _DangerConfirmDialog(QDialog):
             f"{self._args_pretty}\n\n"
             "是否允许？（默认拒绝 —— 不点「允许执行」就不会执行）"
         )
+        body.setTextFormat(Qt.TextFormat.PlainText)
         body.setStyleSheet(
             "color:@text; font-size:10.5pt; line-height:1.55;"
             "background:@surface-sunken; border:1px solid @line; border-radius:6px;"
@@ -89,7 +91,7 @@ class _DangerConfirmDialog(QDialog):
         # Tab order 第一（No 是默认，跟 QMessageBox 一致）
         btn_row.addWidget(self._no_btn)
 
-        self._yes_btn = QPushButton("允许执行")
+        self._yes_btn = QPushButton("保存记忆" if memory else "允许执行")
         self._yes_btn.setMinimumWidth(120)
         self._yes_btn.setMinimumHeight(34)
         self._yes_btn.setStyleSheet(
@@ -104,9 +106,10 @@ class _DangerConfirmDialog(QDialog):
         # 默认焦点在 No 上（防误点）
         self._no_btn.setDefault(True)
         self._no_btn.setAutoDefault(True)
-        # Esc = 拒绝，Enter = 允许
+        # 桌面输入、语音唤醒都可能在用户打字时弹窗，回车不能直接授权。
         self._no_btn.setShortcut("Esc")
-        self._yes_btn.setShortcut("Return")
+        self._yes_btn.setAutoDefault(False)
+        self._no_btn.setFocus()
 
     @pyqtSlot()
     def _on_yes(self):

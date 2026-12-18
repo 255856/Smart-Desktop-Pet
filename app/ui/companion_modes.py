@@ -109,11 +109,13 @@ class CompanionModes:
         changed = self._privacy != private
         self._privacy = private
         self.pet.private_mode = private
+        self.alarm.set_quiet(private)
         if self.tts is not None:
             self.tts.silent_mode = private
         cw = self._chat_window
         if cw is not None:
             cw.silent_mode = private
+            cw.meeting_mode = mode == MEETING
         if private:
             self._close_wake()
             if cw is not None and cw._mic_busy:
@@ -121,8 +123,12 @@ class CompanionModes:
                 self._desktop_recording = False
             self._silence()
             self.pet._hide_bubble()
+            self.pet._hide_shortcuts()
             self.pet.toggle_chat_input(False)
             if mode == MEETING and cw is not None:
+                cw._close_confirm_box()
+                if cw._memory_dlg is not None:
+                    cw._memory_dlg.hide()
                 cw.hide()
             if mode == MEETING and getattr(self, "_temporary", None):
                 self._temporary.close()
@@ -143,9 +149,12 @@ class CompanionModes:
             return True
         record = getattr(self.state, "feedback_ledger", {})
         record = record.get("proactive", {}) if isinstance(record, dict) else {}
+        limit = self._setting("daily_remark_limit", 6)
+        if not limit:
+            return True
         if record.get("day") != now.date().isoformat():
             return False
-        if record.get("count", 0) >= self._setting("daily_remark_limit", 6):
+        if record.get("count", 0) >= limit:
             return True
         if record.get("unanswered", 0) >= 2:
             return time.time() - record.get("last_remark", 0) < 90 * 60

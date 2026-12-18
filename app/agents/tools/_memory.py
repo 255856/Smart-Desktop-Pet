@@ -97,6 +97,7 @@ def _client_remember(client, content, category, importance, scope, kind,
     cat = (category or "").strip().lower()
     card = client.make_card(text, key=key, kind=sidecar_kind(category, kind),
                             importance=imp, category=cat)
+    card["source"] = "chat"
     old_id = (supersedes or "").strip()
     if old_id:
         if not client.supersede(old_id, card):
@@ -105,7 +106,7 @@ def _client_remember(client, content, category, importance, scope, kind,
         return ("已改写（旧的 id=%s 已标记过时，新条目 id=%s [%s★%.1f] %s）"
                 % (old_id, card["id"], card["kind"], card["importance"], card["text"]))
     written = client.add(text, key=key, kind=card["kind"], importance=imp,
-                         category=cat)
+                         category=cat, source="chat")
     if not written:
         return _client_error(client, "这条没能存进长期记忆") + \
             " 请不要告诉主人「已记住」。"

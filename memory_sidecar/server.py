@@ -10,6 +10,7 @@ GET  /graph     -> {ok, nodes, edges, mode}（语义图；?mode=all 出全部连
 GET  /sleep/plan-> {ok, clusters, blur, forget, counts}（睡觉计划，只算不做）
 POST /search    -> {ok, results: [...], path, degraded[, gate][, modelPending][, error]}
 POST /upsert    -> {ok, upserted}
+POST /edit-text -> {ok, changed}
 POST /delete    -> {ok, deleted}
 POST /supersede -> {ok, upserted}
 POST /rebuild   -> {ok, rebuilt: {vector, bm25, errors}}
@@ -47,6 +48,7 @@ def _endpoints():
         "GET /sleep/plan": "算一遍睡觉要做什么（归组 / 模糊 / 遗忘）",
         "POST /search": "检索：{query, top_k, mood?, kind?}",
         "POST /upsert": "写入：{cards: [...]}",
+        "POST /edit-text": "按旧正文编辑记忆 {id, expected, text}",
         "POST /delete": "删除：{ids: [...]}",
         "POST /supersede": "更新：{oldId, card}",
         "POST /rebuild": "从 JSON 卡片重建两个索引",
@@ -165,6 +167,11 @@ def make_handler(store, on_search=None, on_write=None):
                     n = store.upsert(payload.get("cards") or [])
                     self._json({"ok": True, "upserted": n})
                     self._notify_write()
+                elif path == "/edit-text":
+                    changed = store.edit_text(payload.get("id"), payload.get("expected"), payload.get("text"))
+                    self._json({"ok": changed, "changed": changed})
+                    if changed:
+                        self._notify_write()
                 elif path == "/delete":
                     ids = payload.get("ids") or []
                     if isinstance(ids, str):

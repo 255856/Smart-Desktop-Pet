@@ -521,3 +521,96 @@ def test_remark_cap_and_backoff(controller):
     assert not controller._quiet_for_remark()
     controller.settings_store.set("daily_remark_limit", 2)
     assert controller._quiet_for_remark()
+
+
+def test_temporary_chat_discards_history_and_late_replies(qapp):
+    from app.ui.temporary_chat import TemporaryChat
+    from threading import Event
+    dialog = TemporaryChat(None)
+    token = Event()
+    dialog.show()
+    dialog.pending = token
+    dialog.history.append({"role": "user", "content": "临时文字"})
+    dialog.redraw()
+    dialog.entry.setText("草稿")
+    dialog.close()
+    dialog.receive(token, "迟到的文字", True)
+    assert token.is_set()
+    assert not dialog.history and not dialog.view.toPlainText() and not dialog.entry.text()
+
+
+def test_dropping_text_requires_manual_send(controller):
+    chat = MagicMock()
+    controller._chat_window = chat
+    controller._stage_composer("只预览")
+    chat.input_edit.insertPlainText.assert_called_once_with("只预览")
+    chat._on_send.assert_not_called()
+    chat._quick_send.assert_not_called()
+
+
+def test_meeting_hides_existing_alarm_and_keeps_snooze_private(controller):
+    from app.ui.companion_modes import MEETING
+    alarm = controller.alarm
+    alarm.fire("先提醒一次", sound=False, speak=False)
+    assert alarm.is_showing()
+    cw = controller._chat_window = MagicMock(_mic_busy=False)
+    controller._choose_mode(MEETING)
+    assert not alarm.is_showing()
+    cw._memory_dlg.hide.assert_called_once()
+    cw._close_confirm_box.assert_called_once()
+    cw.hide.assert_called_once()
+    alarm._schedule_snooze(60000, "延后提醒内容", "提醒")
+    alarm._snooze.stop()
+    alarm._on_snooze_fire()
+    assert not alarm.is_showing()
+    assert "延后提醒内容" not in str(controller.tray.notify.call_args)
+    alarm.shutdown()
+
+
+def test_zero_daily_limit_before_first_remark(controller):
+    controller.state.feedback_ledger = {}
+    controller.settings_store.set("daily_remark_limit", 0)
+    assert controller._quiet_for_remark()
+
+
+def test_temporary_chat_retry_and_session_context(qapp, monkeypatch):
+    from app.agents.llm import provider
+    from app.ui.temporary_chat import TemporaryChat
+    from types import SimpleNamespace
+    import time
+
+    calls = []
+    class FakeModel:
+        def __init__(self, cfg):
+            pass
+
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, *_args):
+            pass
+
+        async def complete(self, messages, *, cancel_check):
+            assert not cancel_check()
+            calls.append([m["content"] for m in messages])
+            if len(calls) == 1:
+                raise RuntimeError("模拟失败")
+            return SimpleNamespace(text="收到")
+
+    monkeypatch.setattr(provider, "LangChainModelProvider", FakeModel)
+    dlg = TemporaryChat(None)
+    dlg.show()
+    for text in ("第一句", "第一句", "第二句"):
+        dlg.entry.setText(text)
+        dlg.submit()
+        dlg.submit()
+        deadline = time.monotonic() + 3
+        while dlg.pending and time.monotonic() < deadline:
+            qapp.processEvents()
+            time.sleep(.005)
+        assert dlg.pending is None and dlg.send.isEnabled()
+        if len(calls) == 1:
+            assert dlg.entry.text() == text and not dlg.history
+    assert calls == [["第一句"], ["第一句"], ["第一句", "收到", "第二句"]]
+    dlg.close()
+    assert not dlg.history

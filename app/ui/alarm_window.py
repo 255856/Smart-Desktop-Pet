@@ -207,6 +207,7 @@ class AlarmPresenter(QObject):
 
     def __init__(self, speak_fn=None, parent=None):
         super().__init__(parent)
+        self._quiet = False
         self._speak = speak_fn          # type: ignore[assignment]
         self._win: AlarmWindow | None = None
         # 「稍后提醒」的重响计划：(延后毫秒, 原文, 类型)
@@ -224,6 +225,12 @@ class AlarmPresenter(QObject):
     def has_pending_snooze(self) -> bool:
         return bool(self._snooze and self._snooze.isActive())
 
+    def set_quiet(self, quiet: bool) -> None:
+        # 收起当前提醒，不冒充用户点了完成，也不丢掉已安排的延后提醒。
+        self._quiet = quiet
+        if quiet and self._win is not None:
+            self._win.close()
+
     def fire(self, text: str, kind: str = "提醒", *, sound: bool = True,
              speak: bool = True) -> None:
         """到点：置顶窗 + 提示音 + TTS 播报。"""
@@ -231,6 +238,9 @@ class AlarmPresenter(QObject):
             text = "时间到啦~"
         # 新的到点顶掉旧的重响计划
         self._cancel_snooze()
+        if self._quiet:
+            self.fired.emit(text, kind)
+            return
         if self._win is None:
             self._win = AlarmWindow(parent=None)
             self._win.dismissed.connect(self._on_dismissed)

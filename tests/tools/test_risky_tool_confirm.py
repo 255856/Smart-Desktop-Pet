@@ -136,3 +136,20 @@ def test_registry_requires_bound_grant_and_shared_budget():
             current_request_budget.reset(bt)
             current_run_context.reset(ct)
     asyncio.run(run())
+
+
+def test_sensitive_memory_uses_real_confirmation_gate():
+    async def run():
+        ctrl = RiskyToolConfirm()
+        asked = []
+        ctrl.on_blocked(lambda *args: asked.append(args) or False)
+
+        async def handler(req):
+            pytest.fail("拒绝的内容不能写入记忆")
+
+        req = request("remember_fact", {"content": "我的邮箱是 name@example.com", "__confirmed": True})
+        result = await ctrl.as_middleware().awrap_tool_call(req, handler)
+        assert json.loads(result.content)["status"] == "rejected"
+        assert len(asked) == 1 and asked[0][1] == "remember_fact"
+
+    asyncio.run(run())

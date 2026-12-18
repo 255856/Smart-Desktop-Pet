@@ -143,6 +143,7 @@ class PetWindow(QWidget):
 
     # 快捷聊天输入（底部输入框发送消息）
     chat_input_sent = Signal(str)
+    composer_requested = Signal(object)
     drag_finished = Signal()
     stop_requested = Signal()
     mic_pressed = Signal()
@@ -283,6 +284,12 @@ class PetWindow(QWidget):
 
         self._last_user_interaction_ts = 0.0
         self._user_inside = False
+        self._shortcut_bar = None
+        self._hover_timer = QTimer(self)
+        self._hover_timer.setSingleShot(True)
+        self._hover_timer.setInterval(550)
+        self._hover_timer.timeout.connect(self._show_shortcuts)
+        self.mouse_entered.connect(self._queue_shortcuts)
         # 帧计时器
 
         self._build_window(always_on_top)
@@ -716,6 +723,52 @@ class PetWindow(QWidget):
         # 默认走自然
         return "natural"
 
+    def _queue_shortcuts(self):
+        if self._shortcut_bar is None or self._shortcut_bar.isHidden():
+            self._hover_timer.start()
+
+    def _hide_shortcuts(self):
+        self._hover_timer.stop()
+        if self._shortcut_bar is not None:
+            self._shortcut_bar.hide()
+            self._apply_overlay_mask()
+
+    def _show_shortcuts(self):
+        if (not self.isVisible() or not self.underMouse() or self._dragging
+                or getattr(self, "private_mode", False)
+                or (self._chat_input is not None and not self._chat_input.isHidden())):
+            return
+        if self._shortcut_bar is None:
+            from app.core.qt.qt_compat import QToolButton
+            self._shortcut_bar = QWidget(self)
+            self._shortcut_bar.setStyleSheet(
+                "QToolButton { color: @text; background: @card; border: 1px solid @field-border;"
+                "border-radius: 6px; font-size: 12px; padding: 0; }"
+                "QToolButton:hover { background: @accent-bg; color: @accent-d; }"
+                "QToolButton:pressed { background: @accent; color: @bg; }")
+            layout = QHBoxLayout(self._shortcut_bar)
+            layout.setContentsMargins(0, 0, 0, 0)
+            layout.setSpacing(3)
+            for title, callback in (("输入", self._toggle_quick_chat_menu), ("说话", None),
+                                    ("提醒", self.inbox_requested.emit), ("停止", self.stop_requested.emit)):
+                button = QToolButton()
+                button.setText(title)
+                button.setCursor(Qt.CursorShape.PointingHandCursor)
+                button.setFixedSize(40, 27)
+                if callback:
+                    button.clicked.connect(lambda _checked=False, fn=callback: fn())
+                else:
+                    button.setToolTip("按住说话，松开发送")
+                    button.pressed.connect(self.mic_pressed.emit)
+                    button.released.connect(self.mic_released.emit)
+                layout.addWidget(button)
+        bar = self._shortcut_bar
+        bar.adjustSize()
+        bar.move(max(0, (self.width() - bar.width()) // 2), self.height() - bar.height() - 3)
+        bar.raise_()
+        bar.show()
+        self._apply_overlay_mask()
+
     def _build_chat_input(self) -> None:
         """构建底部快捷聊天输入框。"""
         if self._chat_input is not None:
@@ -735,6 +788,10 @@ class PetWindow(QWidget):
         self._chat_input.setTextMargins(0, 0, 72, 0)
         self._quick_mic = QToolButton(self._chat_input)
         self._quick_mic.setText("按住说话")
+        self._quick_mic.setStyleSheet(
+            "QToolButton { color: @accent-d; background: @accent-bg; border: none;"
+            "border-radius: 4px; padding: 0; font-size: 12px; }"
+            "QToolButton:pressed { background: @accent; color: @bg; }")
         self._quick_mic.setFixedSize(68, 26)
         self._quick_mic.pressed.connect(self.mic_pressed.emit)
         self._quick_mic.released.connect(self.mic_released.emit)
@@ -752,6 +809,7 @@ class PetWindow(QWidget):
                 return
             self._build_chat_input()
         if visible:
+            self._hide_shortcuts()
             self._chat_input.setFixedWidth(self._window_size.width() - 4)
             self._chat_input.move(2, self._window_size.height() - self._chat_input.height() - 2)
             self._quick_mic.move(self._chat_input.width() - 71, 3)
@@ -780,6 +838,8 @@ class PetWindow(QWidget):
         from app.core.qt.qt_compat import QToolTip
         if self._chat_input is not None and self._chat_input.isVisible():
             QToolTip.showText(self._chat_input.mapToGlobal(QPoint(0, -28)), message, self._chat_input)
+        elif not getattr(self, "private_mode", False) and (self._streaming_bubble or self._bubble_label.reply):
+            QToolTip.showText(self.mapToGlobal(QPoint(8, self.height() - 40)), message, self)
         else:
             self.show_bubble(message)
 
@@ -865,6 +925,7 @@ class PetWindow(QWidget):
         pause = getattr(self.renderer, "pause", None)
         if callable(pause):
             pause()
+        self._hide_shortcuts()
         self._suspend_timers()
         super().hideEvent(evt)
         self.visibility_changed.emit(False)
@@ -952,6 +1013,7 @@ class PetWindow(QWidget):
         super().enterEvent(evt)
 
     def leaveEvent(self, evt) -> None:
+        self._hide_shortcuts()
         self._user_inside = False
         self.mouse_left.emit()
         super().leaveEvent(evt)
@@ -1126,20 +1188,24 @@ class PetWindow(QWidget):
 
     def dragEnterEvent(self, evt: QDragEnterEvent) -> None:
         md = evt.mimeData()
-        if md.hasUrls() and any(self._is_file_url(u) for u in md.urls()):
+        if (md.hasUrls() and any(self._is_file_url(u) for u in md.urls())) or (md.hasText() and not md.hasUrls()):
             evt.acceptProposedAction()
-            self.show_bubble("放下文件试试~", duration_ms=2000)
+            self.show_bubble("松开后选择操作" if md.hasUrls() else "松开加入聊天草稿", duration_ms=2000)
         else:
             evt.ignore()
 
     def dragMoveEvent(self, evt: QDragMoveEvent) -> None:
-        if evt.mimeData().hasUrls():
+        if evt.mimeData().hasUrls() or evt.mimeData().hasText():
             evt.acceptProposedAction()
         else:
             evt.ignore()
 
     def dropEvent(self, evt: QDropEvent) -> None:
         md = evt.mimeData()
+        if not md.hasUrls() and md.hasText() and md.text().strip():
+            self.composer_requested.emit(md.text()[:2000])
+            evt.acceptProposedAction()
+            return
         if not md.hasUrls():
             evt.ignore()
             return
@@ -1148,17 +1214,32 @@ class PetWindow(QWidget):
             if not local:
                 continue
             p = Path(local)
+            from app.core.qt.qt_compat import QMessageBox
+            if p.is_dir():
+                confirm = QMessageBox.question(
+                    self, "整理文件夹", "仅读取第一层的前 30 个名称，放入待发送的草稿。继续吗？",
+                    QMessageBox.Yes | QMessageBox.No, QMessageBox.No)
+                if confirm == QMessageBox.Yes:
+                    from itertools import islice
+                    try:
+                        names = [x.name for x in islice(p.iterdir(), 30)]
+                    except OSError:
+                        self.show_bubble("无法读取这个文件夹。")
+                        return
+                    self.composer_requested.emit("请仅根据以下名称建议整理方案，不执行文件操作。\n"
+                                                 + "\n".join(names)[:1800])
+                evt.acceptProposedAction()
+                return
             if not p.is_file():
                 continue
-
-            # 图片：直接设置桌宠图片（旧行为）
             if p.suffix.lower() in self._IMAGE_SUFFIXES:
-                pix = QPixmap(str(p))
-                if not pix.isNull():
-                    self.show_bubble(f"收到图：{p.name}", duration_ms=2500)
-                    evt.acceptProposedAction()
-                    log.info("用户拖入图片：%s", p)
-                    return
+                confirm = QMessageBox.question(
+                    self, "图片问答", "复制这张图片到本机聊天附件目录？检查草稿后再发送。",
+                    QMessageBox.Yes | QMessageBox.No, QMessageBox.No)
+                if confirm == QMessageBox.Yes:
+                    self.composer_requested.emit(p)
+                evt.acceptProposedAction()
+                return
 
             # 其他文件：弹出操作弹窗（吃掉 / 转换）
             self._on_file_dropped(p)
@@ -1179,7 +1260,9 @@ class PetWindow(QWidget):
             self.show_bubble("出错了…", duration_ms=2000)
             return
 
-        if action == "eat":
+        if action == "chat":
+            self.composer_requested.emit(path)
+        elif action == "eat":
             # 吃掉：移到回收站 + 播放 file 动画
             if send_to_recycle_bin(path):
                 self._animate("play_file", )
@@ -1308,6 +1391,14 @@ class PetWindow(QWidget):
         resize = getattr(self.renderer, "set_size", None)
         if callable(resize):
             resize(self._window_size.width(), self._window_size.height())
+        self._hide_shortcuts()
+        if self._chat_input is not None and not self._chat_input.isHidden():
+            self.toggle_chat_input(True)
+        if self._bubble_label.reply:
+            self._bubble_label.render()
+            self._place_bubble()
+        elif self._bubble_text:
+            self._place_bubble()
         # 尺寸变化后旧遮罩坐标失效，需要重建
         self._mask_base = None
         self._body_region = None

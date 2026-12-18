@@ -3115,6 +3115,10 @@ class ChatWindow(QWidget, VoiceJobActions, ToolRendering, ReplyStream, ChatVoice
         父窗口下被 Qt 当 transient child 立刻 dismiss。
         parent=self(chat_window) 让弹窗在 chat 内显示,z-order 跟随 chat。
         """
+        if getattr(self, "meeting_mode", False) and not self.isVisible():
+            # 共享中隐藏的会话不能弹出带正文的确认框，也不能默认放行。
+            on_done(False)
+            return
         try:
             from app.ui.chat_window.confirm_dialog import _DangerConfirmDialog
             dlg = _DangerConfirmDialog(name=name, args_pretty=args_pretty, parent=self)

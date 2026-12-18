@@ -376,3 +376,41 @@ def test_bubble_hides_code_and_attachments(pet_window):
     shown = pet_window._bubble_text
     assert "secret" not in shown and "file:" not in shown
     assert "代码" in shown and "图片" in shown
+
+
+def test_private_mode_hides_body_and_stream(pet_window):
+    pet_window.private_mode = True
+    pet_window.begin_reply()
+    pet_window.show_streaming_bubble("私密信息")
+    pet_window.show_bubble("提醒正文")
+    assert not pet_window._bubble_text
+    assert not pet_window._bubble_timer.isActive()
+
+
+def test_quick_mic_and_toolbar_fit(pet_window):
+    pet_window.toggle_chat_input(True)
+    assert pet_window._chat_input.rect().contains(pet_window._quick_mic.geometry())
+    pet_window._chat_input.setText("保留这句")
+    pet_window.toggle_chat_input(False)
+    assert pet_window._chat_input.text() == "保留这句"
+
+
+def test_hover_bar_opens_composer_and_tracks_resize(pet_window, monkeypatch):
+    from app.core.qt.qt_compat import QToolButton
+    pet = pet_window
+    pet.show()
+    monkeypatch.setattr(pet, "underMouse", lambda: True)
+    pet._show_shortcuts()
+    bar = pet._shortcut_bar
+    assert bar.isVisible() and pet.rect().contains(bar.geometry())
+    buttons = {b.text(): b for b in bar.findChildren(QToolButton)}
+    assert set(buttons) == {"输入", "说话", "提醒", "停止"}
+    buttons["输入"].click()
+    assert bar.isHidden() and pet._chat_input.isVisible()
+    pet._apply_display_size_now(.2)
+    assert pet.rect().contains(pet._chat_input.geometry())
+    assert pet._chat_input.rect().contains(pet._quick_mic.geometry())
+    pet.toggle_chat_input(False)
+    pet.private_mode = True
+    pet._show_shortcuts()
+    assert bar.isHidden()

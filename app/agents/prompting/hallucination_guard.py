@@ -261,7 +261,10 @@ class RiskyToolConfirm:
                 if key in outer._resolved:
                     old_binding, result = outer._resolved[key]
                     return result if old_binding == binding else stopped("blocked", "工具调用参数已改变，必须重新申请确认。")
-            policy = evaluate_tool(ctx.snapshot if ctx and ctx.snapshot else outer._companion_state, name)
+            from app.agents.memory.privacy import sensitive_memory
+            base = (Decision.CONFIRM if name == "remember_fact" and sensitive_memory(args)
+                    else Decision.ALLOW)
+            policy = evaluate_tool(ctx.snapshot if ctx and ctx.snapshot else outer._companion_state, name, base)
             from app.agents.memory._companion_log import trace_decision
             from app.agents.tools._risk import risk_for_tool
             state = ctx.snapshot if ctx and ctx.snapshot else outer._companion_state

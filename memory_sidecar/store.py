@@ -996,6 +996,7 @@ class MemoryStore:
             "kind": card["kind"],
             "text": card["text"],
             "category": str(card.get("category") or ""),
+            "source": str(card.get("source") or ""),
             "mood": card["mood"],
             "importance": card["importance"],
             # 情感字段：**永远带这个键**（旧卡 = 0 = 中性）
@@ -1694,6 +1695,12 @@ class MemoryStore:
             for raw in cards or []:
                 card = self._normalize_card(raw)
                 if card and card["text"]:
+                    # 部分客户端按原文生成 id。重放编辑前的旧请求不能覆盖用户的更正。
+                    existing = self._cards.get(card["id"])
+                    if existing and existing.get("editedInPanel"):
+                        if existing["text"] != card["text"]:
+                            continue
+                        card["editedInPanel"] = True
                     prepared.append(card)
             if not prepared:
                 return 0
@@ -1716,6 +1723,25 @@ class MemoryStore:
             "delete",
         )
         return len(prepared)
+
+    def edit_text(self, card_id, expected, text):
+        """只允许修改看到的版本。保留来源、情绪、引用、命中数和卡片身份。"""
+        if not isinstance(text, str) or not 0 < len(text.strip()) <= 500:
+            return False
+        with self._cards_lock:
+            card = self._cards.get(str(card_id))
+            if not card or card["status"] != STATUS_ACTIVE or card["text"] != expected:
+                return False
+            revised = dict(card, text=text.strip(), updatedAt=_now_ms(), editedInPanel=True)
+            self._cards[card["id"]] = revised
+            try:
+                self._save()
+            except Exception:
+                self._cards[card["id"]] = card
+                raise
+            self._cards_gen += 1
+        self._mark_pending([card["id"]], "upsert")
+        return True
 
     def delete(self, ids):
         """按 id 删除。返回删除条数。JSON 立刻落地，向量索引走挂起队列。"""

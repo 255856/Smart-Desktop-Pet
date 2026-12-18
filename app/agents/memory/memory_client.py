@@ -130,12 +130,13 @@ class MemoryCard:
 
     __slots__ = ("id", "content", "category", "kind", "key", "importance",
                  "created_at", "updated_at", "hit_count", "superseded", "fuzzy",
-                 "arousal", "valence")
+                 "arousal", "valence", "source")
 
     def __init__(self, raw: dict) -> None:
         raw = raw if isinstance(raw, dict) else {}
         self.id = str(raw.get("id") or "")
         self.content = str(raw.get("text") or "")
+        self.source = str(raw.get("source") or "")
         kind = str(raw.get("kind") or DEFAULT_KIND)
         self.kind = kind
         self.category = str(raw.get("category") or KIND_TO_CATEGORY.get(kind, "other"))
@@ -502,7 +503,7 @@ class MemoryClient:
             card["category"] = cat
         return card
 
-    def add(self, text: str, *, key: str = "", kind: str = DEFAULT_KIND,
+    def add(self, text: str, *, key: str = "", kind: str = DEFAULT_KIND, source: str = "",
             importance: float = 0.5, mood: str = "",
             category: str = "", arousal: float = DEFAULT_AROUSAL,
             valence: float = DEFAULT_VALENCE) -> dict:
@@ -513,6 +514,8 @@ class MemoryClient:
         if not card["text"]:
             self.last_error = "内容为空，没有写入"
             return {}
+        if source:
+            card["source"] = source
         if not self.upsert([card]):
             return {}
         return card
@@ -523,6 +526,11 @@ class MemoryClient:
         if not (query or "").strip():
             return []
         return self.search(query, top_k=top_k, mood=mood, kind=kind, key=key)
+
+    def edit_text(self, card_id, expected, text):
+        result = self._post("/edit-text", {"id": card_id, "expected": expected, "text": text},
+                            timeout=2) or {}
+        return result.get("changed") is True
 
     def forget(self, ids) -> int:
         """按 id 删。"""

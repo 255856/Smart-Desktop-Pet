@@ -272,6 +272,12 @@ class FileOperationDialog(FramelessDialog):
                 "font-size: 9pt; color: @faint; background: transparent;")
             body.addWidget(hint)
 
+        from app.ui.chat_window.attachments import TEXT_SUFFIXES
+        if self.file_path.suffix.lower() in TEXT_SUFFIXES:
+            chat = QPushButton("加入聊天草稿")
+            chat.setToolTip("复制到本机附件目录，检查后手动发送。")
+            chat.clicked.connect(self._on_chat)
+            body.addWidget(chat)
         body.addStretch(1)
 
         # ---- 底部按钮 ----
@@ -314,6 +320,10 @@ class FileOperationDialog(FramelessDialog):
         return " · ".join(parts)
 
     # ------------------------------------------------------------ 交互
+    def _on_chat(self):
+        self.result_action = "chat"
+        self.accept()
+
     def _on_eat(self) -> None:
         """移到回收站 —— 破坏性操作, 先要一次明确确认。"""
         if not self._confirming_eat:

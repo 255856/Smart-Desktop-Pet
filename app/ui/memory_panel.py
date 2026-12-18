@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""长期记忆管理面板：搜索 / 类别筛选 / 新增 / 删除。"""
+"""长期记忆管理面板，支持搜索、筛选、增删、编辑和撤销。"""
 from __future__ import annotations
 
 import logging
@@ -95,6 +95,7 @@ QPushButton#add_btn {{
     color: @bg; border: none; padding: 7px 22px; border-radius: 10px;
 }}
 QPushButton#add_btn:hover {{ background: @accent-d; }}
+QPushButton#edit_btn {{ padding: 4px 6px; border-radius: 6px; }}
 QPushButton#del_btn {{
     background: transparent; border: none; color: @faint;
     font-size: 13pt; font-weight: 700; padding: 2px 8px;
@@ -216,7 +217,7 @@ class MemoryDialog(QDialog):
         hl.setSpacing(8)
         title_box = QVBoxLayout()
         title_box.setSpacing(1)
-        t = QLabel("🧠 长期记忆")
+        t = QLabel("长期记忆")
         t.setObjectName("titlebar_title")
         self.count_label = QLabel("")
         self.count_label.setObjectName("titlebar_subtitle")
@@ -226,7 +227,7 @@ class MemoryDialog(QDialog):
         hl.addStretch(1)
         btn_close = QToolButton()
         btn_close.setObjectName("win_btn_close")
-        btn_close.setText("✕")
+        btn_close.setText("×")
         btn_close.setToolTip("关闭")
         btn_close.clicked.connect(self.close)
         hl.addWidget(btn_close)
@@ -299,7 +300,12 @@ class MemoryDialog(QDialog):
         self.new_imp.setFixedWidth(96)
         row2.addWidget(self.new_imp)
         row2.addStretch(1)
-        btn_add = QPushButton("添加")
+        self._editing = None
+        self.cancel_edit = QPushButton("取消")
+        self.cancel_edit.clicked.connect(self._end_edit)
+        row2.addWidget(self.cancel_edit)
+        self.cancel_edit.hide()
+        btn_add = self.add_button = QPushButton("添加")
         btn_add.setObjectName("add_btn")
         btn_add.setCursor(Qt.CursorShape.PointingHandCursor)
         btn_add.clicked.connect(self._on_add)
@@ -307,12 +313,17 @@ class MemoryDialog(QDialog):
         av.addLayout(row2)
         body.addWidget(add_card)
         self.change_feedback = QLabel("")
+        self.change_feedback.setTextFormat(Qt.TextFormat.PlainText)
         self.change_feedback.setWordWrap(True)
         body.addWidget(self.change_feedback)
         self.undo_delete = QPushButton("恢复刚删除的记忆")
         self.undo_delete.hide()
         self.undo_delete.clicked.connect(self._on_restore_deleted)
         body.addWidget(self.undo_delete)
+        self.undo_edit = QPushButton("撤销上次编辑")
+        self.undo_edit.hide()
+        self.undo_edit.clicked.connect(self._undo_edit)
+        body.addWidget(self.undo_edit)
 
     # -------------------------------------------------------------- 数据
     def _filtered_items(self):
@@ -365,6 +376,7 @@ class MemoryDialog(QDialog):
         h.addWidget(cat_tag)
 
         content = QLabel(item.content)
+        content.setTextFormat(Qt.TextFormat.PlainText)
         content.setWordWrap(True)
         content.setStyleSheet("color:@text; font-size:10pt; border:none; background:transparent;")
         content.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Preferred)
@@ -379,11 +391,21 @@ class MemoryDialog(QDialog):
 
         time_lbl = QLabel(_relative_time(item.created_at))
         time_lbl.setStyleSheet("color:@sub; font-size:8pt; border:none; background:transparent;")
+        source = {"chat": "对话", "panel": "手动添加"}.get(getattr(item, "source", ""), "来源未记录")
+        stamp = time.strftime("%Y-%m-%d %H:%M", time.localtime(item.created_at)) if item.created_at else "时间未知"
+        time_lbl.setToolTip(f"{source} · {stamp}")
+        content.setToolTip(f"{source} · {stamp}")
         time_lbl.setFixedWidth(44)
         time_lbl.setAlignment(Qt.AlignmentFlag.AlignCenter)
         h.addWidget(time_lbl)
 
-        del_btn = QPushButton("✕")
+        edit = QPushButton("编辑")
+        edit.setObjectName("edit_btn")
+        edit.setCursor(Qt.CursorShape.PointingHandCursor)
+        edit.setMinimumWidth(46)
+        edit.clicked.connect(lambda _=False: self._begin_edit(item))
+        h.addWidget(edit)
+        del_btn = QPushButton("×")
         del_btn.setObjectName("del_btn")
         del_btn.setCursor(Qt.CursorShape.PointingHandCursor)
         del_btn.setToolTip("删除这条记忆")
@@ -392,13 +414,62 @@ class MemoryDialog(QDialog):
         return row
 
     # -------------------------------------------------------------- 操作
+    def _begin_edit(self, item):
+        if not self._editing:
+            self._previous_draft = self.new_edit.text()
+        self._editing = item
+        self.new_edit.setText(item.content)
+        self.new_edit.setFocus()
+        self.add_button.setText("保存")
+        self.cancel_edit.show()
+        self.new_cat.hide()
+        self.new_imp.hide()
+
+    def _end_edit(self):
+        self._editing = None
+        self.new_edit.setText(self._previous_draft)
+        self.add_button.setText("添加")
+        self.cancel_edit.hide()
+        self.new_cat.show()
+        self.new_imp.show()
+
+    def _undo_edit(self):
+        if not self.memory.edit_text(*self._undo_args):
+            self.change_feedback.setText("无法撤销，请刷新后核对这条记忆。")
+            return
+        self.undo_edit.hide()
+        self.change_feedback.setText("已撤销编辑。")
+        self.refresh()
+        self.changed.emit()
+
     def _on_add(self) -> None:
         text = self.new_edit.text().strip()
         if not text:
             return
+        if len(text) > 500:
+            self.change_feedback.setText("一条记忆最多 500 字。")
+            return
+        from app.agents.memory.privacy import sensitive_memory
+        from app.core.qt.qt_compat import QMessageBox
+        if sensitive_memory(text):
+            if QMessageBox.question(self, "确认保存", "这段内容可能包含个人信息，仍要长期保存吗？",
+                                    QMessageBox.Yes | QMessageBox.No, QMessageBox.No) != QMessageBox.Yes:
+                return
+        item = self._editing
+        if item:
+            if not self.memory.edit_text(item.id, item.content, text):
+                self.change_feedback.setText("保存失败，记忆可能已经改变或服务未更新。请刷新后重试。")
+                return
+            self._undo_args = (item.id, text, item.content)
+            self.undo_edit.show()
+            self._end_edit()
+            self.change_feedback.setText("已更新这条记忆。")
+            self.refresh()
+            self.changed.emit()
+            return
         cat = self.new_cat.currentData() or "fact"
         imp = float(self.new_imp.currentData() or 0.5)
-        added = self.memory.add(text, category=cat, importance=imp)
+        added = self.memory.add(text, category=cat, importance=imp, source="panel")
         if not added:
             self.change_feedback.setText("写入失败：" + str(getattr(self.memory, "last_error", "") or "服务没有确认写入"))
             return
@@ -412,6 +483,8 @@ class MemoryDialog(QDialog):
         if not removed:
             self.change_feedback.setText("删除失败：" + str(getattr(self.memory, "last_error", "") or "记忆不存在"))
             return
+        if self._editing and self._editing.id == mid:
+            self._end_edit()
         self._delete_recovery = getattr(self.memory, "last_delete_recovery", "")
         self.change_feedback.setText(f"已删除 {removed} 条记忆。" +
                                     ("恢复副本已保留。" if self._delete_recovery else "当前服务未提供恢复入口。"))

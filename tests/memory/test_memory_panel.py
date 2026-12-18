@@ -184,3 +184,52 @@ def test_panel_lists_cards_from_sidecar():
     assert items[0].updated_at >= items[-1].updated_at
     assert fake is not None, "必须真的问过假 sidecar 的 /list"
     assert fake.count("/list") >= 1
+
+
+def test_edit_preserves_metadata_and_rejects_stale_write(tmp_path):
+    from memory_sidecar.store import MemoryStore
+    store = MemoryStore(data_dir=tmp_path, use_vector=False, use_rerank=False, use_bm25=False)
+    store.upsert([{"text": "红茶", "id": "tea", "source": "chat", "hitCount": 5, "arousal": .4}])
+    assert store.edit_text("tea", "红茶", "白茶")
+    assert not store.edit_text("tea", "红茶", "乌龙")
+    row = store.list_cards()[0]
+    assert (row["text"], row["source"], row["hitCount"], row["arousal"]) == ("白茶", "chat", 5, .4)
+    assert store.edit_text("tea", "白茶", "红茶")
+    assert not store.edit_text("tea", "红茶", "过长" * 251)
+
+
+def test_sensitive_memory_requires_confirmation():
+    from app.agents.memory.privacy import sensitive_memory
+    from app.agents.prompting.companion_policy import Decision, evaluate_tool
+    assert sensitive_memory({"content": "邮箱 name@example.com"})
+    assert sensitive_memory("验证码")
+    assert not sensitive_memory("我喜欢红茶")
+    assert evaluate_tool(None, "remember_fact", Decision.CONFIRM).decision == Decision.CONFIRM
+
+
+def test_edit_undo_through_panel_preserves_unsent_draft(qapp, monkeypatch):
+    m = _store()
+    dlg = MemoryDialog(m)
+    dlg.new_edit.setText("未保存草稿")
+    item = m.all()[0]
+    changed = []
+    monkeypatch.setattr(m, "edit_text", lambda *args: changed.append(args) or True)
+    dlg._begin_edit(item)
+    dlg.new_edit.setText("更正之后")
+    dlg._on_add()
+    assert dlg.new_edit.text() == "未保存草稿"
+    dlg._undo_edit()
+    assert changed == [(item.id, item.content, "更正之后"), (item.id, "更正之后", item.content)]
+    dlg.close()
+
+
+def test_panel_sensitive_add_defaults_to_no(qapp, monkeypatch):
+    from app.core.qt.qt_compat import QMessageBox
+    m = _store()
+    dlg = MemoryDialog(m)
+    dlg.new_edit.setText("邮箱 name@example.com")
+    calls = []
+    monkeypatch.setattr(QMessageBox, "question", lambda *a: calls.append(a[-1]) or QMessageBox.No)
+    dlg._on_add()
+    assert calls == [QMessageBox.No] and m.count() == 3
+    dlg.close()

@@ -260,6 +260,8 @@ class UIController(QObject, DesktopVoice, CompanionModes):
         self.tray.act_show.triggered.connect(self.pet.show)
         self.tray.act_chat.triggered.connect(self._show_chat_window)
         self.tray.act_quick.triggered.connect(self._quick_input)
+        self.tray.act_temporary.triggered.connect(self._open_temporary)
+        self.pet.composer_requested.connect(self._stage_composer)
         self.tray.act_stop.triggered.connect(self._stop_reply)
         self.tray.act_silence.triggered.connect(self._silence)
         self.pet.mic_pressed.connect(self._desktop_press)
@@ -394,7 +396,6 @@ class UIController(QObject, DesktopVoice, CompanionModes):
         """到点提醒的统一处理：气泡 + 置顶窗 + 提示音 + 系统通知。"""
         if getattr(self, "_privacy", False):
             self._record_alarm_notification(text, kind)
-            self.tray.notify("提醒到点", "请在收件箱查看。")
             return
         self.pet.show_bubble(f"{kind}：{text}")
         anim = getattr(self.pet, "animator", None)
@@ -745,7 +746,7 @@ class UIController(QObject, DesktopVoice, CompanionModes):
 
     def _on_chat_reply_ready(self, text: str, emotion, tts_enabled: bool) -> None:
         """聊天结束回调：触发聊天情绪场景 + 可选 TTS（仅在流式期间没 speak 时才 speak 整段）。"""
-        log.info("chat reply ready: %r / %s tts=%s", text, emotion, tts_enabled)
+        log.info("chat reply ready: %d chars / %s tts=%s", len(text or ""), emotion, tts_enabled)
         self._apply_chat_emotion(emotion)
         if tts_enabled and self.tts is not None:
             # 流式期间 chat_window 已按句 speak 过；这里补播剩余尾部
@@ -973,6 +974,25 @@ class UIController(QObject, DesktopVoice, CompanionModes):
         if failed:
             self.tray.notify("快捷键未生效", "已被占用或格式有误，仍可使用托盘菜单。" + "、".join(failed))
 
+    def _open_temporary(self):
+        from .temporary_chat import TemporaryChat
+        if getattr(self, "_temporary", None) is None:
+            self._temporary = TemporaryChat(self.cfg.llm)
+        self._temporary.show()
+        self._temporary.raise_()
+        self._temporary.activateWindow()
+        self._temporary.entry.setFocus()
+
+    def _stage_composer(self, payload):
+        # 拖放只准备草稿。用户检查原草稿、附件和处理范围后再主动发送。
+        self._show_chat_window()
+        cw = self._chat_window
+        if isinstance(payload, Path) and payload.is_file():
+            cw._handle_uploaded_files([payload])
+        elif isinstance(payload, str) and payload.strip():
+            cw.input_edit.insertPlainText(payload)
+        cw.input_edit.setFocus()
+
     def _quick_input(self):
         if getattr(self, "_privacy", False):
             self._show_chat_window()
@@ -1091,7 +1111,9 @@ class UIController(QObject, DesktopVoice, CompanionModes):
             cw.reply_ready.connect(self._on_chat_reply_ready)
             cw.streaming_chunk.connect(self._on_streaming_chunk)
             cw.desktop_status.connect(self.pet.reply_status)
+            from .companion_modes import MEETING
             cw.silent_mode = getattr(self, "_privacy", False)
+            cw.meeting_mode = getattr(self, "_mode", None) == MEETING
             cw.mic_state.connect(self._mic_state)
             cw.read_voice_replies = bool(self._setting("read_voice_replies", False))
             cw.streaming_done.connect(self._on_streaming_done)
@@ -1138,6 +1160,8 @@ class UIController(QObject, DesktopVoice, CompanionModes):
     def _record_alarm_notification(self, text: str, kind: str) -> None:
         item = self._publish_notification(kind, text, category="reminder", target="today")
         self._alarm_notification_id = item["id"] if item else None
+        if getattr(self, "_privacy", False):
+            self.tray.notify("提醒到点", "请在收件箱查看。")
 
     def _ack_alarm_notification(self) -> None:
         nid = _attr(self, "_alarm_notification_id")
@@ -2154,6 +2178,8 @@ class UIController(QObject, DesktopVoice, CompanionModes):
             return
         self.__class__._cleanup_done = True
         log.info("=== 退出清理开始 ===")
+        if getattr(self, "_temporary", None):
+            self._temporary.close()
         if getattr(self, "_wake", None):
             self._close_wake()
         if getattr(self, "_chat_window", None) is not None:
