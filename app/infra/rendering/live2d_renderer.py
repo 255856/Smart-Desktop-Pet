@@ -319,6 +319,7 @@ class Live2DRenderer(PetRenderer):
         # 不能超过 max_fps（那是用户的硬上限）。
         self.idle_fps = max(5, min(int(idle_fps), self.max_fps))
         self._ready = False
+        self._paused = False
         self._sleeping = False
         self._thinking = False
         self._expressions: list[str] = []
@@ -569,11 +570,16 @@ class Live2DRenderer(PetRenderer):
 
     def pause(self) -> None:
         """暂停渲染循环（桌宠隐藏时零 GPU/CPU 开销）。"""
+        self._paused = True
+        self._random_timer.stop()
         self._js("window.live2d.pause();")
 
     def resume(self) -> None:
         """恢复渲染循环（桌宠重新显示）。"""
+        self._paused = False
         self._js("window.live2d.resume();")
+        if self._ready and self._random_enabled and not self._random_timer.isActive():
+            self._arm_random_timer()
 
     def on_idle_state(self, idle: bool) -> None:
         """JS 闲置/活跃状态切换：通知 pet_window 停/启遮罩采样（静置时零 grab）。"""
@@ -727,12 +733,14 @@ class Live2DRenderer(PetRenderer):
         return self.profile.resolve_emotion(name)
 
     def _arm_random_timer(self) -> None:
+        if getattr(self, "_paused", False):
+            return
         lo = max(1, self.profile.random_min_s)
         delay = random.randint(lo, max(lo, self.profile.random_max_s)) * 1000
         self._random_timer.start(delay)
 
     def _on_random_timeout(self) -> None:
-        if self._random_enabled and self._ready:
+        if self._random_enabled and self._ready and not getattr(self, "_paused", False):
             if not self.is_expression_busy() and not self._random_busy:
                 pool = self.profile.random_pool_items()
                 if pool:

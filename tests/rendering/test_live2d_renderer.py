@@ -527,6 +527,15 @@ def test_pet_recovers_and_waits_for_actual_live2d_ready(qapp, tmp_path, monkeypa
         assert pet.lifecycle == "loading"
         renderer.hooks["ready"]()
         assert pet.lifecycle == "ready"
+        assert pet._look_timer.interval() == 33
+        pet.on_renderer_idle(True)
+        assert 33 < pet._look_timer.interval() <= 85
+        pet.hide()
+        assert not pet._look_timer.isActive()
+        pet.on_renderer_idle(False)
+        assert not pet._look_timer.isActive() and not pet._mask_timer.isActive()
+        pet.show()
+        assert pet._look_timer.isActive() and pet._look_timer.interval() == 33
         renderer.hooks["failed"]("资源错误")
         qapp.processEvents()
         assert pet.lifecycle == "recovery" and renderer.closed

@@ -218,11 +218,9 @@ class PetWindow(QWidget):
         # live2d：头部/眼睛跟随鼠标（驱动物理链，角色才"活"）
         self._look_timer: Optional[QTimer] = None
         self._idle_mask_stopped = False
-        self._setup_look_at()
-
-        # live2d 透明区点击穿透：先声明再 setup
+        # 等模型 ready 再启动跟随和遮罩采样，避免两组延迟回调同时改变视线。
         self._mask_timer = None
-        self._setup_click_mask()
+        self._mask_sample_epoch = 0
 
         # 把渲染器的 widget 嵌入到 PetWindow
         self._display_widget = None
@@ -337,6 +335,7 @@ class PetWindow(QWidget):
             self._food_label.hide()
             self._food_label.deleteLater()
             self._food_label = None
+        self._last_look = None
         self._setup_look_at()
         self._setup_click_mask()
         self._setup_food_overlay()
@@ -361,6 +360,7 @@ class PetWindow(QWidget):
             if timer is not None:
                 timer.deleteLater()
         self._mask_timer = self._look_timer = None
+        self._mask_sample_epoch += 1
         renderer, self.renderer = self.renderer, None
         self.animator = None
         if renderer is not None:
@@ -874,6 +874,7 @@ class PetWindow(QWidget):
 
     def _suspend_timers(self) -> None:
         """隐藏时暂停视线、遮罩、气泡等常驻定时器。"""
+        self._mask_sample_epoch += 1
         if self._mask_timer is not None:
             self._mask_timer.stop()
         if self._look_timer is not None:
@@ -882,11 +883,13 @@ class PetWindow(QWidget):
 
     def _resume_timers(self) -> None:
         """显示时恢复常驻定时器（按隐藏前的状态）。"""
-        # 尊重闲置停用状态：否则 hide/show 之后遮罩/视线定时器会一直跑，
-        # 后续的 idle 事件又因为 _idle_mask_stopped 仍为 True 而不再停它。
-        if self._mask_timer is not None and not self._idle_mask_stopped:
-            self._mask_timer.start(self._mask_timer.interval())
-        if self._look_timer is not None and not self._idle_mask_stopped:
+        if self._mask_timer is not None:
+            self._idle_mask_stopped = False
+            self._mask_timer.start(1500)
+            if self._mask_base is None:
+                self._schedule_base_mask(800)
+        if self._look_timer is not None:
+            self._last_look = None
             self._look_timer.start(33)
         if self._bubble_text:
             self._bubble_timer.start()
@@ -1257,9 +1260,10 @@ class PetWindow(QWidget):
         self._mask_sample_epoch = getattr(self, "_mask_sample_epoch", 0) + 1
         self._base_samples = []
         self._base_poses = []
-        QTimer.singleShot(800, self._sample_base_mask)
+        if self.isVisible() and self._mask_timer is not None:
+            self._schedule_base_mask(800)
         # 闲置时遮罩定时器是停的，尺寸变了没人负责重建 —— 这里主动补一次
-        if self._mask_timer is not None and not self._mask_timer.isActive():
+        if self.isVisible() and self._mask_timer is not None and not self._mask_timer.isActive():
             self._idle_mask_stopped = False
             self._mask_timer.start(1500)
 
@@ -1286,7 +1290,17 @@ class PetWindow(QWidget):
         # 活跃期间 1.5s 采样，JS 闲置后停止（见 on_renderer_idle）
         self._mask_timer.start(1500)
         # 模型 ready 后（约 2s）采样极限姿势
-        QTimer.singleShot(2000, self._sample_base_mask)
+        self._schedule_base_mask(2000)
+
+    def _schedule_base_mask(self, delay_ms: int) -> None:
+        self._mask_sample_epoch += 1
+        epoch = self._mask_sample_epoch
+
+        def start():
+            if epoch == self._mask_sample_epoch and self.isVisible():
+                self._sample_base_mask()
+
+        QTimer.singleShot(delay_ms, start)
 
     def _grab_opaque(self):
         """抓当前显示帧的 alpha>16 布尔阵列（按 MASK_DOWN 降采样）；失败返回 None。"""
@@ -1300,8 +1314,7 @@ class PetWindow(QWidget):
         # PyQt5 的 constBits() 是无尺寸 sip 指针，需 asstring 显式取字节
         buf = img.constBits().asstring(img.sizeInBytes())
         alpha = np.frombuffer(buf, dtype=np.uint8).reshape(h, line, 4)[:, :, 3]
-        opaque = alpha > 16
-        return opaque[::self.MASK_DOWN, ::self.MASK_DOWN].copy()
+        return alpha[::self.MASK_DOWN, ::self.MASK_DOWN] > 16
 
     def _region_from_mask(self, m) -> QRegion:
         """bool 剪影阵列（降采样坐标系）→ QRegion（窗口坐标系）。"""
@@ -1328,12 +1341,10 @@ class PetWindow(QWidget):
         self._base_poses = [(-0.95, 0.0), (0.95, 0.0),
                             (-0.9, 0.7), (0.9, 0.7), (0.0, 0.0)]
         self._base_samples: list = []
-        self._base_epoch = getattr(self, "_mask_sample_epoch", 0)
-        self._sample_base_step()
+        self._sample_base_step(self._mask_sample_epoch)
 
-    def _sample_base_step(self) -> None:
-        # 缩放已开启新一轮采样 → 本轮（旧尺寸）回调全部作废
-        if getattr(self, "_base_epoch", 0) != getattr(self, "_mask_sample_epoch", 0):
+    def _sample_base_step(self, epoch: int) -> None:
+        if epoch != self._mask_sample_epoch:
             return
         if not getattr(self, "_base_poses", None):
             if self._base_samples:
@@ -1344,6 +1355,8 @@ class PetWindow(QWidget):
                     acc = acc | s
                 self._mask_base = acc
                 self._update_click_mask()
+            self._last_look = None
+            self._look_at_cursor()
             return
         dx, dy = self._base_poses.pop(0)
         look = getattr(self.renderer, "look_at", None)
@@ -1352,7 +1365,7 @@ class PetWindow(QWidget):
 
         def grab():
             # 延迟期间若又缩放（epoch 变化），直接终止这轮采样
-            if self._base_epoch != getattr(self, "_mask_sample_epoch", 0):
+            if epoch != self._mask_sample_epoch:
                 return
             try:
                 if self.isVisible() and self.renderer is not None \
@@ -1365,7 +1378,7 @@ class PetWindow(QWidget):
                         self._base_samples.append(cur)
             except Exception:  # noqa: BLE001
                 pass
-            self._sample_base_step()
+            self._sample_base_step(epoch)
 
         QTimer.singleShot(450, grab)
 
@@ -1429,7 +1442,9 @@ class PetWindow(QWidget):
                 t.start(1500)
 
     def on_renderer_idle(self, idle: bool) -> None:
-        """JS 闲置/活跃切换：闲置时只停 mask，look 持续跑。"""
+        """静置时减少光标查询，首次移动或恢复动画就回到约 30 Hz。"""
+        if self._look_timer is not None and self.isVisible():
+            self._look_timer.start(80 if idle else 33)
         if idle:
             # 停之前先做一次采样，确保静置剪影已纳入遮罩
             if self._mask_timer is not None and not self._idle_mask_stopped:
@@ -1438,16 +1453,12 @@ class PetWindow(QWidget):
                     self._update_click_mask()
                 self._idle_mask_stopped = True
                 self._mask_timer.stop()
-            # 视线 timer 保持运行
         else:
             if self._mask_timer is not None and self._idle_mask_stopped:
                 self._idle_mask_stopped = False
                 self._mask_stable_count = 0
                 if self.isVisible():
                     self._mask_timer.start(1500)
-            if self._look_timer is not None and not self._look_timer.isActive() \
-                    and self.isVisible():
-                self._look_timer.start(33)
 
     def set_always_on_top(self, on: bool) -> None:
         """运行时切换窗口置顶（设置面板「视觉」页）。"""
@@ -1486,6 +1497,8 @@ class PetWindow(QWidget):
             if last is not None and abs(nx - last[0]) < 0.003 and abs(ny - last[1]) < 0.003:
                 return
             self._last_look = (nx, ny)
+            if self._look_timer is not None and self._look_timer.interval() != 33:
+                self._look_timer.start(33)
             look(nx, ny)
         except Exception:  # noqa: BLE001
             pass

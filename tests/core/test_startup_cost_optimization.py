@@ -110,6 +110,27 @@ def _make_renderer(max_fps: int = 30, idle_fps: int = 12):
     return r
 
 
+def test_hidden_renderer_suspends_random_expressions(qapp):
+    from app.core.qt.qt_compat import QTimer
+    from types import SimpleNamespace
+    r = _make_renderer()
+    r._ready = r._random_enabled = True
+    r._random_timer = QTimer()
+    r.profile = SimpleNamespace(random_min_s=15, random_max_s=20)
+    r._arm_random_timer()
+    assert r._random_timer.isActive()
+    r.pause()
+    assert not r._random_timer.isActive()
+    r.set_random_expressions(True)
+    assert not r._random_timer.isActive()
+    r.resume()
+    assert r._random_timer.isActive()
+    r.pause()
+    r.set_random_expressions(False)
+    r.resume()
+    assert not r._random_timer.isActive()
+
+
 def test_idle_fps_never_exceeds_max_fps():
     """静置帧率是「静置时的上限」，不能超过用户的 max_fps（硬上限）。"""
     from app.infra.rendering.live2d_renderer import Live2DRenderer, DEFAULT_IDLE_FPS
