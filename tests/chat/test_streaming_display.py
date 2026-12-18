@@ -112,6 +112,7 @@ def test_idle_chat_only_samples_while_details_visible(qapp, tmp_path, monkeypatc
         assert not lookups
         chat._details_action.setChecked(True)
         assert chat._status_timer.isActive()
+        _wait_for_details(qapp, chat, "42 记忆")
         assert len(lookups) == 1
         chat.hide()
         assert not chat._status_timer.isActive()
@@ -123,6 +124,82 @@ def test_idle_chat_only_samples_while_details_visible(qapp, tmp_path, monkeypatc
         chat.close()
         chat.deleteLater()
         qapp.processEvents()
+
+
+def _wait_for_details(qapp, chat, expected):
+    import time
+    until = time.monotonic() + 2
+    while expected not in chat._details_label.text() and time.monotonic() < until:
+        qapp.processEvents()
+        time.sleep(0.005)
+    assert expected in chat._details_label.text()
+
+
+def test_memory_refresh_does_not_block_or_overlap(window, qapp):
+    import threading
+    gate = threading.Event()
+    entered = threading.Event()
+    calls = []
+
+    def count():
+        calls.append(threading.current_thread())
+        entered.set()
+        if not gate.wait(1):
+            raise TimeoutError
+        return 12
+
+    window.memory_store = SimpleNamespace(count=count)
+    window.show()
+    try:
+        window._details_action.setChecked(True)
+        assert entered.wait(1)
+        assert len(calls) == 1 and calls[0] is not threading.current_thread()
+        window.input_edit.insertPlainText("可以继续输入")
+        window._update_session_details()
+        assert "读取中" in window._details_label.text()
+        assert window.input_edit.toPlainText() == "可以继续输入"
+    finally:
+        gate.set()
+    _wait_for_details(qapp, window, "12 记忆")
+    assert len(calls) == 1
+    window.memory_store.count = lambda: (_ for _ in ()).throw(TimeoutError())
+    window._update_session_details()
+    _wait_for_details(qapp, window, "上次")
+    assert "12" in window._details_label.text()
+    window.memory_store.count = lambda: 0
+    window._update_session_details()
+    _wait_for_details(qapp, window, "0 记忆")
+
+
+def test_offline_service_is_not_an_empty_memory(window, qapp):
+    from app.agents.memory.memory_client import MemoryClient
+    client = MemoryClient(cooldown=0)
+    client._http = lambda *args: (_ for _ in ()).throw(TimeoutError())
+    window.memory_store = client
+    window.show()
+    window._details_action.setChecked(True)
+    _wait_for_details(qapp, window, "记忆暂不可用")
+    assert "0 记忆" not in window._status_text()
+
+
+def test_hidden_details_ignore_stale_result_and_reconnect(window, qapp):
+    import threading
+    import time
+    gate = threading.Event()
+    window.memory_store = SimpleNamespace(count=lambda: gate.wait(1) and 23)
+    window.show()
+    window._details_action.setChecked(True)
+    window.hide()
+    gate.set()
+    until = time.monotonic() + 2
+    while window._memory_pending and time.monotonic() < until:
+        qapp.processEvents()
+        time.sleep(.005)
+    assert not window._memory_pending and not window._memory_retry.isActive()
+    assert "23 记忆" not in window._details_label.text()
+    window.memory_store = SimpleNamespace(count=lambda: 7)
+    window.show()
+    _wait_for_details(qapp, window, "7 记忆")
 
 
 def test_typing_timer_stops_when_turn_finishes(window):

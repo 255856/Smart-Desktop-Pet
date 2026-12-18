@@ -448,6 +448,7 @@ class ChatWindow(QWidget, VoiceJobActions, ToolRendering, ReplyStream, ChatVoice
     #: 用途见 _honesty_guard_voice_claim：这一轮里刚失败过，就不许在回复里说「搞定了」。
     _last_voice_failure = None
     _voice_retry_ready = Signal(str, str)
+    _memory_count_ready = Signal(object, object)
 
     #: 启动恢复的开关。测试里关掉它（造窗口时不该去碰真的 data/voice_out）。
     _VOICE_RECOVER_ENABLED = True
@@ -561,6 +562,14 @@ class ChatWindow(QWidget, VoiceJobActions, ToolRendering, ReplyStream, ChatVoice
         self.tts = tts
         # 长期记忆（sidecar 的 HTTP 客户端，可选）：供标题栏「记忆」管理面板增删
         self.memory_store = memory_store
+        self._memory_count: int | None = None
+        self._memory_pending = False
+        self._memory_failed = False
+        self._memory_count_ready.connect(self._receive_memory_count)
+        self._memory_retry = QTimer(self)
+        self._memory_retry.setSingleShot(True)
+        self._memory_retry.setInterval(15000)
+        self._memory_retry.timeout.connect(self._update_session_details)
         self._memory_dlg: Optional[MemoryDialog] = None
         # 引擎层上下文 —— 全存下来,LangChainAgent 构造时透传
         self._cwd = cwd
@@ -1451,27 +1460,20 @@ class ChatWindow(QWidget, VoiceJobActions, ToolRendering, ReplyStream, ChatVoice
         dialog.raise_()
 
     def _status_text(self) -> str:
-        """仅在展开会话详情后查询模型、工具数和记忆数。"""
+        """只读上次结果，绘制控件时不访问记忆服务。"""
         model = self.llm_cfg.model or "(未配置)"
         tool_n = len(self.registry.names()) if self.registry else 0
-        mem_n = 0
-        if self.memory_store is not None:
-            try:
-                mem_n = int(self.memory_store.count())
-            except Exception:  # noqa: BLE001
-                mem_n = 0
-        if not mem_n and self.context_provider:
-            try:
-                ctx = self.context_provider()
-                mem_n = sum(1 for line in ctx.split("\n")
-                            if line.strip().startswith("- ["))
-            except Exception:  # noqa: BLE001
-                pass
         parts = [f"模型 {model}"]
         if tool_n:
             parts.append(f"{tool_n} 工具")
-        if mem_n:
-            parts.append(f"{mem_n} 记忆")
+        if self.memory_store is not None:
+            if self._memory_failed:
+                last = f"（上次 {self._memory_count} 条）" if self._memory_count is not None else ""
+                parts.append(f"记忆暂不可用{last}")
+            elif self._memory_count is None:
+                parts.append("记忆读取中…")
+            else:
+                parts.append(f"{self._memory_count} 记忆")
         return "  ·  ".join(parts)
 
     def _input_key_press(self, event: QKeyEvent) -> None:
@@ -3919,12 +3921,49 @@ class ChatWindow(QWidget, VoiceJobActions, ToolRendering, ReplyStream, ChatVoice
                     log.info("ChatWindow: verify_retry 事件已提示用户")
 
     def _update_session_details(self) -> None:
-        if self._details_frame.isVisible() and not self.isMinimized():
-            self._details_label.setText(self._status_text())
+        if not self._details_frame.isVisible() or self.isMinimized():
+            return
+        self._details_label.setText(self._status_text())
+        store = self.memory_store
+        if store is None or self._memory_pending:
+            return
+        self._memory_retry.stop()
+        self._memory_pending = True
+        ready = self._memory_count_ready
+
+        def read_count():
+            try:
+                read = getattr(store, "display_count", None) or store.count
+                count = read()
+                count = int(count) if count is not None else None
+            except Exception:
+                count = None
+            try:
+                ready.emit(store, count)
+            except RuntimeError:
+                pass  # 窗口已销毁
+
+        threading.Thread(target=read_count, daemon=True, name="chat-memory-count").start()
+
+    def _receive_memory_count(self, store, count) -> None:
+        self._memory_pending = False
+        if not self._details_frame.isVisible() or self.isMinimized():
+            return
+        if store is not self.memory_store:
+            self._memory_count = None
+            self._update_session_details()
+            return
+        self._memory_failed = count is None
+        if count is None:
+            self._memory_retry.start()
+        else:
+            self._memory_count = count
+        self._details_label.setText(self._status_text())
 
     def _sync_resource_timer(self) -> None:
         if not self._details_frame.isVisible() or self.isMinimized():
             self._status_timer.stop()
+            self._memory_retry.stop()
             self._psutil_proc = None
         elif not self._status_timer.isActive():
             self._update_session_details()
@@ -3941,6 +3980,7 @@ class ChatWindow(QWidget, VoiceJobActions, ToolRendering, ReplyStream, ChatVoice
         self._sync_resource_timer()
 
     def hideEvent(self, event):
+        self._memory_retry.stop()
         self._status_timer.stop()
         self._psutil_proc = None
         super().hideEvent(event)

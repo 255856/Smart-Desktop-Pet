@@ -57,6 +57,34 @@ def test_quiet_launch_does_not_probe_services_for_banner(monkeypatch, tmp_path):
 # --------------------------------------------------------------------------
 # Live2D 渲染器：帧率节流
 # --------------------------------------------------------------------------
+def test_banner_service_checks_run_off_gui_thread(monkeypatch):
+    import threading
+    from types import SimpleNamespace
+    from app import main
+
+    called = []
+    done = threading.Event()
+
+    def detect():
+        called.append(threading.current_thread())
+        return {"models": ["embedding"]}
+
+    def count():
+        called.append(threading.current_thread())
+        done.set()
+        return None
+
+    monkeypatch.setattr(main, "detect_ollama", detect)
+    banner = SimpleNamespace(enabled=False, ok=lambda *args: None, info=lambda *args: None)
+    client = SimpleNamespace(display_count=count)
+    main._start_banner_checks(banner, client)
+    assert not called
+    banner.enabled = True
+    main._start_banner_checks(banner, client)
+    assert done.wait(1)
+    assert len(called) == 2 and threading.current_thread() not in called
+
+
 class _FakePage:
     """记录 runJavaScript 调用的假页面。"""
 

@@ -93,6 +93,31 @@ def detect_ollama(timeout: float = 1.5) -> dict | None:
         return None
 
 
+def _start_banner_checks(banner: _Banner, memory_client) -> None:
+    """终端附加信息不阻塞桌宠显示，静默启动跳过全部探测。"""
+    if not banner.enabled:
+        return
+
+    def check_services():
+        ollama = detect_ollama()
+        models = (ollama or {}).get("models") or []
+        if models:
+            banner.ok("检测到 Ollama", f"{len(models)} 个模型已安装")
+            for model in models[:5]:
+                note = ""
+                if "embed" in model.lower():
+                    note = "  ← 可用于本地向量记忆"
+                elif "r1" in model.lower():
+                    note = "  ← 推理模型"
+                banner.info(f"  · {model}{note}")
+        else:
+            banner.info("未检测到 Ollama", "https://ollama.com 安装后可走本地")
+        count = memory_client.display_count()
+        banner.info("记忆", f"{count} 条" if count is not None else "暂不可用")
+
+    threading.Thread(target=check_services, name="banner-services", daemon=True).start()
+
+
 #  解析参数
 
 
@@ -565,21 +590,6 @@ class App:
             banner.warn("LLM API Key 未配置",
                         "打开设置面板填 key，或用 Ollama 本地模型")
 
-        # 仅供交互式终端展示，静默启动不应为打印模型列表等待 HTTP。
-        ollama = detect_ollama() if banner.enabled else None
-        if ollama and ollama["models"]:
-            banner.ok("检测到 Ollama", f"{len(ollama['models'])} 个模型已安装")
-            # 列出常用模型（带简短说明）
-            for m in ollama["models"][:5]:
-                note = ""
-                if "embed" in m.lower():
-                    note = "  ← 可用于本地向量记忆"
-                elif "r1" in m.lower():
-                    note = "  ← 推理模型"
-                banner.info(f"  · {m}{note}")
-        elif banner.enabled:
-            banner.info("未检测到 Ollama", "https://ollama.com 安装后可走本地")
-
         banner.section("② 加载存档 + 状态")
         self.state_mgr = StateManager(root, cfg, args)
 
@@ -677,8 +687,7 @@ class App:
             lambda: self.pet.animator.is_sleeping())
         if banner.enabled:
             tool_count = len(self.brain.tool_registry.names()) if self.brain.tool_registry else 0
-            mem_count = self.brain.memory_client.count()
-            banner.ok("BrainController", f"{tool_count} 个工具 · {mem_count} 条记忆 · 后端=LangChain")
+            banner.ok("BrainController", f"{tool_count} 个工具 · 后端=LangChain")
         if self.brain.proactive is not None:
             banner.ok("主动行为", "已启用")
         if getattr(self.brain, "mcp_registry", None) is not None:
@@ -1418,6 +1427,7 @@ def _main_inner(instance=None) -> int:
     # 把 App 实例挂到 QApplication，方便 UIController 调 Dashboard
     app._desktop_pet_app = core
     core.pet.show()
+    _start_banner_checks(banner, core.brain.memory_client)
 
     if core.cfg.app.open_chat_on_start:
         from .ui.chat_window import ChatWindow

@@ -109,8 +109,15 @@ def test_chat_window_uses_client():
                     asr_enabled=False, memory_store=m)
     assert cw.memory_store is m
     assert hasattr(cw, "btn_memory")
-    # 副标题记忆数直接来自客户端（走 /health）
-    assert f"{m.count()} 记忆" in cw._status_text()
+    import time
+    cw.show()
+    cw._details_action.setChecked(True)
+    deadline = time.monotonic() + 2
+    expected = f"{m.count()} 记忆"
+    while expected not in cw._details_label.text() and time.monotonic() < deadline:
+        app.processEvents()
+        time.sleep(.005)
+    assert expected in cw._details_label.text()
     # 打开面板
     cw._open_memory()
     assert cw._memory_dlg is not None
@@ -118,6 +125,8 @@ def test_chat_window_uses_client():
     first = cw._memory_dlg
     cw._open_memory()
     assert cw._memory_dlg is first
+    cw._memory_dlg.close()
+    cw.close()
 
 
 def test_chat_window_without_memory_store():

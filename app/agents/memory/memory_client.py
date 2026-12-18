@@ -533,6 +533,18 @@ class MemoryClient:
         return self.delete([one_id])
 
     # -- 列表（面板 / 仪表盘 / 主动发言读它）---------------------------------
+    def display_count(self, timeout: float = 2.0) -> int | None:
+        """只为展示读取计数。短超时不触发聊天请求的熔断，离线与空库分开。"""
+        status = []
+        data = self._call("GET", "/health", timeout=timeout, breaker=False,
+                          track_failure=False, status_out=status) or {}
+        if not status or status[0] >= 400:
+            return None
+        try:
+            return int(data["cards"]) if data.get("ok", True) else None
+        except (KeyError, TypeError, ValueError):
+            return None
+
     def count(self) -> int:
         """记忆库里**活着**的卡片数（拿不到 → 0）。
 
