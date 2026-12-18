@@ -844,10 +844,13 @@ class TestToolsTab:
         assert len(aw) + len(fs) + len(voice) == t["mcp_count"]
 
     def test_every_tool_has_risk_and_unlock_level(self, panel):
+        from app.agents.tools._risk import requires_confirmation
+
         t = _get_json(panel["app"], "/api/tools")
         for tool in t["tools"]:
             assert "risk_level" in tool
             assert "risk_label" in tool
+            assert tool["requires_confirmation"] is requires_confirmation(tool["name"])
             assert "unlock_level" in tool
             assert tool["source"] in ("builtin", "mcp")
 

@@ -579,11 +579,13 @@ def _tool_inventory(trace_db, force: bool = False) -> dict:
     mcp_by_server = dict(recon.get("mcp_by_server") or {})
 
     risk: dict = {}
+    confirmations = {}
     try:
-        from app.agents.tools._risk import TOOL_RISK_LEVEL
+        from app.agents.tools._risk import TOOL_RISK_LEVEL, requires_confirmation
         risk = {k: _int(v) for k, v in TOOL_RISK_LEVEL.items()}
+        confirmations = {name: requires_confirmation(name) for name in builtin + mcp}
     except Exception:
-        risk = {}
+        pass
 
     unlock: dict = {}
     mcp_default_level = 8
@@ -616,6 +618,7 @@ def _tool_inventory(trace_db, force: bool = False) -> dict:
         name = row["name"]
         row["allowlisted"] = name in allowed_set
         row["risk_level"] = risk.get(name)
+        row["requires_confirmation"] = confirmations.get(name)
         row["risk_label"] = {0: "SAFE", 1: "LOW", 2: "MEDIUM", 3: "HIGH",
                              4: "IRREVERSIBLE"}.get(row["risk_level"])
         row["unlock_level"] = (unlock.get(name) if row["source"] == "builtin"

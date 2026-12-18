@@ -58,11 +58,20 @@ function renderToolCatalog(inv){
     const p=TOOL_PRESENTATION[t.name]||[TOOL_NAME[t.name]||t.name,""];
     return (toolCategory==="all"||toolCategoryOf(t)===toolCategory)&&(!keyword||[t.name,...p,t.server||""].join(" ").toLowerCase().includes(keyword));
   }).sort((a,b)=>Number(b.calls||0)-Number(a.calls||0)||Number(b.name==="add_reminder")-Number(a.name==="add_reminder")||a.name.localeCompare(b.name));
-  document.getElementById("toolCatalog").innerHTML=tools.length?paged(tools,"toolCatalog",6).map(t=>{
-    const category=toolCategoryOf(t),p=TOOL_PRESENTATION[t.name]||[TOOL_NAME[t.name]||t.name,t.source==="mcp"?"由外部服务提供的工具":"桌宠已登记的工具"];
-    const blocked=t.allowlisted===false,confirmation=Number(t.risk_level)>=2;
-    const status=blocked?"白名单拦截":confirmation?"需要确认":"已登记";
-    return '<article class="tool-row"><span class="today-symbol">'+icon(({daily:"clock",files:"book",system:"gauge",voice:"voice"})[category])+'</span><div class="tool-row-copy"><b>'+esc(p[0])+'</b><p>'+esc(p[1])+'</p></div><span class="today-pill '+(blocked||confirmation?"warn":"")+'">'+status+'</span><details class="tool-info"><summary>详情</summary><div class="surface-note"><b>'+esc(t.name)+'</b><br>来源：'+esc(t.server|| (t.source==="mcp"?"外部服务":"内置工具"))+' · 解锁等级：'+(t.unlock_level==null?"未标注":"Lv."+esc(t.unlock_level))+'<br>风险：'+esc(t.risk_label||"未分类")+' · 白名单：'+(t.allowlisted==null?"未知":t.allowlisted?"允许":"拦截")+'<br>调用 '+fmtNum(t.calls)+' 次 · 失败 '+fmtNum(t.failures)+' 次<br>实际可用性还取决于桌宠等级与对应服务状态。</div></details></article>';
+  const catalog=document.getElementById("toolCatalog");
+  const expanded=new Set(Array.from(catalog.querySelectorAll(".tool-info[open]"),el=>el.dataset.tool));
+  document.getElementById("toolMatches").textContent=keyword||toolCategory!=="all"?"找到 "+tools.length+" 个工具":"共 "+tools.length+" 个工具";
+  catalog.innerHTML=tools.length?paged(tools,"toolCatalog",6).map(t=>{
+    const p=TOOL_PRESENTATION[t.name]||[TOOL_NAME[t.name]||t.name,t.server|| (t.source==="mcp"?"外部服务":"内置工具")];
+    const status=t.allowlisted===false?"白名单拦截":t.requires_confirmation===true?"需确认":"";
+    const source=esc(t.server||(t.source==="mcp"?"外部服务":"内置工具"));
+    const level=t.unlock_level==null?"解锁等级未知":"Lv."+esc(t.unlock_level)+" 解锁";
+    const policy=t.allowlisted==null?"白名单未知":t.allowlisted?"白名单允许":"白名单拦截";
+    return '<article class="tool-row"><div class="tool-row-copy"><b>'+esc(p[0])+'</b><p>'+esc(p[1])+'</p></div>'+
+      (status?'<span class="today-pill warn">'+status+'</span>':"")+
+      '<details class="tool-info" data-tool="'+esc(t.name)+'"'+(expanded.has(t.name)?" open":"")+'><summary>详情</summary>'+
+      '<div class="surface-note"><b>'+esc(t.name)+'</b> · '+source+'<br>'+level+' · '+policy+' · 风险 '+esc(t.risk_label||"未分类")+
+      '<br>调用 '+fmtNum(t.calls)+' 次，失败 '+fmtNum(t.failures)+' 次</div></details></article>';
   }).join(""):'<div class="inbox-empty">'+(keyword||toolCategory!=="all"?"没有找到符合条件的工具。":"暂时没有工具清单。")+'</div>';
   document.getElementById("toolCatalogPager").innerHTML=pagerBar(tools.length,"toolCatalog",6,true);
 }

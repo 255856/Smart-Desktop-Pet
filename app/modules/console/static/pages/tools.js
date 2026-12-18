@@ -3,13 +3,20 @@
  * Tab 工具：/api/tools + /api/reconciliation
  * ------------------------------------------------------------------ */
 function renderTools(inv, recon){
-  const tools=(inv&&inv.tools)||[];
   renderToolCatalog(inv);
-  const servers=(inv&&inv.mcp_by_server)||{};
   $("#toolCount").textContent=((inv&&inv.count)||0)+" 个";
   $("#toolErr").innerHTML = (inv && inv.available===false)
     ? '<div class="hint warn" style="margin-top:12px;">'+icon("alert")+' 工具注册表读取失败：对账脚本不可用。</div>' : "";
 
+  const details=$("#toolDetails");
+  const display=()=>{if(details.open)renderToolStats(inv,recon);};
+  details.ontoggle=display;
+  display();
+}
+
+function renderToolStats(inv,recon){
+  const tools=(inv&&inv.tools)||[];
+  const servers=(inv&&inv.mcp_by_server)||{};
   const mcpNames=Object.keys(servers);
   $("#toolKpis").innerHTML=[
     kpi("工具总数", fmtNum((inv&&inv.count)||0),
@@ -81,7 +88,7 @@ function renderTools(inv, recon){
             + '<td>'+esc(t.server||"—")+'</td>'
             + '<td>'+esc(t.risk_label||"—")+(t.risk_level!=null?' <span class="mini-tag">'+t.risk_level+'</span>':"")+'</td>'
             + '<td>'+(t.unlock_level==null?"—":esc(t.unlock_level))+'</td>'
-            + '<td>'+(t.allowlisted===false
+            + '<td>'+(t.allowlisted==null?"—":t.allowlisted===false
                 ? '<span class="mini-tag warn">拦截</span>'
                 : '<span class="mini-tag ok">放行</span>')+'</td>'
             + '<td class="num">'+fmtNum(t.calls)+'</td>'

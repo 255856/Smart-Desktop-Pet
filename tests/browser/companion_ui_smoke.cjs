@@ -170,5 +170,31 @@ const settle = async () => {for(let i=0;i<12;i++)await new Promise(resolve=>setI
   assert(d.querySelector('.voice-profile-card.selected'));
   assert(d.querySelector('.voice-profile-card p').textContent.includes('自定义参考'));
   assert(d.querySelector('[data-voice-profile]').disabled);
+  w.TOOL_NAME={};
+  w.paged=arr=>arr;
+  w.pagerBar=()=>"";
+  w.kpi=w.barRow=w.pct=()=>"";
+  vm.runInContext(fs.readFileSync(path.join(root,'app/modules/console/static/pages/tools.js'),'utf8'),context);
+  const inventory={count:3,tools:[
+    {name:'medium',risk_level:2,requires_confirmation:false,allowlisted:true},
+    {name:'special',risk_level:1,requires_confirmation:true,allowlisted:true},
+    {name:'blocked',risk_level:3,requires_confirmation:true,allowlisted:false},
+  ]};
+  w.renderTools(inventory,{available:true});
+  assert.equal(d.querySelectorAll('#toolTable tr').length,0);
+  assert.equal(d.querySelectorAll('.tool-row > .warn').length,2);
+  assert(d.querySelector('#toolCatalog').textContent.includes('需确认'));
+  const detail=d.querySelector('.tool-info');
+  detail.open=true;
+  w.renderToolCatalog(inventory);
+  assert(d.querySelector('.tool-info').open);
+  d.querySelector('#toolSearch').value='medium';
+  w.renderToolCatalog(inventory);
+  assert.equal(d.querySelectorAll('.tool-row > .warn').length,0);
+  assert.match(d.querySelector('#toolMatches').textContent,/1/);
+  d.querySelector('#toolDetails').open=true;
+  await settle();
+  assert.equal(d.querySelectorAll('#toolTable tbody tr').length,3);
+  assert.equal(d.querySelectorAll('.tool-row').length,1);
   console.log('Companion DOM checks passed: avatar sync/upload and secret reveal without draft mutation.');
 })().catch(error=>{console.error(error);process.exitCode=1;}).finally(()=>w.close());

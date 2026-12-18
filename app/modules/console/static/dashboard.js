@@ -33,9 +33,10 @@ const TAB_LOADERS = {
     renderDecision(state.companion);
   },
   async tools(){
-    const res=await Promise.all([api("/api/tools"),api("/api/reconciliation")]);
-    state.tools=res;
-    renderTools(res[0],res[1]);
+    const inv=await api("/api/tools");
+    const recon=inv.reconciliation??await api("/api/reconciliation");
+    state.tools=[inv,recon];
+    renderTools(inv,recon);
   },
   async config(){
     const cfg=await api("/api/config");
@@ -132,7 +133,7 @@ const PG_RENDER={
   decision:()=>{if(state.companion)renderDecision(state.companion);},
   outcome:()=>{if(state.companion)renderDecision(state.companion);},
   memGrid:()=>{if(state.memory)renderMemory(state.memory);},
-  toolTable:()=>{if(state.tools)renderTools(state.tools[0],state.tools[1]);},
+  toolTable:()=>{if(state.tools)renderToolStats(...state.tools);},
   toolCatalog:()=>{if(state.tools)renderToolCatalog(state.tools[0]);},
   costTurns:()=>{if(state.cost)renderCost(state.cost[0],state.cost[1],state.cost[2]);},
   healthFiles:()=>{if(state.health)renderHealth(state.health);},
