@@ -4,8 +4,8 @@ from __future__ import annotations
 import logging
 
 from app.core.qt.qt_compat import (
-    QApplication, QEvent, QFrame, QGuiApplication, QHBoxLayout, QLabel, QLineEdit,
-    QMenu, QObject, QPoint, QProgressBar, QSizePolicy, Qt, QToolButton, QVBoxLayout, QWidget,
+    QApplication, QEvent, QFrame, QGuiApplication, QHBoxLayout, QLineEdit,
+    QMenu, QObject, QPoint, QSizePolicy, Qt, QToolButton, QVBoxLayout, QWidget,
 )
 from app.ui import ui_style
 from app.ui.pet_panel import PET_GAMES, food_label
@@ -18,13 +18,13 @@ QFrame#petBar {
 }
 QLineEdit {
     background: @input-bg; color: @text; border: 1px solid @field-border;
-    padding: 0 7px; border-radius: 5px; font-size: 14px;
+    padding: 0 7px; border-radius: 5px; font-size: %(input)dpx;
     selection-background-color: @accent; selection-color: @bg;
 }
 QLineEdit:focus { border-color: @accent-lt; }
 QToolButton {
     background: transparent; color: @text; padding: 0; border: 1px solid transparent;
-    border-radius: 5px; font-size: 13px;
+    border-radius: 5px; font-size: %(button)dpx;
 }
 QToolButton:focus { border-color: @accent-lt; }
 QToolButton:hover { color: @accent-d; background: @accent-bg; }
@@ -32,10 +32,8 @@ QToolButton:pressed { background: @accent-bg-d; }
 QToolButton#send { background: @accent; color: @bg; font-weight: bold; }
 QToolButton#send:hover, QToolButton#send:pressed { background: @accent-d; }
 QToolButton#send:disabled { background: @accent-bg; color: @accent-d; }
-QToolButton#minor, QLabel { font-size: 12px; color: @sub; }
+QToolButton#minor { font-size: %(minor)dpx; color: @sub; }
 QToolButton#minor:hover { color: @accent-d; }
-QProgressBar { background: @surface-sunken; border: 0; border-radius: 2px; }
-QProgressBar::chunk { background: @accent-lt; border-radius: 2px; }
 """
 
 
@@ -45,7 +43,7 @@ class _HoldButton(QToolButton):
         return self.isDown() or super().hitButton(pos)
 
 
-def _bar(pet, title, height):
+def _bar(pet, title):
     # 不用 Popup 抓取鼠标，避免跨过透明区或切换到子菜单时关闭。
     flags = (Qt.WindowType.Tool | Qt.WindowType.FramelessWindowHint
              | Qt.WindowType.NoDropShadowWindowHint)
@@ -53,12 +51,12 @@ def _bar(pet, title, height):
     bar.setWindowTitle(title)
     bar.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground)
     bar.setAttribute(Qt.WidgetAttribute.WA_ShowWithoutActivating)
-    bar.setFixedSize(312, height)
     # 透明顶层在 Windows 上会跳过背景绘制，圆角底板由内部的 QFrame 负责。
     card = QFrame(bar)
     card.setObjectName("petBar")
-    card.setGeometry(bar.rect())
-    card.setStyleSheet(_BAR_STYLE)
+    layout = QVBoxLayout(bar)
+    layout.setContentsMargins(0, 0, 0, 0)
+    layout.addWidget(card)
     return bar, card
 
 
@@ -67,7 +65,7 @@ def _button(row, title, callback=None, *, minor=False, hold=False):
     button.setText(title)
     button.setAccessibleName(title)
     button.setCursor(Qt.CursorShape.PointingHandCursor)
-    button.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Expanding)
+    button.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Ignored)
     if minor:
         button.setObjectName("minor")
     if callback:
@@ -81,10 +79,11 @@ class PetControls(QObject):
         super().__init__(pet)
         self.pet = pet
         self.menu = None
-        self.top, composer = _bar(pet, "快捷输入", 64)
-        self.bottom, actions = _bar(pet, "桌宠操作", 36)
-        self._build_input(composer)
-        row = QHBoxLayout(actions)
+        self.top, self.composer = _bar(pet, "快捷输入")
+        self.bottom, self.actions = _bar(pet, "桌宠操作")
+        self._layout_width = None
+        self._build_input(self.composer)
+        row = QHBoxLayout(self.actions)
         row.setContentsMargins(3, 3, 3, 3)
         row.setSpacing(0)
         for title, populate in (("投喂", self._foods), ("面板", None), ("互动", self._play),
@@ -108,50 +107,51 @@ class PetControls(QObject):
         self.input.setPlaceholderText("和桌宠说…")
         self.input.setAccessibleName("快捷输入，回车发送，Esc 收起")
         self.input.setMaxLength(2000)
-        self.input.setFixedHeight(28)
+        self.input.setMinimumWidth(0)
         main.addWidget(self.input, 1)
         self.send = _button(main, "发送", pet._on_chat_input_sent)
+        self.send.setSizePolicy(QSizePolicy.Policy.Fixed, QSizePolicy.Policy.Fixed)
         self.send.setObjectName("send")
-        self.send.setFixedSize(56, 28)
         self.send.setEnabled(False)
         self.input.textChanged.connect(lambda text: self.send.setEnabled(bool(text.strip())))
         self.input.textEdited.connect(pet.chat_input_edited.emit)
         self.input.returnPressed.connect(pet._on_chat_input_sent)
 
         row = QHBoxLayout()
-        row.setContentsMargins(5, 0, 0, 0)
-        row.setSpacing(4)
-        layout.addLayout(row)
-        self.mood = QLabel()
-        row.addWidget(self.mood)
-        self.meter = QProgressBar()
-        self.meter.setAccessibleName("心情")
-        self.meter.setTextVisible(False)
-        self.meter.setFixedHeight(4)
-        row.addWidget(self.meter, 1)
+        row.setSpacing(0)
+        layout.addLayout(row, 1)
         self.mic = _button(row, "按住说话", minor=True, hold=True)
-        self.mic.setFixedWidth(66)
         self.mic.setToolTip("松开后本地识别并发送，Esc 取消，保留文字草稿")
         self.mic.pressed.connect(pet.mic_pressed.emit)
         self.mic.released.connect(pet.mic_released.emit)
         stop = _button(row, "停止", pet.stop_requested.emit, minor=True)
         stop.setToolTip("停止当前回复或朗读")
-        stop.setFixedWidth(40)
-        _button(row, "聊天记录", lambda: self._run(pet.chat_requested.emit), minor=True).setFixedWidth(65)
+        _button(row, "聊天记录", lambda: self._run(pet.chat_requested.emit), minor=True)
+        for index, stretch in enumerate((4, 3, 4)):
+            row.setStretch(index, stretch)
 
     @property
     def visible(self):
         return self.top.isVisible() or self.bottom.isVisible()
 
-    def refresh(self):
-        state = self.pet._attached_state
-        value = int(state.feeling) if state is not None else None
-        self.mood.setText(f"心情 {value}" if value is not None else "心情 —")
-        self.meter.setValue(value if value is not None else 0)
+    def _fit_bars(self, available_width):
+        # 20% 缩放用满 200 像素，40% 保持原有 312 像素。大窗让输入区多分空间。
+        width = min(available_width, round(200 + (self.pet.width() - 200) * 0.56))
+        if width == self._layout_width:
+            return
+        self._layout_width = width
+        step = (width - 312) / 112
+        text_size = max(12, round(13 + step * 1.5))
+        style = _BAR_STYLE % dict(input=text_size + 1, button=text_size, minor=text_size - 1)
+        self.composer.setStyleSheet(style)
+        self.actions.setStyleSheet(style)
+        self.top.setFixedSize(width, round(64 + step * 7))
+        self.bottom.setFixedSize(width, round(36 + step * 5))
+        self.input.setFixedHeight(round(28 + step * 3))
+        self.send.setFixedSize(round(56 + step * 9), self.input.height())
 
     def show(self, *, full):
         private = getattr(self.pet, "private_mode", False)
-        self.refresh()
         self.reposition()
         self.bottom.setVisible(full)
         self.top.setVisible(not private)
@@ -195,6 +195,7 @@ class PetControls(QObject):
         frame = pet.frameGeometry()
         screen = QGuiApplication.screenAt(frame.center()) or pet.screen()
         bounds = screen.availableGeometry().adjusted(4, 4, -4, -4)
+        self._fit_bars(bounds.width())
         # 复用穿透遮罩，不为打开菜单抓取 WebGL 帧，也不追随逐帧抖动。
         region = getattr(pet, "_body_region", None)
         body = region.boundingRect().translated(frame.topLeft()) if region and not region.isEmpty() else frame

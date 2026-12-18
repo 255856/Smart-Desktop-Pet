@@ -687,8 +687,6 @@ class PetWindow(QWidget):
 
     def _refresh_status_bar(self) -> None:
         """刷新数值；表情由 UIController 的统一状态信号驱动。"""
-        if self._controls and self._controls.visible:
-            self._controls.refresh()
         if self._attached_state is None or not self._status_visible:
             return
         s = self._attached_state
@@ -1492,6 +1490,9 @@ class PetWindow(QWidget):
             self._mask_prev_region = region
             self._body_region = region if previous is None else region.united(previous)
             self._apply_overlay_mask()
+            # 缩放后首帧到达时再按真实轮廓对齐一次，不跟随待机动作抖动。
+            if previous is None and self._controls and self._controls.visible:
+                self._controls.reposition()
         except Exception as _e:  # noqa: BLE001
             # 这里绝不能静默 pass：setMask 之前异常会导致整窗不透明、点不穿
             log.warning("[mask] 点击穿透遮罩更新失败：%s", _e)

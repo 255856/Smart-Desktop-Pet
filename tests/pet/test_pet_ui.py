@@ -530,19 +530,13 @@ def test_controls_close_on_outside_click_and_protect_private_draft(pet_window, q
 
 def test_controls_clear_model_track_position_and_fit_screen(pet_window, qapp):
     from app.core.qt.qt_compat import QPoint, QRegion, QRect
-    from app.modules.pet.state import PetState
     pet = pet_window
     bounds = qapp.primaryScreen().availableGeometry()
     pet.move(bounds.center() - pet.rect().center())
     pet.show()
-    pet.attach_state(PetState(feeling=73))
     pet._body_region = QRegion(140, 48, 120, 306)
     pet._toggle_controls()
     controls = pet._controls
-    assert controls.meter.value() == 73
-    pet._attached_state.feeling = 30
-    pet._attached_state.on_change()
-    assert controls.meter.value() == 30
     model = pet._body_region.boundingRect().translated(pet.pos())
     assert controls.top.geometry().bottom() < model.top()
     assert controls.bottom.geometry().top() > model.bottom()
@@ -565,3 +559,67 @@ def test_controls_clear_model_track_position_and_fit_screen(pet_window, qapp):
         assert controls.top.rect().contains(QRect(controls.input.mapTo(controls.top, QPoint()), controls.input.size()))
     pet.toggle_chat_input(False)
     assert pet._bubble_label.y() == 10
+
+
+def test_mood_stays_in_panel_and_out_of_composer(pet_window, qapp):
+    from app.core.qt.qt_compat import QLabel, QProgressBar, QToolButton
+    from app.modules.pet.state import PetState
+    pet = pet_window
+    state = PetState(feeling=73)
+    pet.attach_state(state)
+    pet.companion_snapshot_fn = lambda: {"pet": {"feeling": state.feeling}}
+    pet.show()
+    pet._toggle_controls()
+    top = pet._controls.top
+    assert not top.findChildren(QProgressBar)
+    assert not any("心情" in label.text() for label in top.findChildren(QLabel))
+    assert {b.text() for b in top.findChildren(QToolButton)} == {"发送", "按住说话", "停止", "聊天记录"}
+    _control_button(pet._controls.bottom, "面板").click()
+    panel = pet._companion_panel
+    assert "心情 73" in panel.summary.text()
+    state.feeling = 30
+    state.on_change()
+    panel._refresh_summary()
+    assert "心情 30" in panel.summary.text()
+    panel.hide()
+
+
+def test_bars_resize_with_pet_and_keep_draft(pet_window, qapp):
+    from app.core.qt.qt_compat import QFrame, QPoint, QRect, QToolButton
+    pet = pet_window
+    pet.show()
+    pet._toggle_controls()
+    controls = pet._controls
+    controls.input.setText("保留输入")
+    bounds = qapp.primaryScreen().availableGeometry()
+    sizes = {}
+    for scale in (.4, 1., .8, .6, .2, .4):
+        pet._apply_display_size_now(scale)
+        pet.move(bounds.center() - pet.rect().center())
+        qapp.processEvents()
+        top, bottom = controls.top, controls.bottom
+        assert top.width() == bottom.width() <= pet.width()
+        for bar in (top, bottom):
+            assert bar.isVisible() and bounds.contains(bar.geometry())
+            assert bar.findChild(QFrame, "petBar").geometry() == bar.rect()
+            rects = []
+            widgets = bar.findChildren(QToolButton)
+            if bar is top:
+                widgets.append(controls.input)
+            for widget in widgets:
+                rect = QRect(widget.mapTo(bar, QPoint()), widget.size())
+                assert bar.rect().contains(rect)
+                assert all(not rect.intersects(other) for other in rects)
+                assert widget.width() >= widget.fontMetrics().horizontalAdvance(widget.text())
+                rects.append(rect)
+        assert controls.input.text() == "保留输入"
+        sizes[scale] = (top.width(), top.height(), bottom.height(), controls.input.width(),
+                        controls.send.width(), controls.mic.width(), _control_button(bottom, "面板").width())
+    for column in zip(*(sizes[s] for s in sorted(sizes)), strict=True):
+        assert list(column) == sorted(set(column))
+    pet.toggle_chat_input(False)
+    pet._apply_display_size_now(.2)
+    pet.toggle_chat_input(True)
+    qapp.processEvents()
+    assert controls.top.width() == sizes[.2][0] and controls.bottom.isHidden()
+    assert controls.input.text() == "保留输入"
