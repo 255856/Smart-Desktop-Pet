@@ -53,6 +53,24 @@ pet._write_track_params();
 assert(pet._poseAnim.start === start, 'gesture phase must start at invocation');
 console.log('Live2D tracking checks passed: eye lead, signs, bounds, 12/30/60 fps, pose transitions and gesture phase.');
 
+// A state action changes only the sampled frame. A replacement has no stale timer.
+const frame = {};
+const core = {setParameterValueById: (id, value, weight) => frame[id] = [value, weight]};
+const motion = {duration: 2000, params: {gesture: 1}, curves: {tilt: [[0,0],[0.5,12],[1,0]]}};
+pet.playStateMotion(motion);
+pet._applyStateMotion(core, now+90);
+assert.equal(frame.gesture[1], 0.5);
+pet._applyStateMotion(core, now+1000);
+assert.deepEqual(frame.tilt, [12,1]);
+pet._applyStateMotion(core, now+2001);
+assert.equal(pet._stateMotion, null);
+pet.playStateMotion({...motion, persistent: true, loop: true, curves: {ParamEyeLOpen: [[0,0]]}});
+pet._applyStateMotion(core, now+6400);
+assert.deepEqual(frame.ParamEyeLOpen, [0,1]);
+pet.stopStateMotion();
+assert.equal(pet._stateMotion, null);
+assert.equal(pet._keptParams?.gesture, undefined);
+
 // A missing semantic binding must not select an arbitrary hairstyle or accessory.
 const demoSource = fs.readFileSync(path.join(__dirname, '../../docs/demo/live2d-demo.js'), 'utf8');
 const expressionCalls = [];

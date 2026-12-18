@@ -1206,18 +1206,11 @@ class PetWindow(QWidget):
         self.open_settings_requested.emit()
 
     def _on_eat_menu(self) -> None:
-        """右键菜单「吃饭」：播放吃饭动画 + 通知主程序涨状态。"""
-        self._animate("play_eat", )
+        """由状态管理器确认照料成功后再播放动作。"""
         self.eat_requested.emit()
 
     def _on_feed_picked(self, item) -> None:
-        """选中食物：播吃/喝动画；冷却内只提示，否则食物图贴纸 + desc 气泡 + 状态变化。"""
-        # 吃/喝动画
-        try:
-            self._animate("play_eat", )
-        except Exception:  # noqa: BLE001
-            log.exception("喂食动画播放失败")
-
+        """校验冷却和余额，展示食物贴纸并把购买交给控制器。"""
         # 喂食冷却
         now = time.time()
         if now - self._last_food_ts < self.FEED_COOLDOWN_S:

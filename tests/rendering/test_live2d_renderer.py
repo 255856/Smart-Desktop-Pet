@@ -132,6 +132,8 @@ def expressive_renderer(tmp_path, monkeypatch):
         emotion_aliases={"happy": "笑", "sad": "哭", "shy": "羞"}, thinking_expr="想")
     r.scene_store = SceneStore(tmp_path / "scenes.json", r.profile)
     r._closed = r._sleeping = r._thinking = r._chat_emotion_active = False
+    r._talking = r._dragging = False
+    r._motion_name, r._motion_until = "", 0.0
     r._state_emotion_pending = r._random_enabled = r._random_busy = False
     r._ready = True
     r._current_emotion = r._state_emotion = "natural"
@@ -160,6 +162,110 @@ def test_reply_survives_state_ticks_then_restores_latest_background(expressive_r
     timers[-1]()
     assert r._current_emotion == "哭" and '"Sad"' in js[-1]
     assert not r._chat_emotion_active
+
+
+@pytest.fixture
+def cat_renderer(expressive_renderer):
+    from app.infra.rendering.live2d_model_profile import Category, MenuItem
+    r, js, timers = expressive_renderer
+    r.profile.name = "超频猫猫"
+    r.profile.emotion_category().items.extend(
+        MenuItem(n, n, "face", {n: 1.}) for n in ("黑眼圈", "星星眼", "哭哭眼", "高光", "四周星星"))
+    r.profile.categories.append(Category("gesture", "手势", items=[
+        MenuItem(n, n, "gesture", {n: 1.}) for n in ("右比耶", "右打招呼", "比心", "拿手机", "前倾")]))
+    return r, js, timers
+
+
+def test_state_motion_does_not_change_saved_outfit_or_use_restore_timers(cat_renderer):
+    r, js, timers = cat_renderer
+    r.activate_menu_item("gesture", "拿手机")
+    saved = r.export_appearance()
+    r.play_eat()
+    assert 'playStateMotion' in js[-1] and '"fed"' in js[-1]
+    assert not timers and r.export_appearance() == saved
+    r.set_thinking()
+    assert '"thinking"' in js[-1] and not r.trigger_scene("cheerful")
+    r.set_idle()
+    assert r.export_appearance() == saved and not r.is_expression_busy()
+    assert r.trigger_scene("voice_wake")
+    r.set_chat_emotion("sad")
+    assert any("stopStateMotion" in line for line in js)
+    assert not r.trigger_scene("hungry")
+    assert r.export_appearance() == saved
+
+
+def test_state_motion_sleep_and_custom_overrides(cat_renderer):
+    from app.infra.rendering.live2d_scene import SceneBundle
+    r, js, timers = cat_renderer
+    r.scene_store.overrides["fed"] = SceneBundle()
+    r.play_eat()
+    assert not js
+    r.scene_store.overrides["fed"] = SceneBundle(emotion="羞", hold_ms=2400)
+    r.play_eat()
+    assert 'Shy' in js[-1] and '2400' in js[-1]
+    r.profile.sleep_motion_group = "Sleep"
+    r.set_talking(True)
+    r.set_sleep()
+    assert not r._talking
+    assert '"sleeping"' in js[-1]
+    assert '"loop": true' in js[-1] and 'ParamEyeLOpen' in js[-1]
+    assert not any("playMotion(" in code for code in js)
+    count = len(js)
+    r.set_thinking()
+    r.play_eat()
+    r.play_reaction("head")
+    assert not r.trigger_scene("voice_wake") and len(js) == count
+    r.set_wake()
+    assert not r.is_sleeping() and r.trigger_scene("low_energy")
+    r.activate_menu_item("gesture", "比心")
+    assert not r.is_expression_busy()
+    assert r.export_appearance()["gesture"] == ["比心"]
+
+
+def test_state_motion_does_not_restart_or_cover_outfit_on_resume(cat_renderer):
+    from unittest.mock import MagicMock
+    r, js, _ = cat_renderer
+    r._random_timer = MagicMock()
+    r.trigger_scene("cheerful")
+    r.pause()
+    r.resume()
+    assert not r._motion_active()
+    r.set_sleep()
+    r.pause()
+    r.resume()
+    assert r.is_sleeping() and r._motion_name == "sleeping"
+    assert sum("playStateMotion" in line for line in js) == 2
+    r.set_wake()
+    assert not r._motion_active()
+
+
+def test_state_motion_preview_is_finite_and_idle_override_does_not_leak(cat_renderer):
+    from app.infra.rendering.live2d_scene import SceneBundle
+    r, js, _ = cat_renderer
+    r.preview_bundle(SceneBundle(), scene_id="sleeping")
+    assert '"loop": false' in js[-1] and '"persistent": false' in js[-1]
+    assert not r.is_sleeping()
+    r.scene_store.overrides["idle_lonely"] = SceneBundle(emotion="羞")
+    assert r.trigger_scene("idle_lonely")
+    assert '"Shy"' in js[-1] and '"persistent": true' in js[-1]
+    r.end_idle_scene()
+    assert not r._motion_active()
+    r._paused = True
+    assert not r.trigger_scene("voice_wake")
+    r._paused = False
+    r.start_drag()
+    assert not r.trigger_scene("hungry")
+    r.end_drag()
+    assert r.trigger_scene("hungry")
+    r.set_talking(True)
+    assert not r._motion_active() and not r.trigger_scene("fed")
+
+
+def test_unknown_model_does_not_get_cat_specific_motion(expressive_renderer):
+    r, js, _ = expressive_renderer
+    assert not r.trigger_scene("low_energy")
+    assert not r.trigger_scene("cheerful")
+    assert not js
 
 
 def test_outfit_roundtrip_keeps_hair_and_accessories_but_not_emotion(expressive_renderer, tmp_path):

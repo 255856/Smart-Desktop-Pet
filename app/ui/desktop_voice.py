@@ -50,6 +50,7 @@ class DesktopVoice:
             if getattr(self, "_wake_listening", False):
                 self.pet.stop_streaming_bubble()
         self._wake_listening = False
+        self._wake_follow = False
         self.tray.act_pause_wake.setText("暂停语音唤醒")
         self.tray.tray.setToolTip(self.tray.app_name)
 
@@ -61,12 +62,16 @@ class DesktopVoice:
     def _wake_status(self, state):
         if not self._wake:
             return
+        first = state == "listening" and not self._wake_listening and not self._wake_follow
+        self._wake_follow = state == "follow"
         self._wake_listening = state in ("listening", "recognizing")
         if state == "listening":
+            self._note_interaction()
             self._prepare_desktop_chat()
             self.pet.begin_reply()
             self.pet.reply_status("嗯？我在听")
-            self.pet._animate("play_reaction", "head")
+            if first:
+                self.pet._animate("trigger_scene", "voice_wake")
         elif state == "recognizing":
             if not self.pet._streaming_bubble:
                 self.pet.begin_reply()

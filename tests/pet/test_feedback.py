@@ -148,9 +148,9 @@ def test_free_care_has_cooldown_and_never_grants_task_experience(manager, monkey
     now = time.time()
     monkeypatch.setattr("app.modules.pet.state_manager.time.time", lambda: now)
     mgr.state.strength_food = 50
-    for _ in range(30):
-        mgr.on_eat_requested()
-        mgr.on_care_requested()
+    for i in range(30):
+        assert mgr.on_eat_requested() is (i == 0)
+        assert not mgr.on_care_requested()
     assert (mgr.state.strength_food, mgr.state.feeling, mgr.state.exp) == (65, 75, 0)
     for i in range(10):
         t = now + (i + 1) * 61

@@ -104,6 +104,7 @@ class CompanionModes:
         if mode == self._mode:
             return
         first = self._mode is None
+        was_rest = self._mode == REST
         self._mode = mode
         private = mode in (GAME, MEETING, REST)
         changed = self._privacy != private
@@ -133,6 +134,9 @@ class CompanionModes:
                 self._temporary.close()
         elif changed and not first:
             self._configure_wake()
+        if mode == REST or was_rest:
+            self._note_interaction()
+            self.pet._animate("set_sleep" if mode == REST else "set_wake")
         if mode == GAME:
             self._mode_hidden = first or self.pet.isVisible()
             self.pet.hide()

@@ -245,6 +245,14 @@ class TestFireAlarm:
 
 class TestFeeding:
 
+    def test_only_settled_food_plays_eating(self, controller):
+        controller.pet._animate.reset_mock()
+        with patch("app.modules.pet.works.apply_food", side_effect=[False, True]):
+            controller._on_food_selected("饼干")
+            controller.pet._animate.assert_not_called()
+            controller._on_food_selected("饼干")
+        controller.pet._animate.assert_called_once_with("play_eat")
+
     def test_eat_requested_grows_state(self, controller):
         """右键喂食 → state_mgr.on_eat_requested → 桌宠气泡「吃饱啦~」。"""
         controller._on_eat_requested()
@@ -275,6 +283,54 @@ class TestFeeding:
                                          "alarm_fired", "emotion_hint"])
         controller._on_food_selected("可乐")
         controller.state_mgr.on_eat_requested.assert_called_once()
+
+
+def test_care_actions_only_follow_changes_of_band(controller):
+    from app.modules.pet.feedback import StateSnapshot
+    from app.modules.pet.state import PetState
+    pet = controller.pet
+    state = PetState(feeling=50, strength_food=50)
+    pet._animate.reset_mock()
+    for strength, food, mood in [(80, 50, 50), (25, 50, 50), (34, 50, 50),
+                                 (29, 15, 80), (60, 15, 80), (60, 20, 80),
+                                 (60, 60, 80), (60, 60, 85)]:
+        state.strength, state.strength_food, state.feeling = strength, food, mood
+        controller._on_state_expression(StateSnapshot.from_state(state))
+    assert [c.args[1] for c in pet._animate.call_args_list if c.args[0] == "trigger_scene"] == [
+        "low_energy", "hungry", "cheerful"]
+
+
+def test_wake_word_greets_once_but_follow_up_does_not(controller):
+    controller._wake = MagicMock()
+    controller._prepare_desktop_chat = MagicMock()
+    controller.pet._animate.reset_mock()
+    for state in ("ready", "listening", "recognizing", "follow", "listening", "recognizing"):
+        controller._wake_status(state)
+    controller.pet._animate.assert_called_once_with("trigger_scene", "voice_wake")
+    controller._wake = None
+
+
+def test_rest_mode_enters_and_leaves_sleep_only_once(controller):
+    from app.ui.companion_modes import REST, MEETING, DAILY
+    controller.pet._animate.reset_mock()
+    controller._configure_wake = MagicMock()
+    for mode in (REST, REST, MEETING, DAILY):
+        controller._choose_mode(mode, save=False)
+    assert [c.args for c in controller.pet._animate.call_args_list] == [("set_sleep",), ("set_wake",)]
+
+
+def test_idle_on_a_fresh_save_starts_once_after_half_an_hour(controller, monkeypatch):
+    anim = controller.pet.animator
+    anim.is_expression_busy.return_value = anim.is_sleeping.return_value = False
+    controller.state._last_interact_ts = 0
+    monkeypatch.setattr("app.ui.ui_controller.is_night", lambda now: False)
+    with patch("app.ui.ui_controller.time.time", return_value=controller._idle_since + 1801):
+        controller._check_env_scenes()
+        controller._check_env_scenes()
+        anim.trigger_scene.assert_called_once_with("idle_lonely")
+        controller.state._last_interact_ts = controller._idle_since + 1800
+        controller._check_env_scenes()
+    anim.end_idle_scene.assert_called_once()
 
 
 # =============================================================================

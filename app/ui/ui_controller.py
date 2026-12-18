@@ -9,7 +9,7 @@ from pathlib import Path
 from app.core.qt.qt_compat import QObject, QTimer, Signal
 from .chat_window import ChatWindow
 from .desktop_voice import DesktopVoice
-from .companion_modes import CompanionModes
+from .companion_modes import CompanionModes, REST
 from app.ui.pet_window import PetWindow
 from app.modules.pet.state_manager import StateManager
 from app.modules.pet.state import is_night
@@ -71,6 +71,7 @@ class UIController(QObject, DesktopVoice, CompanionModes):
             feedback=lambda context, events: state_mgr.enqueue_feedback(
                 to_feedback(reduce_run_outcome(context, list(events)), context)))
         state_mgr.feedback_applied.connect(self._on_feedback_applied)
+        self._care_scene = ""
         state_mgr.state_changed.connect(self._on_state_expression)
         self.pet = pet
         self.tts = tts
@@ -109,7 +110,7 @@ class UIController(QObject, DesktopVoice, CompanionModes):
             log.exception("apply stored aw cfg")
         self.settings_store = _SS()
         self.pet.appearance_selected = self._on_live2d_item_activated
-        self.pet.appearance_ready = self._restore_live2d_appearance
+        self.pet.appearance_ready = self._on_appearance_ready
         self.settings = SettingsService(self.settings_store, cfg=self.cfg,
                                         project_root=root)
         self.settings.apply_hook = self._apply_settings_changed
@@ -284,6 +285,8 @@ class UIController(QObject, DesktopVoice, CompanionModes):
             lambda _: self.state_mgr.on_care_requested())
         self.pet.eat_requested.connect(self._on_eat_requested)
         self.pet.food_selected.connect(self._on_food_selected)
+        for signal in (self.pet.reaction_requested, self.pet.pat_requested, self.pet.drag_finished):
+            signal.connect(self._note_interaction)
         self.pet.chat_input_edited.connect(self._prepare_desktop_chat)
         self.pet.chat_input_sent.connect(self._on_quick_chat_sent)
         self.pet.game_requested.connect(self._on_game_requested)
@@ -430,7 +433,9 @@ class UIController(QObject, DesktopVoice, CompanionModes):
 
     def _on_eat_requested(self) -> None:
         """吃饭：涨饱食度 + 体力 + 心情。"""
-        self.state_mgr.on_eat_requested()
+        if self.state_mgr.on_eat_requested() is False:
+            self.pet.show_bubble("刚刚吃过啦，等一会儿再喂吧。")
+            return
         self.pet.show_bubble("吃饱啦~ 好满足！")
 
     def _on_food_selected(self, name: str) -> None:
@@ -449,6 +454,8 @@ class UIController(QObject, DesktopVoice, CompanionModes):
         if apply_food(self.state, item, free=False):
             # 投喂本身是陪伴：额外一点心情；好感已在 apply_food 内按每日上限处理
             self.state_mgr.on_care_requested()
+            self._note_interaction()
+            self.pet._animate("play_eat")
             log.info("购买投喂「%s」：%s", name, self.state.stats_summary())
         else:
             self._pet_speak("金币不足，先去玩小游戏或签到赚金币吧～")
@@ -700,6 +707,9 @@ class UIController(QObject, DesktopVoice, CompanionModes):
 
     def _on_feedback_applied(self, event, delta, before, after):
         from dataclasses import asdict
+        if event.kind == "care_feed" and delta.reason == "care":
+            self._note_interaction()
+            self.pet._animate("play_eat")
         try:
             from app.agents.memory._companion_log import trace_outcome
             trace_outcome(
@@ -736,6 +746,11 @@ class UIController(QObject, DesktopVoice, CompanionModes):
         target = self.pet._map_state_to_emotion(snapshot.quantize())
         if target:
             self.pet._animate("set_state_emotion", target)
+        scene = snapshot.care_scene(self._care_scene)
+        if scene != self._care_scene:
+            self._care_scene = scene
+            if scene and not self._privacy:
+                self.pet._animate("trigger_scene", scene)
 
     def _proactive_environment(self):
         cw = getattr(self, "_chat_window", None)
@@ -775,6 +790,7 @@ class UIController(QObject, DesktopVoice, CompanionModes):
         self._apply_chat_emotion(emotion)
 
     def _setup_env_scenes(self) -> None:
+        self._idle_since = time.time()
         self._in_idle_lonely = False
         self._in_late_night = False
         self._env_scene_timer = QTimer(self)
@@ -782,9 +798,15 @@ class UIController(QObject, DesktopVoice, CompanionModes):
         self._env_scene_timer.timeout.connect(self._check_env_scenes)
         self._env_scene_timer.start()
 
+    def _note_interaction(self, *_args):
+        self._idle_since = time.time()
+        if self._in_idle_lonely:
+            self._in_idle_lonely = False
+            self.pet._animate("end_idle_scene")
+
     def _check_env_scenes(self) -> None:
         anim = getattr(self.pet, "animator", None)
-        if anim is None or not hasattr(anim, "trigger_scene"):
+        if self._privacy or anim is None or not hasattr(anim, "trigger_scene"):
             return
         try:
             if getattr(anim, "is_sleeping", lambda: False)():
@@ -792,17 +814,14 @@ class UIController(QObject, DesktopVoice, CompanionModes):
             if getattr(anim, "is_expression_busy", lambda: False)():
                 return
             now = time.time()
-            last = float(getattr(self.state, "_last_interact_ts", 0.0) or 0.0)
-            if last <= 0:
-                last = now
+            last = max(self._idle_since, float(getattr(self.state, "_last_interact_ts", 0.0) or 0.0))
             # 30 分钟未互动
             if now - last >= 1800:
                 if not self._in_idle_lonely:
-                    self._in_idle_lonely = True
-                    anim.trigger_scene("idle_lonely")
+                    self._in_idle_lonely = bool(anim.trigger_scene("idle_lonely"))
             elif self._in_idle_lonely:
                 self._in_idle_lonely = False
-                anim.restore_scene_appearance()
+                anim.end_idle_scene()
             # 深夜时段（22:00–6:00）
             if is_night(now):
                 if not self._in_late_night:
@@ -860,6 +879,7 @@ class UIController(QObject, DesktopVoice, CompanionModes):
 
     def _on_thinking_started(self) -> None:
         """模型开始思考：桌宠播放 think/think_2 动画。"""
+        self._note_interaction()
         self._pause_wake()
         cw = self._chat_window
         if cw is not None and cw._mic_busy is True:
@@ -1377,6 +1397,16 @@ class UIController(QObject, DesktopVoice, CompanionModes):
             choices[str(Path(r.model_dir).resolve())] = r.export_appearance()
             self.settings_store.set("live2d_appearance", choices)
             log.info("Live2D 外观已切换：%s", item_id)
+
+    def _on_appearance_ready(self):
+        """首帧和换模型时恢复当前模式，避免把存档里的好心情误当作刚刚升级。"""
+        self._restore_live2d_appearance()
+        self._in_idle_lonely = self._in_late_night = False
+        if self._mode == REST:
+            self.pet._animate("set_sleep")
+        snapshot = self.state_mgr.latest_snapshot()
+        self._care_scene = "cheerful" if snapshot.mood_band == "HIGH" else ""
+        self._on_state_expression(snapshot)
 
     def _restore_live2d_appearance(self) -> None:
         renderer = self._live2d_renderer()
@@ -2000,7 +2030,7 @@ class UIController(QObject, DesktopVoice, CompanionModes):
         if action == "live2d_model_action_play":
             return self._live2d_model_action_play(str(params.get("key") or ""))
         if action == "live2d_preview":
-            return self._live2d_preview(params.get("bundle"))
+            return self._live2d_preview(params.get("bundle"), str(params.get("scene_id") or ""))
         return {"ok": False, "error": "未知动作：%s" % action}
 
     #  Live2D：模型 / 场景 / 动作配置
@@ -2128,13 +2158,13 @@ class UIController(QObject, DesktopVoice, CompanionModes):
         r.play_animation(key)
         return {"ok": True, "key": key}
 
-    def _live2d_preview(self, bundle) -> dict:
+    def _live2d_preview(self, bundle, scene_id="") -> dict:
         """试穿一套外观（约 2.6 秒后恢复）。"""
         from app.core.configuration.live2d_config import dict_to_bundle
         r = self._live2d_renderer()
         if r is None:
             return {"ok": False, "error": "当前不是 Live2D 渲染器"}
-        r.preview_bundle(dict_to_bundle(bundle or {}))
+        r.preview_bundle(dict_to_bundle(bundle or {}), scene_id=scene_id)
         return {"ok": True}
 
     def _control_appearance(self) -> dict:

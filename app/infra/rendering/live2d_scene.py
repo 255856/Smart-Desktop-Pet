@@ -17,6 +17,15 @@ SCENE_GROUP_CHAT = "聊天情绪"
 SCENE_GROUP_STATE = "状态"
 SCENE_GROUP_INTERACT = "互动"
 
+# 通过模型实际提供的表情和手势匹配，条目不存在时不随意替换为其他装扮。
+CARE_SCENES = {
+    "low_energy": ("体力不足", "黑眼圈", "前倾", 3500),
+    "hungry": ("肚子饿了", "哭哭眼", "", 2600),
+    "cheerful": ("心情变好", "四周星星", "右比耶", 2300),
+    "fed": ("投喂成功", "星星眼", "比心", 2500),
+    "voice_wake": ("听到唤醒词", "高光", "右打招呼", 1900),
+}
+
 # 聊天情绪与通用情绪键的映射见 _CHAT_ALIAS_KEY；过程态另列。
 BUILTIN_SCENES: list[tuple[str, str, str, str]] = [
     # 聊天情绪（回复结束 / 主动搭话带情绪时触发）
@@ -37,6 +46,7 @@ BUILTIN_SCENES: list[tuple[str, str, str, str]] = [
     ("startup",        "开机初始外观",          "persist",  SCENE_GROUP_STATE),
     ("late_night",     "深夜时段（22:00–6:00）", "persist", SCENE_GROUP_STATE),
     ("idle_lonely",    "许久未理我（30 分钟）",  "persist",  SCENE_GROUP_STATE),
+    *((sid, spec[0], "transient", SCENE_GROUP_STATE) for sid, spec in CARE_SCENES.items()),
     # 一次性互动
     ("touch_head",     "摸头",                  "transient", SCENE_GROUP_INTERACT),
     ("touch_body",     "摸身体",                "transient", SCENE_GROUP_INTERACT),
@@ -173,6 +183,15 @@ class SceneStore:
         p = self.profile
         if p is None:
             return None
+
+        if scene_id in CARE_SCENES:
+            _, face, gesture, hold = CARE_SCENES[scene_id]
+            b = SceneBundle(emotion=face if _classify_item(p, face) == "emotion" else "",
+                            toggles=[gesture] if gesture and _classify_item(p, gesture) == "toggle" else [],
+                            hold_ms=hold)
+            return None if b.is_empty() else b
+        if scene_id == "idle_lonely" and _classify_item(p, "拿手机") == "toggle":
+            return SceneBundle(toggles=["拿手机"])
 
         # 聊天情绪 → 通用情绪别名映射的模型表情
         if scene_id in _CHAT_ALIAS_KEY:

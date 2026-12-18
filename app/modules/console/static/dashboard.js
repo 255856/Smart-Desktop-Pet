@@ -373,7 +373,8 @@ document.addEventListener("click",function(e){
     return;
   }
   if(d.bdPreview){
-    settingsAction("live2d_preview",{bundle:_bundleOf(d.bdPreview)});
+    settingsAction("live2d_preview",{bundle:_bundleOf(d.bdPreview),
+      scene_id:d.bdPreview.startsWith("scene:")?d.bdPreview.slice(6):""});
     return;
   }
   if(d.bdSave){

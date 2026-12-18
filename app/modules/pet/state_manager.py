@@ -96,11 +96,7 @@ class StateManager(QObject):
     def capture_snapshot(self) -> StateSnapshot:
         if QThread.currentThread() != self.thread():
             raise RuntimeError("状态快照只能在主线程采集")
-        s = self.state
-        q = s.quantize()
-        return StateSnapshot(s.version, time.time(), s.feeling, s.strength_food,
-                             s.likability, s.exp, int(s.level), q["mood"],
-                             q["satiety"], q["favor"], q["level"])
+        return StateSnapshot.from_state(self.state)
 
     def latest_snapshot(self) -> StateSnapshot:
         """工作线程只读取已采集的不可变快照。"""
@@ -174,20 +170,20 @@ class StateManager(QObject):
             self.food_low.emit()
             self._last_food_warn = now
 
-    def on_care_requested(self, *, feed: bool = False) -> None:
+    def on_care_requested(self, *, feed: bool = False) -> bool:
         """照料走同一反馈账本：冷却、每日配额，不发任务经验。"""
         import uuid
         from app.core.configuration.companion_config import companion_config
         now = time.time()
         last = self.state.feedback_ledger.get("last_care")
         if last is not None and now - last < companion_config.feedback_limits.care_interval_seconds:
-            return
+            return False
         rid = uuid.uuid4().hex
-        self.apply_feedback(FeedbackEvent(rid, rid, "care_feed" if feed else "care_interact",
-                                          "care", now))
+        event = FeedbackEvent(rid, rid, "care_feed" if feed else "care_interact", "care", now)
+        return self.apply_feedback(event).reason == "care"
 
-    def on_eat_requested(self) -> None:
-        self.on_care_requested(feed=True)
+    def on_eat_requested(self) -> bool:
+        return self.on_care_requested(feed=True)
 
     def _forward_mode_change(self, old, new) -> None:
         """转发 mode 切换信号。"""

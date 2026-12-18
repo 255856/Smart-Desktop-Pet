@@ -684,7 +684,7 @@ class App:
             root, cfg, self.state_mgr.state, self.state_mgr.reminders,
         )
         self.brain.set_sleeping_checker(
-            lambda: self.pet.animator.is_sleeping())
+            lambda: bool(self.pet.animator and self.pet.animator.is_sleeping()))
         if banner.enabled:
             tool_count = len(self.brain.tool_registry.names()) if self.brain.tool_registry else 0
             banner.ok("BrainController", f"{tool_count} 个工具 · 后端=LangChain")
@@ -730,11 +730,13 @@ class App:
 
     def _state_tick_once(self) -> None:
         self.state_mgr.state_tick_once(
-            is_sleeping=self.pet.animator.is_sleeping())
+            is_sleeping=bool(self.pet.animator and self.pet.animator.is_sleeping()))
 
     def _on_mode_changed(self, old, new) -> None:
         try:
-            self.pet.animator.set_idle()
+            anim = self.pet.animator
+            if anim and not getattr(anim, "is_expression_busy", lambda: False)():
+                anim.set_idle()
         except Exception as e:  # noqa: BLE001
             log.warning("mode 切换回调异常：%s", e)
 

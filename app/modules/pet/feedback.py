@@ -114,6 +114,7 @@ class StateSnapshot:
     satiety_band: str
     favor_band: str
     level_band: str
+    strength: float = 100.0
 
     @property
     def strength_food(self):
@@ -139,7 +140,17 @@ class StateSnapshot:
         q = state.quantize()
         return cls(state.version, time.time(), state.feeling, state.strength_food,
                    state.likability, state.exp, int(state.level), q["mood"],
-                   q["satiety"], q["favor"], q["level"])
+                   q["satiety"], q["favor"], q["level"], state.strength)
+
+    def care_scene(self, previous: str = "") -> str:
+        """低体力和饥饿优先。体力沿用养成系统的低档进入和恢复阈值。"""
+        from app.core.configuration.companion_config import companion_config
+        q = companion_config.quantize
+        if self.strength < (q.hysteresis_low_to_mid if previous == "low_energy" else q.low_below):
+            return "low_energy"
+        if self.satiety_band == "LOW":
+            return "hungry"
+        return "cheerful" if self.mood_band == "HIGH" else ""
 
     def quantize(self) -> dict[str, str]:
         return {"mood": self.mood_band, "satiety": self.satiety_band,

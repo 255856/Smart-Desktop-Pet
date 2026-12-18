@@ -190,6 +190,8 @@ window.live2d = {
                         catch (e) { /* 无此部件 */ }
                     }
                 }
+                // 此处已完成物理和装扮计算。帧末 SDK 自动还原基线，动作不写入存档。
+                if (this._stateMotion) this._applyStateMotion(core, performance.now());
                 // 口型同步：说话时按时间正弦+随机抖动开合嘴巴
                 // （此钩子在每帧 core.update 前，写入必定被渲染）
                 if (this._talking && this._talkParam) {
@@ -678,6 +680,45 @@ window.live2d = {
             const value = eye[p.axis === "y" ? "y" : "x"];
             try { core.setParameterValueById(p.id, value*p.gain*p.sign); }
             catch (e) { /* 模型没有这个参数 */ }
+        }
+    },
+
+    playStateMotion(motion) {
+        this._stateMotion = {
+            ...motion, start: performance.now(),
+            params: Object.entries(motion.params), curves: Object.entries(motion.curves),
+        };
+        this.markActive();
+    },
+
+    stopStateMotion() {
+        this._stateMotion = null;
+    },
+
+    // 用实际经过时间采样，待机降帧时动作节奏不变。只复用现有帧，不另开定时器。
+    _applyStateMotion(core, now) {
+        const m = this._stateMotion;
+        const elapsed = Math.max(0, now - m.start);
+        if (!m.persistent && elapsed >= m.duration) {
+            this.stopStateMotion();
+            return;
+        }
+        const t = m.loop ? (elapsed % m.duration) / m.duration : Math.min(1, elapsed / m.duration);
+        const fade = Math.min(1, elapsed / 180, m.persistent ? 1 : (m.duration - elapsed) / 280);
+        const weight = fade * fade * (3 - 2 * fade);
+        for (const [id, value] of m.params) core.setParameterValueById(id, value, weight);
+        // 看手机时只打一次瞌睡，思考时保持歪头。之后眨眼、视线仍交给模型。
+        for (const [id, keys] of m.curves) {
+            if (t === 1 && id.startsWith("ParamEye")) continue;
+            let i = 1;
+            while (i < keys.length && t > keys[i][0]) ++i;
+            const a = keys[i - 1], b = keys[i];
+            let value = a[1];
+            if (b) {
+                const u = (t - a[0]) / (b[0] - a[0]);
+                value += (b[1] - value) * u * u * (3 - 2 * u);
+            }
+            core.setParameterValueById(id, value, weight);
         }
     },
 
