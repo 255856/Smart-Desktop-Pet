@@ -2,7 +2,7 @@
 /* ------------------------------------------------------------------
  * Tab 设置：/api/settings（走桌宠进程的控制端口，改完立刻生效）
  * ------------------------------------------------------------------ */
-const SETTINGS = {schema:[], values:{}, appearance:{}, avatars:[], editing:"", draft:{}};
+const SETTINGS = {schema:[], values:{}, appearance:{}, avatars:[], editing:"", draft:{}, connected:false, savingPet:false};
 
 function _rowGateReason(item){
   /* 门控：值存了但对当前渲染器/引擎不生效的项，界面上要置灰并说明，
@@ -187,24 +187,18 @@ function renderL2dModels(){
   }
   const cur=ap.currentModel||"";
   const cfg=ap.configuredModel||"";
-  const names={};
-  models.forEach(function(m){names[m.path]=m.name||m.path;});
-  let html='<div class="set-models">'+models.map(function(m){
-    return '<button type="button" class="set-model'+((cur&&m.path===cur)?" on":"")+'" data-model="'+esc(m.path)+'">'+
-      esc(m.name)+'<small>'+esc(m.path)+'</small></button>';
+  const name=path=>models.find(m=>m.path===path)?.name||path;
+  let html='<div class="set-models">'+models.map(m=>{
+    const current=m.path===cur;
+    return '<button type="button" class="set-model'+(current?" on":"")+'" aria-pressed="'+current+
+      '" title="'+esc(m.path)+'" data-model="'+esc(m.path)+'">'+esc(m.name||m.path)+(current?" · 当前":"")+'</button>';
   }).join("")+'</div>';
   if(ap.modelMismatch){
-    html+='<div class="hint warn" style="margin-top:8px;">'+icon("alert")+
-      ' 当前实际跑着的是 '+esc(names[cur]||cur)+'（'+esc(cur)+'）；配置里写的是 '+
-      esc(names[cfg]||cfg)+'（'+esc(cfg)+'）—— 改配置要重启桌宠才生效。</div>';
-  }else if(cur){
-    html+='<div class="hint" style="margin-top:8px;">当前模型：'+esc(names[cur]||cur)+
-      '（'+esc(cur)+'）—— 渲染器实际加载的就是它。</div>';
+    html+='<div class="hint warn">'+icon("alert")+' 正在使用 '+esc(name(cur))+'，重启桌宠后切换为 '+esc(name(cfg))+'。</div>';
+  }else if(ap.current===false){
+    html+='<div class="hint">重启桌宠后切换模型。每个模型单独保存场景。</div>';
   }
-  $("#settingsModels").innerHTML=html+
-    (ap.current!==undefined&&ap.current===false
-      ? '<div class="hint" style="margin-top:8px;">换模型要重启桌宠才生效（每个模型各存一份场景配置）。</div>'
-      : '');
+  $("#settingsModels").innerHTML=html;
 }
 
 function renderL2dScenes(){
@@ -378,8 +372,18 @@ function _collectSettings(scope="pet"){
   return out;
 }
 function updateSettingsDirtyCount(){
-  const count=Object.keys(SETTINGS.draft).length;
-  document.getElementById("settingsDirtyCount").textContent=count?count+" 项修改未保存":"没有未保存的修改";
+  const count=Object.keys(_collectSettings("pet")).length;
+  $("#settingsDirtyCount").textContent=count?count+" 项修改未保存":SETTINGS.connected===false?"桌宠未连接":"";
+  $("#settingsReload").textContent=count?"放弃修改":"重新读取";
+  $("#settingsReload").disabled=!!SETTINGS.savingPet;
+  $("#settingsSave").disabled=!count||SETTINGS.connected===false||!!SETTINGS.savingPet;
+}
+async function reloadPetSettings(){
+  const keys=Object.keys(_collectSettings("pet"));
+  if(keys.length&&!confirm("放弃桌宠设置中尚未保存的 "+keys.length+" 项修改？"))return;
+  for(const key of keys)delete SETTINGS.draft[key];
+  if(keys.length)renderSettings();
+  await loadSettings();
 }
 function captureSettingsDraft(el){
   if(!el.dataset.set||el.disabled)return;
@@ -395,6 +399,7 @@ async function loadSettings(note){
   const tag=$("#settingsTag");
   try{
     const data=await api("/api/settings");
+    SETTINGS.connected=!!data.connected;
     SETTINGS.schema=data.schema||[];
     SETTINGS.values=data.values||{};
     if(data.connected&&["light","dark","system"].includes(SETTINGS.values.ui_theme)){themeMode=SETTINGS.values.ui_theme;applyTheme();}
@@ -404,8 +409,7 @@ async function loadSettings(note){
     tag.className="mini-tag"+(data.connected?"":" warn");
     if(!data.connected){
       $("#settingsErr").innerHTML='<div class="hint warn" style="margin-bottom:10px;">'+icon("alert")+
-        ' 桌宠进程没连上（控制端口 '+(data.controlUrl||"未知")+'）—— 设置改了不会生效。'+
-        '启动桌宠后点「重新读取」。</div>';
+        ' 桌宠未连接。启动桌宠后，点“重新读取”。</div>';
     }else{
       $("#settingsErr").innerHTML=note?'<div class="hint ok" style="margin-bottom:10px;">'+icon("check")+' '+esc(note)+'</div>':"";
     }
@@ -415,6 +419,8 @@ async function loadSettings(note){
     renderSettings();
     document.getElementById("voicePreviewButton").disabled=!data.connected||SETTINGS.values.voice_service_enabled===false;
   }catch(e){
+    SETTINGS.connected=false;
+    updateSettingsDirtyCount();
     tag.textContent="读取失败";
     tag.className="mini-tag warn";
     $("#settingsErr").innerHTML='<div class="hint warn">'+icon("alert")+' '+esc(e.message)+'</div>';
@@ -447,6 +453,11 @@ async function saveSettings(scope="pet"){
   const btn=document.getElementById(scope==="voice"?"voiceSettingsSave":scope==="model"?"modelSettingsSave":scope==="interface"?"uiSettingsSave":"settingsSave");
   const errorBox=document.getElementById(scope==="voice"?"voiceSettingsErr":scope==="model"?"modelSettingsErr":scope==="interface"?"uiSettingsErr":"settingsErr");
   const submitted=_collectSettings(scope);
+  if(scope==="pet"){
+    if(!SETTINGS.connected||SETTINGS.savingPet||!Object.keys(submitted).length)return;
+    SETTINGS.savingPet=true;
+    updateSettingsDirtyCount();
+  }
   btn.disabled=true;
   try{
     const r=await apiRaw("/api/settings",{method:"POST",
@@ -455,12 +466,13 @@ async function saveSettings(scope="pet"){
     if(r&&r.ok){
       (r.applied||[]).forEach(key=>{if(Object.is(SETTINGS.draft[key],submitted[key]))delete SETTINGS.draft[key];});
       const restart=(r.restart||[]).length;
-      await loadSettings("已生效"+(restart?("（"+restart+" 项要重启桌宠才生效）"):""));
+      const note=restart?"已保存，"+restart+" 项需重启桌宠后生效。":"设置已保存";
+      await loadSettings(scope==="pet"?note:null);
       const applied=(r.applied||[]);
       const ttsTouched=applied.some(function(k){
         return k==="voice_service_enabled"||k.indexOf("tts_")===0||k.indexOf("gptsovits_")===0||
           k.indexOf("minimax_")===0||k.indexOf("xiaomi_")===0||k.indexOf("openai_tts_")===0||k==="current_voice";});
-      errorBox.textContent="设置已保存并应用"+(restart?"（部分项目需重启）":"");
+      if(scope!=="pet")errorBox.textContent=SETTINGS.connected?note:"已保存，暂时无法确认桌宠状态。";
       if(ttsTouched) watchTtsRebuild(errorBox.id);
     }else{
       errorBox.innerHTML='<div class="hint warn">'+icon("alert")+' '+
@@ -469,7 +481,10 @@ async function saveSettings(scope="pet"){
   }catch(e){
     errorBox.innerHTML='<div class="hint warn">'+icon("alert")+' '+esc(e.message)+'</div>';
   }finally{
-    btn.disabled=false;
+    if(scope==="pet"){
+      SETTINGS.savingPet=false;
+      updateSettingsDirtyCount();
+    }else btn.disabled=false;
   }
 }
 

@@ -325,7 +325,7 @@ document.addEventListener("click",function(e){
 
 /* 设置 Tab：保存 / 重读 / 恢复默认 / 滑块实时数值 */
 $("#settingsSave").addEventListener("click",()=>saveSettings("pet"));
-$("#settingsReload").addEventListener("click",function(){if(Object.keys(SETTINGS.draft).length&&!confirm("放弃尚未保存的修改并重新读取？"))return;SETTINGS.draft={};loadSettings();});
+$("#settingsReload").addEventListener("click",reloadPetSettings);
 $("#settingsReset").addEventListener("click",function(){
   if(!window.confirm("把所有设置恢复成默认？\n\n（模型配置不动 —— 那是特意填的）"))return;
   settingsAction("reset_defaults");

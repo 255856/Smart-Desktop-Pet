@@ -16,7 +16,6 @@ w.$ = selector => d.querySelector(selector);
 w.icon = () => '';
 w.fmtNum = String;
 w.SETTINGS = {schema:[], values:{}, appearance:{}, avatars:[], draft:{}};
-w.updateSettingsDirtyCount = () => {};
 w.renderL2dModels = w.renderL2dScenes = w.renderL2dActions = () => {};
 w.api = async url => {assert.equal(url,'/api/today?compact=true');return JSON.parse(JSON.stringify(snapshot));};
 w.fetch = async (url, options) => {
@@ -41,7 +40,7 @@ vm.runInContext(settings.slice(secretStart, secretEnd), context);
 vm.runInContext(settings.slice(settings.indexOf('function _rowGateReason(item){'), secretStart), context);
 vm.runInContext(settings.slice(secretEnd, start), context);
 vm.runInContext(settings.slice(start, end), context);
-const draftStart = settings.indexOf('function captureSettingsDraft(el){');
+const draftStart = settings.indexOf('function _collectSettings(');
 const draftEnd = settings.indexOf('async function loadSettings(note){', draftStart);
 assert(draftStart > 0 && draftEnd > draftStart);
 vm.runInContext(settings.slice(draftStart, draftEnd), context);
@@ -101,6 +100,33 @@ const settle = async () => {for(let i=0;i<12;i++)await new Promise(resolve=>setI
   w.captureSettingsDraft(keyInput);
   assert.equal(w.SETTINGS.draft.model_api_key,'sk-updated');
   // 切换供应商只展示对应的设置；克隆音色不应把小米引擎改回本地。
+  // 桌宠页的保存和放弃操作都只处理本页草稿。
+  w.SETTINGS.schema=[
+    {key:'model_api_key',group:'模型',type:'secret'},
+    {key:'tts_engine',group:'语音'},
+    {key:'notifications',group:'界面'},
+    {key:'window_scale',group:'外观'},
+  ];
+  Object.assign(w.SETTINGS.draft,{tts_engine:'xiaomi',notifications:false});
+  w.updateSettingsDirtyCount();
+  assert.equal(d.querySelector('#settingsReload').textContent,'重新读取');
+  assert(d.querySelector('#settingsSave').disabled);
+  w.SETTINGS.draft.window_scale=.5;
+  w.updateSettingsDirtyCount();
+  assert.match(d.querySelector('#settingsDirtyCount').textContent,/1 项/);
+  assert(!d.querySelector('#settingsSave').disabled);
+  w.confirm=()=>false;
+  await w.reloadPetSettings();
+  assert.equal(w.SETTINGS.draft.window_scale,.5);
+  w.confirm=()=>true;
+  await w.reloadPetSettings();
+  assert.deepEqual(w.SETTINGS.draft,{model_api_key:'sk-updated',tts_engine:'xiaomi',notifications:false});
+  w.SETTINGS.connected=false;
+  w.SETTINGS.draft.window_scale=.6;
+  w.updateSettingsDirtyCount();
+  assert(d.querySelector('#settingsSave').disabled);
+  w.SETTINGS.connected=true;
+
   w.SETTINGS.schema=[
     {key:'tts_engine',label:'引擎',type:'str',group:'语音',options:['edge','xiaomi','openai']},
     {key:'xiaomi_api_key',label:'小米密钥',type:'secret',group:'语音',only_engine:'xiaomi'},

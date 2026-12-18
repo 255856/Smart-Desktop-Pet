@@ -148,14 +148,13 @@ body:not([data-view="today"]) #todayDate{display:none}
 .set-row .lbl{font-size:13px}
 .set-bar{position:sticky;top:60px;z-index:5;padding:12px;background:var(--card);border:1px solid var(--line);border-radius:10px;flex-wrap:wrap}
 .set-bar .btn:first-child{background:var(--accent);color:var(--bg);border-color:var(--accent)}
-.pet-layout{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:20px;align-items:start}
+.pet-layout{display:grid;grid-template-columns:minmax(260px,32%) minmax(0,1fr);gap:20px;align-items:start}
 .pet-preview-wrap{padding:22px;min-width:0}
 .pet-preview-wrap h3{font-size:14px;margin:22px 0 12px}
-.pet-preview{min-width:0}
-.pet-preview-stage{position:relative;min-height:300px;background:var(--surface-sunken);border-radius:12px;display:flex;align-items:center;justify-content:center}
-.pet-preview-stage .today-avatar{width:85%;height:300px;object-fit:contain;border-radius:0}
-.pet-preview-stage .today-pill{position:absolute;left:13px;top:13px;background:var(--card)}
-.pet-preview-caption{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-top:20px}
+.pet-preview{display:flex;align-items:center;gap:14px;min-width:0}
+.pet-preview .today-avatar{width:64px;height:64px;flex:none;border-radius:16px;object-fit:cover}
+.pet-preview-caption,.pet-preview-wrap .set-model{min-width:0;overflow-wrap:anywhere;white-space:normal}
+.pet-preview-wrap .today-actions{margin-top:12px}
 .pet-preview-caption b{font-size:15px}
 .pet-preview-caption p{font-size:12px;color:var(--sub);margin:4px 0 0}
 .pet-controls{padding:22px;min-width:0}
@@ -193,7 +192,8 @@ body:not([data-view="today"]) #todayDate{display:none}
 @media(max-width:1100px){.stats{grid-template-columns:repeat(2,1fr);}}
 @media(max-width:1000px){
   .sidebar{width:180px;padding:24px 10px}.workspace{margin-left:180px}.brand{padding-left:6px;padding-right:0}.brand-text{font-size:15px}
-  .topbar{padding:0 20px}main{padding:24px 20px}.pet-layout{grid-template-columns:1fr}
+  .topbar{padding:0 20px}main{padding:24px 20px}.pet-layout{grid-template-columns:minmax(0,1fr)}
+  .pet-controls{grid-row:1}
   .today-grid{gap:24px}.today-profile{grid-template-columns:82px minmax(0,1fr)}
   .today-status{grid-column:1/-1;border-left:0;border-top:1px solid var(--line);padding:14px 0 0;gap:8px}
   #todayMeters{grid-template-columns:repeat(4,minmax(0,1fr))}
@@ -214,7 +214,9 @@ body:not([data-view="today"]) #todayDate{display:none}
   .inbox-list-pane{border-right:0;border-bottom:1px solid var(--line)}.inbox-list{max-height:300px}.inbox-detail{padding:20px}
   .stats{grid-template-columns:repeat(2,1fr)}.grid3,.grid2{grid-template-columns:1fr}.run-list{max-height:300px}
   .set-bar{top:52px}.pet-save-bar{top:auto;bottom:8px}.view-mode{flex-wrap:nowrap}.mem-net{height:440px}.mem-node-detail{max-width:90%}
-  .pet-preview-stage{min-height:240px}.pet-preview-stage .today-avatar{height:240px}
+  .pet-save-bar{position:static;padding:12px;gap:8px}
+  .pet-save-bar .hint:not(:empty){width:100%}
+  #petSettingsTabs{gap:14px;overflow-x:auto}
 }
 @media(max-width:600px){
   #todayMeters{grid-template-columns:repeat(2,minmax(0,1fr))}

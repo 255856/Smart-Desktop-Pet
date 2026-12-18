@@ -196,7 +196,7 @@ async function fetchToday(){
     todayMeter('饮水',available?p.strength_drink:null,'blue'));
   setTodayPart("#todayRuns",renderTodayRuns(data.runs||[],now));
   setTodayPart("#todayReminders",renderTodayReminders(data,now));
-  setTodayPart("#petPreview",'<div class="pet-preview-stage">'+avatar+'<span class="today-pill">当前角色头像</span></div><div class="pet-preview-caption"><div><b>'+esc(name)+'</b><p>'+connection+'</p></div><button type="button" class="btn ghost" data-go="state">状态与成长 '+icon('arrow-right')+'</button></div>');
+  setTodayPart("#petPreview",avatar+'<div class="pet-preview-caption"><b>'+esc(name)+'</b><p>'+connection+'</p></div>');
   setTodayPart("#sidebarCompanion",avatar+'<div><b>'+esc(name)+'</b><small>'+connection+'</small></div>');
   todaySignature=signature;
 }
