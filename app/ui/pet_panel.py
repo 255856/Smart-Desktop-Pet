@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import logging
+import math
 
 from app.core.qt.qt_compat import (
     QApplication, QEvent, QComboBox, QFrame, QGridLayout, QGuiApplication, QHBoxLayout, QLabel, QPoint, QPushButton,
@@ -28,6 +29,11 @@ class PetPanel(QWidget):
         self.setStyleSheet(ui_style.DIALOG_QSS + ui_style.WINDOW_CARD_QSS + """
             QWidget#pet_panel { background:transparent; border:0; }
             QWidget#pet_panel QPushButton { font-size:9pt; padding:9px 8px; border-radius:9px; }
+            QComboBox { color:@text; background:@input-bg; border:1px solid @border;
+                border-radius:6px; padding:4px 8px; }
+            QComboBox:focus { border-color:@accent; }
+            QComboBox QAbstractItemView { color:@text; background:@surface;
+                selection-color:@text; selection-background-color:@accent-bg; }
             QTabWidget::pane { border:0; background:transparent; }
             QTabBar::tab { background:transparent; border:0; border-bottom:2px solid transparent;
                 color:@sub; padding:10px 14px; margin:0; border-radius:0; }
@@ -46,16 +52,14 @@ class PetPanel(QWidget):
         body.setContentsMargins(18, 18, 18, 18)
         body.setSpacing(12)
         header = QHBoxLayout()
-        mark = QLabel("♡")
-        mark.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        mark.setFixedSize(38, 38)
-        mark.setStyleSheet("background:@accent-bg;color:@accent;border-radius:11px;font-size:20pt;")
-        header.addWidget(mark)
         self.title = QLabel()
         self.title.setMinimumWidth(0)
         self.title.setWordWrap(True)
         self.title.setStyleSheet("font-size:15pt;font-weight:600;color:@text;")
         header.addWidget(self.title, 1)
+        self.balance = QLabel()
+        self.balance.setStyleSheet("font-size:10pt;color:@sub;")
+        header.addWidget(self.balance)
         close = QPushButton("×")
         close.setObjectName("ghost_btn")
         close.setAccessibleName("收起桌宠面板")
@@ -79,10 +83,15 @@ class PetPanel(QWidget):
         quit_signal = getattr(pet, "quit_requested", None)
         if quit_signal is not None:
             self._button(footer, "退出", quit_signal.emit)
+        for index in range(footer.count()):
+            footer.itemAt(index).widget().setObjectName("ghost_btn")
         body.addLayout(footer)
+        self._messages_page = None
+        self.tabs.currentChanged.connect(self._refresh_messages)
         self._timer = QTimer(self)
         self._timer.setInterval(10000)
         self._timer.timeout.connect(self._refresh_summary)
+        self._timer.timeout.connect(self._refresh_messages)
 
     def _page(self, title):
         area = QScrollArea()
@@ -136,41 +145,63 @@ class PetPanel(QWidget):
         layout.addWidget(label)
         return label
 
+    @staticmethod
+    def _reading(value, *, money=False):
+        try:
+            number = float(value)
+        except (ValueError, TypeError):
+            return "—"
+        if not math.isfinite(number):
+            return "—"
+        return f"{number:g}" if money else f"{number:.0f}"
+
     def _refresh_summary(self):
         self.title.setText(self.pet._pet_name())
         snapshot_fn = getattr(self.pet, "companion_snapshot_fn", None)
         try:
             snapshot = snapshot_fn() if callable(snapshot_fn) else {}
             state = snapshot.get("pet") or {}
-            self.summary.setText(
-                f"Lv.{state.get('level', 1)}   ·   金币 {float(state.get('money', 0)):g}   ·   "
-                f"心情 {float(state.get('feeling', 0)):.1f}   ·   饱食 {float(state.get('strength_food', 0)):.1f}")
-            if hasattr(self, "_checkin_button"):
-                checked = bool(self.pet.checkin_status_fn()) if callable(getattr(self.pet, "checkin_status_fn", None)) else False
-                self._checkin_button.setText("今日已签到" if checked else "每日签到 · +100 金币")
-                self._checkin_button.setEnabled(not checked)
+            self.balance.setText(
+                f"Lv.{self._reading(state.get('level'))}    {self._reading(state.get('money'), money=True)} 金币")
+            metrics = [("心情", "feeling"), ("体力", "strength"),
+                       ("饱食", "strength_food"), ("饮水", "strength_drink")]
+            self.summary.setText("    ·    ".join(
+                f"{label} {self._reading(state.get(key))}" for label, key in metrics))
         except Exception:
+            self.balance.clear()
             self.summary.setText("状态暂不可用")
+        if hasattr(self, "_checkin_button"):
+            try:
+                status = getattr(self.pet, "checkin_status_fn", None)
+                checked = bool(status()) if callable(status) else False
+                text = "今日已签到" if checked else "每日签到 · +100 金币"
+            except Exception:
+                checked, text = True, "暂时无法签到"
+            self._checkin_button.setText(text)
+            self._checkin_button.setToolTip(text)
+            self._checkin_button.setAccessibleName(text)
+            self._checkin_button.setEnabled(not checked)
 
     def rebuild(self):
         current = max(0, self.tabs.currentIndex())
         scrolls = [self.tabs.widget(i).verticalScrollBar().value() for i in range(self.tabs.count())]
+        self._messages_page = None
         while self.tabs.count():
             widget = self.tabs.widget(0)
             self.tabs.removeTab(0)
             widget.deleteLater()
-        self._refresh_summary()
         pet, renderer = self.pet, self.pet.renderer
         self._renderer = renderer
         self._outfit_buttons.clear()
         companion = self._page("陪伴")
         daily = self._grid(companion)
         self._button(daily, "聊一会儿", lambda: self._leave(pet.chat_requested.emit), primary=True)
-        checked = bool(pet.checkin_status_fn()) if callable(getattr(pet, "checkin_status_fn", None)) else False
+
         def checkin():
             pet.checkin_requested.emit()
             QTimer.singleShot(0, self._refresh_summary)
-        self._checkin_button = self._button(daily, "今日已签到" if checked else "每日签到 · +100 金币", checkin, enabled=not checked)
+        self._checkin_button = self._button(daily, "每日签到 · +100 金币", checkin)
+        self._refresh_summary()
         self._build_foods(companion)
         self._label(companion, "一起玩")
         games = self._grid(companion)
@@ -206,7 +237,7 @@ class PetPanel(QWidget):
         messages = self._page("消息")
         self._messages_layout = messages
         self._message_signature = None
-        self._refresh_messages()
+        self._messages_page = self.tabs.widget(self.tabs.count() - 1)
         self._refresh_outfit()
         self.tabs.setCurrentIndex(min(current, self.tabs.count()-1))
         def restore_scrolls():
@@ -216,9 +247,13 @@ class PetPanel(QWidget):
         QTimer.singleShot(0, restore_scrolls)
 
     def _refresh_messages(self):
+        if not self.isVisible() or self._messages_page is None or self.tabs.currentWidget() is not self._messages_page:
+            return
         try:
             fn = getattr(self.pet, "notification_summary_fn", None)
-            data = fn() if callable(fn) else {}
+            data = fn() if callable(fn) else None
+            if not isinstance(data, dict):
+                data = {"error": True}
         except Exception:
             data = {"error": True}
         if data == self._message_signature:
@@ -292,9 +327,10 @@ class PetPanel(QWidget):
         # 打开、签到、切换装扮不销毁按钮，避免 mouse press/release 之间接收者消失。
         if not self.tabs.count() or self._renderer is not self.pet.renderer:
             self.rebuild()
-        self._refresh_summary()
-        self._refresh_outfit()
-        self._refresh_messages()
+        else:
+            self._refresh_summary()
+            self._refresh_outfit()
+            self._refresh_messages()
         screen = QGuiApplication.screenAt(position) or QGuiApplication.primaryScreen()
         if screen:
             bounds = screen.availableGeometry().adjusted(8, 8, -8, -8)
@@ -314,6 +350,7 @@ class PetPanel(QWidget):
 
     def showEvent(self, event):
         super().showEvent(event)
+        self._refresh_messages()
         QApplication.instance().installEventFilter(self)
 
     def eventFilter(self, obj, event):

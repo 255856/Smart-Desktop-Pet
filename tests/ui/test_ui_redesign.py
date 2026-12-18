@@ -60,6 +60,44 @@ def test_pet_panel_routes_model_actions_and_stays_on_screen(qapp):
         qapp.processEvents()
 
 
+def test_panel_reads_messages_only_when_shown_and_keeps_unknown_values(qapp):
+    from app.ui.pet_panel import PetPanel
+    pet = PanelPet()
+    point = qapp.primaryScreen().availableGeometry().center()
+    calls = []
+    pet.companion_snapshot_fn = lambda: {"pet": {"money": 10.5, "feeling": 89.2, "strength": 0}}
+    pet.notification_summary_fn = lambda: calls.append(1) or {"counts": {"unread": 1}}
+    panel = PetPanel(pet)
+    try:
+        panel.open_near(point)
+        assert not calls
+        assert "10.5" in panel.balance.text()
+        assert "心情 89" in panel.summary.text()
+        assert "体力 0" in panel.summary.text()
+        assert "饮水 —" in panel.summary.text()
+        panel.tabs.setCurrentIndex(2)
+        assert len(calls) == 1
+        inbox = find_button(panel, "打开收件箱")
+        panel._timer.timeout.emit()
+        assert len(calls) == 2
+        assert inbox is find_button(panel, "打开收件箱")
+        panel.hide()
+        panel.tabs.setCurrentIndex(0)
+        panel.tabs.setCurrentIndex(2)
+        assert len(calls) == 2
+        panel.open_near(point)
+        assert len(calls) == 3
+        panel.tabs.setCurrentIndex(1)
+        panel._timer.timeout.emit()
+        assert len(calls) == 3
+    finally:
+        panel.close()
+        pet.close()
+        panel.deleteLater()
+        pet.deleteLater()
+        qapp.processEvents()
+
+
 def test_panel_reopens_without_replacing_buttons_or_changing_size(qapp):
     from PyQt5.QtTest import QTest
     from app.core.qt.qt_compat import Qt
