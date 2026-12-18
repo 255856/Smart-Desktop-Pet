@@ -14,6 +14,14 @@ from app.ui import ui_style
 log = logging.getLogger(__name__)
 
 
+PET_GAMES = (("gomoku", "五子棋"), ("xiangqi", "中国象棋"), ("werewolf", "狼人杀"))
+
+
+def food_label(item):
+    price = float(item.price or 0)
+    return f"{item.name} · {price:g} 金币" if price else f"{item.name} · 免费"
+
+
 class PetPanel(QWidget):
     def __init__(self, pet):
         # Chromium 会抢走 Popup 的鼠标抓取；工具窗口由下面的事件过滤器收起。
@@ -197,8 +205,8 @@ class PetPanel(QWidget):
         daily = self._grid(companion)
         self._button(daily, "聊一会儿", lambda: self._leave(pet.chat_requested.emit), primary=True)
 
-        if hasattr(pet, "_toggle_quick_chat_menu"):
-            self._button(daily, "快捷输入", lambda: self._leave(pet._toggle_quick_chat_menu))
+        if hasattr(pet, "toggle_chat_input"):
+            self._button(daily, "快捷输入", lambda: self._leave(lambda: pet.toggle_chat_input(True)))
 
         def checkin():
             pet.checkin_requested.emit()
@@ -208,7 +216,7 @@ class PetPanel(QWidget):
         self._build_foods(companion)
         self._label(companion, "一起玩")
         games = self._grid(companion)
-        for game_id, label in (("gomoku", "五子棋"), ("xiangqi", "中国象棋"), ("werewolf", "狼人杀")):
+        for game_id, label in PET_GAMES:
             self._button(games, label, lambda _=False, key=game_id: self._leave(lambda: pet.game_requested.emit(key)))
         companion.addStretch()
 
@@ -316,8 +324,7 @@ class PetPanel(QWidget):
                     widget.hide()
                     widget.deleteLater()
             for item in groups[index][1]:
-                price = float(item.price or 0)
-                text = f"{item.name} · {price:g} 金币" if price else f"{item.name} · 免费"
+                text = food_label(item)
                 def feed(_=False, selected=item):
                     self.pet._on_feed_picked(selected)
                     self._refresh_summary()
@@ -326,7 +333,7 @@ class PetPanel(QWidget):
         categories.currentIndexChanged.connect(populate)
         populate(0)
 
-    def open_near(self, position: QPoint):
+    def open_near(self, position: QPoint | None):
         # 打开、签到、切换装扮不销毁按钮，避免 mouse press/release 之间接收者消失。
         if not self.tabs.count() or self._renderer is not self.pet.renderer:
             self.rebuild()
@@ -334,12 +341,21 @@ class PetPanel(QWidget):
             self._refresh_summary()
             self._refresh_outfit()
             self._refresh_messages()
-        screen = QGuiApplication.screenAt(position) or QGuiApplication.primaryScreen()
+        anchor = self.pet.frameGeometry()
+        point = position if position is not None else anchor.center()
+        screen = QGuiApplication.screenAt(point) or QGuiApplication.primaryScreen()
         if screen:
             bounds = screen.availableGeometry().adjusted(8, 8, -8, -8)
             self.setFixedSize(min(404, bounds.width()), min(560, bounds.height()))
-            x = position.x() if position.x()+self.width() <= bounds.right() else position.x()-self.width()
-            y = min(position.y(), bounds.bottom()-self.height()+1)
+            if position is None:
+                # 从操作栏打开时优先摆在桌宠旁边，避免盖住角色。
+                right = anchor.right() + 6
+                x = right if right + self.width() <= bounds.right() else anchor.left() - self.width() - 6
+                y = anchor.top()
+            else:
+                x = position.x() if position.x()+self.width() <= bounds.right() else position.x()-self.width()
+                y = position.y()
+            y = min(y, bounds.bottom()-self.height()+1)
             self.move(max(bounds.left(), x), max(bounds.top(), y))
         self.show()
         self.raise_()

@@ -123,7 +123,6 @@ class CompanionModes:
                 self._desktop_recording = False
             self._silence()
             self.pet._hide_bubble()
-            self.pet._hide_shortcuts()
             self.pet.toggle_chat_input(False)
             if mode == MEETING and cw is not None:
                 cw._close_confirm_box()

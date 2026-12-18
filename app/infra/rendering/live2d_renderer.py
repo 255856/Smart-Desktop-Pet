@@ -457,7 +457,7 @@ class Live2DRenderer(PetRenderer):
             view.setFixedSize(*self.widget_size)
             view.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground, True)
             # WA_TransparentForMouseEvents=False 显式声明（虽然默认值就是 False，但明确写出来更稳）
-            # NoContextMenu 策略：不让 WebView 弹自己的右键菜单，让 PetWindow 的 _show_context_menu 处理
+            # NoContextMenu 策略：不让 WebView 弹自己的右键菜单，让 PetWindow 处理右键操作栏
             view.setContextMenuPolicy(Qt.ContextMenuPolicy.NoContextMenu)
 
             # 自定义 Page：透明背景 + console 转发

@@ -141,7 +141,7 @@ class PetWindow(QWidget):
     # 每日签到（每天一次 +100 金币）
     checkin_requested = Signal()
 
-    # 快捷聊天输入（底部输入框发送消息）
+    # 快捷聊天输入
     chat_input_sent = Signal(str)
     chat_input_edited = Signal(str)
     composer_requested = Signal(object)
@@ -275,7 +275,8 @@ class PetWindow(QWidget):
         self._pat_from_console.connect(self._on_pat_click)
         register_poke_handler(self._emit_pat_from_console)
 
-        # 快捷聊天输入框（底部简单输入框）
+        # 右键和托盘共用同一个输入框，收起时保留草稿。
+        self._controls = None
         self._chat_input: Optional[QLineEdit] = None
 
         # 拖动
@@ -285,13 +286,6 @@ class PetWindow(QWidget):
 
         self._last_user_interaction_ts = 0.0
         self._user_inside = False
-        self._shortcut_bar = None
-        self._hover_timer = QTimer(self)
-        self._hover_timer.setSingleShot(True)
-        self._hover_timer.setInterval(550)
-        self._hover_timer.timeout.connect(self._show_shortcuts)
-        self.mouse_entered.connect(self._queue_shortcuts)
-        # 帧计时器
 
         self._build_window(always_on_top)
         # 默认播放待机
@@ -312,7 +306,7 @@ class PetWindow(QWidget):
         if self.renderer is None:
             display.setWordWrap(True)
             display.setAlignment(Qt.AlignmentFlag.AlignCenter)
-            display.setText(self.recovery_reason + "\n\n右键打开设置，选择模型后重试")
+            display.setText(self.recovery_reason + "\n\n右键选择「系统 → 打开控制台」，选择模型后重试")
             display.setStyleSheet("background:@surface;color:@text;border-radius:16px;padding:20px;")
             self.clearMask()
         else:
@@ -482,7 +476,7 @@ class PetWindow(QWidget):
             self.show_bubble(text, duration_ms=self.PAT_BUBBLE_MS)
 
     def _on_chat_input_sent(self) -> None:
-        """底部输入框回车发送消息到聊天。"""
+        """快捷输入框回车或点击发送。"""
         if self._chat_input is None:
             return
         text = self._chat_input.text().strip()
@@ -507,14 +501,20 @@ class PetWindow(QWidget):
         self._bubble_label.setMaximumWidth(max_width)
         self._bubble_label.setWordWrap(True)
         self._bubble_label.adjustSize()
+        # 长回复优先用足横向空间，避免 Qt 自动换成又窄又高的一列。
+        if self._bubble_label.height() > 80:
+            height = self._bubble_label.heightForWidth(max_width)
+            if 0 < height < self._bubble_label.height():
+                self._bubble_label.resize(max_width, height)
         bw, bx = bubble_geometry(self._window_size.width(), self._bubble_label.width())
-        self._bubble_label.move(bx, 10)
+        y = self._controls.bubble_y() if self._controls else 10
+        self._bubble_label.move(bx, y)
         # 尖角是带 pixmap 的 QLabel：首次显示前 width() 还是 QLabel 默认的 100，
         # 不先 adjustSize 就会按 100 算居中，尖角比气泡中心左偏 41.5px。
         self._bubble_tail.adjustSize()
         tw = self._bubble_tail.width()
         self._bubble_tail.move(bx + (bw - tw) // 2,
-                               10 + self._bubble_label.height() - 4)
+                               y + self._bubble_label.height() - 4)
         self._bubble_tail.show()
         self._apply_overlay_mask()
 
@@ -687,6 +687,8 @@ class PetWindow(QWidget):
 
     def _refresh_status_bar(self) -> None:
         """刷新数值；表情由 UIController 的统一状态信号驱动。"""
+        if self._controls and self._controls.visible:
+            self._controls.refresh()
         if self._attached_state is None or not self._status_visible:
             return
         s = self._attached_state
@@ -724,103 +726,26 @@ class PetWindow(QWidget):
         # 默认走自然
         return "natural"
 
-    def _queue_shortcuts(self):
-        if self._shortcut_bar is None or self._shortcut_bar.isHidden():
-            self._hover_timer.start()
-
-    def _hide_shortcuts(self):
-        self._hover_timer.stop()
-        if self._shortcut_bar is not None:
-            self._shortcut_bar.hide()
-            self._apply_overlay_mask()
-
-    def _show_shortcuts(self):
-        if (not self.isVisible() or not self.underMouse() or self._dragging
-                or getattr(self, "private_mode", False)
-                or (self._chat_input is not None and not self._chat_input.isHidden())):
-            return
-        if self._shortcut_bar is None:
-            from app.core.qt.qt_compat import QToolButton
-            self._shortcut_bar = QWidget(self)
-            self._shortcut_bar.setStyleSheet(
-                "QToolButton { color: @text; background: @card; border: 1px solid @field-border;"
-                "border-radius: 6px; font-size: 12px; padding: 0; }"
-                "QToolButton:hover { background: @accent-bg; color: @accent-d; }"
-                "QToolButton:pressed { background: @accent; color: @bg; }")
-            layout = QHBoxLayout(self._shortcut_bar)
-            layout.setContentsMargins(0, 0, 0, 0)
-            layout.setSpacing(3)
-            for title, callback in (("输入", self._toggle_quick_chat_menu), ("说话", None),
-                                    ("提醒", self.inbox_requested.emit), ("停止", self.stop_requested.emit)):
-                button = QToolButton()
-                button.setText(title)
-                button.setCursor(Qt.CursorShape.PointingHandCursor)
-                button.setFixedSize(40, 27)
-                if callback:
-                    button.clicked.connect(lambda _checked=False, fn=callback: fn())
-                else:
-                    button.setToolTip("按住说话，松开发送")
-                    button.pressed.connect(self.mic_pressed.emit)
-                    button.released.connect(self.mic_released.emit)
-                layout.addWidget(button)
-        bar = self._shortcut_bar
-        bar.adjustSize()
-        bar.move(max(0, (self.width() - bar.width()) // 2), self.height() - bar.height() - 3)
-        bar.raise_()
-        bar.show()
-        self._apply_overlay_mask()
-
-    def _build_chat_input(self) -> None:
-        """构建底部快捷聊天输入框。"""
-        if self._chat_input is not None:
-            return
-        self._chat_input = QLineEdit(self)
-        self._chat_input.setPlaceholderText("直接问我，回车发送")
-        self._chat_input.setMaxLength(2000)
-        self._chat_input.installEventFilter(self)
-        self._chat_input.setStyleSheet(
-            "QLineEdit { background-color: @input-bg; color: @text; "
-            "border: 1px solid @field-border; border-radius: 4px; "
-            "padding: 4px 8px; font-size: 11px; }")
-        self._chat_input.textEdited.connect(self.chat_input_edited.emit)
-        self._chat_input.returnPressed.connect(self._on_chat_input_sent)
-        # 定位到窗口底部
-        from app.core.qt.qt_compat import QToolButton
-        self._chat_input.setFixedHeight(32)
-        self._chat_input.setTextMargins(0, 0, 72, 0)
-        self._quick_mic = QToolButton(self._chat_input)
-        self._quick_mic.setText("按住说话")
-        self._quick_mic.setStyleSheet(
-            "QToolButton { color: @accent-d; background: @accent-bg; border: none;"
-            "border-radius: 4px; padding: 0; font-size: 12px; }"
-            "QToolButton:pressed { background: @accent; color: @bg; }")
-        self._quick_mic.setFixedSize(68, 26)
-        self._quick_mic.pressed.connect(self.mic_pressed.emit)
-        self._quick_mic.released.connect(self.mic_released.emit)
-        self._quick_mic.setToolTip("松开后本地识别并发送，不会带上输入框中的草稿")
-        self._chat_input.adjustSize()
-        self._chat_input.hide()
+    def _open_controls(self, *, full: bool) -> None:
+        if self._controls is None:
+            from .pet_controls import PetControls
+            self._controls = PetControls(self)
+            self._chat_input = self._controls.input
+        self._controls.show(full=full)
 
     def toggle_chat_input(self, visible: bool) -> None:
-        """显示/隐藏底部聊天输入框。"""
-        if visible and getattr(self, "private_mode", False):
+        if not visible:
+            if self._controls:
+                self._controls.hide()
+        elif getattr(self, "private_mode", False):
             self.chat_requested.emit()
-            return
-        if self._chat_input is None:
-            if not visible:
-                return
-            self._build_chat_input()
-        if visible:
-            self._hide_shortcuts()
-            self._chat_input.setFixedWidth(self._window_size.width() - 4)
-            self._chat_input.move(2, self._window_size.height() - self._chat_input.height() - 2)
-            self._quick_mic.move(self._chat_input.width() - 71, 3)
-            self._chat_input.show()
-            self._chat_input.raise_()
-            self._chat_input.setFocus()
         else:
-            self._chat_input.hide()
-        self._apply_overlay_mask()
+            self._open_controls(full=False)
+
+    def moveEvent(self, event):
+        super().moveEvent(event)
+        if self._controls and self._controls.visible:
+            self._controls.reposition()
 
     def set_listening_hint(self, text):
         if not hasattr(self, "_listen_hint"):
@@ -847,7 +772,7 @@ class PetWindow(QWidget):
 
     def keyPressEvent(self, event):
         if event.key() == Qt.Key.Key_Escape:
-            if self._chat_input is not None and self._chat_input.isVisible():
+            if self._controls and self._controls.visible:
                 self.toggle_chat_input(False)
             else:
                 self.stop_requested.emit()
@@ -890,7 +815,7 @@ class PetWindow(QWidget):
             self.setCursor(QCursor(Qt.CursorShape.ClosedHandCursor))
             # 不接受事件，让 Qt 能正常识别双击
         elif evt.button() == Qt.MouseButton.RightButton:
-            self._show_context_menu(event_global_pos(evt))
+            self._toggle_controls()
             evt.accept()
 
     def mouseMoveEvent(self, evt: QMouseEvent) -> None:
@@ -927,7 +852,7 @@ class PetWindow(QWidget):
         pause = getattr(self.renderer, "pause", None)
         if callable(pause):
             pause()
-        self._hide_shortcuts()
+        self.toggle_chat_input(False)
         self._suspend_timers()
         super().hideEvent(evt)
         self.visibility_changed.emit(False)
@@ -1015,7 +940,6 @@ class PetWindow(QWidget):
         super().enterEvent(evt)
 
     def leaveEvent(self, evt) -> None:
-        self._hide_shortcuts()
         self._user_inside = False
         self.mouse_left.emit()
         super().leaveEvent(evt)
@@ -1052,12 +976,6 @@ class PetWindow(QWidget):
         兜一层 RuntimeError：窗口正在销毁时控件可能已经没了，异常冒进 Qt 会让进程直接 abort。
         """
         try:
-            if obj is getattr(self, "_chat_input", None) and evt.type() == QEvent.Type.KeyPress:
-                if evt.key() == Qt.Key.Key_Escape:
-                    if self._quick_mic.isDown():
-                        self.stop_requested.emit()
-                    self.toggle_chat_input(False)
-                    return True
             return self._filter_display_event(obj, evt)
         except RuntimeError:
             return False
@@ -1337,11 +1255,6 @@ class PetWindow(QWidget):
         self.food_selected.emit(item.name)
 
 
-    def _toggle_quick_chat_menu(self) -> None:
-        """切换底部快捷输入框显示/隐藏。"""
-        self.activateWindow()
-        self.toggle_chat_input(self._chat_input is None or self._chat_input.isHidden())
-
     def _toggle_random_expressions(self) -> None:
         """开关挂机随机表情（保留给程序化调用；菜单项已移入设置面板）。"""
         if self.renderer is None or not hasattr(self.renderer, "set_random_expressions"):
@@ -1393,9 +1306,6 @@ class PetWindow(QWidget):
         resize = getattr(self.renderer, "set_size", None)
         if callable(resize):
             resize(self._window_size.width(), self._window_size.height())
-        self._hide_shortcuts()
-        if self._chat_input is not None and not self._chat_input.isHidden():
-            self.toggle_chat_input(True)
         if self._bubble_label.reply:
             self._bubble_label.render()
             self._place_bubble()
@@ -1404,6 +1314,8 @@ class PetWindow(QWidget):
         # 尺寸变化后旧遮罩坐标失效，需要重建
         self._mask_base = None
         self._body_region = None
+        if self._controls and self._controls.visible:
+            self._controls.reposition()
         self._mask_prev_region = None
         self._mask_sig = None
         self._mask_stable_count = 0
@@ -1424,6 +1336,7 @@ class PetWindow(QWidget):
 
     # 点击穿透遮罩的降采样倍率（1/4 后 numpy 运算量变 1/16）
     MASK_DOWN = 4
+    MASK_EXPAND_STEPS = 3
 
     def _setup_click_mask(self) -> None:
         """live2d 模式下周期性从渲染帧的 alpha 通道生成点击穿透遮罩。"""
@@ -1471,7 +1384,7 @@ class PetWindow(QWidget):
         """bool 剪影阵列（降采样坐标系）→ QRegion（窗口坐标系）。"""
         import numpy as np
         m = m.copy()
-        for _ in range(3):
+        for _ in range(self.MASK_EXPAND_STEPS):
             m = (m | np.roll(m, 1, 0) | np.roll(m, -1, 0)
                  | np.roll(m, 1, 1) | np.roll(m, -1, 1))
         region = QRegion()
@@ -1534,7 +1447,7 @@ class PetWindow(QWidget):
         QTimer.singleShot(450, grab)
 
     def _apply_overlay_mask(self) -> None:
-        # 回复、输入框变大时立即扩展点击范围，不必等待下一次模型截图。
+        # 回复气泡变大时立即扩展点击范围，不必等待下一次模型截图。
         body = getattr(self, "_body_region", None)
         if body is None:
             return
@@ -1751,7 +1664,8 @@ class PetWindow(QWidget):
             pass
         return "桌宠"
 
-    def _show_pet_panel(self, position: QPoint, tab: int | None = None) -> None:
+    def _show_pet_panel(self, position: QPoint | None = None, tab: int | None = None) -> None:
+        self.toggle_chat_input(False)
         from app.ui.pet_panel import PetPanel
         panel = getattr(self, "_companion_panel", None)
         if panel is None:
@@ -1760,5 +1674,8 @@ class PetWindow(QWidget):
         if tab is not None:
             panel.tabs.setCurrentIndex(tab)
 
-    def _show_context_menu(self, global_pos: QPoint) -> None:
-        self._show_pet_panel(global_pos)
+    def _toggle_controls(self) -> None:
+        if self._controls and self._controls.bottom.isVisible():
+            self._controls.hide()
+        else:
+            self._open_controls(full=True)

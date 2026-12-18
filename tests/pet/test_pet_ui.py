@@ -203,7 +203,7 @@ def test_status_bar_rows_show_numeric_values(pet_window):
 
 def test_quick_chat_input_uses_tokens():
     """快捷输入框底色与字色都要跟主题走。"""
-    src = (ROOT / "app/ui/pet_window.py").read_text("utf-8")
+    src = (ROOT / "app/ui/pet_controls.py").read_text("utf-8")
     assert "@input-bg" in src, "快捷输入框底色要跟主题走"
     assert "color: @text" in src, \
         "快捷输入框要显式写字色（深色下不能继承浅色字压半透明白底）"
@@ -387,30 +387,181 @@ def test_private_mode_hides_body_and_stream(pet_window):
     assert not pet_window._bubble_timer.isActive()
 
 
-def test_quick_mic_and_toolbar_fit(pet_window):
-    pet_window.toggle_chat_input(True)
-    assert pet_window._chat_input.rect().contains(pet_window._quick_mic.geometry())
-    pet_window._chat_input.setText("保留这句")
-    pet_window.toggle_chat_input(False)
-    assert pet_window._chat_input.text() == "保留这句"
-
-
-def test_hover_bar_opens_composer_and_tracks_resize(pet_window, monkeypatch):
-    from app.core.qt.qt_compat import QToolButton
+def test_quick_input_only_keeps_draft_and_cancels_hold(pet_window, qapp):
+    from PyQt5.QtTest import QTest
     pet = pet_window
     pet.show()
-    monkeypatch.setattr(pet, "underMouse", lambda: True)
-    pet._show_shortcuts()
-    bar = pet._shortcut_bar
-    assert bar.isVisible() and pet.rect().contains(bar.geometry())
-    buttons = {b.text(): b for b in bar.findChildren(QToolButton)}
-    assert set(buttons) == {"输入", "说话", "提醒", "停止"}
-    buttons["输入"].click()
-    assert bar.isHidden() and pet._chat_input.isVisible()
+    pet.toggle_chat_input(True)
+    controls = pet._controls
+    assert controls.top.isVisible() and controls.bottom.isHidden()
+    pet._chat_input.setText("保留这句")
+    signals = []
+    pet.mic_pressed.connect(lambda: signals.append("press"))
+    pet.mic_released.connect(lambda: signals.append("release"))
+    pet.stop_requested.connect(lambda: signals.append("stop"))
+    QTest.mouseClick(controls.mic, Qt.MouseButton.LeftButton)
+    QTest.mousePress(controls.mic, Qt.MouseButton.LeftButton)
+    QTest.keyClick(pet._chat_input, Qt.Key.Key_Escape)
+    QTest.mouseRelease(controls.mic, Qt.MouseButton.LeftButton)
+    assert signals == ["press", "release", "press", "stop"]
+    assert not controls.visible
+    assert pet._chat_input.text() == "保留这句"
+
+
+def test_right_click_bars_survive_transparent_gap_and_toggle(pet_window, qapp):
+    from PyQt5.QtTest import QTest
+    from app.core.qt.qt_compat import QEvent, QRegion, QToolButton
+    pet = pet_window
+    pet.show()
+    pet._body_region = QRegion(144, 56, 112, 305)
+    pet._apply_overlay_mask()
+    pet.mouse_entered.emit()
+    assert pet._controls is None
+    QTest.mouseClick(pet._display_widget, Qt.MouseButton.RightButton)
+    qapp.processEvents()
+    controls = pet._controls
+    assert not getattr(pet, "_companion_panel", None)
+    assert controls.top.isVisible() and controls.bottom.isVisible()
+    assert [b.text() for b in controls.bottom.findChildren(QToolButton)] == [
+        "投喂", "面板", "互动", "自定", "系统"]
+    qapp.sendEvent(pet._display_widget, QEvent(QEvent.Type.Leave))
+    qapp.sendEvent(pet, QEvent(QEvent.Type.Leave))
+    qapp.processEvents()
+    assert controls.top.isVisible() and controls.bottom.isVisible()
+    assert pet.mask() == pet._body_region
+    sent = []
+    pet.chat_input_sent.connect(sent.append)
+    pet._chat_input.setText("  试一下  ")
+    QTest.mouseClick(controls.send, Qt.MouseButton.LeftButton)
+    assert sent == ["试一下"]
+    QTest.mouseClick(pet, Qt.MouseButton.RightButton)
+    assert not controls.visible
+    QTest.mouseClick(pet, Qt.MouseButton.RightButton)
+    assert pet._chat_input.text() == "  试一下  "
+    QTest.keyClick(pet._chat_input, Qt.Key.Key_Return)
+    assert sent == ["试一下", "试一下"]
+    QTest.keyClick(pet._chat_input, Qt.Key.Key_Escape)
+    assert not controls.visible
+
+
+def _control_button(bar, text):
+    from app.core.qt.qt_compat import QToolButton
+    return next(button for button in bar.findChildren(QToolButton) if button.text() == text)
+
+
+def test_right_click_menus_are_lazy_and_route_existing_actions(pet_window, qapp):
+    from types import SimpleNamespace
+    from PyQt5.QtTest import QTest
+    from tests.support.widgets import PanelPet
+    pet = pet_window
+    pet.show()
+    pet.renderer = PanelPet().renderer
+    food = SimpleNamespace(name="苹果", price=2.5, desc="")
+    pet.food_store = SimpleNamespace(items=[food], grouped=lambda: [("水果", [food])])
+    pet.checkin_status_fn = lambda: True
+    calls = []
+    pet._on_feed_picked = calls.append
+    pet.appearance_selected = lambda group, key: calls.append((group, key))
+    pet.game_requested.connect(calls.append)
+    pet.inbox_requested.connect(lambda: calls.append("inbox"))
+    pet.open_settings_requested.connect(lambda: calls.append("settings"))
+    pet.chat_requested.connect(lambda: calls.append("chat"))
+    pet.stop_requested.connect(lambda: calls.append("stop"))
+
+    def open_menu(title):
+        QTest.mouseClick(pet, Qt.MouseButton.RightButton)
+        controls = pet._controls
+        QTest.mouseClick(_control_button(controls.bottom, title), Qt.MouseButton.LeftButton)
+        qapp.processEvents()
+        assert controls.menu.isVisible() and controls.visible
+        return {a.text(): a for a in controls.menu.actions()}
+
+    open_menu("投喂")["苹果 · 2.5 金币"].trigger()
+    assert not pet._controls.visible
+    actions = open_menu("互动")
+    assert not actions["今日已签到"].isEnabled()
+    menu = pet._controls.menu
+    QTest.mouseClick(menu, Qt.MouseButton.LeftButton, pos=menu.actionGeometry(actions["五子棋"]).center())
+    open_menu("自定")["配件"].menu().actions()[0].trigger()
+    open_menu("系统")["提醒与消息"].trigger()
+    open_menu("系统")["打开控制台"].trigger()
+    pet._toggle_controls()
+    _control_button(pet._controls.top, "停止").click()
+    _control_button(pet._controls.top, "聊天记录").click()
+    assert calls == [food, "gomoku", ("dress", "hat"), "inbox", "settings", "stop", "chat"]
+    assert not getattr(pet, "_companion_panel", None)
+    pet._toggle_controls()
+    _control_button(pet._controls.bottom, "面板").click()
+    assert pet._companion_panel.isVisible() and not pet._controls.visible
+    pet._companion_panel.hide()
+
+
+def test_controls_close_on_outside_click_and_protect_private_draft(pet_window, qapp):
+    from PyQt5.QtTest import QTest
+    from app.core.qt.qt_compat import QEvent, QWidget
+    pet = pet_window
+    pet.show()
+    pet._toggle_controls()
+    controls = pet._controls
+    controls.input.setText("不显示在会议中")
+    outside = QWidget()
+    outside.show()
+    try:
+        QTest.mouseClick(outside, Qt.MouseButton.LeftButton)
+        assert not controls.visible
+        pet.private_mode = True
+        pet._toggle_controls()
+        assert controls.bottom.isVisible() and not controls.top.isVisible()
+        assert not controls.input.isVisible()
+        _control_button(controls.bottom, "系统").click()
+        assert controls.menu.isVisible()
+        pet.hide()
+        assert not controls.visible and controls.menu is None
+        pet.private_mode = False
+        pet.show()
+        assert not controls.visible
+        pet._toggle_controls()
+        assert controls.input.text() == "不显示在会议中"
+        qapp.sendEvent(qapp, QEvent(QEvent.Type.ApplicationDeactivate))
+        assert not controls.visible
+    finally:
+        outside.close()
+
+
+def test_controls_clear_model_track_position_and_fit_screen(pet_window, qapp):
+    from app.core.qt.qt_compat import QPoint, QRegion, QRect
+    from app.modules.pet.state import PetState
+    pet = pet_window
+    bounds = qapp.primaryScreen().availableGeometry()
+    pet.move(bounds.center() - pet.rect().center())
+    pet.show()
+    pet.attach_state(PetState(feeling=73))
+    pet._body_region = QRegion(140, 48, 120, 306)
+    pet._toggle_controls()
+    controls = pet._controls
+    assert controls.meter.value() == 73
+    pet._attached_state.feeling = 30
+    pet._attached_state.on_change()
+    assert controls.meter.value() == 30
+    model = pet._body_region.boundingRect().translated(pet.pos())
+    assert controls.top.geometry().bottom() < model.top()
+    assert controls.bottom.geometry().top() > model.bottom()
+    previous = controls.top.pos()
+    pet.move(pet.pos() + QPoint(10, 0))
+    assert controls.top.pos() == previous + QPoint(10, 0)
     pet._apply_display_size_now(.2)
-    assert pet.rect().contains(pet._chat_input.geometry())
-    assert pet._chat_input.rect().contains(pet._quick_mic.geometry())
+    pet._body_region = QRegion(70, 25, 60, 160)
+    pet.show_streaming_bubble("这是一段正在生成的回复。" * 12)
+    for corner in (bounds.topLeft(), bounds.topRight(), bounds.bottomLeft(), bounds.bottomRight()):
+        pet.move(min(corner.x(), bounds.right() - pet.width() + 1),
+                 min(corner.y(), bounds.bottom() - pet.height() + 1))
+        qapp.processEvents()
+        bubble = QRect(pet._bubble_label.geometry()).translated(pet.pos())
+        for bar in (controls.top, controls.bottom):
+            assert bar.isVisible() and bounds.contains(bar.geometry())
+            assert not bar.geometry().intersects(bubble)
+            assert not bar.geometry().intersects(pet._body_region.boundingRect().translated(pet.pos()))
+        assert controls.top.rect().contains(QRect(controls.mic.mapTo(controls.top, QPoint()), controls.mic.size()))
+        assert controls.top.rect().contains(QRect(controls.input.mapTo(controls.top, QPoint()), controls.input.size()))
     pet.toggle_chat_input(False)
-    pet.private_mode = True
-    pet._show_shortcuts()
-    assert bar.isHidden()
+    assert pet._bubble_label.y() == 10
