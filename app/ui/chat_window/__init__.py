@@ -651,7 +651,7 @@ class ChatWindow(QWidget, VoiceJobActions, ToolRendering, ReplyStream, ChatVoice
         self._deferred_run_jobs: dict = {}
         # 这一轮是不是主人主动叫停的（决定 trace 记 cancelled 还是 success）
         self._user_stopped: bool = False
-        self.history: list[Message] = []
+        self.history = []
         self._MAX_HISTORY = 50  # 最多保留 50 条对话（超出则丢弃最早的）
         # 送给 LLM 的上下文字符预算,覆盖最近十来个来回
         self._CTX_CHAR_BUDGET = 12000
@@ -1218,6 +1218,7 @@ class ChatWindow(QWidget, VoiceJobActions, ToolRendering, ReplyStream, ChatVoice
         self.chat_view.setOpenExternalLinks(False)
         from .scrolling import LatestMessageButton
         self._latest_messages = LatestMessageButton(self.chat_view)
+        self.chat_view.verticalScrollBar().valueChanged.connect(self._page_on_scroll)
         # doSetSource 改由 _NoCmdNavQTextBrowser 覆盖, cmd: 不替换 view, 外部链接不动
         self.chat_view.anchorClicked.connect(self._on_chat_anchor_clicked)
         chat_font = QFont()
@@ -1719,8 +1720,7 @@ class ChatWindow(QWidget, VoiceJobActions, ToolRendering, ReplyStream, ChatVoice
         """主动搭话进入共享历史和下一轮上下文，不唤起窗口或结算任务奖励。"""
         msg = Message(role="assistant", content=text, emotion=guess_emotion(text))
         self.chat_store.add("assistant", text, emotion=msg.emotion.value)
-        self.history.append(msg)
-        self._trim_history()
+        self._record_chat_message(msg)
         if self._current_bot_msg is not None:
             self._insert_message_before_anchor(msg)
         else:
@@ -1759,7 +1759,6 @@ class ChatWindow(QWidget, VoiceJobActions, ToolRendering, ReplyStream, ChatVoice
                           emotion=emotion, tools=tools_loaded,
                           ts=float(getattr(sm, "ts", 0) or 0) or time.time())
             self._reinject_multimodal_from_tools(msg)
-            self._render_message(msg)
             self.history.append(msg)
             # 重启时只恢复历史确实引用的在途任务；完成的直接渲染语音条，
             # 不向聊天追加旧的成功/失败通知。
@@ -1768,9 +1767,66 @@ class ChatWindow(QWidget, VoiceJobActions, ToolRendering, ReplyStream, ChatVoice
                 job_id = voice_job_id(result) if name in _VOICE_KIND else ""
                 if job_id and read_voice_job(job_id).get("state") == "pending":
                     self._track_voice_job(name, args, result)
+        self._view_history = self.history.copy()
+        self._page_start = max(0, len(self._view_history) - self._PAGE_SIZE)
+        for msg in self._view_history[self._page_start:]:
+            self._render_message(msg)
         # 供界面恢复的历史可能远超过模型上下文的条数或字符上限。
         # 不在这里裁一次的话，启动后第一轮会把整份历史发给模型。
         self._trim_history()
+
+    _PAGE_SIZE = 30
+
+    @property
+    def history(self) -> list[Message]:
+        return self._context_history
+
+    @history.setter
+    def history(self, messages: list[Message]) -> None:
+        # 整段替换意味着换了对话。仅裁剪模型上下文时则保留已排版的记录。
+        self._context_history = messages
+        self._view_history: list[Message] | None = None
+        self._page_start = 0
+
+    def _record_chat_message(self, msg: Message) -> None:
+        if self._view_history is None:
+            self._view_history = self.history.copy()
+        self._view_history.append(msg)
+        self.history.append(msg)
+        self._trim_history()
+
+    def _page_on_scroll(self, value: int) -> None:
+        if value == 0 and self._page_start and not self._rebuilding_chat:
+            # 等本次滚动完成再改文档，避免在 Qt 更新滚动范围时重入。
+            QTimer.singleShot(0, self._prepend_history_page)
+
+    def _prepend_history_page(self) -> None:
+        bar = self.chat_view.verticalScrollBar()
+        if (not self._page_start or not self._view_history or self._rebuilding_chat
+                or bar.value() != 0 or not self.chat_view.isVisible()):
+            return
+        start = max(0, self._page_start - self._PAGE_SIZE)
+        page = self._view_history[start:self._page_start]
+        html = [(self._msg_html(msg), msg.role == "user") for msg in page]
+        doc = self.chat_view.document()
+        cursor = QTextCursor(doc)
+        first_format = cursor.blockFormat()
+        old_size = doc.characterCount()
+        old_max = bar.maximum()
+        cursor.beginEditBlock()
+        try:
+            for body, is_user in html:
+                self._insert_msg_html(cursor, body, is_user=is_user)
+                cursor.insertBlock()
+            cursor.setBlockFormat(first_format)
+        finally:
+            cursor.endEditBlock()
+        self._page_start = start
+        # 用 Qt 字符位置计算偏移，兼容表情、内嵌图片与工具表格。
+        if self._streaming_anchor_pos is not None:
+            self._streaming_anchor_pos += doc.characterCount() - old_size
+        doc.documentLayout().documentSize()
+        bar.setValue(bar.maximum() - old_max)
 
     def _on_clear(self) -> None:
         """v31+: 清屏 — 聊天窗 UI 清空, 但历史对话**仍保留**在内存 self.history
@@ -1784,6 +1840,10 @@ class ChatWindow(QWidget, VoiceJobActions, ToolRendering, ReplyStream, ChatVoice
         if self._generating:
             QMessageBox.information(self, "提示", "生成中，请先停止再清空")
             return
+        self._view_history = []
+        self._page_start = 0
+        self._voice_arrived = []
+        self._sticker_arrived = []
         # 清屏: chat_view DOM 清空, 主人看到的是空对话
         self.chat_view.clear()
         # 重新插欢迎语 (跟 _load_history 末尾一样, 跟第一次开窗的体验)
@@ -2074,8 +2134,7 @@ class ChatWindow(QWidget, VoiceJobActions, ToolRendering, ReplyStream, ChatVoice
         if not text:
             return
         msg = Message(role="user", content=text, skill=skill)
-        self.history.append(msg)
-        self._trim_history()
+        self._record_chat_message(msg)
         self.chat_store.add("user", text)  # 持久化用户消息
         self._render_message(msg)
         self._kickoff_llm()
@@ -2231,7 +2290,7 @@ class ChatWindow(QWidget, VoiceJobActions, ToolRendering, ReplyStream, ChatVoice
         """
         before = len(self.history)
         if before > self._MAX_HISTORY:
-            self.history = self.history[-self._MAX_HISTORY:]
+            self._context_history = self.history[-self._MAX_HISTORY:]
 
         # 字符预算：从新到旧累加，超出就截断
         budget = self._CTX_CHAR_BUDGET
@@ -2259,7 +2318,7 @@ class ChatWindow(QWidget, VoiceJobActions, ToolRendering, ReplyStream, ChatVoice
                 if len(kept) == 1 and not tail:
                     break
                 kept.pop(0)
-            self.history = kept + tail
+            self._context_history = kept + tail
 
         after = len(self.history)
         if after != before:
@@ -2342,7 +2401,7 @@ class ChatWindow(QWidget, VoiceJobActions, ToolRendering, ReplyStream, ChatVoice
             return
         try:
             before = len(self.history)
-            self.history = apply_compaction(
+            self._context_history = apply_compaction(
                 self.history, plan, text, self._make_summary_entry)
         except Exception:  # noqa: BLE001 - 摘要失败不许炸聊天路径
             log.exception("上下文压缩：应用摘要失败，退回「丢最旧」")
@@ -4046,8 +4105,7 @@ class ChatWindow(QWidget, VoiceJobActions, ToolRendering, ReplyStream, ChatVoice
         self._honesty_guard_voice_claim(parsed)
         # 逐句投递会在 _handle_done 后继续覆盖正文，必须在最终落库前补产物。
         self._reinject_multimodal_from_tools(self._current_bot_msg)
-        self.history.append(self._current_bot_msg)
-        self._trim_history()
+        self._record_chat_message(self._current_bot_msg)
         tools_list = [list(t) for t in self._current_bot_msg.tools] if self._current_bot_msg.tools else []
         # 持久化用 msg.content(已 re-inject),不是 parsed.text;否则历史看不到图
         self.chat_store.add(
@@ -4371,17 +4429,7 @@ class ChatWindow(QWidget, VoiceJobActions, ToolRendering, ReplyStream, ChatVoice
         sb.setValue(sb.maximum())
 
     def _rebuild_chat_view_from_history(self) -> None:
-        """完全重建 chat_view:从 self.history 重新渲染所有消息,再加上
-        当前 streaming 占位 (如果有)。
-
-        这是 cmd:toggle_tools 点击处理用的最稳路径,不动 anchor/cursor,
-        用全量重渲染替代「从 anchor 删到末尾再 insertHtml」(后者某些状态会擦白 chat)。
-
-        **这个函数以前是空的**（步骤号从 1 直接跳到 4）：docstring 说要「重建」，
-        实际既没清空也没重渲染 —— 点「已执行操作」时折叠状态改了，界面却一点没变
-        （owner 报「点开已执行操作后就会空白」）。现在按 docstring 实现：
-        清空 → 重渲染历史 → 重建 streaming 占位。
-        """
+        """只重绘已打开的页面，并恢复流式占位与滚动位置。"""
         # 记下滚动位置（重渲染后还要在底部）
         sb = self.chat_view.verticalScrollBar()
         old_scroll = sb.value()
@@ -4402,7 +4450,8 @@ class ChatWindow(QWidget, VoiceJobActions, ToolRendering, ReplyStream, ChatVoice
         welcome = getattr(self, "_welcome_msg", None)
         if welcome is not None:
             self._render_message(welcome)
-        for msg in list(self.history or []):
+        visible = self._view_history if self._view_history is not None else self.history
+        for msg in visible[self._page_start:]:
             self._render_message(msg)
         # 3.5 后到的语音条（合成好了 / 失败了才出现的那些）也要画出来
         for msg in list(getattr(self, "_voice_arrived", []) or []):
