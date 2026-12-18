@@ -9,6 +9,8 @@ let voiceJobItems=[];
 const VOICE_JOB_PAGE=8;
 const SETTING_HINT={voice_service_enabled:"关闭后停止语音合成、试听与唱歌，也不会自动启动本地 GPT-SoVITS 模型",model_base_url:"支持兼容 OpenAI 的接口",model_api_key:"留空保留当前密钥",model_name:"填写服务提供的模型名称",tts_enabled:"在支持的回复场景中自动朗读",tts_engine:"选择实际使用的语音服务",current_voice:"也可以在上方音色卡片中选择",notification_quiet:"普通消息保留在收件箱，不弹出提示",reminder_sound:"到点事项播放提示音",reminder_speech:"到点事项同时读给你听"};
 Object.assign(SETTING_HINT,{
+  wake_word_enabled:"默认关闭。开启后本机持续检测唤醒词，识别的指令文字将发送给当前聊天模型。回答结束后 10 秒内可直接继续说话。托盘可暂停。",
+  wake_words:"填写 1 到 5 个中文词，用逗号分隔。建议用四字词降低误唤醒。",
   voice_input_enabled:"按住录音，松开后在本机识别并发送文字。需要语音服务和本地 Whisper 模型。",
   talk_hotkey:"例如 Ctrl+Alt+V。松开后识别并直接发送，留空关闭。",
   silence_hotkey:"例如 Ctrl+Alt+M。保留文字回复，留空关闭。",

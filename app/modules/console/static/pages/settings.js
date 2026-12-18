@@ -107,7 +107,7 @@ function renderSettings(){
     const items=groups[group];
     const container=document.getElementById(containers[group]);
     const expanded=container.querySelector('.settings-more')?.open;
-    const basicKeys=group==="model"?["model_base_url","model_api_key","model_name"]:group==="voice"?["voice_service_enabled","tts_enabled","tts_engine","current_voice","xiaomi_base_url","xiaomi_api_key","xiaomi_model","minimax_base_url","minimax_api_key","minimax_model","openai_tts_base_url","openai_tts_api_key","openai_tts_model"]:null;
+    const basicKeys=group==="model"?["model_base_url","model_api_key","model_name"]:group==="voice"?["voice_service_enabled","voice_input_enabled","wake_word_enabled","wake_words","read_voice_replies","tts_enabled","tts_engine","current_voice","xiaomi_base_url","xiaomi_api_key","xiaomi_model","minimax_base_url","minimax_api_key","minimax_model","openai_tts_base_url","openai_tts_api_key","openai_tts_model"]:null;
     function rows(list){return list.map(item=>{
       const v=Object.prototype.hasOwnProperty.call(SETTINGS.draft,item.key)?SETTINGS.draft[item.key]:SETTINGS.values[item.key];
       const gate=_rowGateReason(item);

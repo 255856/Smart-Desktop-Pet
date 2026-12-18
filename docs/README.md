@@ -5,7 +5,7 @@
 | 分类 | 文档 |
 |---|---|
 | **总纲** | [project-overview.md](project-overview.md) —— 项目定位、状态反馈机制、功能与运行边界 |
-| **上手** | [quickstart.md](quickstart.md) · [troubleshooting.md](troubleshooting.md) |
+| **上手** | [quickstart.md](quickstart.md) · [桌面交流与语音唤醒](desktop-conversation.md) · [troubleshooting.md](troubleshooting.md) |
 | **架构** | [architecture.md](architecture.md) · [dev-testing.md](dev-testing.md) |
 | **配置与维护** | [config-reference.md](config-reference.md) · [数据初始化](data-reset.md) |
 | **能力** | [tools-reference.md](tools-reference.md) · [小型项目任务](project-tasks.md) · [emotion-system.md](emotion-system.md) · [邮件](mail.md) · [聊天表情包](chat-stickers.md) |

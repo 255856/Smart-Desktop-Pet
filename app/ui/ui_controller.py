@@ -8,6 +8,7 @@ from pathlib import Path
 
 from app.core.qt.qt_compat import QObject, QTimer, Signal
 from .chat_window import ChatWindow
+from .desktop_voice import DesktopVoice
 from app.ui.pet_window import PetWindow
 from app.modules.pet.state_manager import StateManager
 from app.modules.pet.state import is_night
@@ -37,7 +38,7 @@ def _attr(obj, name: str, default=None):
         return default
 
 
-class UIController(QObject):
+class UIController(QObject, DesktopVoice):
     """封装所有 UI 窗口管理和信号连接。"""
 
     # 口型同步信号桥（TTS 工作线程 emit，自动 queued 到主线程）
@@ -156,6 +157,8 @@ class UIController(QObject):
         from .desktop_hotkeys import DesktopHotkeys
         self.hotkeys = DesktopHotkeys()
         self._bind_hotkeys()
+        self.tray.act_pause_wake.triggered.connect(self._configure_wake)
+        self._configure_wake()
 
     #  控制服务
     def _start_control_server(self) -> None:
@@ -814,6 +817,7 @@ class UIController(QObject):
         self._stream_talking = False
         self._update_talking()
         self.pet.stop_streaming_bubble()
+        self._resume_wake(getattr(self, "_hands_free", False))
 
     def _setup_lipsync(self) -> None:
         self._tts_talking = False
@@ -829,6 +833,8 @@ class UIController(QObject):
             self.tts.on_speak_end = lambda: self._lipSyncChanged.emit(False)
 
     def _set_tts_talking(self, on: bool) -> None:
+        if not on:
+            self._echo_until = time.monotonic() + .45
         self._tts_talking = bool(on)
         self._update_talking()
 
@@ -841,12 +847,15 @@ class UIController(QObject):
 
     def _on_thinking_started(self) -> None:
         """模型开始思考：桌宠播放 think/think_2 动画。"""
+        self._pause_wake()
         self.pet._animate("set_thinking")
         self.pet.begin_reply()
 
     def _on_thinking_stopped(self) -> None:
         """模型思考结束：回到待机。"""
         self.pet._animate("set_idle")
+        if getattr(self, "_wake", None) and not self._hands_free:
+            self._resume_wake()
 
     #  视觉设置
     def _setting(self, key, default=None):
@@ -978,12 +987,15 @@ class UIController(QObject):
 
     def _mic_state(self, state):
         if state == "listening":
+            self._pause_wake()
             self.pet.begin_reply()
             self.pet.reply_status("在听，松开发送")
         elif state == "recognizing":
             self.pet.reply_status("正在辨认声音…")
         else:
             self._desktop_recording = False
+            if not getattr(self, "_hands_free", False):
+                self._resume_wake()
             self.pet.stop_streaming_bubble()
             notes = {"empty": "没听清，再说一次吧。", "busy": "上一句还在回复，语音未发送。",
                      "error": "未能识别，请检查麦克风和本地模型。"}
@@ -998,6 +1010,12 @@ class UIController(QObject):
         self._set_tts_talking(False)
 
     def _stop_reply(self):
+        self._hands_free = False
+        if getattr(self, "_wake", None):
+            self._wake.suspend()
+            self.pet.stop_streaming_bubble()
+            self.pet.set_listening_hint("")
+            self._wake.resume(False)
         cw = self._chat_window
         if cw is not None and cw._mic_busy:
             cw.set_voice_service_enabled(bool(self.cfg.character.voice_service_enabled))
@@ -1727,6 +1745,9 @@ class UIController(QObject):
                 "prompt_text": str(self._setting("gptsovits_prompt_text", character.gptsovits_prompt_text)),
                 "current_voice": str(self._setting("current_voice", character.current_voice)),
             }, persist=False)
+        if (hasattr(self, "tray") and changes.keys() &
+                {"voice_service_enabled", "voice_input_enabled", "wake_word_enabled", "wake_words"}):
+            self._configure_wake()
         # -- 模型 --------------------------------------------------------
         if any(k.startswith("model_") for k in changes):
             # 只应用本次变更；旧 settings.json 可能保留手工修改 config.yaml
@@ -2115,6 +2136,8 @@ class UIController(QObject):
             return
         self.__class__._cleanup_done = True
         log.info("=== 退出清理开始 ===")
+        if getattr(self, "_wake", None):
+            self._close_wake()
         if getattr(self, "_chat_window", None) is not None:
             if self._chat_window.asr:
                 self._chat_window.asr.cancel_recording()

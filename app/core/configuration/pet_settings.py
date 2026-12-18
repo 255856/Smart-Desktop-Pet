@@ -27,6 +27,8 @@ SETTING_SCHEMA: dict[str, dict[str, Any]] = {
                  "options": ["system", "light", "dark"], "default": "system"},
     "talk_hotkey": {"label": "按住说话组合键", "type": "str", "group": "界面", "default": ""},
     "silence_hotkey": {"label": "停止朗读组合键", "type": "str", "group": "界面", "default": ""},
+    "wake_word_enabled": {"label": "允许后台麦克风唤醒", "type": "bool", "group": "语音", "default": False},
+    "wake_words": {"label": "中文唤醒词", "type": "str", "group": "语音", "default": "你好小汐，小汐"},
     "voice_input_enabled": {"label": "启用本地语音输入", "type": "bool", "group": "语音"},
     "read_voice_replies": {"label": "语音提问后自动朗读", "type": "bool", "group": "语音", "default": False},
     "quick_hotkey": {"label": "快捷输入组合键", "type": "str", "group": "界面", "default": ""},

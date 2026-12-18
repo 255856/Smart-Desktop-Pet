@@ -1,6 +1,7 @@
 """语音识别（ASR）模块：麦克风录音 + faster-whisper 转文字。"""
 from __future__ import annotations
 
+from contextlib import contextmanager
 import logging
 import os
 import threading
@@ -18,6 +19,23 @@ os.environ.setdefault("KMP_DUPLICATE_LIB_OK", "TRUE")
 os.environ.setdefault("KMP_WARNINGS", "0")
 os.environ.setdefault("HF_ENDPOINT", "https://hf-mirror.com")
 os.environ.setdefault("HF_HUB_DISABLE_SSL_VERIFICATION", "1")
+
+
+_mic_lock = threading.Lock()
+
+
+@contextmanager
+def microphone(blocksize):
+    """按键优先。监听线程退出当前音频块之后才交出设备。"""
+    import sounddevice as sd
+    if not _mic_lock.acquire(timeout=1):
+        raise RuntimeError("麦克风正忙，请重试。")
+    try:
+        with sd.InputStream(samplerate=16000, channels=1,
+                            dtype="float32", blocksize=blocksize) as stream:
+            yield stream
+    finally:
+        _mic_lock.release()
 
 
 def asr_available() -> bool:
@@ -110,9 +128,7 @@ class SpeechRecognizer(QObject):
     def _record_loop(self, generation, stop) -> None:
         samples = []
         try:
-            import sounddevice as sd
-            with sd.InputStream(samplerate=self.SAMPLE_RATE, channels=1,
-                                dtype="float32", blocksize=0) as stream:
+            with microphone(self.SAMPLE_RATE // 20) as stream:
                 for _ in range(int(self._AVERAGE_MAX_SECONDS * 20)):
                     if stop.is_set():
                         break

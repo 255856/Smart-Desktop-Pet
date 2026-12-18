@@ -752,6 +752,20 @@ class PetWindow(QWidget):
             self._chat_input.hide()
         self._apply_overlay_mask()
 
+    def set_listening_hint(self, text):
+        if not hasattr(self, "_listen_hint"):
+            self._listen_hint = QLabel(self)
+            self._listen_hint.setStyleSheet(
+                "background: @bubble-bg; color: @bubble-text; border-radius: 8px; padding: 4px 8px;")
+        hint = self._listen_hint
+        if text:
+            hint.setText(text)
+            hint.adjustSize()
+            hint.move(max(0, (self.width() - hint.width()) // 2), max(0, self.height() - hint.height() - 38))
+            hint.raise_()
+        hint.setVisible(bool(text))
+        self._apply_overlay_mask()
+
     def quick_feedback(self, message):
         from app.core.qt.qt_compat import QToolTip
         if self._chat_input is not None and self._chat_input.isVisible():

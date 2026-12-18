@@ -94,6 +94,7 @@ pydantic-core==2.50.2
 pydantic-settings==2.15.0 ; python_full_version < '3.11'
 pydantic-settings==2.16.2 ; python_full_version >= '3.11'
 pygame==2.6.1
+pypinyin==0.55.0
 pyqt5==5.15.11
 pyqt5-qt5==5.15.2
 pyqt5-sip==12.20.0
@@ -110,6 +111,8 @@ requests==2.34.2
 requests-toolbelt==1.0.0
 rpds-py==0.30.0 ; python_full_version < '3.11'
 rpds-py==2026.9.1 ; python_full_version >= '3.11'
+sherpa-onnx==1.13.8
+sherpa-onnx-core==1.13.8 ; sys_platform == 'win32'
 sniffio==1.3.1
 sounddevice==0.5.6
 sqlite-vec==0.1.9
