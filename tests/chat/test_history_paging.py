@@ -74,6 +74,25 @@ def test_prepend_during_stream_does_not_replace_old_messages(saved_chat, qapp):
     assert text.count("最终回复") == 1 and "临时回复" not in text
 
 
+def test_voice_result_finds_its_original_page_after_context_trim(saved_chat, tmp_path, monkeypatch):
+    w = saved_chat
+    w.history[1].tools = [("mcp_voice_sing", "{}", "任务号：sing_test", "ok")]
+    w._drop_oldest_history()
+    assert len(w.history) == 50 and w._page_start == 40
+    path = tmp_path / "voice.wav"
+    path.touch()
+    monkeypatch.setattr(w, "_finish_voice_run", lambda *args: None)
+    redraws = []
+    monkeypatch.setattr(w, "_rebuild_chat_view_from_history", lambda: redraws.append(True))
+    w._voice_job_arrived({"id": "sing_test", "path": str(path)})
+    assert not redraws
+    w._view_history[-1].tools = [("mcp_voice_sing", "{}", "任务号：sing_latest", "ok")]
+    w._voice_job_arrived({"id": "sing_latest", "path": str(path)})
+    assert redraws == [True]
+    assert not w._voice_arrived
+    assert "对话001" not in w.chat_view.toPlainText()
+
+
 def test_clear_screen_does_not_restore_pages_on_rebuild(saved_chat, qapp):
     w = saved_chat
     w._on_clear()

@@ -668,15 +668,23 @@ class ChatVoice:
         # 把产物显示在发起它的消息下面；历史也能由任务号恢复同一条语音。
         # 没有对应消息（启动捡回的任务）时才单独补消息，避免重绘后出现两条。
         job_id = str(job.get("id") or "")
-        messages = list(getattr(self, "history", []) or [])
+        messages = getattr(self, "_view_history", None)
+        if messages is None:
+            messages = getattr(self, "history", None) or []
         current = getattr(self, "_current_bot_msg", None)
-        if current is not None:
-            messages.append(current)
-        if job_id and any(voice_job_id(t[2]) == job_id
-                          for msg in messages for t in msg.tools if len(t) >= 3):
-            self._rebuild_chat_view_from_history()
-            self._finish_voice_run("success", str(job.get("note") or ""))
-            return
+
+        def owns_job(msg):
+            return any(voice_job_id(t[2]) == job_id for t in msg.tools if len(t) >= 3)
+
+        if job_id:
+            # 视图保留的历史可能已经从模型上下文移除。未翻到的页面会在首次排版时读取结果。
+            index = len(messages) if current is not None and owns_job(current) else next(
+                (i for i in reversed(range(len(messages))) if owns_job(messages[i])), None)
+            if index is not None:
+                if index >= getattr(self, "_page_start", 0):
+                    self._rebuild_chat_view_from_history()
+                self._finish_voice_run("success", str(job.get("note") or ""))
+                return
         # 结果文本按生产端的约定写（界面靠它解析路径 / 时长 / 体积）
         text = ("语音合成好了（%.1f 秒，%.1f KB）。音频在 %s。"
                 % (dur, size / 1024.0, path))
