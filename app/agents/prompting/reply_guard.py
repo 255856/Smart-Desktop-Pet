@@ -14,6 +14,37 @@ _EMPTY_REPLY_FALLBACK = _EMPTY_REPLY_FALLBACKS[0]
 
 _EMPTY_REPLY_FALLBACK_INDEX = 0
 
+
+_DESKTOP_WRITE = re.compile(
+    r"(?:输入框|编辑框|聊天框|搜索框|窗口|微信|QQ)(?:里|中|内|上)?\s*(?:输入(?!法|框)|填入|填写|打字|键入|写入|粘贴)"
+    r"|(?:输入到|填到|填入|写入|写进|粘贴到).{0,16}(?:输入框|编辑框|聊天框|搜索框)"
+)
+_EDITOR_CLAIM = re.compile(
+    r"(?:输入框|编辑框|聊天框).{0,8}(?:能|可以|找到了|定位到了|看到了)"
+    r"|(?:能|可以|找到|看到|定位到).{0,10}(?:输入框|编辑框|聊天框|填入|填写|打字)"
+    r"|(?:已|成功|帮你|帮主人).{0,10}(?:输入|填入|写入|填写|发送|发出)|搞定|完成了"
+)
+
+
+def desktop_write_requested(text):
+    """只用于识别结果核对，不授予任何动作权限。"""
+    match = _DESKTOP_WRITE.search(text)
+    return bool(match and not re.search(r"不要|不用|别|禁止|无需", text[max(0, match.start() - 8):match.start()]))
+
+
+def missing_editor_reply(text):
+    """仅替换与本轮控件检查相矛盾的说法，保留单列的草稿和追问。"""
+    notice = "刚才未找到可定位的输入框，没有填写或发送。"
+    kept = []
+    for line in text.splitlines():
+        if not _EDITOR_CLAIM.search(line) or re.search(r"^(?:草稿|「|“|>)|未找到|找不到|无法填写", line.strip()):
+            kept.append(line)
+    rest = "\n".join(kept).strip()
+    if "未找到" in rest or "找不到" in rest:
+        return rest
+    return notice + ("\n" + rest if rest else "")
+
+
 def _next_empty_reply_fallback() -> str:
     """取下一条空回复兜底话术（轮换；连续两次不同）。"""
     global _EMPTY_REPLY_FALLBACK_INDEX

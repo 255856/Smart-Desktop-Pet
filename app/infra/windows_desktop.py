@@ -10,7 +10,7 @@ import subprocess
 import sys
 import time
 
-from app.infra.desktop_plan import Window, Stop, bind, key, private, run_steps, unsafe, validate
+from app.infra.desktop_plan import Window, Stop, UnverifiedAction, bind, key, private, run_steps, unsafe, validate
 
 
 def identity(hwnd):
@@ -101,15 +101,17 @@ class WindowsDesktop:
     def same_window(self, w):
         return identity(w.hwnd) == w
 
+    def foreground(self, w):
+        import win32gui as gui
+        return gui.GetForegroundWindow() == w.hwnd
+
     def focus(self, w):
         import win32gui as gui
-        if gui.GetForegroundWindow() != w.hwnd:
+        if not self.foreground(w):
             try:
                 gui.SetForegroundWindow(w.hwnd)
             except Exception:
-                pass
-        if gui.GetForegroundWindow() != w.hwnd:
-            raise Stop("Windows 未允许切换前台，请手动切换或直接按控件名操作")
+                pass  # Windows 可能拒绝抢前台，调用方仍会等待并检查用户手动切换的结果。
 
     def scan(self, w, ocr):
         if not self.same_window(w):
@@ -150,7 +152,7 @@ class WindowsDesktop:
             check()
             p.SetValue(step["text"])
             if p.CurrentValue != step["text"]:
-                raise Stop("输入后核对不一致")
+                raise UnverifiedAction("输入后核对不一致")
         else:
             check()
             getattr(p, "Select" if kind == "SelectionItem" else kind)()
@@ -233,20 +235,28 @@ def recognize_pixels(width, height, pixels):
 def click_ocr(w, node, check):
     import win32gui as gui
     import win32process
+
+    def check_foreground():
+        if gui.GetForegroundWindow() != w.hwnd:
+            raise Stop("目标窗口不在前台，未点击。请先将它切到最前面")
+
     # 自绘界面的整行文字需连续两次位置一致，且命中点确实属于已确认的前台窗口。
+    check_foreground()
     matches = [n for n in scan_ocr(w) if key(n.name) == key(node.name)]
     if len(matches) != 1 or matches[0].point != node.point:
         raise Stop("画面文字或位置已变化")
     pt = gui.ClientToScreen(w.hwnd, node.point)
     child = gui.WindowFromPoint(pt)
-    if (gui.GetForegroundWindow() != w.hwnd or not child or gui.GetAncestor(child, 2) != w.hwnd
-            or win32process.GetWindowThreadProcessId(child)[1] != w.pid or unsafe(gui.GetWindowText(child))
-            or gui.GetClassName(child).lower() in {"edit", "combobox"}):
-        raise Stop("文字位置被遮挡或不在目标窗口")
+    if (not child or gui.GetAncestor(child, 2) != w.hwnd
+            or win32process.GetWindowThreadProcessId(child)[1] != w.pid):
+        raise Stop("文字位置被遮挡或不在目标窗口，未点击")
+    if unsafe(gui.GetWindowText(child)) or gui.GetClassName(child).lower() in {"edit", "combobox"}:
+        raise Stop("命中敏感控件或编辑区，不能按画面文字点击")
     x, y = gui.ScreenToClient(child, pt)
     if not (0 <= x < 32768 and 0 <= y < 32768):
         raise Stop("控件位置无效")
     check()
+    check_foreground()
     if gui.WindowFromPoint(pt) != child or gui.ClientToScreen(w.hwnd, node.point) != pt:
         raise Stop("目标发生移动")
     from app.infra.windows_click import WindowsClick
@@ -255,7 +265,7 @@ def click_ocr(w, node, check):
     down = send(child, 0x201, 1, packed, 0x23, 200, None)
     up = send(child, 0x202, 0, packed, 0x23, 200, None)
     if not down or not up:
-        raise Stop("目标窗口未响应点击")
+        raise UnverifiedAction("目标窗口未响应点击")
 
 
 def execute(steps, scope, cancelled):

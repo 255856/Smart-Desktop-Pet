@@ -122,6 +122,9 @@ def reduce_run_outcome(context: RunContext, events: list[AgentEvent]) -> RunOutc
     if any(e.kind == "meta" and e.payload.get("event") == "budget_closing" for e in events):
         return RunOutcome(context.root_run_id, "partial" if "ok" in statuses else "unknown", tuple(results),
                           "执行预算已到收尾边界，尚未确认完整任务完成")
+    if status == "success" and any(e.kind == "meta" and e.payload.get("event") == "desktop_input_missing"
+                                   for e in events):
+        return RunOutcome(context.root_run_id, "partial", tuple(results), "已识别界面，未找到可定位的输入框")
     return RunOutcome(context.root_run_id, status, tuple(results))
 
 

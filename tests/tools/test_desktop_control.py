@@ -61,6 +61,111 @@ def test_unnamed_edit_with_safe_id_can_be_discovered():
     device.nodes = [Node("", "输入框", "note")]
     result = run_steps(STEPS[:1], {"演示一": A}, device)
     assert result[0]["界面数据"][0]["ID"] == "#note"
+    assert result[0]["输入框候选数"] == 1
+    assert "未验证" in result[0]["填写说明"]
+
+
+def test_only_ocr_text_is_not_an_editor():
+    device = Screen()
+    device.scan = lambda w, ocr: [Node("输入", "文字定位")] if ocr else [Node("关闭", "按钮")]
+    scope = {"演示一": A}
+    summary = run_steps(STEPS[:1], scope, device)[0]
+    assert summary["识别方式"] == "OCR" and summary["输入框候选数"] == 0
+    assert "未找到" in summary["填写说明"]
+    # 主动选择 OCR 时根本没查控件，不能据此判定窗口不提供输入框。
+    manual = run_steps([dict(STEPS[0], ocr=True)], scope, device)[0]
+    assert manual["输入框候选数"] is None
+    ticks = iter(range(100))
+    with pytest.raises(Stop, match="未找到.*输入框") as exc:
+        run_steps([dict(STEPS[2], window="演示一", target="输入")], scope, device,
+                  clock=lambda: next(ticks), sleep=lambda _: None)
+    assert "可能已生效" not in str(exc.value) and not device.actions
+
+
+def test_usable_edit_is_in_summary_even_when_many_labels():
+    device = Screen()
+    device.nodes = [Node(str(i), "文字") for i in range(45)] + [
+        Node("密码", "输入框"), Node("备注", "输入框", "note")]
+    result = run_steps(STEPS[:1], {"演示一": A}, device)[0]
+    assert result["输入框候选数"] == 1
+    assert len(result["界面数据"]) == 40 and "#note" in str(result)
+    assert "密码" not in str(result)
+
+
+@pytest.mark.parametrize("fields,message", [
+    ({"action": "input", "text": "内容"}, "目标"),
+    ({"action": "input", "target": "备注"}, "填写内容"),
+    ({"action": "input", "target": "备注", "text": "内容", "ocr": True}, "文字识别"),
+    ({"action": "input", "target": "备注", "text": "内容", "expect": "内容"}, "点击"),
+])
+def test_plan_error_identifies_step_without_echoing_arguments(fields, message):
+    with pytest.raises(Stop, match=f"第 2 步.*{message}"):
+        validate([STEPS[0], dict(fields, window="演示二")])
+
+
+def test_existing_label_does_not_verify_a_click():
+    device = Screen()
+    device.nodes.append(Node("完成", "文字"))
+    with pytest.raises(Stop, match="点击前") as exc:
+        run_steps([STEPS[1]], {"演示一": A}, device)
+    assert "可能已生效" not in str(exc.value) and not device.actions
+
+
+@pytest.mark.parametrize("focus", [True, False])
+def test_ocr_waits_for_confirmed_foreground_before_reading_positions(focus):
+    device = Screen()
+    scoped = {"演示一": A}
+    steps = [{"action": "click", "window": "演示一", "target": "开始", "ocr": True}]
+    if focus:
+        steps.insert(0, {"action": "focus", "window": "演示一"})
+    assert "5 秒" in confirmation(steps, scoped)
+    device.focus = lambda w: None
+    ready = iter([False, True, True])
+    device.foreground = lambda w: next(ready)
+    def restore(_):
+        assert not device.scans and not device.actions
+    run_steps(steps, scoped, device, sleep=restore)
+    assert device.actions == [(101, "开始")]
+
+    device = Screen()
+    device.focus = lambda w: None
+    device.foreground = lambda w: False
+    ticks = iter(range(50))
+    with pytest.raises(Stop, match="未切到前台"):
+        run_steps(steps, scoped, device, clock=lambda: next(ticks), sleep=lambda _: None)
+    assert not device.actions and not device.scans
+
+
+def test_write_guard_preserves_draft_and_read_only_questions():
+    from app.agents.prompting.reply_guard import desktop_write_requested, missing_editor_reply
+    assert desktop_write_requested("在微信上当前输入框输入一些内容然后发送")
+    assert not desktop_write_requested("查看微信有哪些输入框")
+    assert not desktop_write_requested("不要在聊天框里输入这段话")
+    draft = "草稿：我今天完成了工作，明天见。"
+    text = missing_editor_reply("输入框也能碰到。\n" + draft)
+    assert draft in text and "未找到" in text and "能碰到" not in text
+
+
+@pytest.mark.parametrize("covered", [True, False])
+def test_ocr_refuses_obstruction_and_focus_loss(monkeypatch, covered):
+    import sys
+    from types import SimpleNamespace
+    from app.infra import windows_desktop
+    node = Node("开始", "文字定位", point=(4, 8))
+    foreground = iter([A.hwnd, B.hwnd])
+    gui = SimpleNamespace(GetForegroundWindow=lambda: next(foreground),
+                          ClientToScreen=lambda hwnd, pt: pt, ScreenToClient=lambda hwnd, pt: pt,
+                          WindowFromPoint=lambda pt: B.hwnd if covered else A.hwnd,
+                          GetAncestor=lambda hwnd, _: hwnd, GetWindowText=lambda hwnd: "演示一",
+                          GetClassName=lambda hwnd: "自绘")
+    monkeypatch.setitem(sys.modules, "win32gui", gui)
+    monkeypatch.setitem(sys.modules, "win32process", SimpleNamespace(
+        GetWindowThreadProcessId=lambda hwnd: (1, A.pid)))
+    monkeypatch.setitem(sys.modules, "app.infra.windows_click", SimpleNamespace(
+        WindowsClick=lambda: pytest.fail("目标已变化，不能点击")))
+    monkeypatch.setattr(windows_desktop, "scan_ocr", lambda w: [node])
+    with pytest.raises(Stop, match="遮挡" if covered else "前台"):
+        windows_desktop.click_ocr(A, node, lambda: None)
 
 
 def test_desktop_scope_observation_and_cross_app():
@@ -123,7 +228,7 @@ def test_cancel_or_change_during_lookup_and_missing_result():
         assert not device.actions
     device = Screen()
     times = iter(range(100))
-    with pytest.raises(Stop, match="未找到"):
+    with pytest.raises(Stop, match="未找到.*可能已生效"):
         run_steps([dict(STEPS[1], expect="下一页"), *STEPS[2:]], scope, device,
                   clock=lambda: next(times), sleep=lambda _: None)
     assert device.actions == [(101, "开始")]

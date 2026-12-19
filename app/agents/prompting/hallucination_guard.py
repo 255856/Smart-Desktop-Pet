@@ -288,13 +288,16 @@ class RiskyToolConfirm:
             if policy.decision in (Decision.REFUSE, Decision.REJECT):
                 return stopped("blocked", policy.reason)
             cancel = current_request_cancel.get()
-            from app.infra.desktop_plan import current_plan, Stop
+            from app.infra.desktop_plan import current_plan, Stop, PlanError, check_input_targets
             desktop = None
             if name == "desktop_control":
                 from app.infra.windows_desktop import prepare
                 try:
                     scope = await asyncio.to_thread(prepare, args.get("steps") if isinstance(args, dict) else None)
+                    check_input_targets(args["steps"], scope, ctx.desktop_no_edits)
                     desktop = (binding, scope)
+                except PlanError as exc:
+                    return stopped("error", str(exc))
                 except Stop as exc:
                     return stopped("blocked", str(exc))
             if policy.decision == Decision.CONFIRM:

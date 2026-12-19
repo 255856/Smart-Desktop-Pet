@@ -1378,6 +1378,9 @@ class LangChainAgent:
         tool_args: dict[str, dict] = {}
         call_chunks: dict[str, AIMessageChunk] = {}
         grounded_texts: list[str] = []
+        missing_editor = False
+        desktop_input_attempted = False
+        desktop_fallback = ""
         emitted = False
         try:
             async with aclosing(self._agent.astream(
@@ -1416,26 +1419,36 @@ class LangChainAgent:
                                          request_index=usage_calls.request_index(_meta))
                             yield build_usage_event(usage)
                         text = visible_text.feed(chunk, _meta)
-                        if text:
+                        if text and not missing_editor:
                             emitted = True
                             yield ("text", text)
                     elif isinstance(chunk, ToolMessage):
                         emitted = True
                         tail = visible_text.end_call()
-                        if tail:
+                        if tail and not missing_editor:
                             yield ("text", tail)
                         name = chunk.name or ""
                         import json as _json
                         args_text = _json.dumps(tool_args.get(chunk.tool_call_id, {}), ensure_ascii=False)
                         result = chunk.content if isinstance(chunk.content, str) else str(chunk.content)
-                        # 高风险工具 confirm 拦截 sentinel:ToolMessage 内容是 JSON,
-                        # status="awaiting_confirmation" / "rejected"。识别后除了
-                        # yield tool 事件让 UI 正常显示,还要 yield confirm_needed
-                        # 让上层有机会弹 confirm dialog + 调 confirm_tool_call。
+                        missing_editor = False
+                        desktop_fallback = ""
+                        parsed = None
+                        # 确认前被拦截的工具没有执行信封。保留真实原因，避免界面将空回复当成成功。
                         try:
-                            import json as _json
                             parsed = _json.loads(result)
-                            if not isinstance(getattr(chunk, "artifact", None), dict) and isinstance(parsed, dict) and parsed.get("status") in (
+                            sentinel = not isinstance(getattr(chunk, "artifact", None), dict) and isinstance(parsed, dict)
+                            if sentinel and name == "desktop_control" and parsed.get("tool") == name and parsed.get("status") in (
+                                    "error", "blocked", "rejected", "cancelled", "unknown"):
+                                # 预检发生在确认前。只显示本地生成的原因，不回显未经批准的窗口名或正文。
+                                reason = parsed.get("message") or "桌面操作已停止。"
+                                status = parsed["status"]
+                                yield ("tool", name, "{}", reason, status, {
+                                    "tool_call_id": chunk.tool_call_id,
+                                    "error_code": "desktop_preflight" if status == "error" else "desktop_" + status})
+                                yield ("done", reason, {})
+                                return
+                            if sentinel and parsed.get("status") in (
                                 "awaiting_confirmation", "rejected", "blocked", "cancelled", "unknown",
                             ):
                                 tc_id = getattr(chunk, "tool_call_id", "") or ""
@@ -1461,11 +1474,35 @@ class LangChainAgent:
                             status, _ = classify_tool_result(name, result)
                         if status == "ok":
                             grounded_texts.append(result)
+                        if name == "desktop_control" and isinstance(artifact, dict):
+                            plan = tool_args.get(chunk.tool_call_id) or {}
+                            if isinstance(plan, dict) and isinstance(plan.get("steps"), list):
+                                desktop_input_attempted |= any(isinstance(s, dict) and s.get("action") == "input"
+                                                               for s in plan["steps"])
+                            if status == "ok" and isinstance(parsed, dict):
+                                from app.agents.prompting.intent import current_user_text
+                                from app.agents.prompting.reply_guard import desktop_write_requested
+                                steps = parsed.get("步骤结果")
+                                if isinstance(steps, list) and "已核对输入内容" in steps:
+                                    desktop_input_attempted = True
+                                if isinstance(steps, list) and steps and isinstance(steps[-1], dict):
+                                    desktop_fallback = "已识别窗口，尚未核实后续操作。"
+                                    # 仅在本轮明确要求写入却只读到文字时暂缓朗读，防止先播出错误结论。
+                                    missing_editor = (steps[-1].get("输入框候选数") == 0
+                                                      and not desktop_input_attempted
+                                                      and desktop_write_requested(current_user_text.get()))
+                            elif artifact.get("error_code") in ("desktop_stopped", "desktop_unknown"):
+                                desktop_fallback = result.removeprefix("失败：")
                         yield ("tool", name, args_text, result, status,
                                {"tool_call_id": chunk.tool_call_id,
                                 **({"error_code": artifact["error_code"]}
                                    if isinstance(artifact, dict) and artifact.get("error_code") else {})})
-            yield ("done", visible_text.final(grounded_texts), {"emotion": visible_text.emotion})
+            final = visible_text.final(grounded_texts)
+            if missing_editor:
+                from app.agents.prompting.reply_guard import missing_editor_reply
+                final = missing_editor_reply(final)
+                yield ("meta", {"event": "desktop_input_missing"})
+            yield ("done", final or desktop_fallback, {"emotion": visible_text.emotion if not missing_editor else ""})
             return
         except Exception as e:
             msg = str(e)

@@ -22,6 +22,8 @@ class RunContext:
     snapshot: StateSnapshot | None = None
     # 只在同一轮聊天内有效。保存发件账户和回复对象的核对结果，不保存邮件正文。
     mail_targets: dict = field(default_factory=dict, repr=False, compare=False)
+    # 仅在本轮阻止对已检查且无输入框的窗口盲填。无正文、无授权，不能跨轮继承。
+    desktop_no_edits: set = field(default_factory=set, repr=False, compare=False)
 
     @property
     def interactive(self):

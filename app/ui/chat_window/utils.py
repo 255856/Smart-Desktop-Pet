@@ -248,6 +248,9 @@ def _tool_display(name: str, args: str) -> Tuple[str, str, str]:
 #: 不是「取消」—— 主人没点取消，是策略不让做，两者必须分开显示。
 _STATUS_FROM_ENVELOPE = {
     "ok": "ok",
+    "blocked": "fail",
+    "unknown": "fail",
+    "cancelled": "cancel",
     "error": "fail",
     "denied": "fail",
     "fail": "fail",

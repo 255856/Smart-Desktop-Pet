@@ -170,6 +170,28 @@ def test_desktop_control_requires_frozen_scope_and_explicit_confirm(chat, monkey
     assert seen == [args["steps"]] and current_plan.get() is None
 
 
+def test_desktop_no_editor_prevents_guessing_without_new_confirmation(chat, monkeypatch):
+    from app.infra import windows_desktop
+    from app.infra.desktop_plan import Window, bind
+    call, _, shown, _, _ = chat
+    windows = [Window(1, 11, "练习窗口", "demo.exe", 1), Window(2, 22, "笔记窗口", "notes.exe", 1)]
+    monkeypatch.setattr(windows_desktop, "prepare", lambda steps: bind(steps, windows, 1))
+    def execute(steps, frozen, cancelled):
+        return [{"输入框候选数": 0}] if steps[0]["action"] == "observe" else ["已操作"]
+    monkeypatch.setattr(windows_desktop, "execute", execute)
+    def invoke(cid, action, window="练习窗口", **kwargs):
+        return call("desktop_control", {"steps": [dict(window=window, action=action, **kwargs)]}, cid)
+    assert invoke("observe", "observe")["status"] == "ok"
+    failed = invoke("guess", "input", "当前窗口", target="输入", text="测试正文")
+    assert failed["status"] == "error" and "输入框" in failed["message"]
+    assert "测试正文" not in str(failed) and len(shown) == 1
+    assert invoke("risk", "click", target="发送")["status"] == "blocked"
+    assert invoke("other", "input", "笔记窗口", target="笔记", text="正文")["status"] == "ok"
+    assert invoke("navigate", "click", target="开始")["status"] == "ok"
+    assert invoke("edit", "input", target="备注", text="内容")["status"] == "ok"
+    assert len(shown) == 4
+
+
 @pytest.mark.parametrize("followup", [False, True])
 def test_desktop_tool_visible_for_input_request_and_short_followup(chat, monkeypatch, followup):
     """验证模型最终拿到的工具，包含聊天窗口实际注入的动态信息。"""
@@ -215,7 +237,9 @@ def test_desktop_tool_visible_for_input_request_and_short_followup(chat, monkeyp
         agent.close()
 
 
-def test_desktop_chat_observes_then_finds_button_across_apps(chat, monkeypatch):
+@pytest.mark.parametrize("scenario", [
+    "cross_app", "guess_input", "no_target", "send", "current_input", "read_only", "input_then_observe"])
+def test_desktop_chat_observation_and_follow_up(chat, monkeypatch, scenario):
     from langchain_core.language_models.chat_models import BaseChatModel
     from langchain_core.messages import AIMessage, ToolMessage
     from langchain_core.outputs import ChatGeneration, ChatResult
@@ -234,8 +258,11 @@ def test_desktop_chat_observes_then_finds_button_across_apps(chat, monkeypatch):
     def execute(steps, frozen, cancelled):
         ran.append(steps)
         if steps[0]["action"] == "observe":
+            if scenario != "cross_app":
+                return [{"识别方式": "OCR", "输入框候选数": 0,
+                         "界面数据": [{"类型": "文字定位", "名称": "屏幕上的无关内容"}]}]
             return [{"界面数据": [{"类型": "按钮", "名称": "开始测试"}]}]
-        return ["已核对预期结果", "已核对输入内容"]
+        return ["已核对输入内容" if s["action"] == "input" else "已核对预期结果" for s in steps]
     monkeypatch.setattr(windows_desktop, "execute", execute)
 
     class Planner(BaseChatModel):
@@ -250,27 +277,56 @@ def test_desktop_chat_observes_then_finds_button_across_apps(chat, monkeypatch):
         def _generate(self, messages, stop=None, run_manager=None, **kwargs):
             results = [m for m in messages if isinstance(m, ToolMessage)]
             steps = []
-            if not results:
+            if not results and scenario == "input_then_observe":
+                steps = [{"window": "笔记窗口", "action": "input", "target": "备注", "text": "已完成"}]
+            elif not results or (len(results) == 1 and scenario == "input_then_observe"):
                 steps = [{"window": "练习窗口", "action": "observe"}]
-            elif len(results) == 1:
+            elif len(results) == 1 and scenario == "cross_app":
                 name = json.loads(results[0].content)["步骤结果"][0]["界面数据"][0]["名称"]
                 steps = [{"window": "练习窗口", "action": "click", "target": name, "expect": "完成"},
                          {"window": "笔记窗口", "action": "input", "target": "备注", "text": "已完成"}]
+            elif len(results) == 1 and scenario == "guess_input":
+                steps = [{"window": "练习窗口", "action": "input", "target": "输入", "text": "草稿内容"}]
+            elif len(results) == 1 and scenario == "no_target":
+                steps = [{"window": "练习窗口", "action": "input", "text": "草稿内容"}]
+            elif len(results) == 1 and scenario == "send":
+                steps = [{"window": "练习窗口", "action": "click", "target": "发送"}]
             calls = [dict(id=f"step{len(results)}", name="desktop_control", args={"steps": steps})] if steps else []
+            reply = "输入框也能碰到。" if scenario == "current_input" else "已核对结果。"
             return ChatResult(generations=[ChatGeneration(message=AIMessage(
-                content="" if calls else "已核对结果。", tool_calls=calls))])
+                content="" if calls else reply, tool_calls=calls))])
 
     monkeypatch.setattr(provider, "create_model", lambda *a, **kw: Planner())
     agent = LangChainAgent(LLMConfig(api_key="test", model="fixture"), reg, "测试", thread_id="test-desktop",
                            cfg=LangChainAgentConfig(enable_checkpointer=False))
     agent.on_confirm_needed(lambda cid, name, args: confirmations.append(confirmation_text(name, args)) or True)
     try:
-        agent.run_sync_streaming([{"role": "user", "content": "找一下练习程序的开始测试按钮，点击后在笔记输入框里输入内容「已完成」"}],
-                                 on_event=events.append)
-        assert events[-1].payload["status"] == "success"
-        assert len(confirmations) == len(ran) == 2
-        assert ran[1][0]["target"] == "开始测试"
-        assert "demo.exe" in confirmations[0] and "notes.exe" in confirmations[1]
+        goal = {"current_input": "在练习窗口当前输入框输入一些内容然后发送",
+                "input_then_observe": "在笔记输入框里输入已完成，然后查看练习窗口",
+                "read_only": "查看练习窗口有哪些输入框"}.get(
+                    scenario, "找一下练习程序的开始测试按钮，点击后在笔记输入框里输入内容「已完成」")
+        agent.run_sync_streaming([{"role": "user", "content": goal}], on_event=events.append)
+        end = events[-1].payload
+        if scenario == "input_then_observe":
+            assert end["status"] == "success" and end["text"] == "已核对结果。"
+            assert len(confirmations) == len(ran) == 2
+        elif scenario == "cross_app":
+            assert end["status"] == "success"
+            assert len(confirmations) == len(ran) == 2
+            assert ran[1][0]["target"] == "开始测试"
+            assert "demo.exe" in confirmations[0] and "notes.exe" in confirmations[1]
+        else:
+            assert len(confirmations) == len(ran) == 1
+            expected, reason = {
+                "send": ("blocked_by_policy", "外发"), "guess_input": ("partial", "输入框"),
+                "no_target": ("partial", "目标"), "current_input": ("partial", "未找到"),
+                "read_only": ("success", "已核对结果"),
+            }[scenario]
+            assert end["status"] == expected and reason in end["text"], end
+            assert "草稿内容" not in str(end) and "屏幕上的无关内容" not in end["text"]
+            assert "能碰到" not in end["text"]
+            if scenario == "current_input":
+                assert not any("能碰到" in e.payload.get("text", "") for e in events if e.kind == "text")
     finally:
         agent.close()
 
