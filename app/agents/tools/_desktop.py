@@ -45,6 +45,13 @@ def desktop_control(**args):
                 time.monotonic() >= plan.expires or plan.expires != ctx.desktop_navigation.until))
         if stopped():
             raise Stop("请求已取消或本轮桌面授权已过期。")
+        if args["steps"][0]["action"] == "search":
+            from app.agents.prompting.intent import current_user_text, edge_search_query
+            if edge_search_query(current_user_text.get()) != args["steps"][0]["text"]:
+                raise Stop("搜索词与本轮要求不一致，未提交。")
+            if ctx.desktop_searches:
+                raise Stop("本轮已发起过搜索，请核对窗口，勿重复提交。")
+            ctx.desktop_searches.add(grant[1])
         results = execute(args["steps"], plan.scope, stopped)
         if args["steps"][0]["action"] == "vision":
             from ._desktop_vision import locate_icon
@@ -76,14 +83,14 @@ def desktop_control(**args):
         return ToolResult("error", "再次未找到目标，已停止，未点击。", error_code="desktop_stopped")
     except UnverifiedAction as exc:
         ctx.desktop_navigation.revoke()
-        ctx.desktop_uncertain.update(plan.scope.values())
+        ctx.desktop_uncertain.update(plan.scope.values() or {grant[1]})
         return ToolResult("unknown", str(exc), error_code="desktop_unknown")
     except Stop as exc:
         ctx.desktop_navigation.revoke()
         return ToolResult("error", str(exc), error_code="desktop_stopped")
     except (OSError, ValueError):
         ctx.desktop_navigation.revoke()
-        ctx.desktop_uncertain.update(plan.scope.values())
+        ctx.desktop_uncertain.update(plan.scope.values() or {grant[1]})
         return ToolResult("unknown", "桌面操作结果不确定，请核对界面，勿自动重试。", error_code="desktop_unknown")
     finally:
         _BUSY.release()
@@ -92,6 +99,7 @@ def desktop_control(**args):
 def register(reg):
     reg.register(Tool("desktop_control",
         "应用户要求识别 Windows 窗口、按名称找按钮、跨应用连续操作。未知控件先 observe，"
+        "用户指定 Edge 搜索时仅用单步 search，window 填 Edge，text 照抄搜索词，自动打开访客窗口、输入并提交到必应。"
         "按名称或 #ID 操作。expect 只用点击后新出现的标签。input 只填空白输入框，不能填 OCR 文字。"
         "聊天消息直接单步 draft，window 填应用，target 填收件人，text 填全文，明确要求发送才传 send=true。"
         "微信文件传输助手请用 draft，未核实会话仅可复制。单独 vision 可定位图标。识别可限本轮合并，Esc 停止。"

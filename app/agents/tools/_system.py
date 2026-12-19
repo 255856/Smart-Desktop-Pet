@@ -224,6 +224,14 @@ def open_app(app_name: str) -> str:
             f"提示：只传应用名或完整路径，不要拼接命令。"
         )
 
+    if name.casefold() in {"计算器", "计数器", "标准计算器", "calculator", "calc", "calc.exe"}:
+        from app.agents.prompting.intent import calculator_task, current_action_intent, current_user_text
+        if current_action_intent.get() == "desktop" and calculator_task(current_user_text.get()):
+            from app.infra.windows_desktop import calculator_is_open
+            if calculator_is_open():
+                return "计算器窗口已打开，无需再次启动。请用 desktop_control 观察该窗口后按键计算。"
+            name = "计算器"
+
     # 完整路径（绝对 / 相对）
     p = Path(name)
     if p.is_file():

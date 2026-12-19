@@ -32,6 +32,16 @@ def desktop_write_requested(text):
     return bool(match and not re.search(r"不要|不用|别|禁止|无需", text[max(0, match.start() - 8):match.start()]))
 
 
+def checked_input_reply(text, user_text):
+    """只过滤填写回执末尾的情绪标签说明，保留用户要求填写的字面内容。"""
+    suffix = re.search(
+        r"\[[^\[\]\n]{1,60}(?:情绪)?标签(?:只能|应该|必须|要选)[^\[\]\n]{0,60}\]"
+        r"(?:\s*(?:情绪)?标签选[^\n]{0,24})?\s*$", text)
+    if suffix and suffix[0].split("]")[0] not in user_text:
+        return text[:suffix.start()].rstrip() or "已填写并核对输入内容。"
+    return text
+
+
 def missing_editor_reply(text):
     """仅替换与本轮控件检查相矛盾的说法，保留单列的草稿和追问。"""
     notice = "刚才未找到可定位的输入框，没有填写或发送。"

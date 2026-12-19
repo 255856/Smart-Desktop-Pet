@@ -634,6 +634,10 @@ def build_tool_handbook(*, registry=None, level=None) -> str:
             "\n\n自主识屏、控制屏幕、查找按钮和填写输入框用 desktop_control。根据本轮实际提供的工具判断能力，"
             "不能沿用上轮的否认，也不能把没调用说成权限被拒。追问工具是否存在时只核对工具列表，不重放之前的操作。"
             "指定应用时 window 填应用名，如计算器、记事本。优先使用已打开的窗口，不要重复启动程序。"
+            "明确要求在 Edge 输入并搜索时直接单步 search，window 填 Edge，text 照抄用户原文搜索词并保留标点。"
+            "这一步会启动访客窗口、填写并提交到必应，不需 open_app 或 observe。仅要求填入而不提交时不能用 search。"
+            "要求打开计算器（含口误计数器）并计算或要求点击屏幕计算，用真实计算器按键，不用 calculate。"
+            "先观察显示区，已为零且无表达式时不要清零，否则在新算式第一步点击 #clearButton。"
             "跨窗口操作先用一次调用按应用名依次 observe 各窗口。只要求查看时仅用 observe。"
             "同批操作放在一次调用的 steps 里，勿并行调用。Windows 标准计算器做短整数加法时，"
             "按观察到的 #ID 逐键 click 数字、加号、数字、等号，工具自动核对，无需 expect。"
@@ -650,7 +654,8 @@ def build_tool_handbook(*, registry=None, level=None) -> str:
             "用户单独要求切换微信会话时用 ocr=true 的 click，expect 和 target 均填对象名，右上区域只是线索。"
             "首步点击目标没找到且未操作时，可根据返回的最新观察重新规划一次，勿原样重放。"
             "需要定位无字图标且用户同意使用视觉服务时单独 vision，只返回参考位置。"
-            "普通应用手动选定输入区可单步 input，target 填用户选定，提示手动聚焦按 F8。"
+            "明确要求手动选定输入区时直接单步 input，target 填用户选定。"
+            "若未找到记事本，工具会在确认后启动它，用户点击空白正文按 F8。"
         )
     if "click_mouse" in visible_names:
         unlock_line += (

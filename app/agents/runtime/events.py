@@ -27,6 +27,7 @@ class RunContext:
     # 仅在本轮阻止对已检查且无输入框的窗口盲填。无正文、无授权，不能跨轮继承。
     desktop_no_edits: set = field(default_factory=set, repr=False, compare=False)
     desktop_submitted: set = field(default_factory=set, repr=False, compare=False)
+    desktop_searches: set = field(default_factory=set, repr=False, compare=False)
     desktop_navigation: Navigation = field(default_factory=Navigation, repr=False, compare=False)
     desktop_lock: asyncio.Lock = field(default_factory=asyncio.Lock, repr=False, compare=False)
     desktop_replans: dict = field(default_factory=dict, repr=False, compare=False)

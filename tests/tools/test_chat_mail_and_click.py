@@ -194,7 +194,7 @@ def test_desktop_no_editor_prevents_guessing_without_new_confirmation(chat, monk
     assert len(shown) == 4
 
 
-@pytest.mark.parametrize("scenario", ["input", "followup", "calculator", "launch"])
+@pytest.mark.parametrize("scenario", ["input", "followup", "calculator", "launch", "edge", "open_calc"])
 def test_desktop_tool_visible_for_input_request_and_short_followup(chat, monkeypatch, scenario):
     """验证模型最终拿到的工具，包含聊天窗口实际注入的动态信息。"""
     from langchain_core.language_models.chat_models import BaseChatModel
@@ -228,6 +228,10 @@ def test_desktop_tool_visible_for_input_request_and_short_followup(chat, monkeyp
     dialog = [{"role": "user", "content": "我给你开发了一个控制屏幕，能够点击的工具，你试一下在微信上当前输入框输入一些内容然后发送"}]
     if scenario == "calculator":
         dialog = [{"role": "user", "content": "用计算器算一下 23+15，把结果填入记事本。"}]
+    elif scenario == "edge":
+        dialog = [{"role": "user", "content": "打开桌面的edge浏览器，在输入框输入“什么是agent？”进行搜索"}]
+    elif scenario == "open_calc":
+        dialog = [{"role": "user", "content": "帮我打开计数器，并且计算1300加14等于多少"}]
     elif scenario == "launch":
         dialog = [{"role": "user", "content": "打开记事本，识别窗口的输入框"}]
     elif scenario == "followup":
@@ -237,7 +241,8 @@ def test_desktop_tool_visible_for_input_request_and_short_followup(chat, monkeyp
         agent.run_sync_streaming(inject_dynamic_context(dialog, context=DYNAMIC_CONTEXT_HEADER + "\n天气"),
                                  on_event=events.append)
         assert offered and all("desktop_control" in names and "web_search" not in names for names in offered)
-        assert all(("open_app" in names) == (scenario == "launch") for names in offered)
+        assert all(("open_app" in names) == (scenario in ("launch", "open_calc")) for names in offered)
+        assert all(not names.intersection({"click_mouse", "calculate"}) for names in offered)
         assert events[-1].payload["status"] == "chat"
         assert not any(event.kind in ("tool", "confirmation") for event in events)
     finally:
@@ -315,6 +320,8 @@ def test_desktop_chat_observation_and_follow_up(chat, monkeypatch, scenario):
                 steps = [{"window": "练习窗口", "action": "click", "target": "发送"}]
             calls = [dict(id=f"step{len(results)}", name="desktop_control", args={"steps": steps})] if steps else []
             reply = "输入框也能碰到。" if scenario == "current_input" else "已核对结果。"
+            if scenario == "cross_app":
+                reply = "已经填好了。[错误—标签只能是那些]\n\n标签选 ."
             return ChatResult(generations=[ChatGeneration(message=AIMessage(
                 content="" if calls else reply, tool_calls=calls))])
 
@@ -343,6 +350,8 @@ def test_desktop_chat_observation_and_follow_up(chat, monkeypatch, scenario):
             assert len(confirmations) == len(ran) == 2
         elif scenario == "cross_app":
             assert end["status"] == "success"
+            assert end["text"] == "已经填好了。"
+            assert not any("标签只能" in e.payload.get("text", "") for e in events if e.kind == "text")
             assert len(confirmations) == len(ran) == 2
             assert ran[1][0]["target"] == "开始测试"
             assert "demo.exe" in confirmations[0] and "notes.exe" in confirmations[1]
@@ -360,6 +369,14 @@ def test_desktop_chat_observation_and_follow_up(chat, monkeypatch, scenario):
                 assert not any("能碰到" in e.payload.get("text", "") for e in events if e.kind == "text")
     finally:
         agent.close()
+
+
+def test_input_reply_keeps_literal_text_and_links():
+    from app.agents.prompting.reply_guard import checked_input_reply
+    literal = "[说明—标签只能用蓝色]"
+    assert checked_input_reply(literal, "填入" + literal) == literal
+    link = "填好了，参考[链接](example.org)"
+    assert checked_input_reply(link, "") == link
 
 
 def test_contact_send_reject_repeat_and_wrong_target(chat):
@@ -666,6 +683,60 @@ def test_desktop_scope_reuses_only_explicit_same_window_navigation(chat, monkeyp
         raise Stop("已取消")
     monkeypatch.setattr(windows_desktop, "execute", stopped)
     assert invoke("cancel")["status"] == "error"
+
+
+def test_edge_submission_requires_one_confirmed_literal_request(chat, monkeypatch):
+    from app.agents.prompting.intent import current_user_text
+    from app.infra import windows_desktop
+    from app.infra.desktop_plan import bind
+    call, _, shown, _, _ = chat
+    executions = []
+    monkeypatch.setattr(windows_desktop, "prepare", lambda steps: bind(steps, [], 0))
+    monkeypatch.setattr(windows_desktop, "execute",
+                        lambda steps, scope, cancel: executions.append(steps) or ["已核对结果页地址"])
+    def search(cid, query="什么是agent？"):
+        return call("desktop_control", {"steps": [dict(action="search", window="Edge", text=query)]}, cid)["status"]
+    token = current_user_text.set("用 Edge 只输入“什么是agent？”，不搜索")
+    try:
+        assert search("no") == "error"
+        current_user_text.set("打开桌面的edge浏览器，在输入框输入“什么是agent？”进行搜索")
+        assert search("partial", "agent") == "error"
+        assert search("rewrite", "什么是agent?") == "error"
+        assert not shown
+        assert search("reject") == "rejected"
+        assert search("scope") == "rejected"
+        assert not executions
+        assert search("once") == "ok"
+        assert search("again") == "blocked"
+        assert len(executions) == 1 and len(shown) == 3
+    finally:
+        current_user_text.reset(token)
+
+
+def test_calculator_launch_reuses_existing_window_only_for_calculation(chat, monkeypatch):
+    from app.agents.prompting.intent import current_action_intent, current_user_text
+    from app.infra import windows_desktop
+    _, _, _, reg, _ = chat
+    names = []
+    monkeypatch.setattr(windows_desktop, "calculator_is_open", lambda: True)
+    registry = SimpleNamespace(resolve=lambda name, **kwargs: names.append(name) or "calc.exe")
+    monkeypatch.setattr("app.core.platform.app_registry.get_registry", lambda: registry)
+    monkeypatch.setattr("os.startfile", lambda _: None, raising=False)
+    intent = current_action_intent.set("desktop")
+    text = current_user_text.set("帮我打开计数器，并且计算1300加14等于多少")
+    try:
+        start = reg.get("open_app").fn
+        assert "无需再次启动" in start("计数器") and "无需再次启动" in start("计算器")
+        assert not names
+        monkeypatch.setattr(windows_desktop, "calculator_is_open", lambda: False)
+        assert "已启动" in start("计数器")
+        assert names == ["计算器"]
+        current_user_text.set("打开计数器")
+        start("计数器")
+        assert names[-1] == "计数器"
+    finally:
+        current_user_text.reset(text)
+        current_action_intent.reset(intent)
 
 
 def test_desktop_vision_ordinary_yes_cannot_upload(chat, monkeypatch):

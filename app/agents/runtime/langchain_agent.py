@@ -883,7 +883,7 @@ class LangChainAgent:
 
     async def run(self, messages, cancel_check=None):
         from app.agents.prompting.intent import (current_action_intent, current_user_text, previous_user_text,
-                                                 detect_action_intent, count_request_actions)
+                                                 detect_action_intent, count_request_actions, linked_desktop_task)
         from app.agents.prompting.prompt_layer import is_dynamic_context
         from app.agents.runtime.project_graph import is_project_request, run_project
         from app.agents.runtime.events import current_run_context
@@ -897,7 +897,7 @@ class LangChainAgent:
         project = (self.cfg.project_orchestration and is_project_request(text)
                    and not (context and (context.parent_run_id or context.origin != "user")))
         intent = None
-        if not project and isinstance(text, str) and count_request_actions(text) <= 1:
+        if not project and isinstance(text, str) and (count_request_actions(text) <= 1 or linked_desktop_task(text)):
             intent = detect_action_intent(text, previous=previous)
         token = current_action_intent.set(intent)
         prev_token = previous_user_text.set(previous)
@@ -1381,6 +1381,8 @@ class LangChainAgent:
         grounded_texts: list[str] = []
         missing_editor = False
         desktop_input_attempted = False
+        checked_input = False
+        holding_tag = False
         pending_replan = ""
         desktop_hint = False
         desktop_fallback = ""
@@ -1422,19 +1424,24 @@ class LangChainAgent:
                                          request_index=usage_calls.request_index(_meta))
                             yield build_usage_event(usage)
                         text = visible_text.feed(chunk, _meta)
+                        if checked_input and (holding_tag or "[" in text):
+                            # 写入回执中的标签可能跨块，等核对后再交给气泡及朗读。
+                            text = "" if holding_tag else text.partition("[")[0]
+                            holding_tag = True
                         if text and not (missing_editor or pending_replan or desktop_hint):
                             emitted = True
                             yield ("text", text)
                     elif isinstance(chunk, ToolMessage):
                         emitted = True
                         tail = visible_text.end_call()
-                        if tail and not (missing_editor or pending_replan or desktop_hint):
+                        if tail and not (missing_editor or pending_replan or desktop_hint or holding_tag):
                             yield ("text", tail)
                         name = chunk.name or ""
                         import json as _json
                         args_text = _json.dumps(tool_args.get(chunk.tool_call_id, {}), ensure_ascii=False)
                         result = chunk.content if isinstance(chunk.content, str) else str(chunk.content)
                         missing_editor = False
+                        checked_input = holding_tag = False
                         desktop_fallback = ""
                         parsed = None
                         # 确认前被拦截的工具没有执行信封。保留真实原因，避免界面将空回复当成成功。
@@ -1489,6 +1496,8 @@ class LangChainAgent:
                                 steps = parsed.get("步骤结果")
                                 if isinstance(steps, list) and "已核对输入内容" in steps:
                                     desktop_input_attempted = True
+                                    checked_input = True
+                                    desktop_fallback = "已填写并核对输入内容。"
                                 if isinstance(steps, list) and steps and isinstance(steps[-1], dict):
                                     desktop_fallback = "已识别窗口，尚未核实后续操作。"
                                     # 仅在本轮明确要求写入却只读到文字时暂缓朗读，防止先播出错误结论。
@@ -1525,6 +1534,9 @@ class LangChainAgent:
                 from app.agents.prompting.reply_guard import missing_editor_reply
                 final = missing_editor_reply(final)
                 yield ("meta", {"event": "desktop_input_missing"})
+            elif checked_input:
+                from app.agents.prompting.reply_guard import checked_input_reply
+                final = checked_input_reply(final, current_user_text.get())
             yield ("done", final or desktop_fallback, {"emotion": visible_text.emotion if not missing_editor else ""})
             return
         except Exception as e:

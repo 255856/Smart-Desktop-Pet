@@ -2,7 +2,7 @@
 from __future__ import annotations
 
 from contextvars import ContextVar
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 import re
 import time
 import threading
@@ -13,6 +13,7 @@ PICK_EDITOR = "用户选定"
 ACTIONS = {"observe": "识别界面", "click": "点击", "input": "填写空白输入框", "wait": "等待出现", "focus": "切到前台"}
 ACTIONS["draft"] = "核对消息草稿"
 ACTIONS["vision"] = "视觉查找图标"
+ACTIONS["search"] = "在 Edge 新访客窗口搜索必应"
 _TEXT = {"type": "string", "minLength": 1, "maxLength": 100}
 SCHEMA = {
     "type": "object", "additionalProperties": False, "required": ["steps"],
@@ -23,7 +24,7 @@ SCHEMA = {
                 "window": {**_TEXT, "description": "唯一的标题片段、程序名或「当前窗口」"},
                 "action": {"type": "string", "enum": list(ACTIONS)},
                 "target": {**_TEXT, "description": "click/input/wait 必填，控件准确名称，或 #自动化ID。普通 input 还可单步用「用户选定」等待手动聚焦并按 F8"},
-                "text": {"type": "string", "minLength": 1, "maxLength": 2000, "description": "input 单行最多 300 字，draft 为完整正文"},
+                "text": {"type": "string", "minLength": 1, "maxLength": 2000, "description": "input 单行最多 300 字，draft 为完整正文，search 为用户原文中的搜索词"},
                 "send": {"type": "boolean", "description": "仅 draft，用户明确要求发送时才为 true，仍需单独确认"},
                 "expect": {**_TEXT, "description": "点击后应出现的标签，超时停止"},
                 "ocr": {"type": "boolean", "description": "仅 observe/click/wait，按画面文字定位，不能用于填写"},
@@ -86,6 +87,12 @@ class Window:
 
 def is_wechat(window):
     return window.exe.casefold() in {"weixin.exe", "wechat.exe"}
+
+
+def _calculator_clear(step):
+    return (step["action"] == "click" and not step.get("ocr") and
+            step.get("target") in {"#clearButton", "清除", "Clear", "C"} and
+            key(step["window"]).removesuffix(".exe") in {"计算器", "计数器", "calculator", "calculatorapp", "calc"})
 
 
 def navigation_only(steps):
@@ -162,6 +169,13 @@ def validate(steps):
                 s = s.replace("\n", " ")
             if isinstance(s, str) and (not s.strip() or not s.isprintable()):
                 raise PlanError(prefix + "只允许可见的单行文字。")
+        if op == "search":
+            if (len(steps) != 1 or set(step) != {"window", "action", "text"}
+                    or _APP_ALIASES.get(key(step["window"]).removesuffix(".exe")) != "Edge"):
+                raise PlanError("浏览器搜索需单独一步，窗口填 Edge，text 填本轮指定的搜索词。")
+            if private(step["text"]) or len(step["text"]) > 200:
+                raise Stop("请使用不含敏感信息且不超过 200 字的搜索词。")
+            continue
         if op == "vision":
             if len(steps) != 1 or set(step) != {"window", "action", "target"}:
                 raise PlanError("视觉识别需要单独指定一个窗口和要查找的图标。")
@@ -193,9 +207,12 @@ def validate(steps):
             raise PlanError(prefix + "只有点击操作可以指定预期结果。")
         if step.get("ocr") and op in ("input", "focus"):
             raise PlanError(prefix + "不能用文字识别填写输入框或切换窗口。")
-        if private(step["window"]) or private(step.get("text", "")) or (
-                op in ("click", "input") and unsafe(step["target"])):
-            raise Stop("不操作敏感信息、外发、支付、删除、授权或执行类控件。")
+        if private(step["window"]):
+            raise Stop(prefix + "窗口名称含敏感信息，请改用应用名或不含隐私的标题片段。")
+        if private(step.get("text", "")):
+            raise Stop(prefix + "填写内容可能包含敏感信息，未输入。")
+        if op in ("click", "input") and unsafe(step["target"]) and not _calculator_clear(step):
+            raise Stop(prefix + "目标控件涉及敏感信息、外发、支付、删除、授权或执行，未操作。")
     if len({step["window"] for step in steps}) > 4:
         raise PlanError("一次最多指定 4 个窗口。")
 
@@ -203,12 +220,42 @@ def validate(steps):
 _APP_NAMES = {
     "记事本": ("notepad.exe",),
     "计算器": ("calculatorapp.exe", "calculator.exe", "calc.exe"),
+    "Edge": ("msedge.exe",),
 }
 _APP_ALIASES = {exe.removesuffix(".exe"): name for name, exes in _APP_NAMES.items() for exe in exes}
+_APP_ALIASES.update({"计数器": "计算器", "edge": "Edge", "microsoftedge": "Edge",
+                     "edge浏览器": "Edge", "microsoftedge浏览器": "Edge"})
+
+
+def _visible_title(w):
+    # 标题原文仍用于冻结窗口身份。仅处理 Edge 自带的品牌后缀，不移除网页标题中的控制字符。
+    if w.exe.casefold() == "msedge.exe" and w.title.endswith("Microsoft\u200b Edge"):
+        return w.title.removesuffix("Microsoft\u200b Edge") + "Microsoft Edge"
+    return w.title
+
+
+def manual_notepad(step):
+    return (step["action"] == "input" and step.get("target") == PICK_EDITOR
+            and key(step["window"]) in {"记事本", "notepad", "notepad.exe"})
+
+
+def _notepad_after_input(window, text, device):
+    # 仅用于写入后回读。原始绑定不变，下一步仍须核实原窗口和标题。
+    if window.exe.casefold() != "notepad.exe":
+        return False
+    if not window.title.startswith("*") and device.same_window(replace(window, title="*" + window.title)):
+        return True
+    # 新建的空白标签会以首行命名。只接受完整匹配的已确认原文及相同的程序后缀。
+    name, sep, app = window.title.removeprefix("*").rpartition(" - ")
+    if app not in ("Notepad", "记事本") or not re.fullmatch(r"(?:Untitled|无标题|未命名)(?: \d+)?", name):
+        return False
+    return device.same_window(replace(window, title="*" + text + sep + app))
 
 
 def bind(steps, windows, foreground):
     validate(steps)
+    if steps[0]["action"] == "search":
+        return {}
     scope = {}
     for index, step in enumerate(steps, 1):
         name = step["window"]
@@ -229,12 +276,20 @@ def bind(steps, windows, foreground):
         # 确认前只回显内置应用名，不把真实标题或模型传入的任意文本带回聊天。
         label = app if app in _APP_NAMES else "目标"
         if not found:
+            if manual_notepad(step):
+                # 单步且明确要求手选。等 F8 时再绑定前台记事本，不能用其他程序的同名标题。
+                return {}
             raise PlanError(f"第 {index} 步未找到可用的{label}窗口。请打开窗口，确认未最小化并核对标题。")
         if len(found) > 1:
             raise PlanError(f"第 {index} 步匹配到多个{label}窗口。请指定唯一的窗口标题，或将其他同名窗口最小化。")
         w = found[0]
-        if _SHELL.match(w.exe) or private(w.title) or private(w.exe) or not w.title.isprintable():
-            raise Stop("不操作终端、系统管理或敏感窗口。")
+        title = _visible_title(w)
+        if _SHELL.match(w.exe):
+            raise Stop(f"第 {index} 步匹配到了终端或系统管理窗口，请核对目标应用。")
+        if private(title) or private(w.exe):
+            raise Stop(f"第 {index} 步窗口标题或进程名含敏感信息，请切换到空白页面后重试。")
+        if not title.isprintable():
+            raise Stop(f"第 {index} 步窗口标题含无法核对的隐藏字符，请切换到普通页面后重试。")
         scope[name] = w
     return scope
 
@@ -243,6 +298,8 @@ def check_input_targets(steps, scope, no_edits):
     """只复用同一轮、同一窗口的负面观察。导航或重新观察后必须以新界面为准。"""
     missing = set(no_edits)
     for i, step in enumerate(steps, 1):
+        if step["action"] == "search" or (not scope and manual_notepad(step)):
+            continue
         window = scope[step["window"]]
         if is_wechat(window) and step["action"] == "click" and (
                 not step.get("ocr") or key(step.get("expect", "")) != key(step["target"])):
@@ -258,6 +315,8 @@ def check_input_targets(steps, scope, no_edits):
 
 def remember_inputs(steps, scope, results, no_edits):
     for step, result in zip(steps, results, strict=True):
+        if step["action"] == "search" or (not scope and manual_notepad(step)):
+            continue
         window = scope[step["window"]]
         no_edits.discard(window)
         if step["action"] == "observe" and isinstance(result, dict) and result.get("输入框候选数") == 0:
@@ -265,6 +324,20 @@ def remember_inputs(steps, scope, results, no_edits):
 
 
 def confirmation(steps, scope):
+    if manual_notepad(steps[0]):
+        if scope:
+            w = scope[steps[0]["window"]]
+            intro = f"记事本（进程 {w.pid}），当前为「{w.title}」。可在此窗口切换或新建空白页。"
+        else:
+            intro = "没有可用的记事本窗口。允许后将启动系统记事本，可能恢复之前的标签页。"
+        return (f"{intro}\n\n"
+                f"填写内容　{steps[0]['text']}\n\n"
+                "请在 15 秒内打开空白文档，点击正文区，按 F8 选定。只填写此时位于前台的记事本空白正文。"
+                "不会保存文件。按 Esc 取消。")
+    if steps[0]["action"] == "search":
+        return ("将打开 Microsoft Edge 新访客窗口，在必应搜索框填写并提交一次下列搜索词。\n\n"
+                f"搜索词　{steps[0]['text']}\n\n"
+                "搜索词将发送至必应。只核对搜索页地址，不读取其他标签或返回网页正文。Esc 可停止，已提交的搜索无法撤回。")
     lines = ["只操作以下窗口。界面摘要会返回当前聊天模型，截图仅在本机内存处理。",
              "核对每一步，按 Esc 可停止。已执行的步骤无法自动撤销。"]
     if any(s["action"] == "focus" or (s["action"] == "click" and s.get("ocr")) for s in steps):
@@ -274,8 +347,10 @@ def confirmation(steps, scope):
     lines.append("")
     for index, step in enumerate(steps, 1):
         w = scope[step["window"]]
-        lines.append(f"{index}. {w.title}（{w.exe}，进程 {w.pid}）")
+        lines.append(f"{index}. {_visible_title(w)}（{w.exe}，进程 {w.pid}）")
         line = "    " + ACTIONS[step["action"]] + " " + step.get("target", "")
+        if _calculator_clear(step):
+            line = "    清零标准计算器当前算式（C），不删除历史"
         if "text" in step:
             line += f'  填入「{step["text"]}」'
         if step.get("ocr"):
@@ -334,12 +409,13 @@ def _observe(device, window, ocr, check):
 
 
 def _calculator_value(label):
-    match = re.fullmatch(r"(?:显示为|displayis)?([0-9]{1,5})", key(label))
-    return match[1] if match else None
+    match = re.fullmatch(r"(?:显示为|displayis)?([0-9]{1,5}|[1-9][0-9]?,[0-9]{3})", key(label))
+    return match[1].replace(",", "") if match else None
 
 
 def _formula(label):
-    return re.sub(r"^(?:表达式为|expressionis)", "", key(label))
+    text = re.sub(r"^(?:表达式为|expressionis)", "", key(label))
+    return re.sub(r"(?<![0-9.,])([1-9][0-9]?),([0-9]{3})(?![0-9.,])", r"\1\2", text)
 
 
 @dataclass(frozen=True)
@@ -386,6 +462,8 @@ class _CalculatorState:
 def _matching_nodes(nodes, label, action, *, calculator):
     # 中文版把按键 7 读作“七”。数字预期只核对显示区，不能命中按键本身或历史记录。
     if calculator and action == "click":
+        if label in ("C", "Clear", "清除", "#clearButton"):
+            return [n for n in nodes if n.role == "按钮" and n.automation_id == "clearButton"]
         digit = re.fullmatch(r"(?:数字)?([0-9])", key(label))
         if digit:
             return [n for n in nodes if n.role == "按钮" and n.automation_id == f"num{digit[1]}Button"]
@@ -404,15 +482,17 @@ def run_steps(steps, scope, device, *, timeout=25, clock=time.monotonic, sleep=t
     """每一步都重新定位。命令只来自已确认的计划，界面内容只参与匹配和结果展示。"""
     validate(steps)
     deadline = clock() + timeout
-    if steps[0]["action"] in ("draft", "vision"):
-        raise Stop("草稿和视觉识别必须使用独立确认，不能通过普通桌面步骤执行")
+    if steps[0]["action"] in ("draft", "vision", "search"):
+        raise Stop("草稿、搜索和视觉识别必须使用独立确认，不能通过普通桌面步骤执行")
     results = []
     calculator_steps = {}
 
-    def check():
+    def check(*, after_input=False):
         if clock() >= deadline or device.cancelled():
             raise Stop("已取消或执行超时")
         if not device.same_window(window):
+            if after_input and _notepad_after_input(window, step["text"], device):
+                return
             raise Stop("窗口已关闭、标题或进程发生变化")
 
     def wait_foreground():
@@ -449,6 +529,16 @@ def run_steps(steps, scope, device, *, timeout=25, clock=time.monotonic, sleep=t
             if action != "wait" and len(matches) > 1:
                 raise Stop("有多个同名目标，请指定唯一控件")
             if matches:
+                if action == "click" and _calculator_clear(step):
+                    node = matches[0]
+                    if (not calculator or node.role != "按钮" or node.automation_id != "clearButton"
+                            or node.name not in ("清除", "Clear", "C") or not any(
+                                n.automation_id == "Header" and key(n.name) in ("标准计算器模式", "standardcalculatormode")
+                                for n in nodes)):
+                        raise Stop("未核实标准计算器的清零键")
+                    if expect and _calculator_value(expect) != "0":
+                        raise Stop("清零键只允许核对显示值 0")
+                    return node, _CalculatorState("0", "")
                 if expect and any(not is_wechat(window) or not ocr or n.area == "右上"
                                   for n in _matching_nodes(nodes, expect, "wait", calculator=calculator)):
                     raise Stop("预期文字在点击前就已出现，请选用点击后才出现的标志")
@@ -471,10 +561,22 @@ def run_steps(steps, scope, device, *, timeout=25, clock=time.monotonic, sleep=t
             sleep(.15)
 
     for i, step in enumerate(steps, 1):
-        window = scope[step["window"]]
         op, ocr = step["action"], step.get("ocr", False)
         dispatched = False
         try:
+            deferred = manual_notepad(step)
+            if deferred:
+                if clock() >= deadline or device.cancelled():
+                    raise Stop("已取消，未填写记事本")
+                original = scope.get(step["window"])
+                chosen = device.pick_notepad(launch=not original)
+                if not chosen or chosen.exe.casefold() != "notepad.exe":
+                    raise Stop("按 F8 时前台不是记事本，未填写")
+                if original and replace(original, title=chosen.title) != chosen:
+                    raise Stop("请在确认过的记事本窗口选择空白页，未填写其他窗口")
+                window = bind(steps, [chosen], chosen.hwnd)[step["window"]]
+            else:
+                window = scope[step["window"]]
             check()
             if is_wechat(window) and op == "click" and (
                     not ocr or key(step.get("expect", "")) != key(step["target"])):
@@ -495,16 +597,24 @@ def run_steps(steps, scope, device, *, timeout=25, clock=time.monotonic, sleep=t
                 if op == "click" and ocr:
                     wait_foreground()
                 expect = step.get("expect")
-                if op == "input" and step["target"] == PICK_EDITOR:
+                if deferred:
+                    node = device.selected_editor(window, document_only=True)
+                elif op == "input" and step["target"] == PICK_EDITOR:
                     node = device.pick_editor(window, check)
                 else:
                     node, expect = locate(step["target"], op, expect)
-                if unsafe(node.name) or unsafe(node.automation_id):
+                if _calculator_clear(step) and expect == _CalculatorState("0", ""):
+                    if _CalculatorState.read(device.scan(window, False)) == expect:
+                        check()
+                        calculator_steps[window] = (expect, node.automation_id)
+                        results.append("计算器已经清零，未重复按键")
+                        continue
+                elif unsafe(node.name) or unsafe(node.automation_id):
                     raise Stop("目标属于敏感控件")
                 check()
                 device.act(window, node, step, check)
                 dispatched = True
-                check()
+                check(after_input=op == "input")
                 if expect:
                     locate(expect, "wait")
                     result = ("右上区域已出现预期文字，未核实会话身份" if is_wechat(window) and ocr
@@ -532,5 +642,6 @@ def run_steps(steps, scope, device, *, timeout=25, clock=time.monotonic, sleep=t
             uncertain = dispatched or isinstance(exc, UnverifiedAction)
             effect = "当前步可能已生效，请核对界面" if uncertain else "当前步未完成"
             error = UnverifiedAction if uncertain else Stop
-            raise error(f"第 {i} 步停止，{exc}。已完成 {len(results)} 步，{effect}，勿自动重试。") from exc
+            reason = str(exc).rstrip("。")
+            raise error(f"第 {i} 步停止，{reason}。已完成 {len(results)} 步，{effect}，勿自动重试。") from exc
     return results

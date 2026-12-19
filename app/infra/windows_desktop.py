@@ -50,12 +50,27 @@ def identity(hwnd):
         return None
 
 
+def calculator_is_open():
+    """只核对系统计算器的中英文窗口，不取按键、算式或其他应用的标题。"""
+    if sys.platform != "win32":
+        return False
+    import win32gui as gui
+    for title in ("计算器", "Calculator"):
+        hwnd = gui.FindWindow(None, title)
+        if hwnd and (w := identity(hwnd)) and w.exe.casefold() == "calculatorapp.exe":
+            return True
+    return False
+
+
 def prepare(steps):
     if sys.platform != "win32":
         raise Stop("桌面操作仅支持 Windows。")
     import win32gui as gui
     import win32process
     validate(steps)
+    if steps[0]["action"] == "search":
+        # 仅在确认后创建专用访客窗口，不枚举或绑定用户正在浏览的页面。
+        return {}
     foreground = gui.GetForegroundWindow()
     windows = []
 
@@ -166,7 +181,7 @@ class WindowsDesktop:
                 nodes.append(Node(name, role, aid, el))
         return nodes
 
-    def pick_editor(self, w, check):
+    def wait_for_pick(self, check):
         from ctypes.wintypes import MSG
         ui, message = ctypes.windll.user32, MSG()
         if not ui.RegisterHotKey(None, 4, 0x4000, 0x77):
@@ -176,13 +191,35 @@ class WindowsDesktop:
             while time.monotonic() < until:
                 check()
                 if ui.PeekMessageW(ctypes.byref(message), None, 0x312, 0x312, 1) and message.wParam == 4:
-                    return self.selected_editor(w)
+                    return
                 time.sleep(.04)
             raise Stop("未在 15 秒内按 F8 选定输入区")
         finally:
             ui.UnregisterHotKey(None, 4)
 
-    def selected_editor(self, w):
+    def pick_editor(self, w, check):
+        self.wait_for_pick(check)
+        return self.selected_editor(w)
+
+    def pick_notepad(self, *, launch):
+        import win32api
+        import win32gui
+
+        def check():
+            if self.cancelled():
+                raise Stop("已取消，未填写")
+
+        check()
+        if launch:
+            try:
+                subprocess.Popen([str(Path(win32api.GetSystemDirectory()) / "notepad.exe")],
+                                 stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            except OSError as exc:
+                raise Stop("系统记事本启动失败，请手动打开空白文档") from exc
+        self.wait_for_pick(check)
+        return identity(win32gui.GetForegroundWindow())
+
+    def selected_editor(self, w, *, document_only=False):
         if not self.foreground(w):
             raise Stop("选定窗口不在前台")
         focused = self.tree.GetFocusedElement()
@@ -190,6 +227,8 @@ class WindowsDesktop:
                    and self.tree.CompareElements(focused, n.element)]
         if len(matches) != 1:
             raise Stop("选定区域无法核实为可回读的输入框，请使用草稿")
+        if document_only and focused.CurrentControlType != self.api.UIA_DocumentControlTypeId:
+            raise Stop("请选定记事本正文区，未填写其他输入框")
         return matches[0]
 
     def act(self, w, node, step, check):
@@ -218,7 +257,7 @@ class WindowsDesktop:
             verify_focus()
             try:
                 p.SetValue(step["text"])
-                check()
+                check(after_input=True)
                 verify_focus()
                 if p.CurrentValue != step["text"]:
                     raise UnverifiedAction("输入后核对不一致")
@@ -407,7 +446,10 @@ if __name__ == "__main__":
         plan, bindings = json.load(sys.stdin)
         frozen = {k: Window(**v) for k, v in bindings.items()}
         validate(plan)
-        if plan[0]["action"] == "vision":
+        if plan[0]["action"] == "search":
+            from app.infra.edge_search import search
+            response = {"results": [search(plan[0]["text"], WindowsDesktop())]}
+        elif plan[0]["action"] == "vision":
             response = {"results": [vision_frame(frozen[plan[0]["window"]])]}
         else:
             response = {"results": run_steps(plan, frozen, WindowsDesktop())}

@@ -186,6 +186,57 @@ def test_calculator_different_operands_and_explicit_expectations():
     assert "显示为 23" in run_steps(steps, {CALC.title: CALC}, device)[-1]
 
 
+def test_calculator_handles_grouped_display_and_formula():
+    states = [("0", ""), ("1", ""), ("13", ""), ("130", ""), ("1,300", ""), ("1,300", "1,300 +"),
+              ("1", "1,300 +"), ("14", "1,300 +"), ("1,314", "1,300 + 14=")]
+    device = calculator_screen(states)
+    steps = [calc_click(k) for k in "1300+14="]
+    steps[-1]["expect"] = "1314"
+    assert "显示为 1314" in run_steps(steps, {CALC.title: CALC}, device)[-1]
+    assert len(device.actions) == 8
+
+
+@pytest.mark.parametrize("value", ["1,30", "1.300", "1,234,567", "12,3456"])
+def test_bad_grouping_is_not_a_verified_integer(value):
+    from app.infra.desktop_plan import _calculator_value
+    assert _calculator_value("显示为 " + value) is None
+
+
+@pytest.mark.parametrize("start", ["1,300", "0"])
+def test_calculator_clear_is_verified_and_skips_redundant_click(start):
+    device = calculator_screen([(start, ""), ("0", "")])
+    scan = device.scan
+    device.scan = lambda w, ocr: scan(w, ocr) + [Node("清除", "按钮", "clearButton")]
+    steps = [calc_click("#clearButton", expect="0")]
+    assert "清零" in confirmation(steps, {CALC.title: CALC})
+    run_steps(steps, {CALC.title: CALC}, device)
+    assert len(device.actions) == (start != "0")
+
+
+def test_clear_exception_does_not_enable_other_apps_or_clear_history():
+    for step in [calc_click("#clearHistoryButton"), calc_click("#clearEntryButton"), calc_click("#clearButton", ocr=True),
+                 dict(calc_click("#clearButton"), window="浏览器")]:
+        with pytest.raises(Stop, match="第 1 步"):
+            validate([step])
+    device = Screen()
+    device.nodes = [Node("清除", "按钮", "clearButton")]
+    for w in [CALC, A]:
+        with pytest.raises(Stop, match="未核实标准"):
+            run_steps([calc_click("#clearButton")], {CALC.title: w}, device)
+    assert not device.actions
+
+
+def test_edge_brand_suffix_is_localized_without_loosening_title_checks():
+    step = dict(window="Edge浏览器", action="observe")
+    w = Window(7, 101, "新建标签页 - Microsoft\u200b Edge", "msedge.exe", 1)
+    scope = bind([step], [Window(8, 111, "Edge浏览器", "other.exe", 1), w], 0)
+    assert scope[step["window"]] == w
+    assert "Microsoft Edge" in confirmation([step], scope)
+    for title in ["登录 - Microsoft\u200b Edge", "网页\u200b - Microsoft\u200b Edge", "网页\u202e - Edge"]:
+        with pytest.raises(Stop):
+            bind([step], [Window(7, 101, title, "msedge.exe", 1)], 0)
+
+
 @pytest.mark.parametrize("target,before,after", [
     ("2", ("1", ""), ("13", "")), ("加", ("123", ""), ("123", "")),
     ("加", ("123", ""), ("123", "456 +")), ("4", ("123", "123 +"), ("4", "999 +")),
@@ -452,6 +503,8 @@ def test_cancel_or_change_during_lookup_and_missing_result():
     "用计算器算一下 123+456，把结果填入记事本的空白文档，只填数字，最后告诉我结果。",
     "帮我在 Windows 标准计算器上算 24 加 18，写到记事本。",
     "帮我用计算器计算 123 加 456，通过点击计算器上的按钮完成，最后告诉我计算器显示的结果。",
+    "帮我打开计数器，并且计算1300加14等于多少", "我是要你点击屏幕进行计算", "我允许你点击计算器啊",
+    "打开桌面的edge浏览器，在输入框输入“什么是agent？”进行搜索", "用 Microsoft Edge 搜索「机器学习」",
 ])
 def test_desktop_intent(text):
     assert detect_action_intent(text) == "desktop"
@@ -468,6 +521,8 @@ def test_desktop_intent(text):
     ("帮我搜索微信输入框换行教程", "web_search"), ("找一下今天的新闻", "web_search"),
     ("搜一下控制屏幕的软件", "web_search"), ("在微信里输入法无法切换", None),
     ("提醒我打开微信窗口", "add_reminder"), ("帮我打开微信", "open_app"),
+    ("搜索Edge教程", "web_search"), ("明天提醒我打开 Edge 搜索猫", "add_reminder"),
+    ("记住我喜欢用Edge搜索猫", "remember_fact"), ("在邮件里搜索Edge", "mail"),
     ("帮我在电脑上连续点击屏幕10次", "mouse_click"), ("给小明发一封邮件", "mail"),
 ])
 def test_desktop_routing_preserves_other_requests(text, expected):
@@ -485,6 +540,131 @@ def test_recheck_keeps_desktop_tools_only_after_desktop_turn(text):
 def test_recheck_does_not_override_a_new_target():
     assert detect_action_intent("再仔细找一下电影内容", previous="识别微信窗口") == "web_search"
     assert detect_action_intent("再看一下天气", previous="识别微信窗口") == "get_weather"
+
+
+def test_missing_notepad_can_only_bind_at_f8_for_explicit_manual_selection():
+    from app.infra.desktop_plan import check_input_targets, remember_inputs
+    step = dict(action="input", window="记事本", target="用户选定", text="桌宠自动输入测试")
+    doc = Window(901, 99, "Untitled - Notepad", "Notepad.exe", 10)
+    scope = bind([step], [A], A.hwnd)
+    assert not scope
+    check_input_targets([step], scope, set())
+    prompt = confirmation([step], scope)
+    assert all(fragment in prompt for fragment in ("启动系统记事本", "F8", step["text"], "空白文档"))
+    assert bind([step], [doc], doc.hwnd) == {"记事本": doc}
+    for altered in [dict(step, target="文本编辑器"), dict(step, window="私人笔记"),
+                    dict(step, window="微信"), dict(action="observe", window="记事本")]:
+        with pytest.raises(Stop, match="未找到"):
+            bind([altered], [], 0)
+    device = Screen()
+    device.pick_notepad = lambda launch: doc
+    def selected(w, *, document_only):
+        assert document_only and w == doc
+        return Node("文本编辑器", "输入框", focused=True)
+    device.selected_editor = selected
+    results = run_steps([step], scope, device)
+    remember_inputs([step], scope, results, set())
+    assert device.actions == [(doc.pid, "文本编辑器")]
+    assert results == ["已核对输入内容"]
+
+
+@pytest.mark.parametrize("chosen", [None, A, Window(1, 1, "密码", "notepad.exe", 1)])
+def test_missing_notepad_rejects_wrong_f8_target_and_cancel(chosen):
+    step = dict(action="input", window="Notepad.exe", target="用户选定", text="测试")
+    device = Screen()
+    device.pick_notepad = lambda launch: chosen
+    with pytest.raises(Stop, match="前台|敏感"):
+        run_steps([step], {}, device)
+    device.stop = True
+    device.pick_notepad = lambda launch: pytest.fail("不应启动任何窗口")
+    with pytest.raises(Stop, match="已取消"):
+        run_steps([step], {}, device)
+    assert not device.actions
+
+
+def test_notepad_unsaved_marker_is_allowed_only_after_writing_to_the_same_document():
+    from dataclasses import replace
+    from app.infra.desktop_plan import UnverifiedAction
+    doc = Window(901, 99, "Test - Notepad", "Notepad.exe", 10)
+    step = dict(action="input", window="记事本", target="文本编辑器", text="测试")
+    device = Screen()
+    device.scan = lambda *_: [Node("文本编辑器", "输入框")]
+    current = doc
+    device.same_window = lambda w: w == current
+    def input_text(w, node, request, check):
+        nonlocal current
+        current = target
+        device.actions.append(node.name)
+    device.act = input_text
+    target = replace(doc, title="*" + doc.title)
+    assert run_steps([step], {"记事本": doc}, device) == ["已核对输入内容"]
+    with pytest.raises(Stop, match="窗口已关闭"):
+        run_steps([step], {"记事本": doc}, device)
+    assert len(device.actions) == 1
+    for target in (replace(doc, title="另一个文档"), replace(target, pid=101), replace(target, started=44)):
+        current = doc
+        with pytest.raises(UnverifiedAction, match="窗口已关闭"):
+            run_steps([step], {"记事本": doc}, device)
+
+
+def test_deferred_notepad_never_fills_find_box_or_nonempty_document():
+    from types import SimpleNamespace
+    from app.infra.windows_desktop import WindowsDesktop
+    ui = WindowsDesktop.__new__(WindowsDesktop)
+    doc = Window(901, 99, "Untitled - Notepad", "Notepad.exe", 10)
+    ui.api = SimpleNamespace(UIA_DocumentControlTypeId=2, UIA_ValuePatternId=3, IUIAutomationValuePattern=4)
+    ui.roles = {1: "输入框", 2: "输入框"}
+    pattern = SimpleNamespace(CurrentIsReadOnly=False, CurrentValue="非空",
+                              SetValue=lambda _: pytest.fail("不应写入"))
+    el = SimpleNamespace(CurrentControlType=1, CurrentProcessId=doc.pid, CurrentHasKeyboardFocus=True,
+                         CurrentName="文本编辑器", CurrentAutomationId="", CurrentIsEnabled=True,
+                         CurrentIsOffscreen=False, CurrentIsPassword=False,
+                         GetCurrentPattern=lambda _: SimpleNamespace(QueryInterface=lambda _: pattern))
+    ui.foreground = ui.same_window = lambda w: w == doc
+    ui.cancelled = lambda: False
+    ui.pick_notepad = lambda launch: doc
+    ui.tree = SimpleNamespace(GetFocusedElement=lambda: el, CompareElements=lambda a, b: a is b)
+    ui.scan = lambda *_: [Node("文本编辑器", "输入框", element=el, focused=True)]
+    step = dict(action="input", window="记事本", target="用户选定", text="测试")
+    with pytest.raises(Stop, match="正文区"):
+        run_steps([step], {}, ui)
+    el.CurrentControlType = 2
+    with pytest.raises(Stop, match="空白"):
+        run_steps([step], {}, ui)
+    pattern.CurrentValue = ""
+    pattern.SetValue = lambda value: setattr(pattern, "CurrentValue", value)
+    assert run_steps([step], {}, ui) == ["已核对输入内容"]
+    assert pattern.CurrentValue == step["text"]
+
+
+def test_manual_notepad_allows_new_tab_before_f8_and_exact_first_line_only_after_input():
+    from dataclasses import replace
+    from app.infra.desktop_plan import UnverifiedAction
+    doc = Window(901, 99, "Test - Notepad", "Notepad.exe", 10)
+    blank = replace(doc, title="Untitled - Notepad")
+    step = dict(action="input", window="记事本", target="用户选定", text="桌宠自动输入测试")
+    expected = replace(doc, title="*桌宠自动输入测试 - Notepad")
+    scope = bind([step], [doc], doc.hwnd)
+    assert "新建空白页" in confirmation([step], scope)
+    device = Screen()
+    def select(*, launch):
+        assert not launch
+        return selected
+    device.pick_notepad = select
+    device.selected_editor = lambda w, document_only: Node("文本编辑器", "输入框", focused=True)
+    device.same_window = lambda w: w == (after if device.actions else selected)
+    selected, after = blank, expected
+    assert run_steps([step], scope, device) == ["已核对输入内容"]
+    for after in (replace(expected, title="*别的文字 - Notepad"), replace(expected, hwnd=999),
+                  replace(expected, started=90), replace(expected, pid=13)):
+        device.actions.clear()
+        with pytest.raises(UnverifiedAction):
+            run_steps([step], scope, device)
+    device.actions.clear()
+    selected = replace(blank, hwnd=1001)
+    with pytest.raises(Stop, match="其他窗口"):
+        run_steps([step], scope, device)
+    assert not device.actions
 
 
 def test_handpicked_editor_requires_single_step_and_foreground():

@@ -315,13 +315,19 @@ class RiskyToolConfirm:
                     scope = await asyncio.to_thread(prepare, args.get("steps") if isinstance(args, dict) else None)
                     if binding[-1] in ctx.desktop_replans:
                         raise PlanError("上次未找到目标，不能原样重复点击，请核对目标。")
-                    if ctx.desktop_uncertain and any(s["action"] in ("input", "click") or s.get("send")
+                    if ctx.desktop_uncertain and any(s["action"] in ("input", "click", "search") or s.get("send")
                                                      for s in args["steps"]):
                         raise PlanError("之前的操作结果不确定，请先人工核对，未继续执行。")
                     check_input_targets(args["steps"], scope, ctx.desktop_no_edits)
                     until = ctx.desktop_navigation.reserve(root, args["steps"], scope)
                     desktop = DesktopPlan(binding, scope, expires=until)
                     step = args["steps"][0]
+                    if step["action"] == "search":
+                        from app.agents.prompting.intent import current_user_text, edge_search_query
+                        if edge_search_query(current_user_text.get()) != step["text"]:
+                            raise PlanError("请明确指定 Edge 搜索并提供原文搜索词。只要求填写时不会提交。")
+                        if ctx.desktop_searches:
+                            raise Stop("本轮已发起搜索，未重复提交。")
                     if step["action"] == "vision":
                         from app.agents.tools._desktop_vision import configured_vision
                         desktop = DesktopPlan(binding, scope, vision=configured_vision())

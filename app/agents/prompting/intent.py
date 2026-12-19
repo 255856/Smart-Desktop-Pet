@@ -26,7 +26,8 @@ def intent_middleware():
         elif allowed:
             names = set(allowed) | set(_ALWAYS_TOOL_NAMES)
             # 操作现有窗口时重复启动程序会产生同名窗口，导致后续确认无法绑定唯一目标。
-            if intent == "desktop" and not re.search(r"打开|启动|拉起|调出|运行|新建|开一下|开个", current_user_text.get()):
+            if intent == "desktop" and (edge_search_query(current_user_text.get()) or not re.search(
+                    r"打开|启动|拉起|调出|运行|新建|开一下|开个", current_user_text.get())):
                 names.discard("open_app")
             if turn is not None and turn.allowed and not turn.sent:
                 names.add("send_sticker")
@@ -41,6 +42,52 @@ def intent_middleware():
     return select_tools
 
 log = logging.getLogger(__name__)
+
+
+_EDGE_COMMAND = re.compile(
+    r"(?:^|打开|启动|使用|在|用)\s*(?:桌面(?:上)?的?)?\s*(?:microsoft\s*)?edge(?![a-z0-9_])", re.I)
+_SEARCH_VERB = re.compile(r"搜(?:索(?!框|栏|引擎)|一下|一搜)|查一下")
+_QUOTED = re.compile(r"""“([^”]*)”|"([^"]*)"|「([^」]*)」|‘([^’]*)’|'([^']*)'""")
+
+
+def edge_search_query(text: str) -> str | None:
+    """只接受明确要求提交的单个搜索词，保留引号内的标点。"""
+    command = _QUOTED.sub("□", text)
+    edge = _EDGE_COMMAND.search(command)
+    if (not edge or _NEGATION_RE.search(command)
+            or re.search(r"只(?:需|要)?(?:填|输入)|不.{0,5}(?:搜|提交|回车|查一下)", command)):
+        return None
+    tail = command[edge.end():]
+    verb = _SEARCH_VERB.search(tail)
+    if not verb or re.search(r"怎么|如何|为什么|提醒|记住|刚才|刚刚|已经|昨天", command[:edge.end()+verb.start()]):
+        return None
+    quoted = list(_QUOTED.finditer(text))
+    if quoted:
+        if len(quoted) != 1 or not (re.match(r"\s*[：:]?\s*□", tail[verb.end():])
+                or re.search(r"(?:输入|填入|键入)\s*[：:]?\s*□\s*[，,]?\s*(?:进行|并|然后|再)?$", tail[:verb.start()])):
+            return None
+        return quoted[0].group(quoted[0].lastindex) or None
+    query = tail[verb.end():].lstrip(" ：:")
+    if not query:
+        typed = re.search(r"(?:输入(?!框)|填入|键入)\s*(.+?)(?:进行|并|然后|再)?$", tail[:verb.start()])
+        query = typed[1].strip(" ，,") if typed else ""
+    return query or None
+
+
+_CALC_TASK = re.compile(
+    r"(?:计算器|计数器|calculator).{0,24}?\d+\s*(?:加|[+＋])\s*\d+"
+    r"|(?:点击|点一下|按下)(?:屏幕|鼠标).{0,8}(?:计算|算一下)"
+    r"|(?:点击|操作|按一下)(?:计算器|计数器|calculator)(?:啊|吧|呀|[。！!]?$)", re.I)
+
+
+def calculator_task(text):
+    return bool(_CALC_TASK.search(text))
+
+
+def linked_desktop_task(text):
+    # “打开计算器，并且计算…”和“打开 Edge，在输入框输入…进行搜索”都只需桌面工具链。
+    return bool(edge_search_query(text) or calculator_task(text)) and not re.search(
+        r"提醒|邮件|微信|发给|翻译|下载|另[外一]|顺便|记住|天气|发送|删除|关闭|锁屏|新建|设置|生成", _QUOTED.sub("", text))
 
 _CHAT_ACTION = re.compile(
     r"(?:微信|WeChat|文件传输助手|QQ)[^，。！？\n]{0,24}"
@@ -80,7 +127,9 @@ _INTENT_TOOL_PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
     # 明确要上网找教程、软件时，不能把搜索词当作本机操作。
     ("web_search", re.compile(
         r"(?:联网搜|上网搜|网上搜|搜索|搜一下|查一下|找一下)[^，。！？\n]{0,32}(?:教程|攻略|插件|软件|用法)")),
+    ("desktop", _EDGE_COMMAND),
     ("desktop", _CHAT_ACTION),
+    ("desktop", _CALC_TASK),
     # 桌面控件操作优先于联网搜索的「找一下」「内容」「消息」等泛词。
     ("desktop", re.compile(
         r"desktop_control|识屏|识别.{0,15}(?:屏幕|窗口|界面|按钮|输入框)|跨(?:应用|窗口)"
@@ -202,6 +251,8 @@ def detect_action_intent(text: str, *, previous: str = "") -> Optional[str]:
     for intent, pat in _INTENT_TOOL_PATTERNS:
         m = pat.search(text)
         if not m:
+            continue
+        if pat is _EDGE_COMMAND and not edge_search_query(text):
             continue
         if pat is _CHAT_ACTION:
             # 否定或复述发送经历时不要再让「消息」命中联网搜索。
