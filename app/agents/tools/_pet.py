@@ -13,10 +13,9 @@ log = logging.getLogger(__name__)
 # 之前不校验直接 fire hook 并回报「已触发」，导致传入不存在的名字时
 # 桌宠会理直气壮地说「好的，已经帮你跳舞啦~」——实际什么都没发生，
 # 而且 ToolRegistry 返回值不含失败词，agent 的矛盾检测也拦不住。
-ANIMATIONS = ("happy", "sad", "angry", "shy", "think", "pride", "fear",
-              "doubt", "surprise", "stretch", "jump", "spin", "swim", "file")
 EMOTIONS = ("happy", "sad", "angry", "shy", "think", "pride", "fear",
             "doubt", "surprise")
+ANIMATIONS = EMOTIONS + ("eat", "file", "spin", "stretch", "jump", "swim", "tongue", "cheek")
 
 
 def _fire_hook(hooks: dict, key: str, arg: str) -> bool:
@@ -66,11 +65,11 @@ def register(
         if not apply_food(state, it):
             return (f"错误：钱不够（需要 {it.price} 金币，现有 "
                     f"{state.money:.0f}），没吃掉任何东西。")
-        _fire_hook(hooks, "animation", "eat")
+        _fire_hook(hooks, "animation", "fed")
         return f"吃掉了「{it.name}」，花 {it.price} 金币。现在状态：{state.stats_summary()}"
 
     @tool(
-        description="触发表情/动作动画。可选：happy, sad, angry, shy, think, pride, fear, doubt, surprise, stretch, jump, spin, swim, file",
+        description="触发表情/动作动画（eat 仅做动作，不实际投喂）。可选：" + ", ".join(ANIMATIONS),
         parameters={
             "type": "object",
             "properties": {"anim_name": {"type": "string", "description": "动画名称"}},

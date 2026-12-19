@@ -238,9 +238,13 @@
             <details class="muted-details"><summary>其他渲染器设置</summary><div class="hint">切换到对应渲染器后，这些设置才会生效。</div><div id="otherRendererGroups"></div></details>
           </section>
           <section class="settings-section" data-pet-section="behavior" hidden>
+            <h3>动作绑定</h3>
+            <p class="hint">选择触发方式，在对应行配置并保存。每个模型单独记录。</p>
+            <div id="bindingGroups" class="set-chips" aria-label="动作分组"></div>
+            <div id="settingsScenes"></div>
+            <div id="settingsActions"></div>
+            <h3>日常行为</h3>
             <div class="set-grid" id="behaviorSettingsGroups"></div>
-            <h3>触发场景</h3><p class="hint">选择场景，搭配动作、表情和装扮。</p><div id="settingsScenes"></div>
-            <h3>自定义动作</h3><p class="hint">为动作命名、选择外观，并关联触发方式。</p><div id="settingsActions"></div>
           </section>
           <section class="settings-section" data-pet-section="growth" hidden><h3>状态与成长</h3><p class="hint">查看体力、饱食、饮水、心情、健康与好感，以及等级解锁进度。</p><button type="button" class="btn" data-go="state">查看完整状态</button></section>
         </div>

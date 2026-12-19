@@ -202,8 +202,8 @@ for(const script of d.querySelectorAll('script[src]')) {
     assert.deepEqual(requests.map(r=>r.url),['/api/state']);
     vm.runInContext(`SETTINGS.editing="";
       SETTINGS.appearance={available:true,scenes:[
-        {id:"thinking",title:"AI 思考中",bundle:{emotion:"问号",motion:"fed",toggles:["耳机"]}},
-        {id:"wake",title:"醒来",bundle:{motion:"cheerful"}}],
+        {id:"thinking",title:"AI 思考中",group:"状态",bundle:{emotion:"问号",motion:"fed",toggles:["耳机"]}},
+        {id:"wake",title:"醒来",group:"状态",bundle:{motion:"cheerful"}}],
         groups:[{kind:"emotion",items:[["问号","问号"]]},{kind:"category",id:"gear",items:[["耳机","耳机"]]}],
         sceneMotions:[{id:"thinking",name:"翻看星图"},{id:"fed",name:"捧杯喝一口"},{id:"cheerful",name:"摇动金铃"}]};
       renderL2dScenes();`,context);
@@ -240,6 +240,48 @@ for(const script of d.querySelectorAll('script[src]')) {
     assert.deepEqual(save.params,preview.params);
     assert.equal(save.params.bundle.emotion,"问号");
     assert.deepEqual(save.params.bundle.toggles,["耳机"]);
+    // 新建和改绑必须传原始动作 ID，动作、时长与触发键一起保存。
+    const showBindings=actions=>vm.runInContext(`SETTINGS.appearance={
+      available:true,scenes:[{id:"thinking",group:"状态",title:"思考"}],
+      actions:${JSON.stringify(actions)},hooks:[{key:"",label:"仅手动"},{key:"jump",label:"跳跃"}],
+      groups:[],sceneMotions:[{id:"voice_wake",name:"侧耳倾听"}]};
+      renderL2dScenes();renderL2dActions();`,context);
+    showBindings([]);
+    d.querySelector('[data-binding-group="工具与模型"]').click();
+    d.querySelector('[data-bind-hook="jump"]').click();
+    assert.equal(d.querySelector('[data-act="hook"]').value,"jump");
+    d.querySelector('input[data-bd="motion"][value="voice_wake"]').click();
+    d.querySelector('input[data-bd="hold_ms"]').value="3400";
+    const submitAction=async()=>{
+      requests.length=0;
+      d.querySelector('[data-act-save]').click();
+      await new Promise(resolve=>setImmediate(resolve));
+      const post=JSON.parse(requests.find(r=>r.url==='/api/settings/action').options.body);
+      assert.equal(post.action,"live2d_action_save");
+      return post.params;
+    };
+    const confirmDiscard=w.confirm;
+    w.confirm=()=>false;
+    d.querySelector('[data-binding-group="状态"]').click();
+    assert.equal(selected(),"voice_wake");
+    w.confirm=confirmDiscard;
+    const added=await submitAction();
+    assert.equal(added.id,"");
+    assert.equal(added.hook,"jump");
+    assert.equal(added.bundle.motion,"voice_wake");
+    assert.equal(added.hold_ms,3400);
+    showBindings([{...added,id:"a12345",summary:"侧耳倾听"}]);
+    d.querySelector('[data-binding-group="自定义动作"]').click();
+    d.querySelector('[data-action-new]').click();
+    assert(d.querySelector('[data-act="hook"] option[value="jump"]').disabled);
+    d.querySelector('[data-action-edit="a12345"]').click();
+    assert.equal(selected(),"voice_wake");
+    d.querySelector('[data-act="hook"]').value="";
+    const manual=await submitAction();
+    assert.equal(manual.id,"a12345");
+    assert.equal(manual.hook,"");
+    assert.equal(manual.bundle.motion,"voice_wake");
+    assert.equal(manual.hold_ms,3400);
     assert.deepEqual(issues, []);
     console.log('dashboard DOM: script order, overview, scroll and keyboard controls OK');
   } finally {

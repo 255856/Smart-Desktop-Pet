@@ -406,6 +406,11 @@ def _stub_cover_assets(tmp_path, monkeypatch) -> dict:
     """翻唱链路要的本机资产全换成 tmp_path 里的假货。"""
     cfg = _cfg(tmp_path)
     root = Path(cfg["rvc"]["root"])
+    for module in ("configs/config", "infer/vc/modules", "infer/vc/pipeline", "infer/audio",
+                   "infer/rmvpe", "infer/cli", "tools/pymss/cli"):
+        file = root / (module + ".py")
+        file.parent.mkdir(exist_ok=True, parents=True)
+        file.touch()
     (root / "assets" / "weights").mkdir(parents=True, exist_ok=True)
     (root / "assets" / "weights" / "fake.pth").write_bytes(b"w")
     (tmp_path / "py.txt").write_bytes(b"x")

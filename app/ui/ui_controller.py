@@ -295,6 +295,8 @@ class UIController(QObject, DesktopVoice, CompanionModes):
         self._gomoku_window = None
         self._werewolf_window = None
         self._xiangqi_window = None
+        self._chat_thinking = False
+        self._xiangqi_thinking = False
 
         self.state_mgr.food_low.connect(self._on_food_low)
         self.state_mgr.reminder_fired.connect(self._on_reminder_triggered)
@@ -555,9 +557,9 @@ class UIController(QObject, DesktopVoice, CompanionModes):
         if gw is not None:
             gw.set_wallet(self.state.money, self.state.game_coin_remaining())
             gw.show_reward(granted, amount > 0 and granted <= 0)
-        # 结算动作：胜利 / 失败（和棋、认输都归入失败反馈）
+        # 和棋与落败分别触发。
         _gomoku_ev = {"win": "game_win", "lose": "game_lose",
-                      "draw": "game_lose", "giveup": "game_lose"}
+                      "draw": "game_draw", "giveup": "game_lose"}
         self._game_react(_gomoku_ev.get(result, "game_lose"))
         self.state_mgr.on_care_requested()
         log.info("五子棋结束 result=%s difficulty=%s 金币 +%.0f",
@@ -572,7 +574,7 @@ class UIController(QObject, DesktopVoice, CompanionModes):
             xw.game_finished.connect(self._on_xiangqi_finished)
             xw.comment.connect(self._on_game_comment)
             xw.pet_mood.connect(self._on_xiangqi_pet_mood)
-            xw.game_session_active.connect(self._on_game_session)
+            xw.game_session_active.connect(self._on_xiangqi_session)
             xw.show()
             self._xiangqi_window = xw
             self._game_enter()
@@ -581,21 +583,24 @@ class UIController(QObject, DesktopVoice, CompanionModes):
             xw.activateWindow()
         xw.set_wallet(self.state.money, self.state.game_coin_remaining())
 
+    def _on_xiangqi_session(self, active: bool) -> None:
+        # 直接将死、认输、重开和关窗都可能没有普通落子后的 idle 信号。
+        self._on_xiangqi_pet_mood("idle")
+        self._on_game_session(active)
+
     def _on_xiangqi_pet_mood(self, mood: str) -> None:
-        """象棋窗口报告的桌宠情绪：分派到 thinking / 表情键 / 复位。"""
-        anim = getattr(self.pet, "animator", None)
-        if anim is None:
+        """只结束象棋自己的思考，避免落子或退出打断同时进行的聊天。"""
+        was_thinking = self._xiangqi_thinking
+        self._xiangqi_thinking = mood == "thinking"
+        if self._chat_thinking:
             return
-        try:
-            if mood == "thinking":
-                anim.set_thinking()
-            elif mood == "idle":
-                anim.set_idle()
-            elif mood:
-                # 其他键走表情键
-                self.pet.play_emotion(mood)
-        except Exception:  # noqa: BLE001
-            log.warning("象棋桌宠情绪切换失败：%s", mood)
+        if self._xiangqi_thinking:
+            self.pet._animate("set_thinking")
+            return
+        if was_thinking:
+            self.pet._animate("set_idle")
+        if mood and mood != "idle":
+            self._apply_chat_emotion(mood)
 
     def _on_xiangqi_finished(self, result: str, difficulty: str) -> None:
         """一局结束：按难度/结果发放金币（受每日上限约束），桌宠做反应。"""
@@ -609,11 +614,11 @@ class UIController(QObject, DesktopVoice, CompanionModes):
         if xw is not None:
             xw.set_wallet(self.state.money, self.state.game_coin_remaining())
             xw.show_reward(granted, amount > 0 and granted <= 0)
-        # 困毙/和棋不触发胜负外观
+        # 困毙与和棋使用平局外观
         _xq_ev = {"win": "game_win", "lose": "game_lose",
-                  "draw": "game_lose", "giveup": "game_lose",
+                  "draw": "game_draw", "giveup": "game_lose",
                   "resign": "game_win",
-                  "stalemate": None}
+                  "stalemate": "game_draw"}
         ev = _xq_ev.get(result)
         if ev is not None:
             self._game_react(ev)
@@ -677,7 +682,9 @@ class UIController(QObject, DesktopVoice, CompanionModes):
         ok, reward = self.state.daily_checkin(reward=100.0)
         if ok:
             self._pet_speak(f"签到成功！金币 +{reward:.0f}，今天也要陪我玩哦～")
-            self._pet_react(("jump", "spin", "cheek"))
+            trigger = getattr(self.pet.animator, "trigger_scene", None)
+            if not callable(trigger) or not trigger("checkin"):
+                self._pet_react(("jump", "spin", "cheek"))
             self.state_mgr.on_care_requested()
             log.info("每日签到：金币 +%.0f", reward)
         else:
@@ -835,6 +842,8 @@ class UIController(QObject, DesktopVoice, CompanionModes):
 
     def _on_streaming_chunk(self, text: str) -> None:
         """流式输出增量：同步显示到桌宠头顶气泡。"""
+        if text and self._chat_thinking:
+            self._on_thinking_stopped()
         self.pet.show_streaming_bubble(text)
         # TTS 关闭时按文字节奏张嘴（开了 TTS 等引擎信号，避免对不上口型）
         if not getattr(self.tts, "enabled", True):
@@ -889,12 +898,17 @@ class UIController(QObject, DesktopVoice, CompanionModes):
         record = getattr(self.state, "feedback_ledger", {})
         if isinstance(record, dict) and "proactive" in record:
             record["proactive"]["unanswered"] = 0
+        self._chat_thinking = True
         self.pet._animate("set_thinking")
         self.pet.begin_reply()
 
     def _on_thinking_stopped(self) -> None:
-        """模型思考结束：回到待机。"""
-        self.pet._animate("set_idle")
+        """第一段可见回复结束等待。无正文时由本轮结束信号兜底。"""
+        if not self._chat_thinking:
+            return
+        self._chat_thinking = False
+        if not self._xiangqi_thinking:
+            self.pet._animate("set_idle")
 
     #  视觉设置
     def _setting(self, key, default=None):
@@ -2052,11 +2066,7 @@ class UIController(QObject, DesktopVoice, CompanionModes):
         return list_models(Path(root) / "assets" / "live2d", current)
 
     def _live2d_switch_model(self, rel_path: str) -> dict:
-        """换模型：写进 config.yaml（重启桌宠生效）。
-
-        Live2D 渲染器带 WebView，热切换要整个重建 —— 不在这儿冒险，
-        写好配置、提示重启就行。
-        """
+        """持久化所选模型并立即重建渲染器，异步等首帧就绪。"""
         rel_path = str(rel_path or "").strip().replace("\\", "/")
         if not rel_path:
             return {"ok": False, "error": "没给模型路径"}
@@ -2094,19 +2104,29 @@ class UIController(QObject, DesktopVoice, CompanionModes):
         except Exception:  # noqa: BLE001
             log.exception("写 config.yaml 失败")
 
+    @staticmethod
+    def _motion_error(renderer, selection):
+        from app.infra.rendering.state_motion import MOTION_SCENES
+        if selection.motion and (getattr(renderer.profile, "name", "") != "超频猫猫"
+                                 or selection.motion not in MOTION_SCENES | {"none"}):
+            return "当前模型没有这个动作"
+        if selection.hold_ms and not 400 <= selection.hold_ms <= 15000:
+            return "时长应在 400 到 15000 毫秒之间"
+        return ""
+
     def _live2d_scene_save(self, scene_id: str, bundle) -> dict:
         """保存一个触发场景的外观组合。"""
         from app.core.configuration.live2d_config import dict_to_bundle
         r = self._live2d_renderer()
         if r is None:
             return {"ok": False, "error": "当前不是 Live2D 渲染器"}
-        if not scene_id:
-            return {"ok": False, "error": "没给场景 id"}
-        from app.infra.rendering.state_motion import MOTION_SCENES
+        from app.infra.rendering.live2d_scene import SCENE_IDS
+        if scene_id not in SCENE_IDS:
+            return {"ok": False, "error": "未找到这个触发场景"}
         selection = dict_to_bundle(bundle or {})
-        if selection.motion and (getattr(r.profile, "name", "") != "超频猫猫"
-                                 or selection.motion not in MOTION_SCENES | {"none"}):
-            return {"ok": False, "error": "当前模型没有这个动作"}
+        error = self._motion_error(r, selection)
+        if error:
+            return {"ok": False, "error": error}
         r.set_scene_bundle(scene_id, selection)
         return {"ok": True, "scene_id": scene_id}
 
@@ -2115,6 +2135,9 @@ class UIController(QObject, DesktopVoice, CompanionModes):
         r = self._live2d_renderer()
         if r is None:
             return {"ok": False, "error": "当前不是 Live2D 渲染器"}
+        from app.infra.rendering.live2d_scene import SCENE_IDS
+        if scene_id not in SCENE_IDS:
+            return {"ok": False, "error": "未找到这个触发场景"}
         r.reset_scene_bundle(scene_id)
         return {"ok": True, "scene_id": scene_id}
 
@@ -2126,15 +2149,26 @@ class UIController(QObject, DesktopVoice, CompanionModes):
             return {"ok": False, "error": "当前不是 Live2D 渲染器"}
         params = params or {}
         name = str(params.get("name") or "").strip() or "未命名动作"
-        hook = str(params.get("hook") or "")
+        from app.core.configuration.live2d_config import hook_options
+        hook = str(params.get("hook") or "").strip().lower()
+        if hook not in {option["key"] for option in hook_options(r)}:
+            return {"ok": False, "error": "当前模型没有这个触发方式"}
         bundle = dict_to_bundle(params.get("bundle") or {})
-        hold = int(params.get("hold_ms") or bundle.hold_ms or 0)
+        bundle.hold_ms = int(params.get("hold_ms") or bundle.hold_ms or 1600)
+        error = self._motion_error(r, bundle)
+        if error:
+            return {"ok": False, "error": error}
+        if bundle.is_empty():
+            return {"ok": False, "error": "请先选择动作或外观"}
         cid = str(params.get("id") or "")
-        if cid:
-            r.update_custom_action(cid, name=name, hook=hook, bundle=bundle,
-                                   hold_ms=hold)
-        else:
-            r.add_custom_action(name, hook, bundle, hold)
+        try:
+            if cid:
+                r.update_custom_action(cid, name=name, hook=hook, bundle=bundle,
+                                       hold_ms=bundle.hold_ms)
+            else:
+                cid = r.add_custom_action(name, hook, bundle, bundle.hold_ms)["id"]
+        except ValueError as exc:
+            return {"ok": False, "error": str(exc)}
         return {"ok": True, "id": cid, "name": name}
 
     def _live2d_action_delete(self, cid: str) -> dict:
@@ -2148,6 +2182,10 @@ class UIController(QObject, DesktopVoice, CompanionModes):
         r = self._live2d_renderer()
         if r is None:
             return {"ok": False, "error": "当前不是 Live2D 渲染器"}
+        if not r.scene_store.custom_by_id(cid):
+            return {"ok": False, "error": "动作已删除，请重新读取"}
+        if r._sleeping or r._dragging or r._thinking or r._paused:
+            return {"ok": False, "error": "请在桌宠显示、醒来且交互结束后播放"}
         r.play_custom_action(cid)
         return {"ok": True, "id": cid}
 
@@ -2156,6 +2194,8 @@ class UIController(QObject, DesktopVoice, CompanionModes):
         r = self._live2d_renderer()
         if r is None:
             return {"ok": False, "error": "当前不是 Live2D 渲染器"}
+        if r._sleeping or r._dragging or r._thinking or r._paused:
+            return {"ok": False, "error": "请在桌宠显示、醒来且交互结束后播放"}
         key = key.strip()
         if not key:
             return {"ok": False, "error": "没给动作名"}
@@ -2163,7 +2203,7 @@ class UIController(QObject, DesktopVoice, CompanionModes):
             actions = getattr(getattr(r, "profile", None), "actions", None) or {}
         except Exception:  # noqa: BLE001
             actions = {}
-        if key not in actions:
+        if key not in actions and not r.scene_store.custom_by_hook(key):
             return {"ok": False, "error": "模型没有这个动作：%s" % key}
         r.play_animation(key)
         return {"ok": True, "key": key}
@@ -2175,11 +2215,13 @@ class UIController(QObject, DesktopVoice, CompanionModes):
         if r is None:
             return {"ok": False, "error": "当前不是 Live2D 渲染器"}
         selection = dict_to_bundle(bundle or {})
-        if selection.motion and selection.motion != "none":
-            if not getattr(r, "illustrations_ready", False):
-                return {"ok": False, "error": "动作素材未就绪，请先显示桌宠"}
-            if r._sleeping or r._thinking or r._dragging or r._paused:
-                return {"ok": False, "error": "请在桌宠醒来、回复完成或拖动结束后预览"}
+        error = self._motion_error(r, selection)
+        if error:
+            return {"ok": False, "error": error}
+        if selection.motion and selection.motion != "none" and not getattr(r, "illustrations_ready", False):
+            return {"ok": False, "error": "动作素材未就绪，请先显示桌宠"}
+        if r._sleeping or r._thinking or r._dragging or r._paused:
+            return {"ok": False, "error": "请在桌宠醒来、回复完成或拖动结束后预览"}
         r.preview_bundle(selection, scene_id=scene_id)
         return {"ok": True}
 

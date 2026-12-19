@@ -32,9 +32,10 @@ def startup_diagnostics(config: dict, voice: dict, memory: dict) -> dict:
     elif engine == "gptsovits" and not settings.get("reference_exists"):
         speech = item("朗读", "unavailable", "本地参考音频缺失，请检查音色路径。", "settings")
     rvc = voice.get("rvc") or {}
-    singing = item("唱歌", "ready" if rvc.get("weight_ok") and rvc.get("python_ok") else "unavailable",
-                   "本地音色与解释器已找到。" if rvc.get("weight_ok") and rvc.get("python_ok")
-                   else "缺少音色权重或语音解释器，请检查语音页的本地路径。", "voice")
+    files_ok = rvc.get("runtime_files_ok", rvc.get("weight_ok") and rvc.get("python_ok"))
+    singing = item("唱歌", "ready" if files_ok else "unavailable",
+                   rvc.get("runtime_detail") or ("本地音色与解释器已找到。" if files_ok
+                   else "缺少音色权重或语音解释器，请检查语音页的本地路径。"), "voice")
     if settings.get("service_enabled") is False:
         singing = item("唱歌", "disabled", "语音服务已关闭，可在声音页启用。", "voice")
     reasons = memory.get("degradation") or []

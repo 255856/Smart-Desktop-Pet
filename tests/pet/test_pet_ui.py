@@ -511,8 +511,9 @@ def test_right_click_menus_are_lazy_and_route_existing_actions(pet_window, qapp)
     assert not getattr(pet, "_companion_panel", None)
     pet._toggle_controls()
     _control_button(pet._controls.bottom, "面板").click()
-    assert pet._companion_panel.isVisible() and not pet._controls.visible
-    pet._companion_panel.hide()
+    assert pet._status_bar.isVisible() and not pet._controls.bottom.isVisible()
+    assert getattr(pet, "_companion_panel", None) is None
+    pet._controls.hide()
 
 
 def test_controls_close_on_outside_click_and_protect_private_draft(pet_window, qapp):
@@ -594,13 +595,19 @@ def test_mood_stays_in_panel_and_out_of_composer(pet_window, qapp):
     assert not any("心情" in label.text() for label in top.findChildren(QLabel))
     assert {b.text() for b in top.findChildren(QToolButton)} == {"发送", "按住说话", "停止", "聊天记录"}
     _control_button(pet._controls.bottom, "面板").click()
-    panel = pet._companion_panel
-    assert "心情 73" in panel.summary.text()
-    state.feeling = 30
+    from app.core.qt.qt_compat import QTabWidget, QPushButton
+    panel = pet._status_bar
+    assert panel.isVisible() and not top.isVisible()
+    assert not panel.findChildren(QTabWidget) and not panel.findChildren(QPushButton)
+    assert len(panel.findChildren(QProgressBar)) == 4
+    assert pet._status_values["feeling"].text() == "73"
+    state.level, state.feeling = 12, 30
     state.on_change()
-    panel._refresh_summary()
-    assert "心情 30" in panel.summary.text()
-    panel.hide()
+    assert "Lv.12" in pet._status_level.text()
+    assert pet._status_bars["feeling"].value() == 30
+    assert panel.screen().availableGeometry().contains(panel.frameGeometry())
+    pet._controls.hide()
+    assert not panel.isVisible()
 
 
 def test_bars_resize_with_pet_and_keep_draft(pet_window, qapp):

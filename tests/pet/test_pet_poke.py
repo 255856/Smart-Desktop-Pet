@@ -180,6 +180,19 @@ def test_pat_does_not_cut_the_double_click_animation(pet):
     assert "model" not in played, played
 
 
+def test_bound_double_click_survives_pat_and_mouse_release(pet):
+    from types import SimpleNamespace
+
+    events = []
+    pet.renderer.scene_store = SimpleNamespace(effective_bundle=lambda sid: object())
+    pet.renderer.trigger_scene = events.append
+    pet.play_emotion = events.append
+    _double_click(pet)
+    pet.mouseReleaseEvent(_FakeMouseEvent())
+    assert events == ["double_click"]
+    assert pet._bubble_text and not pet._double_click_release
+
+
 def test_model_part_has_its_own_line(pet):
     from app.core.pet_control import PAT_LINES
     assert "model" in PAT_LINES, PAT_LINES
@@ -406,5 +419,10 @@ def test_tool_action_dispatch_reaches_model_hooks_including_feed():
         BrainController._do_play_animation(brain, name)
         pet.animator.play_animation.assert_called_with(name)
     pet.play_emotion.assert_not_called()
+    BrainController._do_play_animation(brain, "fed")
+    pet.animator.play_eat.assert_called_once_with()
     BrainController._do_play_animation(brain, "emotion_happy")
-    pet.play_emotion.assert_called_with("happy")
+    pet.animator.set_chat_emotion.assert_called_with("happy")
+    pet.animator.has_animation.return_value = False
+    BrainController._do_play_animation(brain, "fear")
+    pet.animator.set_chat_emotion.assert_called_with("fear")

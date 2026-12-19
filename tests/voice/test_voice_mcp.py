@@ -280,6 +280,11 @@ def _stub_sing_cfg(tmp_path, monkeypatch) -> dict:
     (tmp_path / "sing.py").write_text("x", encoding="utf-8")
     (tmp_path / "fetch.py").write_text("x", encoding="utf-8")
     (tmp_path / "rvc" / "assets" / "weights").mkdir(parents=True)
+    for module in ("configs/config", "infer/vc/modules", "infer/vc/pipeline", "infer/audio",
+                   "infer/rmvpe", "infer/cli", "tools/pymss/cli"):
+        file = tmp_path / "rvc" / (module + ".py")
+        file.parent.mkdir(exist_ok=True, parents=True)
+        file.touch()
     (tmp_path / "rvc" / "assets" / "weights" / "da_fei_yu.pth").write_bytes(b"w")
     monkeypatch.setattr(vs, "_cfg", lambda: cfg)
     monkeypatch.setattr(vs, "_check_rvc_python",
@@ -870,12 +875,57 @@ class TestVoiceSettingsLoader:
         vmod.load_voice_settings()
         assert len(calls) == n, "mtime 没变时不该重复读 yaml"
 
+    def test_project_weights_do_not_require_external_install(self, tmp_path, monkeypatch):
+        monkeypatch.setattr(vs, "PROJECT_ROOT", tmp_path)
+        monkeypatch.setattr(vs, "_find_local_rvc_python", lambda cfg: None)
+        cfg = {"rvc": {"root": "missing", "python": "missing/python.exe", "model": "test.pth"}}
+        local = tmp_path / "models/rvc/weights"
+        local.mkdir(parents=True)
+        (local / "test.pth").write_bytes(b"local")
+        (local / "second.pth").write_bytes(b"second")
+        external = tmp_path / "missing/assets/weights"
+        external.mkdir(parents=True)
+        (external / "test.pth").write_bytes(b"older")
+        status = vs.voice_status_payload(cfg, service_enabled=False)
+        assert status["model_count"] == 2 and status["weights_dir"] == str(local)
+        rvc = status["rvc"]
+        assert rvc["weight_ok"] and rvc["weight"] == str(local / "test.pth")
+        assert not rvc["runtime_files_ok"] and "独立解释器" in rvc["runtime_detail"]
+        assert "infer/vc/pipeline.py" in rvc["program_missing"]
+        assert "infer/cli.py" in rvc["cover_missing"]
+        assert len(vs._local_rvc_models(cfg)) == 2
+
+    def test_partial_install_stops_before_submitting_job(self, tmp_path, monkeypatch):
+        cfg = _stub_sing_cfg(tmp_path, monkeypatch)
+        root = Path(cfg["rvc"]["root"])
+        (root / "infer/vc/pipeline.py").unlink()
+        monkeypatch.setattr(vs, "_start_job", lambda *args, **kw: pytest.fail("不应创建任务"))
+        for args in ({"lyrics": "测试"}, {"song": "测试"}):
+            res = vs.handle_sing(args)
+            assert res["isError"] and "infer/vc/pipeline.py" in _text(res)
+        env = vs._rvc_env(cfg)
+        assert env["RVC_ROOT"] == str(root)
+        assert env["RVC_PYTHON"] == cfg["rvc"]["python"]
+        assert env["weight_root"] == str(vs._rvc_weight_path(cfg).parent)
+
+    def test_local_settings_point_to_project_script(self):
+        cfg = _local_cfg()
+        assert vs._abs(cfg["rvc"]["sing_script"]).is_file()
+        assert not cfg["rvc"]["python"].startswith("http")
+        status = vs.voice_status_payload(cfg, service_enabled=False)
+        assert status["rvc"]["python_exists"] == vs._rvc_python(cfg).is_file()
+        assert status["rvc"]["weight_ok"] == vs._rvc_weight_path(cfg).is_file()
+        if not status["rvc"]["python_exists"]:
+            assert not status["rvc"]["runtime_files_ok"]
+
+    @pytest.mark.real_model
     def test_settings_paths_point_to_local_files(self):
         """配置里写的都是**本机已有**的东西（不是要下载的地址）。"""
         cfg = _local_cfg()
         rvc = cfg.get("rvc") or {}
+        assert not vs._rvc_program_missing(cfg, cover=True), "本机缺少 RVC 推理程序"
         for key in ("python", "sing_script"):
-            p = vs._abs(rvc.get(key) or "")
+            p = vs._rvc_python(cfg) if key == "python" else vs._abs(rvc.get(key) or "")
             assert p.is_file(), "%s 不在本机：%s" % (key, p)
         assert not str(rvc.get("sing_script", "")).startswith("http")
         assert not str(rvc.get("python", "")).startswith("http")

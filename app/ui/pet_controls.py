@@ -132,7 +132,7 @@ class PetControls(QObject):
 
     @property
     def visible(self):
-        return self.top.isVisible() or self.bottom.isVisible()
+        return self.top.isVisible() or self.bottom.isVisible() or self.pet._status_visible
 
     def _fit_bars(self, available_width):
         # 20% 缩放用满 200 像素，40% 保持原有 312 像素。大窗让输入区多分空间。
@@ -151,6 +151,8 @@ class PetControls(QObject):
         self.send.setFixedSize(round(56 + step * 9), self.input.height())
 
     def show(self, *, full):
+        if self.pet._status_visible:
+            self.pet.toggle_status_bar(False)
         private = getattr(self.pet, "private_mode", False)
         self.reposition()
         self.bottom.setVisible(full)
@@ -170,12 +172,24 @@ class PetControls(QObject):
         if self.mic.isDown():
             self.mic.setDown(False)
             self.pet.stop_requested.emit()
+        if self.pet._status_visible:
+            self.pet.toggle_status_bar(False)
         self.bottom.hide()
         self.top.hide()
         self._align_bubble()
 
     def eventFilter(self, obj, event):
         kind = event.type()
+        if self.pet._status_visible:
+            if (kind == QEvent.Type.ApplicationDeactivate
+                    or (kind == QEvent.Type.Close and obj is self.pet._status_bar)
+                    or (kind == QEvent.Type.MouseButtonPress and isinstance(obj, QWidget)
+                        and obj.window() is not self.pet._status_bar)):
+                self.hide()
+            elif kind == QEvent.Type.KeyPress and event.key() == Qt.Key.Key_Escape:
+                self.hide()
+                return True
+            return False
         if kind == QEvent.Type.ApplicationDeactivate or (
                 kind == QEvent.Type.Close and obj in (self.top, self.bottom)):
             self.hide()
@@ -192,6 +206,9 @@ class PetControls(QObject):
 
     def reposition(self):
         pet = self.pet
+        if pet._status_visible:
+            pet._position_status_bar()
+            return
         frame = pet.frameGeometry()
         screen = QGuiApplication.screenAt(frame.center()) or pet.screen()
         bounds = screen.availableGeometry().adjusted(4, 4, -4, -4)
@@ -238,7 +255,9 @@ class PetControls(QObject):
         callback(*args)
 
     def _panel(self):
-        self.pet._show_pet_panel(tab=0)
+        self.hide()
+        self.pet.toggle_status_bar(True)
+        QApplication.instance().installEventFilter(self)
 
     def _popup(self, button, populate):
         if self.menu is not None:

@@ -891,15 +891,17 @@ class BrainController(QObject):
         """工具触发的动画。"""
         try:
             from app.agents.tools._pet import EMOTIONS
+            anim = self._pet_ref.animator
             if name == "thinking":
-                self._pet_ref.animator.set_thinking()
+                anim.set_thinking()
+            elif name == "fed":
+                anim.play_eat()
             elif name.startswith("emotion_"):
-                self._pet_ref.play_emotion(name.removeprefix("emotion_"))
-            elif name in EMOTIONS:
-                self._pet_ref.play_emotion(name)
+                anim.set_chat_emotion(name.removeprefix("emotion_"))
+            elif name in EMOTIONS and not getattr(anim, "has_animation", lambda key: False)(name):
+                anim.set_chat_emotion(name)
             else:
-                # 动作统一交给模型能力映射，包含用户绑定的 eat 等工具动作。
-                self._pet_ref.animator.play_animation(name)
+                anim.play_animation(name)
         except Exception as e:  # noqa: BLE001
             log.warning("工具动画播放失败：%s", e)
 

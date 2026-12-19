@@ -180,9 +180,7 @@ function _l2d(){
 function renderL2dModels(){
   const ap=_l2d();
   const models=ap.models||[];
-  /* 当前模型只有一个真值：**渲染器实际加载的那个**（ap.currentModel）。
-     桌宠进程那边还有第二个来源（config.yaml 里写的，重启才生效）——
-     两者不一致时两个都摆出来，别让人以为已经换掉了。 */
+  // 以渲染器实际加载的模型为准，异步切换过程中同时显示所选模型。
   if(!models.length){
     $("#settingsModels").innerHTML='<div class="hint">没找到可用模型（assets/live2d 下没有 *.model3.json）。</div>';
     return;
@@ -196,43 +194,57 @@ function renderL2dModels(){
       '" title="'+esc(m.path)+'" data-model="'+esc(m.path)+'">'+esc(m.name||m.path)+(current?" · 当前":"")+'</button>';
   }).join("")+'</div>';
   if(ap.modelMismatch){
-    html+='<div class="hint warn">'+icon("alert")+' 正在使用 '+esc(name(cur))+'，重启桌宠后切换为 '+esc(name(cfg))+'。</div>';
+    html+='<div class="hint warn">'+icon("alert")+' 正在使用 '+esc(name(cur))+'，已选择 '+esc(name(cfg))+'。</div>';
   }else if(ap.current===false){
-    html+='<div class="hint">重启桌宠后切换模型。每个模型单独保存场景。</div>';
+    html+='<div class="hint">选择模型后立即加载。每个模型单独保存场景。</div>';
   }
   $("#settingsModels").innerHTML=html;
 }
 
 function sceneMotionPicker(key, bundle, ap){
-  if(!key.startsWith("scene:")) return "";
   const items=ap.sceneMotions||[];
   if(!items.length) return ap.illustrations?.length
     ? '<p class="hint">请重启桌宠和控制台后再配置动作。</p>' : "";
   const current=bundle.motion||"";
-  const options=[{id:"",name:"跟随默认"},{id:"none",name:"不播放"},...items];
+  const options=[{id:"",name:key.startsWith("action:")?"仅用外观":"跟随默认"},{id:"none",name:"不播放"},...items];
   return '<fieldset class="scene-motion"><legend>动作（单选）</legend><div class="set-toggle-grid">'+
     options.map(item=>'<label><input type="radio" name="motion-'+esc(key)+'" data-bk="'+esc(key)+
       '" data-bd="motion" value="'+esc(item.id)+'"'+(item.id===current?' checked':'')+'>'+
       '<span class="set-chip">'+esc(item.name)+'</span></label>').join("")+'</div>'+
-    '<div class="hint">选定动作后，播放时会暂时收起冲突的手势和装扮。</div></fieldset>';
+    '<div class="hint">播放时暂时收起冲突的手势和装扮。「不播放」仍会应用所选外观。</div></fieldset>';
 }
 
 function renderL2dScenes(){
   const ap=_l2d();
   const scenes=ap.scenes||[];
   if(!ap.available){
+    $("#bindingGroups").innerHTML="";
+    $("#settingsActions").hidden=true;
     $("#settingsScenes").innerHTML='<div class="hint">当前不是 Live2D 渲染器，没有场景可配。</div>';
     return;
   }
   const groups={};
+  $("#bindingGroups").innerHTML="";
+  $("#settingsActions").hidden=false;
   scenes.forEach(function(s){ (groups[s.group]=groups[s.group]||[]).push(s); });
+  const tabs=[...Object.keys(groups),"工具与模型","自定义动作"];
+  if(!tabs.includes(SETTINGS.bindingGroup))SETTINGS.bindingGroup=groups["状态"]?"状态":tabs[0];
+  $("#bindingGroups").innerHTML=tabs.map(group=>{
+    const selected=group===SETTINGS.bindingGroup;
+    return '<button type="button" class="set-chip'+(selected?" on":"")+'" aria-pressed="'+selected+
+      '" data-binding-group="'+esc(group)+'">'+esc(group)+'</button>';
+  }).join("");
+  $("#settingsActions").hidden=!!groups[SETTINGS.bindingGroup];
   let html="";
   Object.keys(groups).forEach(function(g){
+    if(g!==SETTINGS.bindingGroup)return;
     html+='<div class="set-card" style="margin-bottom:12px;"><h4>'+esc(g)+'</h4>';
     groups[g].forEach(function(s){
       const base=(ap.sceneMotions||[]).find(item=>item.id===s.id);
       let summary=s.summary||"";
-      if(base&&!s.bundle?.motion){
+      const eat= s.id==="fed"&&!s.overridden && (ap.actions||[]).find(a=>a.hook==="eat");
+      if(eat)summary="沿用喂食绑定 · "+eat.name;
+      else if(base&&!s.bundle?.motion){
         const label="默认动作·"+base.name+(base.covered?"（手势或装扮优先）":"");
         summary=label+(summary&&summary!=="默认（不改变）"?" · "+summary:"");
       }
@@ -249,7 +261,7 @@ function renderL2dScenes(){
     });
     html+='</div>';
   });
-  $("#settingsScenes").innerHTML=html||'<div class="hint">没有场景。</div>';
+  $("#settingsScenes").innerHTML=html;
 }
 
 function renderL2dActions(){
@@ -261,18 +273,30 @@ function renderL2dActions(){
     return;
   }
   let html='<div class="set-card">';
-  /* 模型自带/配置的动作：直接能播（profile 里定义的挥手/招手/点头…） */
-  if(modelActions.length){
-    html+='<div class="set-editor plain"><h5>模型动作</h5>';
-    modelActions.forEach(function(a){
-      html+='<div class="set-scene"><div class="lft"><span class="nm">'+esc(a.label||a.key)+'</span>'+
-        '<span class="sum">'+esc(a.summary||"")+'</span></div><div class="rgt">'+
-        '<span class="tag">'+esc(a.key)+'</span>'+
-        '<button type="button" class="set-mini" data-model-action-play="'+esc(a.key)+'">播放</button>'+
+  if(SETTINGS.bindingGroup==="工具与模型"){
+    html+='<h4>工具与模型</h4><p class="hint">绑定后优先播放自定义动作。实际投喂优先使用「状态」中的投喂成功配置。</p>';
+    for(const hook of ap.hooks||[]){
+      if(!hook.key)continue;
+      const a=actions.find(item=>item.hook===hook.key);
+      const base=modelActions.find(item=>item.key===hook.key);
+      const title=base?.label&&base.label!==hook.key?base.label:hook.label;
+      const summary=a?a.name+" · "+a.summary:hook.key==="eat"?"沿用投喂成功":base?.summary||"未绑定";
+      html+='<div class="set-scene"><div class="lft"><span class="nm">'+esc(title)+'</span>'+
+        '<span class="sum">'+esc(summary)+'</span></div><div class="rgt">'+
+        '<span class="tag">'+esc(hook.key)+'</span>'+
+        (base||a?'<button type="button" class="set-mini" data-model-action-play="'+esc(hook.key)+'">播放</button>':"")+
+        '<button type="button" class="set-mini" data-bind-hook="'+esc(hook.key)+'">'+(a?"编辑":"绑定")+'</button>'+
         '</div></div>';
-    });
-    html+='</div>';
+      if(SETTINGS.editing==="hook:"+hook.key)html+=_actionEditor(a,hook);
+    }
+    $("#settingsActions").innerHTML=html+"</div>";
+    return;
   }
+  if(SETTINGS.bindingGroup!=="自定义动作"){
+    $("#settingsActions").innerHTML="";
+    return;
+  }
+  html+='<h4>自定义动作</h4><p class="hint">选择「仅手动播放」可解除绑定并保留动作。</p>';
   actions.forEach(function(a){
     html+='<div class="set-scene"><div class="lft"><span class="nm">'+esc(a.name)+'</span>'+
       '<span class="sum">'+esc(a.summary||"")+'</span></div><div class="rgt">'+
@@ -331,7 +355,7 @@ function _bundleEditor(key,title,bundle,withHold,withActions){
       '<div class="set-toggle-grid" data-tg="'+esc(g.id)+'" data-bk="'+esc(key)+'">'+
       (g.items||[]).map(function(it){
         const on=(bundle.toggles||[]).indexOf(it[0])>=0;
-        return '<button type="button" class="set-chip'+(on?" on":"")+'" data-tg-item="'+esc(it[0])+'">'+esc(it[1])+'</button>';
+        return '<button type="button" class="set-chip'+(on?" on":"")+'"'+(on?" data-original-on":"")+' data-tg-item="'+esc(it[0])+'">'+esc(it[1])+'</button>';
       }).join("")+'</div>';
   });
   if(withHold){
@@ -340,27 +364,29 @@ function _bundleEditor(key,title,bundle,withHold,withActions){
   }
   if(withActions!==false){
     html+='<div class="row"><button type="button" class="btn" data-bd-preview="'+esc(key)+'">预览效果</button>'+
-      '<button type="button" class="btn" data-bd-save="'+esc(key)+'">保存</button>'+
+      '<button type="button" class="btn" data-bd-save="'+esc(key)+'">保存场景</button>'+
       '<button type="button" class="btn" data-bd-cancel="1">取消</button></div>';
   }
   html+='</div>';
   return html;
 }
 
-function _actionEditor(a){
+function _actionEditor(a,hook){
   const hooks=_l2d().hooks||[];
-  const cur=a||{name:"",hook:"",bundle:{emotion:"",hairstyle:"",toggles:[],hold_ms:1600},hold_ms:1600};
+  const cur=a||{name:hook?.label||"",hook:hook?.key||"",bundle:{emotion:"",hairstyle:"",toggles:[],hold_ms:1600},hold_ms:1600};
   const key="action:"+(a?a.id:"new");
   let html='<div class="set-editor"><h5>'+(a?"编辑动作":"新建动作")+'</h5>';
   html+='<div class="set-field"><span class="cap">名称</span>'+
     '<input type="text" data-act="name" value="'+esc(cur.name)+'" placeholder="例如：打招呼"></div>';
   html+='<div class="set-field"><span class="cap">触发方式</span><select data-act="hook">'+
     hooks.map(function(h){
-      return '<option value="'+esc(h.key)+'"'+(cur.hook===h.key?" selected":"")+'>'+esc(h.label)+'</option>';
+      const used=h.key&&(_l2d().actions||[]).some(item=>item.hook===h.key&&item.id!==cur.id);
+      return '<option value="'+esc(h.key)+'"'+(cur.hook===h.key?" selected":"")+(used?" disabled":"")+
+        '>'+esc(h.label)+(used?"（已绑定）":"")+'</option>';
     }).join("")+'</select></div>';
   html+=_bundleEditor(key,"动作外观",cur.bundle,true,false);
   html+='<div class="row"><button type="button" class="btn" data-bd-preview="'+esc(key)+'">预览效果</button>'+
-    '<button type="button" class="btn" data-act-save="'+esc(key)+'">保存</button>'+
+    '<button type="button" class="btn" data-act-save="'+esc(key)+'">保存动作</button>'+
     '<button type="button" class="btn" data-act-cancel="1">取消</button></div>';
   html+='</div>';
   return html;
@@ -523,6 +549,7 @@ async function settingsAction(action, params){
       headers:{"content-type":"application/json"},
       body:JSON.stringify({action:action,params:params||{}})});
     if(r&&r.ok){
+      if(action==="live2d_action_play"||action==="live2d_model_action_play")return;
       if(action==="live2d_preview"){
         companionToast("正在桌宠上预览");
         return;
@@ -531,13 +558,17 @@ async function settingsAction(action, params){
         SETTINGS.schema.filter(item=>item.group!=="模型").forEach(item=>delete SETTINGS.draft[item.key]);
       }
       // 配置类动作做完就收起编辑器（场景/动作保存后不用再手动关）
-      if(action.indexOf("live2d_scene_")===0||action.indexOf("live2d_action_")===0){
+      if(action==="live2d_switch_model"){
         SETTINGS.editing="";
+        companionToast(r.note||"正在加载模型");
+      }else if(action.indexOf("live2d_scene_")===0||action.indexOf("live2d_action_")===0){
+        SETTINGS.editing="";
+        companionToast(action.endsWith("_reset")?"已恢复默认":action.endsWith("_delete")?"已删除动作":"动作配置已保存");
       }
       await loadSettings(r.note?r.note:null);
       if(action==="set_avatar"){todaySignature="";await loadToday(true);companionToast("头像已更新");}
     }
-    else if(action==="live2d_preview") companionToast((r&&r.error)||"预览失败");
+    else if(action.startsWith("live2d_")) companionToast(r?.error||r?.note||"操作失败");
     else $("#settingsErr").innerHTML='<div class="hint warn">'+icon("alert")+' '+
       esc((r&&r.error)||"操作失败")+'</div>';
   }catch(e){

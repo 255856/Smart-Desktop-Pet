@@ -321,8 +321,8 @@ You have **84 tools** available (74 内置 + 10 个 MCP 工具（4 个 ActivityW
 | `set_tts_mute_until` | (无) |
 | `unmute_tts` | (无) |
 | `feed_self` | `food_name` |
-| `play_animation` | `anim_name` |
-| `change_pet_emotion` | `emotion` |
+| `play_animation` | `anim_name` 可用 eat、file、spin、stretch、jump、swim、tongue、cheek 或情绪名。eat 只表演，真正投喂用 feed_self |
+| `change_pet_emotion` | `emotion` 可用 happy、sad、angry、shy、think、pride、fear、doubt、surprise，按聊天情绪绑定播放 |
 | `say_to_user` | `text` |
 | `send_sticker` | (无) |
 | `clear_bubble` | (无) |

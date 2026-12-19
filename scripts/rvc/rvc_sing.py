@@ -212,6 +212,7 @@ def main():
     # → 合成从 34 秒拖到 600 秒超时。
     # 所以：不是 venv 的解释器就直接退出（父进程照常干活）。
     _venv_py = os.path.normcase(os.path.normpath(
+        os.environ.get("RVC_PYTHON") or
         os.path.join(os.path.dirname(RVC_ROOT), "venv", "Scripts", "python.exe")))
     _cur_py = os.path.normcase(os.path.normpath(sys.executable))
     if _cur_py != _venv_py:

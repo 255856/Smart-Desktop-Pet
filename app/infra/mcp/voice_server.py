@@ -1309,22 +1309,57 @@ def _rvc_cfg(cfg: dict) -> dict:
     return (cfg.get("rvc") or {}) if isinstance(cfg.get("rvc"), dict) else {}
 
 
+def _rvc_root(cfg: dict) -> Path:
+    """优先用配置的推理程序。只含权重的 models/rvc 不算运行环境。"""
+    configured = _abs(_rvc_cfg(cfg).get("root") or "")
+    if (configured / "infer").is_dir():
+        return configured
+    local = _abs("models/rvc")
+    for root in (local, local / "Retrieval-based-Voice-Conversion-WebUI-main"):
+        if (root / "infer/vc/pipeline.py").is_file():
+            return root
+    return configured
+
+
+def _rvc_program_missing(cfg: dict, *, cover=False) -> list[str]:
+    root = _rvc_root(cfg)
+    paths = ["configs/config.py", "infer/vc/modules.py", "infer/vc/pipeline.py",
+             "infer/audio.py", "infer/rmvpe.py"]
+    if cover:
+        paths.append("infer/cli.py")
+        if _separate_model(cfg)[0] is not None:
+            paths.append("tools/pymss/cli.py")
+    return [part for part in paths if not (root / part).is_file()]
+
+
 def _rvc_weight_path(cfg: dict) -> Path:
-    """本机 RVC 权重文件的绝对路径（RVC 根/assets/weights/<model>）。"""
-    rvc = _rvc_cfg(cfg)
-    model = str(rvc.get("model") or "da_fei_yu.pth")
-    if os.path.isabs(model):
-        return Path(model)
-    # 相对路径 → **先按项目根解析**（模型现在放在项目里 models/rvc/weights/）
-    p = _abs(model)
-    if p.is_file():
-        return p
-    # 项目里没有 → 回退 RVC 安装目录的 assets/weights
-    root = _abs(rvc.get("root") or "")
-    return root / "assets" / "weights" / Path(model).name
+    """显式路径优先，文件名依次匹配项目音色库和外部安装目录。"""
+    model = Path(str(_rvc_cfg(cfg).get("model") or "da_fei_yu.pth"))
+    if model.is_absolute():
+        return model
+    configured = _abs(str(model))
+    if configured.is_file():
+        return configured
+    local = _abs("models/rvc/weights") / model.name
+    if local.is_file():
+        return local
+    return _rvc_root(cfg) / "assets/weights" / model.name
+
+
+def _rvc_models(cfg: dict) -> list[Path]:
+    weight = _rvc_weight_path(cfg)
+    paths = {}
+    for folder in (_abs("models/rvc/weights"), _rvc_root(cfg) / "assets/weights"):
+        for path in sorted(folder.glob("*.pth")):
+            if path.is_file():
+                paths.setdefault(path.name.casefold(), path)
+    if weight.is_file():
+        paths[weight.name.casefold()] = weight
+    return list(paths.values())
+
 
 def _rvc_python(cfg: dict) -> Path:
-    r"""RVC 解释器 —— **只认配置里那一个**。
+    r"""优先使用配置的 RVC 解释器，路径失效时检查本机的独立 RVC 环境。
 
     绝**不**回退到 PATH 上的 python：本机出过一次「用 E:\Python\python.exe
     跑 RVC」—— 那个解释器装不下 RVC 的依赖，进程起来就卡在等 CPU，
@@ -1332,7 +1367,7 @@ def _rvc_python(cfg: dict) -> Path:
     """
     raw = str(_rvc_cfg(cfg).get("python") or "").strip()
     if not raw:
-        return Path("")
+        return _find_local_rvc_python(cfg) or Path("")
     p = _abs(raw)
     if p.is_file():
         return p
@@ -1401,9 +1436,17 @@ def _rvc_env(cfg: dict) -> dict:
     # 被继承后 RVC venv 的 torch 会 import 到那份 numpy 并直接炸：
     #   ImportError: Error importing numpy ... No module named 'numpy._core._multiarray_umath'
     # 实测：人声分离（在 rvc_fetch 里）和音转音（在 infer.cli 里）都会因此失败。
-    _root = _abs(_rvc_cfg(cfg).get("root") or "")
+    _root = _rvc_root(cfg)
     env.pop("PYTHONHOME", None)
-    env["PYTHONPATH"] = str(_root) if _root else ""
+    env["PYTHONPATH"] = str(_root)
+    env["RVC_ROOT"] = str(_root)
+    env["RVC_PYTHON"] = str(py)
+    env["RVC_ASSETS_ROOT"] = str(_abs("models/rvc"))
+    env["weight_root"] = str(_rvc_weight_path(cfg).parent)
+    for var, folder in (("rmvpe_root", "rmvpe"), ("outside_index_root", "indices")):
+        local = _abs("models/rvc") / folder
+        if local.is_dir():
+            env[var] = str(local)
     return env
 
 
@@ -1416,8 +1459,11 @@ def _find_local_rvc_python(cfg: dict) -> Optional[Path]:
     这里只在本机磁盘上找，**不下载、不安装**。
     """
     cands = []
-    root = _abs(_rvc_cfg(cfg).get("root") or "")
-    if root:
+    root = _rvc_root(cfg)
+    if (root / "infer").is_dir():
+        cands.extend(root / name / "Scripts/python.exe" for name in (".venv", "venv"))
+        cands.append(root / "runtime/python.exe")
+    if _rvc_cfg(cfg).get("root") or (root / "infer").is_dir():
         # E:\AI\RVC\Retrieval-...\ → E:\AI\RVC\venv\Scripts\python.exe
         cands.append(root.parent / "venv" / "Scripts" / "python.exe")
     cands += [
@@ -1433,13 +1479,7 @@ def _find_local_rvc_python(cfg: dict) -> Optional[Path]:
     return None
 
 def _check_rvc_python(cfg: dict, timeout: float = 0.0) -> tuple:
-    """确认 RVC 解释器**真的能跑 RVC**。返回 (好?, 说明)。
-
-    查三件事：
-      配置里那个解释器在不在（不在就直接失败，不回退到别的 python）；
-      能不能启动（跑一句 python -c 打印自己的位置）；
-      装不装得上 RVC 的依赖（import torch）—— 装不上就别让它去跑，
-         免得进程卡在等 CPU 上白占内存。
+    """轻量检查独立解释器是否存在且能启动，不加载模型或初始化 CUDA。
 
     timeout: 0 = 用默认 probe 短超时（_RVC_PROBE_TIMEOUT_S）；
              > 0 = 调用方显式指定（_warm_rvc_check 里用 300s 允许冷启动慢）。
@@ -1556,13 +1596,8 @@ def _clock(ts: float) -> str:
 
 def _local_rvc_models(cfg: dict) -> list[str]:
     """本机已有的 RVC 音色权重文件名（列目录，不下载）。"""
-    rvc = _rvc_cfg(cfg)
-    root = _abs(rvc.get("root") or "")
-    wdir = root / "assets" / "weights"
-    if not wdir.is_dir():
-        return []
     out = []
-    for p in sorted(wdir.glob("*.pth")):
+    for p in _rvc_models(cfg):
         try:
             out.append("%s（%s）" % (p.name, _human_kb(p.stat().st_size)))
         except OSError:
@@ -2219,7 +2254,7 @@ def _separate_model(cfg: dict) -> tuple:
     env = os.environ.get("PYMSS_MODEL_DIR")
     if env:
         roots.append(Path(env))
-    rvc_root = _abs(_rvc_cfg(cfg).get("root") or "")
+    rvc_root = _rvc_root(cfg)
     if rvc_root.is_dir():
         roots.append(rvc_root / "all_models")
     roots.append(Path.home() / ".cache" / "pymss" / "models")
@@ -2371,9 +2406,8 @@ def _fetch_death_text(code: int, out: str, err: str, part_files=None) -> str:
 def _fetch_leftovers(cfg: dict, lib_dir: Path, since: float) -> list:
     """这次下载可能留下的半成品（*.part）—— 用来判断它是**被终止**的。"""
     import tempfile
-    rvc = _rvc_cfg(cfg)
     dirs = []
-    root = _abs(rvc.get("root") or "")
+    root = _rvc_root(cfg)
     if str(root or ""):
         dirs.append(Path(root) / "logs" / "fetch")
     dirs.append(Path(tempfile.gettempdir()) / "pet_rvc_fetch")
@@ -2402,7 +2436,7 @@ def _run_fetch(cfg: dict, url: str, lib_dir: Path, start: float = 0.0,
     rvc = _rvc_cfg(cfg)
     py_path = _rvc_python(cfg)
     script = _fetch_script_path(cfg)
-    rvc_root = _abs(rvc.get("root") or "")
+    rvc_root = _rvc_root(cfg)
     cmd = [str(py_path), str(script), "--url", url, "--lib-dir", str(lib_dir)]
     if start > 0:
         cmd += ["--start", str(start)]
@@ -2528,8 +2562,8 @@ def _run_rvc(cfg: dict, src: Path, out: Path, pitch: int = 0) -> tuple:
     返回 (成功?, 失败原因)。
     """
     rvc = _rvc_cfg(cfg)
-    py_path = _abs(rvc.get("python") or "")
-    rvc_root = _abs(rvc.get("root") or "")
+    py_path = _rvc_python(cfg)
+    rvc_root = _rvc_root(cfg)
     weight = _rvc_weight_path(cfg)
     index_rate = _num(rvc.get("index_rate"), 0.75)
     timeout = float(rvc.get("convert_timeout_s") or 900)
@@ -2829,21 +2863,25 @@ def handle_cover(args: dict) -> dict:
     if not voice_service_enabled():
         return _fail("语音服务已关闭，请先在声音页启用")
     cfg = _cfg()
-    rvc = _rvc_cfg(cfg)
 
     # 本机资产盘点 —— 缺了就如实说，**绝不下载**
     py_path = _rvc_python(cfg)
-    rvc_root = _abs(rvc.get("root") or "")
+    rvc_root = _rvc_root(cfg)
     weight = _rvc_weight_path(cfg)
     fetch_script = _fetch_script_path(cfg)
     if not py_path.is_file():
-        return _fail("RVC 解释器不在本机：%s（本工具不会下载或安装任何东西）。" % py_path)
+        note = "已找到本地音色，仍需恢复独立的推理环境。" if weight.is_file() else ""
+        return _fail("RVC 解释器不在本机：%s。%s不会自动下载或安装。" % (py_path, note))
     if not rvc_root.is_dir():
         return _fail("RVC 项目不在本机：%s（本工具不会下载任何东西）。" % rvc_root)
     if not weight.is_file():
         return _fail("音色不在本地：%s（不会自动下载模型权重）。" % weight)
     if not fetch_script.is_file():
         return _fail("下载脚本不在本机：%s（本工具不会下载任何东西）。" % fetch_script)
+
+    missing = _rvc_program_missing(cfg, cover=True)
+    if missing:
+        return _fail("翻唱推理程序不完整，缺少 %s。请检查 RVC 安装目录。" % "、".join(missing))
 
     job_id = _job_id("cover")
     _start_job(cfg, "sing", "mcp_voice_sing",
@@ -2952,7 +2990,7 @@ def _sing_worker(cfg: dict, lyrics: str, out: Path, speed: float,
     report_stage("合成人声中")
     py_path = _rvc_python(cfg)
     script_path = _abs(rvc.get("sing_script") or "")
-    rvc_root = _abs(rvc.get("root") or "")
+    rvc_root = _rvc_root(cfg)
     cmd = [str(py_path), str(script_path),
            "--text", lyrics,
            "--out", str(out),
@@ -3041,11 +3079,16 @@ def handle_sing(args: dict) -> dict:
 
     # 逐项检查本机资产 —— 缺了就如实说「音色不在本地」，**绝不下载**
     if not py_path.is_file():
-        return _fail("RVC 解释器不在本机：%s（本工具不会下载或安装任何东西）。" % py_path)
+        note = "已找到本地音色，仍需恢复独立的推理环境。" if weight.is_file() else ""
+        return _fail("RVC 解释器不在本机：%s。%s不会自动下载或安装。" % (py_path, note))
     if not script_path.is_file():
         return _fail("唱歌脚本不在本机：%s（本工具不会下载任何东西）。" % script_path)
     if not weight.is_file():
         return _fail("音色不在本地：%s（不会自动下载模型权重）。" % weight)
+
+    missing = _rvc_program_missing(cfg)
+    if missing:
+        return _fail("唱歌推理程序不完整，缺少 %s。请检查 RVC 安装目录。" % "、".join(missing))
 
     try:
         speed = args.get("speed")
@@ -3118,17 +3161,32 @@ def voice_status_payload(cfg: Optional[dict] = None,
     py_exists = py_path.is_file()
     probe_state, probe_at, probe_detail = _rvc_probe_state(cfg) if service_enabled else ("disabled", 0, "语音服务已关闭")
 
-    # 本机音色权重（RVC 目录下的 .pth）—— 只列目录，绝不下载
+    missing = _rvc_program_missing(cfg)
+    cover_missing = _rvc_program_missing(cfg, cover=True)
     models = []
-    wdir = _abs(rvc.get("root") or "") / "assets" / "weights"
-    if wdir.is_dir():
-        for mp in sorted(wdir.glob("*.pth")):
-            try:
-                msize = mp.stat().st_size
-            except OSError:
-                msize = 0
-            models.append({"name": mp.name, "path": str(mp), "size": msize,
-                           "size_kb": _human_kb(msize)})
+    for mp in _rvc_models(cfg):
+        try:
+            msize = mp.stat().st_size
+        except OSError:
+            continue
+        models.append({"name": mp.name, "path": str(mp), "size": msize,
+                       "size_kb": _human_kb(msize)})
+    wdir = weight.parent if weight.is_file() or not models else Path(models[0]["path"]).parent
+    issues = []
+    if not py_exists:
+        issues.append("独立解释器")
+    elif probe_state in ("failed", "timeout"):
+        issues.append("可用的解释器（自检未通过）")
+    if missing:
+        issues.append("推理程序")
+    if not script_path.is_file():
+        issues.append("唱歌脚本")
+    if not weight.is_file():
+        issues.append("指定音色")
+    if issues:
+        runtime_detail = ("已找到指定音色，" if weight.is_file() else "") + "缺少" + "、".join(issues)
+    else:
+        runtime_detail = "唱歌文件齐全，" + ("解释器自检通过" if probe_state == "ok" else "尚未验证推理")
 
     # 本机情绪参考库
     emotions = []
@@ -3154,7 +3212,11 @@ def voice_status_payload(cfg: Optional[dict] = None,
         "tts": {"url": url, "up": tts_up, "detail": tts_detail,
                 "engine": character.tts_engine, "cloud": api_engine, "configured": configured},
         "rvc": {
-            "root": str(_abs(rvc.get("root") or "")),
+            "root": str(_rvc_root(cfg)),
+            "program_missing": missing,
+            "cover_missing": cover_missing,
+            "runtime_detail": runtime_detail,
+            "runtime_files_ok": not issues,
             "python": str(py_path),
             # python_ok 老字段保留（面板/仪表盘都在读它）= 文件在不在；
             # 想只知道「真能不能跑」请看 probe + probe_at。
@@ -3216,6 +3278,7 @@ def handle_status(args=None) -> dict:
                      % (rvc["python"], rvc["python_probe"],
                         _clock(rvc["python_probe_at"]),
                         rvc["python_probe_detail"]))
+    lines.append("- RVC 本地检查：" + rvc["runtime_detail"])
     lines.append("- RVC 唱歌脚本（%s）：%s"
                  % (rvc["sing_script"], "就绪" if rvc["sing_script_ok"] else "不在本机"))
     if rvc["weight_ok"]:
@@ -3226,11 +3289,11 @@ def handle_status(args=None) -> dict:
                      % rvc["weight"])
 
     if data["models"]:
-        lines.append("- 本机可用音色（共 %d 个）：%s"
+        lines.append("- 本机音色库（共 %d 个权重文件）：%s"
                      % (data["model_count"],
                         "、".join(m["name"] for m in data["models"])))
     else:
-        lines.append("- 本机可用音色：音色不在本地（%s 下没有 .pth）"
+        lines.append("- 本机音色库：音色不在本地（%s 下没有 .pth）"
                      % data["weights_dir"])
 
     if data["emotions"]:

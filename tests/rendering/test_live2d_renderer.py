@@ -823,3 +823,171 @@ def test_pet_recovers_and_waits_for_actual_live2d_ready(qapp, tmp_path, monkeypa
         pet.hide(); pet.show()
     finally:
         pet.close(); pet.deleteLater(); qapp.processEvents()
+
+@pytest.fixture
+def binding_controller(cat_renderer):
+    from app.ui.ui_controller import UIController
+    renderer, _, _ = cat_renderer
+    renderer.illustrations_ready, renderer._paused = True, False
+
+    class Controller(UIController):
+        def __init__(self):
+            pass
+
+        def _live2d_renderer(self):
+            return renderer
+
+        def _live2d_models(self):
+            return []
+
+    return Controller()
+
+
+def test_all_behavior_scenes_survive_reload_and_reach_the_bridge(cat_renderer, binding_controller):
+    import json
+    from app.infra.rendering.live2d_scene import SceneStore, SCENE_IDS
+    from app.infra.rendering.state_motion import ILLUSTRATIONS
+    r, js, _ = cat_renderer
+    controller = binding_controller
+    scenes = controller._control_appearance()["scenes"]
+    assert {s["id"] for s in scenes} == SCENE_IDS
+    triggers = {
+        "sleeping": r.set_sleep, "wake": r.set_wake, "idle": r.set_idle, "thinking": r.set_thinking,
+        "dragging": r.start_drag, "talking": lambda: r.set_talking(True), "fed": r.play_eat,
+        "touch_head": lambda: r.play_reaction("head"), "touch_body": lambda: r.play_reaction("body"),
+        "walk": lambda: r.set_walk("left"), "crawl": lambda: r.set_crawl("right"),
+        "edge_hide": lambda: r.set_edge_hide("left"), "random": r._on_random_timeout,
+    }
+    for idx, entry in enumerate(scenes):
+        sid = entry["id"]
+        motion = tuple(ILLUSTRATIONS)[idx % 8]
+        assert controller._live2d_scene_save(sid, {"motion": motion})["ok"]
+        r.scene_store = SceneStore(r.scene_store.path, r.profile)
+        r._random_enabled = sid == "random"
+        if sid == "wake":
+            r.set_sleep()
+        js.clear()
+        if sid.startswith("chat_"):
+            r.set_chat_emotion(sid[5:])
+        elif sid in triggers:
+            triggers[sid]()
+        else:
+            r.trigger_scene(sid)
+        commands = [json.loads(line.split("playStateMotion(")[1][:-2])
+                    for line in js if "playStateMotion(" in line]
+        assert len(commands) == 1, (sid, js)
+        assert commands[0]["scene"] == motion and commands[0]["illustrated"], sid
+        assert r._motion_name == sid
+        r._cancel_chat_emotion()
+        r.set_talking(False)
+        r.set_wake()
+        r.end_drag()
+        r.set_idle()
+        assert controller._live2d_scene_reset(sid)["ok"]
+        assert not r.scene_is_overridden(sid)
+
+
+def test_tool_hooks_custom_motion_roundtrip_update_and_unbind(cat_renderer, binding_controller):
+    import json
+    from app.infra.rendering.live2d_scene import SceneStore, TOOL_ACTION_HOOKS
+    from app.infra.rendering.state_motion import ILLUSTRATIONS
+    from app.agents.tools._pet import ANIMATIONS, EMOTIONS
+    r, js, _ = cat_renderer
+    c = binding_controller
+    r.profile.actions["special"] = object()
+    assert {k for k, _ in TOOL_ACTION_HOOKS} == set(ANIMATIONS) - set(EMOTIONS)
+    hooks = [h["key"] for h in c._control_appearance()["hooks"] if h["key"]]
+    assert "special" in hooks
+    for i, key in enumerate(hooks):
+        motion = tuple(ILLUSTRATIONS)[i % 8]
+        request = {"name": key, "hook": key, "bundle": {"motion": motion}, "hold_ms": 3200}
+        saved = c._live2d_action_save(request)
+        assert saved["ok"] and saved["id"]
+        assert not c._live2d_action_save(request)["ok"]
+        r.scene_store = SceneStore(r.scene_store.path, r.profile)
+        action = c._control_appearance()["actions"][-1]
+        assert action["bundle"]["motion"] == motion and action["bundle"]["hold_ms"] == 3200
+        assert c._live2d_model_action_play(key)["ok"]
+        spec = json.loads(js[-1].split("playStateMotion(")[1][:-2])
+        assert spec["scene"] == motion and spec["duration"] == 3200
+        assert not spec["persistent"] and not spec["loop"]
+        assert c._live2d_action_save(dict(request, id=saved["id"], hook="", bundle={"motion": "fed"}))["ok"]
+        r.scene_store = SceneStore(r.scene_store.path, r.profile)
+        assert not r.scene_store.custom_by_hook(key)
+        assert c._live2d_action_play(saved["id"])["ok"]
+        assert '"scene": "fed"' in js[-1]
+    assert not c._live2d_action_save({"hook": "missing", "bundle": {"motion": "fed"}})["ok"]
+    assert not c._live2d_action_save({"hook": "jump", "bundle": {"motion": "missing"}})["ok"]
+    assert not c._live2d_scene_save("missing", {"motion": "fed"})["ok"]
+
+
+def test_disabled_touch_and_legacy_tool_emotions(cat_renderer, binding_controller):
+    r, js, _ = cat_renderer
+    assert binding_controller._live2d_scene_save("touch_head", {"motion": "none"})["ok"]
+    r.play_reaction("head")
+    assert not js
+    for key, name in (("think", "thinking"), ("fear", "scared"), ("doubt", "confused"),
+                      ("surprise", "surprised"), ("pride", "proud")):
+        assert binding_controller._live2d_scene_save("chat_" + name, {"motion": "fed"})["ok"]
+        assert r.set_chat_emotion(key)
+        assert r._motion_name == "chat_" + name
+
+
+def test_runtime_models_inherit_once_then_save_independently(tmp_path, cat_renderer):
+    from app.infra.rendering.live2d_scene import SceneStore, SceneBundle
+    r, _, _ = cat_renderer
+    legacy = SceneStore(tmp_path / "runtime.json", r.profile)
+    legacy.set_bundle("idle", SceneBundle(motion="fed"))
+    for name in ("first", "second"):
+        store = SceneStore.for_model(tmp_path, tmp_path / name / "runtime", r.profile)
+        assert store.effective_bundle("idle").motion == "fed"
+        store.set_bundle("idle", SceneBundle(motion="thinking"))
+    assert (tmp_path / "first.runtime.json").is_file()
+    assert (tmp_path / "second.runtime.json").is_file()
+    assert SceneStore(legacy.path).effective_bundle("idle").motion == "fed"
+
+
+def test_tool_and_actual_feeding_have_separate_bindings_during_chat(cat_renderer, binding_controller):
+    r, js, _ = cat_renderer
+    c = binding_controller
+    assert c._live2d_action_save({"name": "表演", "hook": "eat", "bundle": {"motion": "cheerful"}})["ok"]
+    assert c._live2d_scene_save("fed", {"motion": "hungry"})["ok"]
+    assert c._live2d_scene_save("chat_happy", {"motion": "voice_wake"})["ok"]
+    r.set_thinking()
+    r.play_eat()
+    assert '"scene": "hungry"' in js[-1]
+    r.play_animation("eat")
+    assert '"scene": "cheerful"' in js[-1]
+    r.set_chat_emotion("happy")
+    assert '"scene": "voice_wake"' in js[-1]
+    r.set_idle()
+    assert r._motion_name == "chat_happy"
+
+
+def test_speech_does_not_interrupt_checkin_or_game_feedback(cat_renderer, binding_controller):
+    r, _, _ = cat_renderer
+    for sid in ("checkin", "game_win", "game_draw"):
+        assert binding_controller._live2d_scene_save(sid, {"motion": "cheerful"})["ok"]
+        assert r.trigger_scene(sid)
+        r.set_talking(True)
+        r.set_talking(False)
+        assert r._motion_name == sid
+
+
+def test_think_model_hook_and_emotion_use_independent_bindings(cat_renderer, binding_controller):
+    from types import SimpleNamespace
+    from app.agents.runtime.brain_controller import BrainController
+
+    r, js, _ = cat_renderer
+    brain = SimpleNamespace(_pet_ref=SimpleNamespace(animator=r))
+    c = binding_controller
+    assert c._live2d_scene_save("chat_thinking", {"motion": "fed"})["ok"]
+    BrainController._do_play_animation(brain, "think")
+    assert r._motion_name == "chat_thinking"
+    r.profile.actions["think"] = object()
+    saved = c._live2d_action_save({"name": "想想", "hook": "think", "bundle": {"motion": "cheerful"}})
+    assert saved["ok"]
+    BrainController._do_play_animation(brain, "think")
+    assert r._motion_name == "action:" + saved["id"] and '"scene": "cheerful"' in js[-1]
+    BrainController._do_play_animation(brain, "emotion_think")
+    assert r._motion_name == "chat_thinking" and '"scene": "fed"' in js[-1]

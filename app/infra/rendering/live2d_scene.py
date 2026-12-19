@@ -29,6 +29,7 @@ CARE_SCENES = {
 # 聊天情绪与通用情绪键的映射见 _CHAT_ALIAS_KEY；过程态另列。
 BUILTIN_SCENES: list[tuple[str, str, str, str]] = [
     # 聊天情绪（回复结束 / 主动搭话带情绪时触发）
+    ("chat_idle",      "普通回复",              "persist",  SCENE_GROUP_CHAT),
     ("chat_happy",     "开心",                  "persist",  SCENE_GROUP_CHAT),
     ("chat_shy",       "害羞",                  "persist",  SCENE_GROUP_CHAT),
     ("chat_angry",     "生气",                  "persist",  SCENE_GROUP_CHAT),
@@ -39,6 +40,11 @@ BUILTIN_SCENES: list[tuple[str, str, str, str]] = [
     ("chat_confused",  "困惑",                  "persist",  SCENE_GROUP_CHAT),
     ("chat_proud",     "得意",                  "persist",  SCENE_GROUP_CHAT),
     # 持续状态
+    ("talking",        "开始说话",              "transient", SCENE_GROUP_STATE),
+    ("random",         "挂机随机动作",          "transient", SCENE_GROUP_STATE),
+    ("walk",           "开始走动",              "transient", SCENE_GROUP_STATE),
+    ("crawl",          "贴边爬行",              "transient", SCENE_GROUP_STATE),
+    ("edge_hide",      "躲到屏幕边缘",          "transient", SCENE_GROUP_STATE),
     ("thinking",       "AI 思考中",             "persist",  SCENE_GROUP_STATE),
     ("sleeping",       "睡觉",                  "persist",  SCENE_GROUP_STATE),
     ("wake",           "醒来",                  "persist",  SCENE_GROUP_STATE),
@@ -48,6 +54,7 @@ BUILTIN_SCENES: list[tuple[str, str, str, str]] = [
     ("idle_lonely",    "许久未理我（30 分钟）",  "persist",  SCENE_GROUP_STATE),
     *((sid, spec[0], "transient", SCENE_GROUP_STATE) for sid, spec in CARE_SCENES.items()),
     # 一次性互动
+    ("checkin",        "签到成功",              "transient", SCENE_GROUP_INTERACT),
     ("touch_head",     "摸头",                  "transient", SCENE_GROUP_INTERACT),
     ("touch_body",     "摸身体",                "transient", SCENE_GROUP_INTERACT),
     ("double_click",   "双击",                  "transient", SCENE_GROUP_INTERACT),
@@ -55,11 +62,11 @@ BUILTIN_SCENES: list[tuple[str, str, str, str]] = [
     ("dragging",       "拖拽中",                "persist",   SCENE_GROUP_INTERACT),
 ]
 
-# 游戏会话场景：由小游戏会话状态触发（进入保持 / 胜负切换），在单独的
-# 「游戏外观反馈」卡片配置；不放进 BUILTIN_SCENES（不参与普通触发）。
+# 游戏会话独立分组，跟随进入、胜负与平局切换。
 GAME_SCENES: list[tuple[str, str, str]] = [
     ("game_start", "游戏开始（进入后保持）", "persist"),
     ("game_win",   "游戏胜利（获胜 / 夺冠）", "persist"),
+    ("game_draw",  "游戏平局",                 "persist"),
     ("game_lose",  "游戏失败（落败 / 认输）", "persist"),
 ]
 # 游戏场景默认外观：按顺序取第一个可用的内置 item 动作
@@ -71,6 +78,7 @@ _GAME_DEFAULT_ACTIONS: dict[str, tuple[str, ...]] = {
 
 # chat 场景 → 模型 emotion_aliases 的通用情绪键
 _CHAT_ALIAS_KEY = {
+    "chat_idle": "idle",
     "chat_happy": "happy",
     "chat_shy": "shy",
     "chat_angry": "angry",
@@ -82,6 +90,12 @@ _CHAT_ALIAS_KEY = {
     "chat_proud": "proud",
 }
 CHAT_EMOTION_SCENES = {emotion: scene for scene, emotion in _CHAT_ALIAS_KEY.items()}
+CHAT_EMOTION_SCENES.update({
+    "love": "chat_shy", "think": "chat_thinking", "pride": "chat_proud",
+    "fear": "chat_scared", "doubt": "chat_confused", "surprise": "chat_surprised",
+    "talking": "chat_idle",
+})
+SCENE_IDS = frozenset(s[0] for s in (*BUILTIN_SCENES, *GAME_SCENES))
 
 # 场景表情选「自然」时的内部标记；模型 YAML 里写下列任意别名即表示
 # 「触发该场景时恢复普通眼」（而不是切换到某个特殊表情）。
@@ -174,9 +188,20 @@ class SceneStore:
         self.profile = profile
         # 用户覆盖的固定场景外观：scene_id -> SceneBundle（仅存有非空覆盖的）
         self.overrides: dict[str, SceneBundle] = {}
-        # 自定义动作（扁平 dict）：{id,name,hook,emotion,hairstyle,toggles,hold_ms}
+        # 自定义动作存 id、name、hook 和扁平化的 SceneBundle。
         self.custom_actions: list[dict] = []
         self.load()
+
+    @classmethod
+    def for_model(cls, directory: Path, model_dir: Path, profile):
+        legacy = directory / f"{model_dir.name}.json"
+        if model_dir.name != "runtime":
+            return cls(legacy, profile)
+        # 官方示例包多个模型都叫 runtime。首次读取兼容旧文件，之后分开写。
+        target = directory / f"{model_dir.parent.name}.runtime.json"
+        store = cls(legacy if not target.exists() and legacy.is_file() else target, profile)
+        store.path = target
+        return store
 
     def set_profile(self, profile) -> None:
         """渲染器加载 profile 后回填（默认值推导依赖它）。"""
@@ -300,12 +325,11 @@ class SceneStore:
     # ------------------------------------------------------------ 自定义动作
     def add_custom_action(self, name: str, hook: str, bundle: SceneBundle,
                           hold_ms: int = DEFAULT_TRANSIENT_HOLD_MS) -> dict:
+        hook = self._checked_hook(hook)
         cid = "a" + uuid.uuid4().hex[:8]
         action = {
             "id": cid, "name": name.strip() or "新动作",
-            "hook": (hook or "").strip().lower(),
-            "emotion": bundle.emotion, "hairstyle": bundle.hairstyle,
-            "toggles": list(bundle.toggles), "hold_ms": int(hold_ms or 0),
+            "hook": hook, **bundle.to_dict(), "hold_ms": int(hold_ms or 0),
         }
         self.custom_actions.append(action)
         self.save()
@@ -314,21 +338,25 @@ class SceneStore:
     def update_custom_action(self, cid: str, *, name: str = None, hook: str = None,
                              bundle: "SceneBundle|None" = None,
                              hold_ms: int = None) -> None:
-        for a in self.custom_actions:
-            if a["id"] != cid:
-                continue
-            if name is not None:
-                a["name"] = name.strip() or a["name"]
-            if hook is not None:
-                a["hook"] = (hook or "").strip().lower()
-            if bundle is not None:
-                a["emotion"] = bundle.emotion
-                a["hairstyle"] = bundle.hairstyle
-                a["toggles"] = list(bundle.toggles)
-            if hold_ms is not None:
-                a["hold_ms"] = int(hold_ms or 0)
-            break
+        action = self.custom_by_id(cid)
+        if action is None:
+            raise ValueError("这个动作已被删除，请重新读取。")
+        if hook is not None:
+            action["hook"] = self._checked_hook(hook, cid)
+        if name is not None:
+            action["name"] = name.strip() or action["name"]
+        if bundle is not None:
+            action.update(bundle.to_dict(), motion=bundle.motion)
+        if hold_ms is not None:
+            action["hold_ms"] = int(hold_ms or 0)
         self.save()
+
+    def _checked_hook(self, hook, cid=None):
+        key = (hook or "").strip().lower()
+        owner = self.custom_by_hook(key)
+        if owner and owner["id"] != cid:
+            raise ValueError(f"已绑定「{owner.get('name', key)}」，请编辑原动作或先解除绑定。")
+        return key
 
     def remove_custom_action(self, cid: str) -> bool:
         before = len(self.custom_actions)
@@ -355,11 +383,7 @@ class SceneStore:
     @staticmethod
     def action_bundle(action: dict) -> SceneBundle:
         """自定义动作扁平 dict → SceneBundle。"""
-        return SceneBundle(
-            emotion=action.get("emotion", ""),
-            hairstyle=action.get("hairstyle", ""),
-            toggles=list(action.get("toggles", [])),
-        )
+        return SceneBundle.from_dict(action)
 
     # ------------------------------------------------------------ 持久化
     def to_json(self) -> dict:
@@ -380,6 +404,10 @@ class SceneStore:
             tmp.replace(self.path)
         except Exception:  # noqa: BLE001
             log.exception("Live2D 场景配置保存失败: %s", self.path)
+            self.overrides.clear()
+            self.custom_actions.clear()
+            self.load()
+            raise
 
     def load(self) -> None:
         if not self.path.is_file():
@@ -394,6 +422,12 @@ class SceneStore:
                 a for a in (data.get("custom_actions") or [])
                 if isinstance(a, dict) and a.get("id")
             ]
+            # 老版本允许重复绑定，只有第一条会触发。保留其余动作供手动播放。
+            seen = set()
+            for action in self.custom_actions:
+                key = str(action.get("hook") or "").strip().lower()
+                action["hook"] = "" if key in seen else key
+                seen.add(key)
         except Exception:  # noqa: BLE001
             log.exception("Live2D 场景配置读取失败: %s", self.path)
             self.overrides = {}

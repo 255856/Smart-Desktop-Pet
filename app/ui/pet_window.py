@@ -9,7 +9,7 @@ from pathlib import Path
 from typing import Callable, Optional
 
 from app.core.qt.qt_compat import (
-    QColor, QCursor, QDragEnterEvent, QDragLeaveEvent,
+    QColor, QCursor, QGuiApplication, QDragEnterEvent, QDragLeaveEvent,
     QDragMoveEvent, QDropEvent, QEvent, QHBoxLayout, QLabel,
     QMouseEvent, QPainter, QPainterPath, QPixmap, QPoint, QProgressBar,
     QRegion, QSize, Qt, QTimer, QWidget, QVBoxLayout, Signal, QLineEdit,
@@ -282,6 +282,8 @@ class PetWindow(QWidget):
 
         # 拖动
         self._dragging = False
+        self._drag_animation_started = False
+        self._double_click_release = False
         self._system_moving = False
         self._drag_start = QPoint()
 
@@ -465,7 +467,9 @@ class PetWindow(QWidget):
         part = str(result.get("part") or "")
         try:
             emotion = str(result.get("emotion") or "")
-            if emotion:
+            # 双击场景已经取得外观控制权，默认拍一拍表情会立即停止其动作。
+            if emotion and not (part == "model" and getattr(self.renderer, "scene_store", None)
+                                and self.renderer.scene_store.effective_bundle("double_click") is not None):
                 self.play_emotion(emotion)
             if part != "model":
                 # 「model」= 双击模型：双击自己已经播了动作（转圈圈 / 场景），
@@ -594,47 +598,45 @@ class PetWindow(QWidget):
         self._bubble_until = time.time() + max(4, min(14, len(self._bubble_text) / 6))
 
     def _build_status_bar(self) -> None:
-        """构建状态栏：4 行，每行文字+进度条+数值，左下角显示。"""
+        """独立状态卡，避免被桌宠本体的穿透遮罩裁掉。"""
         if self._status_bar is not None:
             return
-        self._status_bar = QWidget(self)
-        # 面板底色写死 rgba(58,46,110,160) 不是漏改：它在令牌表里唯一命中 overlay，
-        # 主题切换时会被换成深色下的 rgba(27,26,25,160) —— 半透明保留、颜色跟主题。
-        # 边框与轨道是玻璃高光 / 玻璃槽，两个主题同色才像玻璃，所以保持字面量。
-        self._status_bar.setStyleSheet(
-            "QWidget { background-color: rgba(58,46,110,160); border: 1px solid "
-            "rgba(255,255,255,45); border-radius: 10px; }")
-        layout = QVBoxLayout(self._status_bar)
-        layout.setContentsMargins(10, 6, 10, 6)
-        layout.setSpacing(3)
-
+        from app.ui.pet_controls import _bar
+        self._status_bar, card = _bar(self, "桌宠状态")
+        card.setStyleSheet("""
+            QFrame#petBar { background: @overlay; border-radius: 10px; }
+            QLabel { color: @veil-text; font-size: 13px; }
+        """)
+        layout = QVBoxLayout(card)
+        layout.setContentsMargins(16, 12, 16, 14)
+        layout.setSpacing(7)
+        self._status_level = QLabel()
+        self._status_level.setStyleSheet("font-size: 15px; font-weight: 600;")
+        layout.addWidget(self._status_level)
         bar_style = (
             "QProgressBar {{ background: rgba(255,255,255,26); border: none; "
             "border-radius: 3px; height: 6px; }}"
             "QProgressBar::chunk {{ border-radius: 3px; background: {color}; }}")
-        label_style = "color: @veil-text; font-size: 10px; font-family: 'Microsoft YaHei', sans-serif;"
         rows = [
             ("体力", "strength", "@meter-strength"),
             ("饱食", "food",     "@meter-food"),
-            ("口渴", "drink",    "@meter-drink"),
+            ("饮水", "drink",    "@meter-drink"),
             ("心情", "feeling",  "@meter-feeling"),
         ]
         for text, key, color in rows:
             row = QHBoxLayout()
             row.setSpacing(6)
             lbl = QLabel(text)
-            lbl.setStyleSheet(label_style)
-            lbl.setFixedWidth(48)
+            lbl.setFixedWidth(32)
             bar = QProgressBar()
             bar.setRange(0, 100)
-            bar.setValue(100)
-            bar.setFormat("")
+            bar.setAccessibleName(text)
+            bar.setTextVisible(False)
             bar.setStyleSheet(bar_style.format(color=color))
             bar.setFixedHeight(6)
             self._status_bars[key] = bar
             # 行末数值：只有色条看不出体力还剩多少
-            value = QLabel("0")
-            value.setStyleSheet(label_style)
+            value = QLabel("—")
             value.setFixedWidth(34)
             value.setAlignment(
                 Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
@@ -644,25 +646,32 @@ class PetWindow(QWidget):
             row.addWidget(value)
             layout.addLayout(row)
 
-        # 左下角
-        self._status_bar.adjustSize()
-        self._status_bar.hide()
+    def _position_status_bar(self) -> None:
+        frame = self.frameGeometry()
+        bounds = (QGuiApplication.screenAt(frame.center()) or self.screen()).availableGeometry()
+        width = min(bounds.width(), max(200, min(300, round(frame.width() * 0.7))))
+        bar = self._status_bar
+        bar.setFixedWidth(width)
+        bar.adjustSize()
+        x = frame.right() + 8
+        if x + width > bounds.right() + 1:
+            x = frame.left() - width - 7
+        bar.move(max(bounds.left(), min(x, bounds.right() - width + 1)),
+                 max(bounds.top(), min(frame.center().y() - bar.height() // 2,
+                                       bounds.bottom() - bar.height() + 1)))
 
     def toggle_status_bar(self, visible: bool) -> None:
-        """显示/隐藏状态栏。"""
         if self._status_bar is None:
+            if not visible:
+                return
             self._build_status_bar()
         self._status_visible = visible
         if visible:
-            # 每次显示时重新定位到左下角（窗口尺寸可能变化）
-            self._status_bar.adjustSize()
-            bw = self._status_bar.width()
-            bh = self._status_bar.height()
-            self._status_bar.move(2, self._window_size.height() - bh - 2)
-            self._status_bar.show()
-            # 显示时补一次刷新：状态栏是懒建的，之前挂着的时候进度条还没更新过，
-            # 直接显示会是一排初始值。
             self._refresh_status_bar()
+            self._position_status_bar()
+            self._status_bar.show()
+            self._status_bar.raise_()
+            self._status_bar.activateWindow()
         else:
             self._status_bar.hide()
         self.status_bar_toggled.emit(visible)
@@ -689,21 +698,16 @@ class PetWindow(QWidget):
 
     def _refresh_status_bar(self) -> None:
         """刷新数值；表情由 UIController 的统一状态信号驱动。"""
-        if self._attached_state is None or not self._status_visible:
+        if not self._status_visible:
             return
-        s = self._attached_state
-        self._status_bars["strength"].setValue(int(s.strength))
-        self._status_bars["food"].setValue(int(s.strength_food))
-        self._status_bars["drink"].setValue(int(s.strength_drink))
-        self._status_bars["feeling"].setValue(int(s.feeling))
-        # 行末数值：只有色条看不出还剩多少
-        for key, value in (("strength", int(s.strength)),
-                           ("food", int(s.strength_food)),
-                           ("drink", int(s.strength_drink)),
-                           ("feeling", int(s.feeling))):
-            label = self._status_values.get(key)
-            if label is not None:
-                label.setText(str(value))
+        state = self._attached_state
+        self._status_level.setText(f"等级  Lv.{state.level}" if state is not None else "等级  —")
+        for key, field in (("strength", "strength"), ("food", "strength_food"),
+                           ("drink", "strength_drink"), ("feeling", "feeling")):
+            reading = getattr(state, field, None)
+            value = max(0, min(100, int(reading))) if reading is not None else 0
+            self._status_bars[key].setValue(value)
+            self._status_values[key].setText(str(value) if reading is not None else "—")
 
     @staticmethod
     def _map_state_to_emotion(q: dict) -> str:
@@ -807,6 +811,7 @@ class PetWindow(QWidget):
 
     def mousePressEvent(self, evt: QMouseEvent) -> None:
         self._last_user_interaction_ts = time.time()
+        self._double_click_release = False
         self._drag_animation_started = False  # 重置拖动动画标记
         if evt.button() == Qt.MouseButton.LeftButton:
             self._dragging = True
@@ -1067,7 +1072,9 @@ class PetWindow(QWidget):
             self._drag_animation_started = False
             self._system_moving = False
             self.setCursor(QCursor(Qt.CursorShape.ArrowCursor))
-            if was_dragging:
+            if getattr(self, "_double_click_release", False):
+                self._double_click_release = False
+            elif was_dragging:
                 # 拖动结束，回到待机
                 self._animate("end_drag", )
                 self.drag_finished.emit()
@@ -1081,6 +1088,7 @@ class PetWindow(QWidget):
     def mouseDoubleClickEvent(self, evt: QMouseEvent) -> None:
         # 双击：sprite 播转圈圈；live2d 触发场景配置
         if evt.button() == Qt.MouseButton.LeftButton:
+            self._double_click_release = True
             rtype = self.renderer.get_renderer_type() if self.renderer else "live2d"
             if rtype == "live2d":
                 # 双击走「触发场景配置」的 double_click

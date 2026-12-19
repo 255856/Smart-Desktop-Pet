@@ -49,7 +49,7 @@ def list_models(root: Path, current: str = "") -> list[dict]:
                 continue
             out.append({
                 "path": rel,
-                "name": model_dir.name,
+                "name": model_dir.parent.name if model_dir.name == "runtime" else model_dir.name,
                 "current": rel == str(current).replace("\\", "/"),
             })
     except Exception:  # noqa: BLE001

@@ -954,6 +954,8 @@ class XiangqiWindow(QDialog):
             return
         if self._ai_worker is not None and self._ai_worker.isRunning():
             return    # 已经在算了，别重复触发
+        if not self.btn_retry.isHidden():
+            self.pet_mood.emit("thinking")
         self.btn_retry.hide()
         from app.core.qt.qt_compat import QThread
 
@@ -995,6 +997,7 @@ class XiangqiWindow(QDialog):
         if gen != self._ai_generation:
             return    # 已经换代了，这次结果作废
         log.error("象棋 AI 落子失败：%s", err)
+        self.pet_mood.emit("idle")
         self.turn_lbl.setText("落子计算失败，请重试")
         self.btn_retry.show()
 
@@ -1154,5 +1157,7 @@ class XiangqiWindow(QDialog):
 
     def closeEvent(self, event):  # noqa: N802
         self._ai_timer.stop()
+        self._ai_generation += 1
+        self.over = True
         self.game_session_active.emit(False)
         super().closeEvent(event)

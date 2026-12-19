@@ -127,6 +127,11 @@ def _cfg_with_out(tmp_path, **over) -> dict:
     wdir.mkdir(parents=True, exist_ok=True)
     (wdir / "fake.pth").write_bytes(b"w")
     cfg["rvc"]["root"] = str(tmp_path / "fake_rvc")
+    for module in ("configs/config", "infer/vc/modules", "infer/vc/pipeline", "infer/audio",
+                   "infer/rmvpe", "infer/cli", "tools/pymss/cli"):
+        file = tmp_path / "fake_rvc" / (module + ".py")
+        file.parent.mkdir(exist_ok=True, parents=True)
+        file.touch()
     # 解释器用 .txt 假货：Windows 不会去执行它（执行了会锁住文件）
     cfg["rvc"]["python"] = str(tmp_path / "fake_python.txt")
     (tmp_path / "fake_python.txt").write_bytes(b"x")

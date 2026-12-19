@@ -725,3 +725,52 @@ def test_desktop_input_prepares_imports_without_reading_history_or_starting_chat
     controller.cfg.llm.api_key = "test-key"
     controller._prepare_desktop_chat("打字")
     assert calls == [1] and controller._chat_window is None
+
+
+@pytest.mark.parametrize("tts_enabled", [False, True])
+def test_first_stream_text_ends_thinking_once_before_speech(controller, tts_enabled):
+    from unittest.mock import call
+
+    controller.tts.enabled = tts_enabled
+    controller.pet.reset_mock()
+    controller._on_thinking_started()
+    controller._on_streaming_chunk("你")
+    assert not controller._chat_thinking
+    if tts_enabled:
+        controller.pet.animator.set_talking.assert_not_called()
+        controller._set_tts_talking(True)
+    controller._on_streaming_chunk("你好")
+    controller._on_thinking_stopped()
+    assert controller.pet._animate.call_args_list == [call("set_thinking"), call("set_idle")]
+    assert controller.pet.mock_calls.index(call._animate("set_idle")) < controller.pet.mock_calls.index(
+        call.animator.set_talking(True))
+    controller._on_streaming_done()
+    if tts_enabled:
+        controller._set_tts_talking(False)
+    controller.pet.animator.set_talking.assert_called_with(False)
+
+
+def test_xiangqi_settlement_and_close_only_release_own_thinking(controller):
+    from unittest.mock import call
+
+    controller.state.game_coin_remaining.return_value = 50.0
+    controller._show_xiangqi()
+    w = controller._xiangqi_window
+    try:
+        controller.pet.reset_mock()
+        w.pet_mood.emit("thinking")
+        w._give_up()
+        assert controller.pet._animate.call_args_list == [call("set_thinking"), call("set_idle")]
+        controller.pet.renderer.trigger_scene.assert_called_with("game_lose")
+        assert controller.pet.mock_calls.index(call._animate("set_idle")) < controller.pet.mock_calls.index(
+            call.renderer.trigger_scene("game_lose"))
+        w._new_game()
+        w.pet_mood.emit("thinking")
+        controller._on_thinking_started()
+        controller.pet._animate.reset_mock()
+        w.close()
+        controller.pet._animate.assert_not_called()
+        controller._on_thinking_stopped()
+        controller.pet._animate.assert_called_once_with("set_idle")
+    finally:
+        w.close()

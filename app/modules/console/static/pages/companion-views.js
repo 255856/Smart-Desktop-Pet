@@ -67,10 +67,10 @@ function renderVoice(v){
   const tts=v.tts||{}, rvc=v.rvc||{};
   $("#voiceKpis").innerHTML=[
     kpi("TTS 合成服务", serviceOn?(tts.cloud?(tts.configured?"云端已配置":"未配置密钥"):(tts.up?"在线":"离线")):"已关闭", esc(tts.detail||tts.url||""), !serviceOn||tts.up||tts.configured?"green":"warn"),
-    kpi("音色模型", fmtNum(v.model_count||0), "RVC .pth 权重"),
+    kpi("音色权重", fmtNum(v.model_count||0), "含训练阶段保存的版本"),
     kpi("情绪参考", fmtNum(v.emotion_count||0), "本机情绪库"),
-    kpi("RVC 解释器", rvc.python_ok?"就绪":"不在本机", esc(shortPath(rvc.python||"")),
-        rvc.python_ok?"green":"warn"),
+    kpi("RVC 唱歌", !serviceOn?"已关闭":rvc.runtime_files_ok?"文件齐全":"待恢复",
+        esc(rvc.runtime_detail||shortPath(rvc.python||"")), rvc.runtime_files_ok?"green":"warn"),
   ].join("");
 
   const models=v.models||[];
@@ -95,7 +95,11 @@ function renderVoice(v){
 
   const rows=[
     ["TTS 合成服务", serviceOn?(tts.up?"在线":"离线"):"已关闭", tts.detail||""],
-    ["RVC 解释器", rvc.python_ok?"就绪":"不在本机", rvc.python||""],
+    ["RVC 解释器", !rvc.python_ok?"未找到":rvc.python_probe==="ok"?"自检通过":
+      ["timeout","failed"].includes(rvc.python_probe)?"自检未通过":"已找到", rvc.python||""],
+    ["RVC 推理程序", !rvc.program_missing?"未检测":rvc.program_missing.length?"缺少 "+rvc.program_missing.join("、"):"已找到", rvc.root||""],
+    ["翻唱程序", !rvc.cover_missing?"未检测":rvc.cover_missing.length?"文件不全":"已找到",
+      (rvc.cover_missing||[]).filter(x=>!rvc.program_missing?.includes(x)).join("、")||"与唱歌共用推理环境"],
     ["RVC 唱歌脚本", rvc.sing_script_ok?"就绪":"不在本机", rvc.sing_script||""],
     ["本机音色权重", rvc.weight_ok?"就绪":"音色不在本地", rvc.weight||""],
     ["翻唱下载脚本", rvc.fetch_script_ok?"就绪":"不在本机", rvc.fetch_script||""],

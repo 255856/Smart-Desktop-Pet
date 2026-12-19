@@ -455,8 +455,7 @@ class Live2DRenderer(PetRenderer):
         self._persist_sig: Optional[tuple] = None  # 持续场景幂等签名
         self._current_scene: str = ""
         if self._scene_dir is not None:
-            scene_path = self._scene_dir / f"{self.model_dir.name}.json"
-            self.scene_store = SceneStore(scene_path, self.profile)
+            self.scene_store = SceneStore.for_model(self._scene_dir, self.model_dir, self.profile)
 
         # 所有状态就绪后，把 WebEngine 的实例化推迟到事件循环首帧
         # （0ms 单次定时器 = exec() 跑起来后的第一轮事件处理）。
@@ -671,17 +670,13 @@ class Live2DRenderer(PetRenderer):
         # 启动挂机随机表情心跳
         if self._random_enabled:
             self._arm_random_timer()
-        # 先还原已保存的手势，再播放开机动作，避免换装打断首帧。旧场景仍沿用原换装顺序。
-        startup = self.scene_store.effective_bundle("startup") if self.scene_store else None
-        play_after_restore = startup and startup.motion in MOTION_SCENES
-        if play_after_restore:
-            self.restore_appearance(self._saved_appearance)
+        # 等桥就绪再应用初始场景，否则构造时的待机命令会丢失。
+        self.restore_appearance(self._saved_appearance)
         try:
-            self.trigger_scene("startup")
+            if not self.trigger_scene("startup"):
+                self.set_idle()
         except Exception:  # noqa: BLE001
             log.exception("开机场景应用失败")
-        if not play_after_restore:
-            self.restore_appearance(self._saved_appearance)
 
     def set_lifecycle_hooks(self, *, ready=None, failed=None) -> None:
         self._ready_hook, self._failure_hook = ready, failed
@@ -780,6 +775,9 @@ class Live2DRenderer(PetRenderer):
     def _on_random_timeout(self) -> None:
         if self._random_enabled and self._ready and not getattr(self, "_paused", False):
             if not self.is_expression_busy() and not self._random_busy and not self._motion_active():
+                if self.trigger_scene("random"):
+                    self._arm_random_timer()
+                    return
                 pool = self.profile.random_pool_items()
                 if pool:
                     name = random.choice(pool)
@@ -915,8 +913,8 @@ class Live2DRenderer(PetRenderer):
     def _care_action(self, scene, bundle, hold_ms):
         # 主动交互可以接替养成提示，背景提示不抢用户正在看的表演。
         if (not self._ready or self._closed or getattr(self, "_paused", False)
-                or self._sleeping or self._thinking or self._dragging or self._talking
-                or self._current_scene.startswith("game_")):
+                or self._sleeping or self._dragging or self._talking
+                or (self._thinking and scene != "fed") or self._current_scene.startswith("game_")):
             return False
         if scene not in ("voice_wake", "fed"):
             if self._chat_emotion_active or self._transient_toggles or self._random_busy:
@@ -953,11 +951,11 @@ class Live2DRenderer(PetRenderer):
             self._current_emotion = self._resolve_emotion(self._state_emotion) or "natural"
             self._state_emotion_pending = False
         self._restore_emotion()
-        if (self.scene_store and not self._dragging and not self._talking and not self._chat_emotion_active
+        if (self._ready and self.scene_store and not self._dragging and not self._talking and not self._chat_emotion_active
                 and not self._motion_active() and not self._current_scene.startswith("game_")):
             idle = self.scene_store.effective_bundle("idle")
-            if idle and idle.motion in MOTION_SCENES:
-                self._play_state_motion("idle", idle)
+            if idle and not idle.is_empty():
+                self.trigger_scene("idle")
 
     def _idle_if_awake(self) -> None:
         """一次性动作结束后回待机（睡觉中不打断）。"""
@@ -976,6 +974,7 @@ class Live2DRenderer(PetRenderer):
             self.set_talking(False)
         if self._thinking:
             self.set_idle()
+            self._stop_state_motion()
         self._clear_toggle_items(self._transient_toggles)
         self._transient_toggles.clear()
         if self._chat_emotion_active:
@@ -1087,9 +1086,11 @@ class Live2DRenderer(PetRenderer):
         scene_id = "touch_head" if where == "head" else "touch_body"
         hold = int(self.profile.touch_hold_ms or 700)
         b = self.scene_store.effective_bundle(scene_id) if self.scene_store else None
+        if b is not None and self.scene_store.is_overridden(scene_id):
+            if not b.is_empty():
+                self.trigger_scene(scene_id)
+            return
         if b is not None and not b.is_empty():
-            if b.motion in MOTION_SCENES and self._play_state_motion(scene_id, b):
-                return
             # 用户配置的触摸组合（表情 + 手势）
             hold = int(b.hold_ms or hold)
             if b.emotion:
@@ -1114,6 +1115,10 @@ class Live2DRenderer(PetRenderer):
             self._js(f"window.live2d.setParam('ParamAngleX', {tilt}, 150);")
         QTimer.singleShot(hold, self._restore_emotion_if_awake)
 
+    def has_animation(self, key: str) -> bool:
+        """同名工具动作与聊天情绪分流，包含用户另存的模型动作。"""
+        return key in self.profile.actions or bool(self.scene_store and self.scene_store.custom_by_hook(key))
+
     def play_animation(self, anim_name: str) -> None:
         """一次性动作：用户自定义（绑定工具动作键）优先，否则按 profile.actions。"""
         if self._sleeping:
@@ -1122,18 +1127,11 @@ class Live2DRenderer(PetRenderer):
         key = str(anim_name).lower()
         if self.scene_store is not None:
             custom = self.scene_store.custom_by_hook(key)
-            if key == "eat":
-                if self._thinking or self._talking or self._dragging:
-                    return
-                if self.scene_store.is_overridden("fed") or custom is None:
-                    if self.scene_store.effective_bundle("fed") is not None:
-                        self.trigger_scene("fed")
-                        return
             if custom is not None:
-                self._stop_state_motion()
-                b = SceneStore.action_bundle(custom)
-                self._play_transient_bundle(
-                    b, int(custom.get("hold_ms") or DEFAULT_TRANSIENT_HOLD_MS))
+                self._play_custom_bundle(custom)
+                return
+            if key == "eat" and self.scene_store.effective_bundle("fed") is not None:
+                self.trigger_scene("fed")
                 return
         spec = self.profile.actions.get(key)
         if spec is None:
@@ -1183,7 +1181,13 @@ class Live2DRenderer(PetRenderer):
         QTimer.singleShot(dur + 300, self._idle_if_awake)
 
     def play_eat(self) -> None:
-        self.play_animation('eat')
+        # 实际投喂使用养成场景；工具单独表演 eat 时直接使用该工具的绑定。
+        if self._sleeping or self._talking or self._dragging:
+            return
+        if self.scene_store and self.scene_store.is_overridden("fed"):
+            self.trigger_scene("fed")
+            return
+        self.play_animation("eat")
 
     def play_file(self) -> None:
         self.play_animation('file')
@@ -1206,33 +1210,30 @@ class Live2DRenderer(PetRenderer):
             return
         self._stop_state_motion()
         self.note_activity()
+        b = self.scene_store.effective_bundle("dragging") if self.scene_store else None
+        if b is not None:
+            if not b.is_empty():
+                self._play_state_motion("dragging", b)
+            return
         if self.profile.tracking_params:
-            # 模型用自己的跟踪参数：走桥端姿态偏移（拖拽时持续挂着）
             self._js("window.live2d.setPose(0.35, -0.20, 0);")
         else:
             self._js("window.live2d.setParam('ParamAngleX', 0.5, 200);")
             self._js("window.live2d.setParam('ParamAngleY', -0.3, 200);")
-        # 拖拽场景组合（toggles 进 overlay，end_drag→set_idle 收起）
-        b = self.scene_store.effective_bundle("dragging") if self.scene_store else None
-        if b and b.motion in MOTION_SCENES and self._play_state_motion("dragging", b):
-            return
-        if b is not None and not b.is_empty():
-            if b.emotion:
-                item = self.profile.find_item(b.emotion)
-                if item is not None:
-                    self._play_item_expr(item)
-            for name in b.toggles:
-                if self._is_toggle_item(name) and name not in self._overlay_items:
-                    it = self.profile.find_item(name)
-                    self._overlay_items.append(name)
-                    self._apply_params([], it.params)
 
     def end_drag(self) -> None:
         self._dragging = False
         if not self._thinking:
             self.set_idle()
 
-    def set_walk(self, direction: str) -> None:
+    def _movement(self, scene: str, direction: str) -> None:
+        if self.is_expression_busy() or self._current_scene.startswith("game_"):
+            return
+        if self.trigger_scene(scene):
+            return
+        if scene == "edge_hide":
+            self.set_idle()
+            return
         if self.profile.tracking_params:
             # 模型用自己的跟踪参数：整体朝移动方向偏一点
             v = 0.45 if direction == 'left' else -0.45
@@ -1243,13 +1244,14 @@ class Live2DRenderer(PetRenderer):
         elif direction == 'right':
             self._js("window.live2d.setParam('ParamAngleY', -1.0, 300);")
 
+    def set_walk(self, direction: str) -> None:
+        self._movement("walk", direction)
+
     def set_crawl(self, direction: str) -> None:
-        """模型无爬行 motion，退化为走路（转头朝向移动方向）。"""
-        self.set_walk(direction)
+        self._movement("crawl", direction)
 
     def set_edge_hide(self, direction: str) -> None:
-        """模型无边缘躲藏 motion，退化为待机。"""
-        self.set_idle()
+        self._movement("edge_hide", direction)
 
     def set_parameter(self, name: str, value: float, duration_ms: int = 0) -> None:
         self._js(
@@ -1269,8 +1271,16 @@ class Live2DRenderer(PetRenderer):
     def set_talking(self, on: bool) -> None:
         """口型同步：说话期间开合嘴巴（profile.lipsync_param 驱动）。"""
         on = bool(on) and not self._sleeping
+        if self._talking == on:
+            return
         self._talking = on
-        if on and not (self._sleeping or self._thinking or self._motion_name.startswith("chat_")):
+        if on and not (self._thinking or self._dragging or self._motion_name.startswith("chat_")):
+            # 开始朗读不能切掉同时触发的签到、游戏结算或工具动作。
+            background = ("idle", "idle_lonely", "random", "late_night", "low_energy", "hungry", "cheerful")
+            if not self._motion_active() or self._motion_name in background:
+                self._stop_state_motion()
+                self.trigger_scene("talking")
+        elif not on and self._motion_name == "talking":
             self._stop_state_motion()
         if on:
             param = getattr(self.profile, "lipsync_param", "ParamMouthOpenY") \
@@ -1379,8 +1389,6 @@ class Live2DRenderer(PetRenderer):
         self._stop_state_motion()
         from app.infra.rendering.live2d_scene import CHAT_EMOTION_SCENES
         key = str(getattr(name, "value", name)).lower()
-        if key == "love":
-            key = "shy"
         scene_id = CHAT_EMOTION_SCENES.get(key)
         bundle = self.scene_store.effective_bundle(scene_id) if self.scene_store and scene_id else None
         if bundle is not None and bundle.is_empty():
@@ -1634,7 +1642,7 @@ class Live2DRenderer(PetRenderer):
 
     def _play_persistent_bundle(self, b: SceneBundle, scene_id: str = "") -> None:
         """持续场景：替换式应用（表情/发型持久，toggle 场景替换）。"""
-        sig = (b.emotion, b.hairstyle, tuple(sorted(b.toggles)))
+        sig = (b.motion, b.emotion, b.hairstyle, tuple(sorted(b.toggles)))
         if sig == self._persist_sig and scene_id == self._current_scene:
             return
         self._clear_toggle_items(self._scene_toggles)
@@ -1692,15 +1700,14 @@ class Live2DRenderer(PetRenderer):
         if scene_id not in self._TRANSIENT_SCENES and not scene_id.startswith("chat_"):
             self._cancel_chat_emotion()
         if scene_id in self._TRANSIENT_SCENES:
-            if not self._thinking and b.motion in MOTION_SCENES and self._play_state_motion(scene_id, b, hold_ms=hold_ms):
-                return True
-            hold = hold_ms or b.hold_ms or self._SCENE_DEFAULT_HOLD.get(
-                scene_id, DEFAULT_TRANSIENT_HOLD_MS)
+            hold = hold_ms or b.hold_ms or self._SCENE_DEFAULT_HOLD.get(scene_id, DEFAULT_TRANSIENT_HOLD_MS)
+            if not self._thinking and (b.motion in MOTION_SCENES or b.hairstyle or b.emotion == "natural"):
+                if self._play_state_motion(scene_id, b, hold_ms=hold):
+                    return True
             self._play_transient_bundle(b, hold)
         else:
-            changed = scene_id != self._current_scene or self._persist_sig is None
             self._play_persistent_bundle(b, scene_id)
-            if b.motion in MOTION_SCENES and changed and not self._thinking:
+            if b.motion in MOTION_SCENES and (not self._thinking or scene_id.startswith("chat_")):
                 self._play_state_motion(scene_id, b, hold_ms=hold_ms)
         return True
 
@@ -1709,6 +1716,8 @@ class Live2DRenderer(PetRenderer):
 
         发型保留（用户可能手动选了发型），只清场景带来的 toggle 与情绪。
         """
+        if self._motion_name == self._current_scene and self._current_scene.startswith(("game_", "late_night")):
+            self._stop_state_motion()
         if self.is_expression_busy():
             return
         self._clear_toggle_items(self._scene_toggles)
@@ -1723,22 +1732,10 @@ class Live2DRenderer(PetRenderer):
         if self._sleeping or self._thinking:
             return
         self.note_activity()
-        if scene_id in MOTION_SCENES or b.motion in MOTION_SCENES:
-            self._stop_state_motion()
-            self._play_state_motion(scene_id, b, preview=True)
-            return
         self._stop_state_motion()
-        if b.emotion:
-            if b.emotion in ("natural", "default", "none"):
-                self.reset_emotion()
-            else:
-                item = self.profile.find_item(b.emotion)
-                if item is not None:
-                    self._play_item_expr(item, hold_ms=hold_ms)
-        if b.hairstyle:
-            self.set_hairstyle(b.hairstyle)
-        added = self._add_toggle_items(b.toggles)
-        QTimer.singleShot(hold_ms + 300, lambda: self._end_transient(added))
+        # 预览只使用临时图层，避免把试穿的发型写成用户的常驻选择。
+        if not self._play_state_motion(scene_id or "preview", b, hold_ms=hold_ms, preview=True):
+            self._play_transient_bundle(b, hold_ms)
 
     def get_scene_bundle(self, scene_id: str) -> SceneBundle:
         if self.scene_store is None:
@@ -1748,10 +1745,32 @@ class Live2DRenderer(PetRenderer):
     def set_scene_bundle(self, scene_id: str, b: SceneBundle) -> None:
         if self.scene_store is not None:
             self.scene_store.set_bundle(scene_id, b)
+            self._refresh_bound_scene(scene_id)
 
     def reset_scene_bundle(self, scene_id: str) -> None:
         if self.scene_store is not None:
             self.scene_store.reset_scene(scene_id)
+            self._refresh_bound_scene(scene_id)
+
+    def _refresh_bound_scene(self, scene_id):
+        if self._motion_name == scene_id:
+            self._stop_state_motion()
+        was_current = self._current_scene == scene_id
+        if was_current:
+            self._persist_sig = None
+            self._clear_toggle_items(self._scene_toggles)
+            self._scene_toggles = []
+            self._current_scene = ""
+            self._current_emotion = self._resolve_emotion(self._state_emotion) or "natural"
+            self._restore_emotion()
+        if scene_id == "sleeping" and self._sleeping and self.profile.name == "超频猫猫":
+            self._play_state_motion(scene_id, self.get_scene_bundle(scene_id))
+        elif scene_id == "thinking" and self._thinking:
+            self.set_thinking()
+        elif scene_id == "dragging" and self._dragging:
+            self.start_drag()
+        elif was_current and not self.is_expression_busy():
+            self.trigger_scene(scene_id)
 
     def scene_is_overridden(self, scene_id: str) -> bool:
         return bool(self.scene_store and self.scene_store.is_overridden(scene_id))
@@ -1775,11 +1794,21 @@ class Live2DRenderer(PetRenderer):
         a = self.scene_store.custom_by_id(cid)
         if not a:
             return
-        self.note_activity()
-        b = SceneStore.action_bundle(a)
-        self._play_transient_bundle(
-            b, int(a.get("hold_ms") or DEFAULT_TRANSIENT_HOLD_MS))
+        self._play_custom_bundle(a)
 
+    def _play_custom_bundle(self, action: dict) -> None:
+        if self._sleeping or self._dragging:
+            return
+        b = SceneStore.action_bundle(action)
+        if b.is_empty() or (b.motion == "none" and not (b.emotion or b.toggles or b.hairstyle)):
+            return
+        self.note_activity()
+        self._stop_state_motion()
+        hold = b.hold_ms or DEFAULT_TRANSIENT_HOLD_MS
+        if b.motion in MOTION_SCENES or b.hairstyle or b.emotion == "natural":
+            if self._play_state_motion("action:" + action["id"], b, hold_ms=hold):
+                return
+        self._play_transient_bundle(b, hold)
 
     def get_play_options(self) -> list[tuple[str, str]]:
         """玩一下菜单数据：[(动作名, 标签)]（profile 已配置的动作）。

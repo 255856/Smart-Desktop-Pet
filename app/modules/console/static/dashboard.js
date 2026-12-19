@@ -345,16 +345,34 @@ document.addEventListener("click",function(e){
     "[data-scene-edit],[data-scene-reset],[data-action-play],[data-action-edit],"+
     "[data-action-del],[data-action-new],[data-tg-item],[data-bd-preview],"+
     "[data-bd-save],[data-bd-cancel],[data-act-save],[data-act-cancel],"+
-    "[data-model-action-play]"):null;
+    "[data-model-action-play],[data-binding-group],[data-bind-hook]"):null;
   if(!el)return;
   const d=el.dataset;
+  if(d.bindingGroup===SETTINGS.bindingGroup&&d.bindingGroup)return;
+  const current=document.querySelector(".set-editor [data-bd-preview]")?.closest(".set-editor");
+  if(current&&(d.bindingGroup||d.bindHook||d.sceneEdit||d.actionEdit||d.actionNew||d.sceneReset||d.actionDel||d.model)){
+    const changed=[...current.querySelectorAll("input,select,[data-tg-item]")].some(field=>{
+      if(field.matches("[data-tg-item]"))return field.classList.contains("on")!==field.hasAttribute("data-original-on");
+      if(field.type==="radio")return field.checked!==field.defaultChecked;
+      if(field.tagName==="SELECT")return field.selectedIndex!==Math.max(0,[...field.options].findIndex(o=>o.defaultSelected));
+      return field.value!==field.defaultValue;
+    });
+    if(changed&&!window.confirm("当前动作还没有保存，放弃修改吗？"))return;
+  }
+  if(d.bindingGroup){
+    SETTINGS.bindingGroup=d.bindingGroup;
+    SETTINGS.editing="";
+    renderL2dScenes();
+    renderL2dActions();
+    return;
+  }
+  if(d.bindHook){ SETTINGS.editing="hook:"+d.bindHook; renderL2dActions(); return; }
   if(d.modelActionPlay){ settingsAction("live2d_model_action_play",{key:d.modelActionPlay}); return; }
   if(d.l2dReset){ settingsAction("live2d_reset"); return; }
   if(d.l2d){ settingsAction("live2d_activate",{group_id:d.l2d,item_id:d.l2dItem}); return; }
   if(d.avatar){ settingsAction("set_avatar",{path:d.avatar}); return; }
   if(d.model){
-    if(!window.confirm("换到模型「"+d.model+"」？\n\n要重启桌宠才生效，"+
-      "每个模型各存一份场景配置。"))return;
+    if(!window.confirm("立即切换到模型「"+d.model+"」？\n\n每个模型单独保存场景配置。"))return;
     settingsAction("live2d_switch_model",{path:d.model});
     return;
   }
@@ -378,28 +396,13 @@ document.addEventListener("click",function(e){
     return;
   }
   if(d.bdSave){
-    const key=d.bdSave;
-    if(key.indexOf("scene:")===0){
-      settingsAction("live2d_scene_save",{
-        scene_id:key.slice(6), bundle:_bundleOf(key)});
-    }else{
-      const id=key.slice(6);
-      const act=(SETTINGS.appearance.actions||[]).filter(function(a){return a.id===id;})[0];
-      const nameEl=document.querySelector('[data-act="name"]');
-      const hookEl=document.querySelector('[data-act="hook"]');
-      settingsAction("live2d_action_save",{
-        id:id==="new"?"":id,
-        name:nameEl?nameEl.value:(act?act.name:""),
-        hook:hookEl?hookEl.value:"",
-        bundle:_bundleOf(key),
-        hold_ms:(_bundleOf(key).hold_ms||1600)});
-    }
+    settingsAction("live2d_scene_save",{scene_id:d.bdSave.slice(6),bundle:_bundleOf(d.bdSave)});
     return;
   }
   if(d.bdCancel||d.actCancel){ SETTINGS.editing=""; renderL2dScenes(); renderL2dActions(); return; }
   if(d.actSave){
     const key=d.actSave;
-    const id=key.slice(6);
+    const id=key.slice("action:".length);
     const nameEl=document.querySelector('[data-act="name"]');
     const hookEl=document.querySelector('[data-act="hook"]');
     const bundle=_bundleOf(key);

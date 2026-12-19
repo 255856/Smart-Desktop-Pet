@@ -2477,39 +2477,32 @@ def test_v14_inline_local_images_resolves_assets_relative_path():
 # ============================================================
 
 
-def test_v15_cfg_multimodal_section_simplified():
-    """config.yaml 的 multimodal 段被简化, 只剩 enabled + 3 个 model 字段,
-    不再含 base_url / api_key / image_size / duration_seconds / endpoint_path。
-    """
-    import yaml
+def test_multimodal_template_and_legacy_shared_connection(monkeypatch):
+    """公开模板支持独立地址，旧版只填模型也应能共享聊天连接。"""
     from pathlib import Path
-    cfg = yaml.safe_load(Path("config.yaml").read_text(encoding="utf-8-sig"))
-    mm = cfg.get("multimodal") or {}
-    # 必含字段
-    assert mm.get("enabled") is True
-    assert "image_model" in mm
-    assert "video_model" in mm
-    assert "audio_model" in mm
-    # 不应再有 (主人反馈「复杂化」删了)
-    assert "base_url" not in mm, (
-        "v15 multimodal.base_url 应删除, 跟 llm 共享"
-    )
-    assert "api_key" not in mm, (
-        "v15 multimodal.api_key 应删除, 跟 llm 共享"
-    )
-    assert "image_endpoint_path" not in mm, (
-        "v15 不再让用户配 endpoint_path, 按 base_url 域名自动判断"
-    )
-    assert "image_size" not in mm, (
-        "v15 移除冗余字段 (默认 1024x1024)"
-    )
-    assert "duration_seconds" not in mm, (
-        "v15 移除冗余字段 (默认 4s / 6s 按 endpoint)"
-    )
-    # 验证跟 llm 段共享 base_url / api_key
-    assert cfg.get("llm", {}).get("base_url") == cfg.get("llm", {}).get("base_url")
+    import yaml
+    from app.agents.tools import _multimodal
 
-    print("[OK] v15: config.yaml multimodal 段简化, 跟 llm 共享 base_url/api_key")
+    template = Path(__file__).resolve().parents[2] / "config/examples/config.example.yaml"
+    cfg = yaml.safe_load(template.read_text(encoding="utf-8-sig"))
+    mm = cfg["multimodal"]
+    assert mm["enabled"] is False
+    assert all(mm[key] for key in ("image_model", "video_model", "audio_model"))
+    assert mm["base_url"].startswith("https://")
+    assert mm["api_key"] == ""
+    assert not {"image_endpoint_path", "image_size", "duration_seconds"}.intersection(mm)
+
+    monkeypatch.delenv("MULTIMODAL_BASE_URL", raising=False)
+    monkeypatch.delenv("MULTIMODAL_API_KEY", raising=False)
+    llm = {"base_url": "https://chat.example/v1", "api_key": "shared"}
+    legacy = {key: mm[key] for key in ("image_model", "video_model", "audio_model")}
+    for section, expected_url in ((mm, mm["base_url"]), (legacy, llm["base_url"])):
+        token = _multimodal._CALL_CONFIG.set({"llm": llm, "multimodal": section})
+        try:
+            assert _multimodal._cfg("base_url") == expected_url
+            assert _multimodal._cfg("api_key") == llm["api_key"]
+        finally:
+            _multimodal._CALL_CONFIG.reset(token)
 
 
 def test_v15_cfg_multimodal_shares_llm_base_url_via_cfg():
