@@ -122,6 +122,12 @@ def reduce_run_outcome(context: RunContext, events: list[AgentEvent]) -> RunOutc
     if any(e.kind == "meta" and e.payload.get("event") == "budget_closing" for e in events):
         return RunOutcome(context.root_run_id, "partial" if "ok" in statuses else "unknown", tuple(results),
                           "执行预算已到收尾边界，尚未确认完整任务完成")
+    if status == "success" and any(e.kind == "meta" and e.payload.get("event") == "desktop_chat_hint"
+                                   for e in events):
+        return RunOutcome(context.root_run_id, "partial", tuple(results), "仅观察到会话标题线索")
+    if status == "success" and any(e.kind == "meta" and e.payload.get("event") == "desktop_not_sent"
+                                   for e in events):
+        return RunOutcome(context.root_run_id, "partial", tuple(results), "草稿已复制，未发送")
     if status == "success" and any(e.kind == "meta" and e.payload.get("event") == "desktop_input_missing"
                                    for e in events):
         return RunOutcome(context.root_run_id, "partial", tuple(results), "已识别界面，未找到可定位的输入框")

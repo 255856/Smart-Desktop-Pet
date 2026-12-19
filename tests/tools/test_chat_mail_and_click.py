@@ -69,7 +69,9 @@ def chat(tmp_path, monkeypatch):
         "小明的邮箱是 ming@example.org", "小王的邮箱是 friend@example.com"), data_dir=tmp_path)
     ctx = RunContext("new", "new", "test", RequestBudget())
     ctrl = RiskyToolConfirm()
-    ctrl.on_blocked(lambda cid, name, args: shown.append((name, args)) or cid != "reject")
+    from app.infra.desktop_plan import NavigationChoice
+    ctrl.on_blocked(lambda cid, name, args: shown.append((name, args)) or (
+        NavigationChoice() if cid == "scope" else cid != "reject"))
     gate = ctrl.as_middleware()
 
     async def invoke(name, args, cid, context):
@@ -156,7 +158,7 @@ def test_desktop_control_requires_frozen_scope_and_explicit_confirm(chat, monkey
     seen = []
     monkeypatch.setattr(windows_desktop, "prepare", lambda steps: scope)
     def execute(steps, frozen, cancelled):
-        assert current_plan.get()[1] == frozen == scope
+        assert current_plan.get().scope == frozen == scope
         seen.append(steps)
         return ["测试控件"]
     monkeypatch.setattr(windows_desktop, "execute", execute)
@@ -238,7 +240,8 @@ def test_desktop_tool_visible_for_input_request_and_short_followup(chat, monkeyp
 
 
 @pytest.mark.parametrize("scenario", [
-    "cross_app", "guess_input", "no_target", "send", "current_input", "read_only", "input_then_observe"])
+    "cross_app", "guess_input", "no_target", "send", "current_input", "read_only", "input_then_observe",
+    "retry_ok", "retry_window", "retry_expected", "retry_skipped_tail", "retry_identical"])
 def test_desktop_chat_observation_and_follow_up(chat, monkeypatch, scenario):
     from langchain_core.language_models.chat_models import BaseChatModel
     from langchain_core.messages import AIMessage, ToolMessage
@@ -257,6 +260,9 @@ def test_desktop_chat_observation_and_follow_up(chat, monkeypatch, scenario):
 
     def execute(steps, frozen, cancelled):
         ran.append(steps)
+        if scenario.startswith("retry_") and len(ran) == 1:
+            from app.infra.desktop_plan import Replan
+            raise Replan({"界面数据": [{"名称": "开始测试"}]})
         if steps[0]["action"] == "observe":
             if scenario != "cross_app":
                 return [{"识别方式": "OCR", "输入框候选数": 0,
@@ -277,7 +283,18 @@ def test_desktop_chat_observation_and_follow_up(chat, monkeypatch, scenario):
         def _generate(self, messages, stop=None, run_manager=None, **kwargs):
             results = [m for m in messages if isinstance(m, ToolMessage)]
             steps = []
-            if not results and scenario == "input_then_observe":
+            if scenario.startswith("retry_") and len(results) < 2:
+                steps = [{"window": "练习窗口", "action": "click", "target": "开始", "expect": "完成"},
+                         {"window": "笔记窗口", "action": "input", "target": "备注", "text": "已完成"}]
+                if results and scenario != "retry_identical":
+                    steps[0]["target"] = "开始测试"
+                    if scenario == "retry_window":
+                        steps[0]["window"] = "笔记窗口"
+                    elif scenario == "retry_expected":
+                        steps[0]["expect"] = "其他"
+                    elif scenario == "retry_skipped_tail":
+                        steps.pop()
+            elif not results and scenario == "input_then_observe":
                 steps = [{"window": "笔记窗口", "action": "input", "target": "备注", "text": "已完成"}]
             elif not results or (len(results) == 1 and scenario == "input_then_observe"):
                 steps = [{"window": "练习窗口", "action": "observe"}]
@@ -307,7 +324,16 @@ def test_desktop_chat_observation_and_follow_up(chat, monkeypatch, scenario):
                     scenario, "找一下练习程序的开始测试按钮，点击后在笔记输入框里输入内容「已完成」")
         agent.run_sync_streaming([{"role": "user", "content": goal}], on_event=events.append)
         end = events[-1].payload
-        if scenario == "input_then_observe":
+        if scenario.startswith("retry_"):
+            recovered = [e.payload.get("recovers_call_id") for e in events if e.kind == "tool"]
+            if scenario == "retry_identical":
+                assert len(ran) == len(confirmations) == 1 and "原样" in end["text"]
+            elif scenario == "retry_ok":
+                assert recovered == [None, "step0"] and end["status"] == "success", end
+            else:
+                assert recovered == [None, None] and end["status"] == "partial", end
+                assert "未找到原目标" in end["text"]
+        elif scenario == "input_then_observe":
             assert end["status"] == "success" and end["text"] == "已核对结果。"
             assert len(confirmations) == len(ran) == 2
         elif scenario == "cross_app":
@@ -562,3 +588,149 @@ def test_native_messages_only_reach_a_private_hidden_window(monkeypatch):
         if old:
             ui.SetWindowLongPtrW(hwnd, -4, old)
         ui.DestroyWindow(hwnd)
+
+
+@pytest.mark.parametrize("action", ["send", "copy", "reject", "unknown", "generic"])
+def test_chat_desktop_message_requires_single_use_choice(chat, monkeypatch, action):
+    from app.infra import desktop_message as msg, windows_desktop
+    from app.infra.desktop_plan import Window, current_plan
+    from tests.tools.test_desktop_message import MockApp, DRAFT
+    app = MockApp()
+    if action == "unknown":
+        app.submit = lambda w, s, body: app.writes.append(body)
+    monkeypatch.setattr(msg, "adapter_for", lambda w: app)
+    target = Window(1, 23, "练习", "test.exe", 1)
+    monkeypatch.setattr(windows_desktop, "identity", lambda hwnd: target)
+    monkeypatch.setattr(windows_desktop, "prepare", lambda steps: {"练习": target})
+    monkeypatch.setattr(windows_desktop, "execute", lambda *_: pytest.fail("不得普通点击"))
+    ctx = RunContext("message", "message", "test", RequestBudget())
+    ctrl = RiskyToolConfirm()
+    def choose(*_):
+        assert current_plan.get().review.can_send
+        if action == "generic":
+            return True
+        if action == "reject":
+            return False
+        return msg.MessageChoice("copy" if action == "copy" else "send", "编辑后的正文")
+    ctrl.on_blocked(choose)
+    gate = ctrl.as_middleware()
+    reg = chat[3]
+    async def invoke(cid):
+        token = current_run_context.set(ctx)
+        try:
+            tool = _internal_tool_to_langchain(reg._tools["desktop_control"], reg)
+            req = ToolCallRequest(tool=tool, tool_call={"type": "tool_call", "id": cid, "name": "desktop_control",
+                                                       "args": {"steps": [DRAFT]}}, state={}, runtime=None)
+            async def run(request):
+                return await tool.ainvoke(request.tool_call)
+            reply = await gate.awrap_tool_call(req, run)
+            return reply.artifact or json.loads(reply.content)
+        finally:
+            current_run_context.reset(token)
+    result = asyncio.run(invoke("one"))
+    assert result["status"] == {"send": "ok", "copy": "ok", "reject": "rejected",
+                                 "generic": "blocked", "unknown": "unknown"}[action]
+    assert "编辑后的正文" not in str(result)
+    if action in ("send", "unknown"):
+        assert asyncio.run(invoke("one")) == result
+        assert asyncio.run(invoke("two"))["status"] == "blocked"
+        assert app.writes == ["编辑后的正文"]
+    else:
+        assert not app.writes
+
+
+def test_desktop_scope_reuses_only_explicit_same_window_navigation(chat, monkeypatch):
+    from app.infra import windows_desktop
+    from app.infra.desktop_plan import Window, bind, Stop
+    call, _, shown, *_ = chat
+    a = Window(1, 11, "练习", "demo.exe", 1)
+    b = Window(2, 22, "笔记", "notes.exe", 1)
+    monkeypatch.setattr(windows_desktop, "prepare", lambda steps: bind(steps, [a, b], 1))
+    monkeypatch.setattr(windows_desktop, "execute", lambda steps, scope, cancel: ["测试"] * len(steps))
+    def invoke(cid, window="练习", **step):
+        return call("desktop_control", {"steps": [dict(window=window, **(step or {"action": "observe"}))]}, cid)
+    assert invoke("scope")["status"] == "ok"
+    assert invoke("again", "当前窗口")["status"] == "ok"
+    assert invoke("focus", action="focus")["status"] == "ok"
+    assert len(shown) == 1
+    assert invoke("ask", action="input", target="备注", text="文字")["status"] == "ok"
+    assert invoke("other", "笔记")["status"] == "ok"
+    assert invoke("first")["status"] == "ok"
+    assert len(shown) == 4
+    def stopped(*_):
+        raise Stop("已取消")
+    monkeypatch.setattr(windows_desktop, "execute", stopped)
+    assert invoke("cancel")["status"] == "error"
+
+
+def test_desktop_vision_ordinary_yes_cannot_upload(chat, monkeypatch):
+    from app.agents.tools import _desktop_vision as vision
+    from app.infra import windows_desktop
+    from app.infra.desktop_plan import Window
+    call, *_ = chat
+    monkeypatch.setattr(windows_desktop, "prepare", lambda _: {"练习": Window(1, 11, "练习", "demo.exe", 1)})
+    monkeypatch.setattr(vision, "configured_vision", lambda: vision.VisionEndpoint("https://example.org", "test", False, ""))
+    monkeypatch.setattr(windows_desktop, "execute", lambda *_: pytest.fail("普通允许不应截图"))
+    result = call("desktop_control", {"steps": [{"window": "练习", "action": "vision", "target": "图标"}]}, "test")
+    assert result["status"] == "rejected"
+
+
+@pytest.mark.parametrize("goal", ["给微信文件传输助手发送一段自我介绍", "通过微信给小明发条消息",
+                                 "给文件传输助手发一段自我介绍", "帮我打开微信文件传输助手",
+                                 "给小明发微信说晚上好", "替我回复小明的微信，十分钟后到",
+                                 "给文件传输助手打个招呼", "用微信给小明发：明天见",
+                                 "给小明发一条微信，告诉他我到了", "在微信给小明发文字说我到了"])
+def test_wechat_goals_use_desktop_tools(goal):
+    assert detect_action_intent(goal) == "desktop"
+
+
+def test_file_helper_draft_end_to_end_without_screen_or_send(chat, monkeypatch):
+    from langchain_core.language_models.chat_models import BaseChatModel
+    from langchain_core.messages import AIMessage, ToolMessage
+    from langchain_core.outputs import ChatGeneration, ChatResult
+    from app.agents.llm import provider
+    from app.agents.runtime.langchain_agent import LangChainAgent, LangChainAgentConfig
+    from app.core.configuration.config import LLMConfig
+    from app.infra import windows_desktop
+    from app.infra.desktop_message import MessageChoice
+    from app.infra.desktop_plan import Window, bind
+    from app.ui.chat_window.confirm_dialog import confirmation_text
+
+    events, shown = [], []
+    window = Window(1, 11, "微信", "Weixin.exe", 1)
+    monkeypatch.setattr(windows_desktop, "prepare", lambda steps: bind(steps, [window], 1))
+    monkeypatch.setattr(windows_desktop, "execute", lambda *_: pytest.fail("草稿无需读屏"))
+    class Planner(BaseChatModel):
+        @property
+        def _llm_type(self):
+            return "draft-fixture"
+
+        def bind_tools(self, tools, **kwargs):
+            assert "desktop_control" in {tool.name for tool in tools}
+            return self
+
+        def _generate(self, messages, stop=None, run_manager=None, **kwargs):
+            step = dict(window="微信", action="draft", target="文件传输助手", text="你好，我是桌宠。", send=True)
+            calls = [] if any(isinstance(m, ToolMessage) for m in messages) else [
+                dict(id="draft1", name="desktop_control", args={"steps": [step]})]
+            return ChatResult(generations=[ChatGeneration(message=AIMessage(
+                content="" if calls else "已经成功发送", tool_calls=calls))])
+
+    def approve(cid, name, args):
+        review = confirmation_text(name, args)
+        shown.append(review)
+        assert not review.can_send
+        return MessageChoice("copy", "仅留本机的修改")
+
+    monkeypatch.setattr(provider, "create_model", lambda *a, **kw: Planner())
+    agent = LangChainAgent(LLMConfig(api_key="test", model="fixture"), chat[3], "测试", thread_id="test-draft",
+                           cfg=LangChainAgentConfig(enable_checkpointer=False))
+    agent.on_confirm_needed(approve)
+    try:
+        agent.run_sync_streaming([{"role": "user", "content": "给微信文件传输助手发一段自我介绍"}], on_event=events.append)
+        end = events[-1].payload
+        assert len(shown) == 1 and "文件传输助手" in shown[0].details()
+        assert end["status"] == "partial" and "已复制" in end["text"] and "未填写或发送" in end["text"], end
+        assert "成功发送" not in str(events) and "仅留本机的修改" not in str(events)
+    finally:
+        agent.close()

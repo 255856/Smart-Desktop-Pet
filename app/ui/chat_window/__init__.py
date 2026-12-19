@@ -16,7 +16,12 @@ import sqlite3
 import threading
 import time
 from pathlib import Path
-from typing import Any, Callable, Optional
+from typing import Any, Callable, Optional, TYPE_CHECKING
+
+if TYPE_CHECKING:
+    from app.infra.desktop_message import MessageChoice, Review
+    from app.infra.desktop_plan import NavigationChoice, VisionChoice
+    ConfirmationAnswer = bool | MessageChoice | NavigationChoice | VisionChoice | None
 
 
 def _theme_color(name: str) -> str:
@@ -3004,7 +3009,7 @@ class ChatWindow(QWidget, VoiceJobActions, ToolRendering, ReplyStream, ChatVoice
         if not ok:
             log.debug("ASR 模型预热失败：%s", error)
 
-    def _confirm_dangerous_tool(self, name: str, args_json: str, *, cancel_check=None) -> Optional[bool]:
+    def _confirm_dangerous_tool(self, name: str, args_json: str | dict, *, cancel_check=None) -> ConfirmationAnswer:
         lock = self.__dict__.setdefault("_confirm_lock", threading.Lock())
         if not lock.acquire(blocking=False):
             return None
@@ -3013,10 +3018,11 @@ class ChatWindow(QWidget, VoiceJobActions, ToolRendering, ReplyStream, ChatVoice
         finally:
             lock.release()
 
-    def _wait_for_confirmation(self, name: str, args_json: str, *, cancel_check=None) -> Optional[bool]:
+    def _wait_for_confirmation(self, name: str, args_json: str | dict, *, cancel_check=None) -> ConfirmationAnswer:
         """危险工具执行前的 UI 确认弹窗。
 
         返回：
+          桌面草稿、识图和本轮授权保留专用选择，不能降为普通 True
           True  = 主人点了「是」，执行
           False = 主人点了「否」，拒绝
           None  = 弹窗超时没等到人（不是拒绝！），同样不执行
@@ -3054,9 +3060,9 @@ class ChatWindow(QWidget, VoiceJobActions, ToolRendering, ReplyStream, ChatVoice
         self._confirm_in_progress = True
         # 用 threading.Event 跨线程等结果(不能用 QEventLoop.exec:子线程用会卡死)
         result_event = threading.Event()
-        result: dict[str, bool] = {}    # 主线程把 ok 写进来,子线程读
+        result: dict[str, ConfirmationAnswer] = {}
 
-        def _on_result(ok: bool):
+        def _on_result(ok: ConfirmationAnswer):
             self._confirm_in_progress = False
             result["ok"] = ok
             result_event.set()    # 唤醒子线程 wait()
@@ -3117,7 +3123,7 @@ class ChatWindow(QWidget, VoiceJobActions, ToolRendering, ReplyStream, ChatVoice
         except Exception:  # noqa: BLE001
             log.exception("_invoke_confirm_dispatch_slot 异常")
 
-    def _show_confirm_box(self, name: str, args_pretty: str, on_done) -> None:
+    def _show_confirm_box(self, name: str, args_pretty: str | Review, on_done) -> None:
         """主线程槽：弹危险工具确认弹窗 → 调 on_done（Event.set() 唤醒子线程）。
 
         用自定义 _DangerConfirmDialog(QDialog)：QMessageBox 在 FramelessWindowHint
@@ -3129,8 +3135,12 @@ class ChatWindow(QWidget, VoiceJobActions, ToolRendering, ReplyStream, ChatVoice
             on_done(False)
             return
         try:
-            from app.ui.chat_window.confirm_dialog import _DangerConfirmDialog
-            dlg = _DangerConfirmDialog(name=name, args_pretty=args_pretty, parent=self)
+            from app.ui.chat_window.confirm_dialog import _DangerConfirmDialog, MessageDialog
+            from app.infra.desktop_message import Review
+            if isinstance(args_pretty, Review):
+                dlg = MessageDialog(args_pretty, parent=self)
+            else:
+                dlg = _DangerConfirmDialog(name=name, args_pretty=args_pretty, parent=self)
             self._confirm_box = dlg      # 供超时路径 _close_confirm_box 用
             dlg.show()
             dlg.raise_()
@@ -3140,7 +3150,7 @@ class ChatWindow(QWidget, VoiceJobActions, ToolRendering, ReplyStream, ChatVoice
                 result = dlg.exec()
             finally:
                 self._confirm_box = None
-            on_done(result == 1)   # Accepted = 1(Yes),Rejected = 0(No)
+            on_done(getattr(dlg, "choice", True) if result == 1 else False)
         except Exception:  # noqa: BLE001
             log.exception("confirm dialog failed")
             on_done(False)

@@ -5,7 +5,7 @@ import logging
 
 from app.core.qt.qt_compat import (
     QDialog, QVBoxLayout, QHBoxLayout, QLabel, QPushButton,
-    Qt, QSize, pyqtSlot, QPlainTextEdit,
+    Qt, QSize, pyqtSlot, QPlainTextEdit, QApplication, QCheckBox,
 )
 
 log = logging.getLogger(__name__)
@@ -27,13 +27,127 @@ def confirmation_text(name, args):
         plan = current_plan.get()
         if not plan:
             raise ValueError("未绑定本次桌面操作窗口")
-        return confirmation(args["steps"], plan[1])
+        if args["steps"][0]["action"] == "draft":
+            return plan.review
+        if args["steps"][0]["action"] == "vision":
+            from app.infra.desktop_plan import VisionPrompt
+            step = args["steps"][0]
+            w = plan.scope[step["window"]]
+            ep = plan.vision
+            kind = "本机地址" if ep.local else "外部服务"
+            return VisionPrompt(
+                f"窗口　{w.title}（{w.exe}，进程 {w.pid}）\n查找　{step['target']}\n"
+                f"识图模型　{ep.model}\n{kind}　{ep.url}\n\n"
+                "将把此窗口整个客户区的一张图片和查找目标交给上述服务。画面可能包含聊天记录或其他隐私。"
+                "桌宠不保存图片，定位描述会返回聊天模型。请先隐藏无关信息。不会执行点击或填写。")
+        from app.infra.desktop_plan import NavigationPrompt, navigation_only
+        text = confirmation(args["steps"], plan.scope)
+        if navigation_only(args["steps"]) and len(args["steps"]) <= 8:
+            return NavigationPrompt(text)
+        return text
     if name == "click_mouse":
         return (f"左键点击 {args.get('count', 1)} 次，间隔 {args.get('interval_ms', 500)} 毫秒。\n\n"
                 "允许后 15 秒内切换到目标窗口，鼠标移到目标上，按 F8 开始。\n"
                 "按 Esc、移开鼠标或切换窗口即可停止。\n\n"
                 "目标内容可能变化，请避开支付、删除、提交和授权按钮。")
     return "\n".join(f"  {k}: {v}" for k, v in (args or {}).items())
+
+
+class MessageDialog(QDialog):
+    """接收冻结的窗口及会话信息。模型不能用正文或标题更改按钮的语义。"""
+
+    def __init__(self, review, parent=None):
+        super().__init__(parent)
+        self.choice = None
+        self.review = review
+        self.setWindowTitle("核对消息" if review.can_send else "消息草稿")
+        self.setWindowFlags(Qt.WindowType.Dialog | Qt.WindowType.WindowStaysOnTopHint |
+                            Qt.WindowType.WindowTitleHint | Qt.WindowType.WindowSystemMenuHint)
+        self.setWindowModality(Qt.WindowModality.ApplicationModal)
+        self.setAttribute(Qt.WidgetAttribute.WA_DeleteOnClose, True)
+        self.resize(560, 490 if review.state else 440)
+        layout = QVBoxLayout(self)
+        layout.setContentsMargins(20, 20, 20, 18)
+        layout.setSpacing(12)
+        if review.state:
+            details = QPlainTextEdit()
+            details.setPlainText(review.details())
+            details.setReadOnly(True)
+            details.setMinimumHeight(5 * details.fontMetrics().lineSpacing() + 16)
+            layout.addWidget(details, 2)
+        else:
+            details = QLabel(review.details())
+            details.setTextFormat(Qt.TextFormat.PlainText)
+            details.setWordWrap(True)
+            details.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
+            layout.addWidget(details)
+            tip = QLabel(review.handoff())
+            tip.setWordWrap(True)
+            layout.addWidget(tip)
+        label = QLabel("消息正文（可修改）")
+        label.setStyleSheet("font-weight: 600;")
+        layout.addWidget(label)
+        self.editor = QPlainTextEdit()
+        self.editor.setAccessibleName("消息正文")
+        self.editor.setStyleSheet(
+            "QPlainTextEdit{padding:8px; background:@input-bg; color:@text; border:1px solid @border; border-radius:6px;}"
+            "QPlainTextEdit:focus{border-color:@accent;}")
+        self.editor.setPlainText(review.body)
+        layout.addWidget(self.editor, 3)
+        self.note = QLabel("复制会替换剪贴板内容，不会填写或发送消息。")
+        self.note.setWordWrap(True)
+        layout.addWidget(self.note)
+        row = QHBoxLayout()
+        layout.addLayout(row)
+        cancel = QPushButton("取消")
+        cancel.setMinimumSize(84, 36)
+        cancel.setDefault(True)
+        cancel.clicked.connect(self.reject)
+        row.addWidget(cancel)
+        row.addStretch(1)
+        self.copy_btn = QPushButton("仅复制正文")
+        self.copy_btn.setMinimumSize(120, 36)
+        self.copy_btn.setAutoDefault(False)
+        self.copy_btn.clicked.connect(lambda: self.choose("copy"))
+        row.addWidget(self.copy_btn)
+        if review.can_send:
+            self.send_btn = QPushButton("确认发送一次")
+            self.send_btn.setMinimumSize(132, 36)
+            self.send_btn.setStyleSheet(
+                "QPushButton{background:@danger; color:@bg; border:none; border-radius:6px;}"
+                "QPushButton:hover{background:@danger-d;}")
+            self.send_btn.setAutoDefault(False)
+            self.send_btn.clicked.connect(lambda: self.choose("send"))
+            row.addWidget(self.send_btn)
+        cancel.setFocus()
+
+    def choose(self, action):
+        import time
+        from app.infra.desktop_message import MessageChoice
+        from app.infra.desktop_plan import Stop, validate
+        if self.choice or time.monotonic() >= self.review.expires:
+            self.reject()
+            return
+        text = self.editor.toPlainText()
+        if not text.strip():
+            self.note.setText("请先填写正文。")
+            return
+        if action == "copy":
+            clipboard = QApplication.clipboard()
+            clipboard.setText(text)
+            if clipboard.text() != text:
+                self.note.setText("无法核实剪贴板内容，请手动复制。")
+                return
+        elif action == "send" and self.review.can_send:
+            try:
+                validate([dict(window=self.review.window.title, action="draft", target=self.review.target, text=text)])
+            except Stop as exc:
+                self.note.setText(str(exc))
+                return
+        else:
+            return
+        self.choice = MessageChoice(action, text)
+        self.accept()
 
 
 class _DangerConfirmDialog(QDialog):
@@ -102,6 +216,14 @@ class _DangerConfirmDialog(QDialog):
             "padding:10px 12px;"
         )
         layout.addWidget(body, 1)
+        from app.infra.desktop_plan import NavigationPrompt
+        if name == "desktop_control" and isinstance(args_pretty, NavigationPrompt):
+            self.navigation = QCheckBox("本轮允许在以上窗口识别、等待和切换前台")
+            layout.addWidget(self.navigation)
+            limits = QLabel("含本次，60 秒内最多 8 步。点击和填写仍需单独确认。")
+            limits.setWordWrap(True)
+            limits.setStyleSheet("color:@sub; padding-left:22px; font-size:9pt;")
+            layout.addWidget(limits)
 
         # 按钮
         btn_row = QHBoxLayout()
@@ -139,10 +261,21 @@ class _DangerConfirmDialog(QDialog):
         # 桌面输入、语音唤醒都可能在用户打字时弹窗，回车不能直接授权。
         self._no_btn.setShortcut("Esc")
         self._yes_btn.setAutoDefault(False)
+        from app.infra.desktop_plan import VisionPrompt
+        if isinstance(args_pretty, VisionPrompt):
+            title.setText("允许将这个窗口的画面交给识图模型吗？")
+            self._yes_btn.setText("同意提交这张窗口图片")
+            self.setWindowTitle("单次视觉识别")
         self._no_btn.setFocus()
 
     @pyqtSlot()
     def _on_yes(self):
+        from app.infra.desktop_plan import VisionChoice, VisionPrompt
+        if isinstance(self._args_pretty, VisionPrompt):
+            self.choice = VisionChoice()
+        if hasattr(self, "navigation") and self.navigation.isChecked():
+            from app.infra.desktop_plan import NavigationChoice
+            self.choice = NavigationChoice()
         log.info("danger confirm: user pressed YES for tool=%r", self._name)
         self.accept()
 

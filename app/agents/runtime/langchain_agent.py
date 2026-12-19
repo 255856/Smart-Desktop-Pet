@@ -950,6 +950,7 @@ class LangChainAgent:
                 yield
             finally:
                 cancelled.set()
+                current_run_context.get().desktop_navigation.revoke()
                 current_request_cancel.reset(cancel_token)
                 current_subagent_factory.reset(factory_token)
                 current_request_budget.reset(token)
@@ -1380,6 +1381,8 @@ class LangChainAgent:
         grounded_texts: list[str] = []
         missing_editor = False
         desktop_input_attempted = False
+        pending_replan = ""
+        desktop_hint = False
         desktop_fallback = ""
         emitted = False
         try:
@@ -1419,13 +1422,13 @@ class LangChainAgent:
                                          request_index=usage_calls.request_index(_meta))
                             yield build_usage_event(usage)
                         text = visible_text.feed(chunk, _meta)
-                        if text and not missing_editor:
+                        if text and not (missing_editor or pending_replan or desktop_hint):
                             emitted = True
                             yield ("text", text)
                     elif isinstance(chunk, ToolMessage):
                         emitted = True
                         tail = visible_text.end_call()
-                        if tail and not missing_editor:
+                        if tail and not (missing_editor or pending_replan or desktop_hint):
                             yield ("text", tail)
                         name = chunk.name or ""
                         import json as _json
@@ -1474,6 +1477,7 @@ class LangChainAgent:
                             status, _ = classify_tool_result(name, result)
                         if status == "ok":
                             grounded_texts.append(result)
+                        recovery = {}
                         if name == "desktop_control" and isinstance(artifact, dict):
                             plan = tool_args.get(chunk.tool_call_id) or {}
                             if isinstance(plan, dict) and isinstance(plan.get("steps"), list):
@@ -1491,14 +1495,33 @@ class LangChainAgent:
                                     missing_editor = (steps[-1].get("输入框候选数") == 0
                                                       and not desktop_input_attempted
                                                       and desktop_write_requested(current_user_text.get()))
-                            elif artifact.get("error_code") in ("desktop_stopped", "desktop_unknown"):
-                                desktop_fallback = result.removeprefix("失败：")
+                            code = artifact.get("error_code")
+                            if code == "desktop_replan":
+                                pending_replan = chunk.tool_call_id
+                            elif code == "desktop_hint":
+                                desktop_hint = True
+                            elif pending_replan and status == "ok" and code == "desktop_recovered":
+                                recovery = {"recovers_call_id": pending_replan}
+                                pending_replan = ""
                         yield ("tool", name, args_text, result, status,
                                {"tool_call_id": chunk.tool_call_id,
+                                **recovery,
                                 **({"error_code": artifact["error_code"]}
                                    if isinstance(artifact, dict) and artifact.get("error_code") else {})})
+                        if name == "desktop_control" and isinstance(artifact, dict):
+                            if code in {"desktop_copied", "desktop_sent", "desktop_unknown", "desktop_stopped", "timeout"}:
+                                if code == "desktop_copied" and any(
+                                        s.get("send") for s in plan.get("steps", []) if isinstance(s, dict)):
+                                    yield ("meta", {"event": "desktop_not_sent"})
+                                yield ("done", result.removeprefix("失败："), {})
+                                return
             final = visible_text.final(grounded_texts)
-            if missing_editor:
+            if pending_replan:
+                final = "未找到原目标，尚未核实点击结果。请检查目标窗口或指定更准确的名称。"
+            elif desktop_hint:
+                final = "右上区域出现了目标文字，仍无法核实当前会话身份。没有发送消息。"
+                yield ("meta", {"event": "desktop_chat_hint"})
+            elif missing_editor:
                 from app.agents.prompting.reply_guard import missing_editor_reply
                 final = missing_editor_reply(final)
                 yield ("meta", {"event": "desktop_input_missing"})

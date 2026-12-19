@@ -288,19 +288,38 @@ class RiskyToolConfirm:
             if policy.decision in (Decision.REFUSE, Decision.REJECT):
                 return stopped("blocked", policy.reason)
             cancel = current_request_cancel.get()
-            from app.infra.desktop_plan import current_plan, Stop, PlanError, check_input_targets
+            from app.infra.desktop_plan import (DesktopPlan, NavigationChoice, VisionChoice, current_plan, Stop, PlanError,
+                                                check_input_targets)
             desktop = None
             if name == "desktop_control":
                 from app.infra.windows_desktop import prepare
                 try:
                     scope = await asyncio.to_thread(prepare, args.get("steps") if isinstance(args, dict) else None)
+                    if binding[-1] in ctx.desktop_replans:
+                        raise PlanError("上次未找到目标，不能原样重复点击，请核对目标。")
+                    if ctx.desktop_uncertain and any(s["action"] in ("input", "click") or s.get("send")
+                                                     for s in args["steps"]):
+                        raise PlanError("之前的操作结果不确定，请先人工核对，未继续执行。")
                     check_input_targets(args["steps"], scope, ctx.desktop_no_edits)
-                    desktop = (binding, scope)
+                    until = ctx.desktop_navigation.reserve(root, args["steps"], scope)
+                    desktop = DesktopPlan(binding, scope, expires=until)
+                    step = args["steps"][0]
+                    if step["action"] == "vision":
+                        from app.agents.tools._desktop_vision import configured_vision
+                        desktop = DesktopPlan(binding, scope, vision=configured_vision())
+                    if step["action"] == "draft":
+                        from app.infra.desktop_message import prepare_review
+                        if ctx.desktop_submitted:
+                            return stopped("blocked", "本轮已经处理过发送请求，请核对应用，勿重发。")
+                        review, adapter = await asyncio.to_thread(prepare_review, scope[step["window"]], step)
+                        desktop = DesktopPlan(binding, scope, review=review, adapter=adapter)
                 except PlanError as exc:
+                    ctx.desktop_navigation.revoke()
                     return stopped("error", str(exc))
                 except Stop as exc:
+                    ctx.desktop_navigation.revoke()
                     return stopped("blocked", str(exc))
-            if policy.decision == Decision.CONFIRM:
+            if policy.decision == Decision.CONFIRM and not (desktop and desktop.expires):
                 if not outer._on_blocked:
                     return stopped("blocked", "当前没有可信确认界面，未执行工具。")
                 with outer._lock:
@@ -337,6 +356,20 @@ class RiskyToolConfirm:
                     finally:
                         if not task.done():
                             task.cancel()
+                    if desktop and desktop.vision:
+                        approved = isinstance(approved, VisionChoice) if approved is not None else None
+                    if desktop and desktop.review:
+                        from app.infra.desktop_message import MessageChoice
+                        if isinstance(approved, MessageChoice) and (
+                                approved.action == "copy" or (approved.action == "send" and review.can_send)):
+                            desktop = DesktopPlan(binding, scope, review=review, adapter=adapter, choice=approved)
+                            approved = True
+                        elif approved is not False:
+                            approved = None
+                    if desktop and isinstance(approved, NavigationChoice) and args_digest(shown) == binding[-1]:
+                        until = ctx.desktop_navigation.reserve(root, args["steps"], scope, start=True)
+                        desktop = DesktopPlan(binding, scope, expires=until)
+                        approved = until is not None
                     if approved is not True or args_digest(shown) != binding[-1]:
                         result = stopped("rejected" if approved is False else "blocked", "未获得本次操作的有效确认。")
                         with outer._lock:

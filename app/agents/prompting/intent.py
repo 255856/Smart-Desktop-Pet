@@ -39,6 +39,13 @@ def intent_middleware():
 
 log = logging.getLogger(__name__)
 
+_CHAT_ACTION = re.compile(
+    r"(?:微信|WeChat|文件传输助手|QQ)[^，。！？\n]{0,24}"
+    r"(?:发(?:送|给|一|条|个|消息|微信|文字|[：:])|草稿|自我介绍|回复|切换到|打开会话|打个招呼)"
+    r"|给[^，。！？\n]{1,16}发(?:送)?(?:一?条|个)?(?:微信|WeChat)"
+    r"|(?:回复|发给)[^，。！？\n]{1,16}的(?:微信|WeChat)"
+    r"|(?:发送?|回复|草拟|发给|切换到|找到|打开|点开)[^，。！？\n]{0,20}(?:文件传输助手|微信消息|微信草稿)", re.I)
+
 _INTENT_TOOL_PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
     # 提醒类（多种常见说法）—— 放在最前，避免被 open_app 的「开」误匹配
     ("add_reminder", re.compile(
@@ -69,10 +76,12 @@ _INTENT_TOOL_PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
         r"|(?:邮件|来信|电邮|收件箱).{0,16}?(?:回复|发送|发给|查找|搜索)", re.I)),
     # 明确要上网找教程、软件时，不能把搜索词当作本机操作。
     ("web_search", re.compile(
-        r"(?:联网搜|上网搜|网上搜|搜索|搜一下|查一下)[^，。！？\n]{0,32}(?:教程|攻略|插件|软件|用法)")),
+        r"(?:联网搜|上网搜|网上搜|搜索|搜一下|查一下|找一下)[^，。！？\n]{0,32}(?:教程|攻略|插件|软件|用法)")),
+    ("desktop", _CHAT_ACTION),
     # 桌面控件操作优先于联网搜索的「找一下」「内容」「消息」等泛词。
     ("desktop", re.compile(
         r"desktop_control|识屏|识别.{0,15}(?:屏幕|窗口|界面|按钮|输入框)|跨(?:应用|窗口)"
+        r"|(?:图标|视觉模型).{0,10}(?:位置|定位)|(?:识别|定位|查找|找到).{0,14}图标"
         r"|(?:操控|操作|控制)(?:一下)?(?:电脑|桌面|屏幕|鼠标)"
         r"|(?:寻找|找(?:到|一下)?|点击|点一下|点开|按下|查看|看看|看一?下).{0,24}(?:按钮|选项卡|菜单项|输入框|搜索框)"
         r"|(?:查看|看看|看一?下|读取).{0,16}(?:窗口|界面|聊天框|屏幕)(?:上|里|中|内|的|有|显示|$)"
@@ -187,6 +196,12 @@ def detect_action_intent(text: str, *, previous: str = "") -> Optional[str]:
         m = pat.search(text)
         if not m:
             continue
+        if pat is _CHAT_ACTION:
+            # 否定或复述发送经历时不要再让「消息」命中联网搜索。
+            clause = re.split(r"[，。！？\n]", text[:m.end()])[-1]
+            if (_NEGATION_RE.search(clause) or re.search(r"(?:刚才|刚刚|已经|昨天)给", clause)
+                    or re.match(r"(?:失败|不了|不出去|怎么|为什么|了[。！？]?$)", text[m.end():])):
+                return None
         # 否定要认：触发词前面带否定词的一律不算（主人说「别做」桌宠不能做完还报喜）
         if _NEGATION_RE.search(text[max(0, m.start() - 8):m.start()]):
             log.debug("detect_action_intent: %s 命中但前面有否定，跳过", intent)

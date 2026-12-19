@@ -5,10 +5,14 @@ from contextvars import ContextVar
 from dataclasses import dataclass
 import re
 import time
+import threading
 import unicodedata
 
 current_plan = ContextVar("confirmed_desktop_plan", default=None)
+PICK_EDITOR = "用户选定"
 ACTIONS = {"observe": "识别界面", "click": "点击", "input": "填写空白输入框", "wait": "等待出现", "focus": "切到前台"}
+ACTIONS["draft"] = "核对消息草稿"
+ACTIONS["vision"] = "视觉查找图标"
 _TEXT = {"type": "string", "minLength": 1, "maxLength": 100}
 SCHEMA = {
     "type": "object", "additionalProperties": False, "required": ["steps"],
@@ -18,8 +22,9 @@ SCHEMA = {
             "properties": {
                 "window": {**_TEXT, "description": "唯一的标题片段、程序名或「当前窗口」"},
                 "action": {"type": "string", "enum": list(ACTIONS)},
-                "target": {**_TEXT, "description": "click/input/wait 必填，控件准确名称，或 #自动化ID"},
-                "text": {"type": "string", "minLength": 1, "maxLength": 300, "description": "仅 input，普通单行文本"},
+                "target": {**_TEXT, "description": "click/input/wait 必填，控件准确名称，或 #自动化ID。普通 input 还可单步用「用户选定」等待手动聚焦并按 F8"},
+                "text": {"type": "string", "minLength": 1, "maxLength": 2000, "description": "input 单行最多 300 字，draft 为完整正文"},
+                "send": {"type": "boolean", "description": "仅 draft，用户明确要求发送时才为 true，仍需单独确认"},
                 "expect": {**_TEXT, "description": "点击后应出现的标签，超时停止"},
                 "ocr": {"type": "boolean", "description": "仅 observe/click/wait，按画面文字定位，不能用于填写"},
             }}}},
@@ -48,6 +53,12 @@ class UnverifiedAction(Stop):
     """调用已经发出，无法确认应用最终状态。"""
 
 
+class Replan(Stop):
+    def __init__(self, observation):
+        super().__init__("未找到目标，尚未执行点击，请根据最新观察重新规划")
+        self.observation = observation
+
+
 def key(s):
     return re.sub(r"\s+", "", unicodedata.normalize("NFKC", s)).casefold()
 
@@ -69,6 +80,72 @@ class Window:
     started: float
 
 
+def is_wechat(window):
+    return window.exe.casefold() in {"weixin.exe", "wechat.exe"}
+
+
+def navigation_only(steps):
+    return all(s["action"] in {"observe", "wait", "focus"} for s in steps)
+
+
+class NavigationChoice:
+    """仅由本地确认界面的可选复选框返回。"""
+
+
+class VisionChoice:
+    """明确同意向指定模型提交指定窗口。"""
+
+
+class VisionPrompt(str):
+    """与普通本地识别区分。"""
+
+
+class NavigationPrompt(str):
+    """避免使用模型可控的窗口标题或正文来决定是否提供连续授权。"""
+
+
+class Navigation:
+    """按实际窗口身份和请求隔离。每次使用先扣步数，执行期间继续检查截止时间。"""
+    def __init__(self):
+        self.lock = threading.Lock()
+        self.windows = frozenset()
+        self.remaining = 0
+        self.until = 0
+        self.root = None
+
+    def revoke(self):
+        with self.lock:
+            self.remaining = self.until = 0
+            self.windows = frozenset()
+
+    def reserve(self, root, steps, scope, *, start=False):
+        windows = frozenset(scope.values())
+        with self.lock:
+            if not navigation_only(steps) or not windows or len(steps) > 8:
+                self.remaining = self.until = 0
+                return None
+            if start:
+                self.root, self.windows = root, windows
+                self.remaining, self.until = 8, time.monotonic() + 60
+            if (self.root != root or not windows <= self.windows or self.remaining < len(steps)
+                    or time.monotonic() >= self.until):
+                self.remaining = self.until = 0
+                return None
+            self.remaining -= len(steps)
+            return self.until
+
+
+@dataclass(frozen=True)
+class DesktopPlan:
+    binding: tuple
+    scope: dict
+    expires: float | None = None
+    review: object = None
+    adapter: object = None
+    choice: object = None
+    vision: object = None
+
+
 def validate(steps):
     from jsonschema import Draft7Validator
     if not Draft7Validator(SCHEMA).is_valid({"steps": steps}):
@@ -76,15 +153,36 @@ def validate(steps):
     for i, step in enumerate(steps, 1):
         op = step["action"]
         prefix = f"第 {i} 步"
-        for s in step.values():
+        for field, s in step.items():
+            if op == "draft" and field == "text":
+                s = s.replace("\n", " ")
             if isinstance(s, str) and (not s.strip() or not s.isprintable()):
                 raise PlanError(prefix + "只允许可见的单行文字。")
+        if op == "vision":
+            if len(steps) != 1 or set(step) != {"window", "action", "target"}:
+                raise PlanError("视觉识别需要单独指定一个窗口和要查找的图标。")
+            if private(step["window"]) or unsafe(step["target"]):
+                raise Stop("不提供敏感窗口或高风险控件的视觉定位。")
+            continue
+        if op == "draft":
+            if (len(steps) != 1 or not {"target", "text"} <= step.keys()
+                    or step.keys() - {"window", "action", "target", "text", "send"}):
+                raise PlanError("请单独提供消息草稿、窗口和收件对象。")
+            if any(private(step[k]) for k in ("window", "text", "target")):
+                raise Stop("请不要在桌面草稿中包含敏感信息。")
+            continue
+        if "send" in step:
+            raise PlanError("只有独立的消息草稿可以请求发送。")
         if op in ("click", "input", "wait") and "target" not in step:
             raise PlanError(prefix + "缺少目标名称或控件 ID。")
         if op in ("focus", "observe") and "target" in step:
             raise PlanError(prefix + "只需指定窗口，不能指定目标控件。")
         if op == "input" and "text" not in step:
             raise PlanError(prefix + "缺少填写内容。")
+        if op == "input" and len(step["text"]) > 300:
+            raise PlanError(prefix + "普通输入最多 300 字。")
+        if op == "input" and step["target"] == PICK_EDITOR and len(steps) != 1:
+            raise PlanError("手动选择输入区需要单独一步。")
         if op != "input" and "text" in step:
             raise PlanError(prefix + "不是填写操作，不能附带填写内容。")
         if "expect" in step and op != "click":
@@ -123,7 +221,12 @@ def check_input_targets(steps, scope, no_edits):
     missing = set(no_edits)
     for i, step in enumerate(steps, 1):
         window = scope[step["window"]]
-        if step["action"] == "input" and window in missing:
+        if is_wechat(window) and step["action"] == "click" and (
+                not step.get("ocr") or key(step.get("expect", "")) != key(step["target"])):
+            raise PlanError("微信切换会话需按画面文字定位，并用同一名称核对右上区域。发送请用消息草稿。")
+        if step["action"] == "input" and is_wechat(window):
+            raise PlanError("微信不能通过普通输入核实当前聊天，请改用消息草稿。")
+        if step["action"] == "input" and window in missing and step.get("target") != PICK_EDITOR:
             raise PlanError(f"第 {i} 步未执行。刚才未找到可定位的输入框，无法填写。"
                             "若界面已变化，请重新识别窗口。")
         if step["action"] in ("click", "wait", "observe", "focus"):
@@ -143,6 +246,8 @@ def confirmation(steps, scope):
              "核对每一步，按 Esc 可停止。已执行的步骤无法自动撤销。"]
     if any(s["action"] == "focus" or (s["action"] == "click" and s.get("ocr")) for s in steps):
         lines.append("允许后请在 5 秒内将目标窗口切到前台，并保持目标位置无遮挡。")
+    if any(s["action"] == "input" and s["target"] == PICK_EDITOR for s in steps):
+        lines.append("允许后请在 15 秒内核对目标窗口，点入空白编辑区，按 F8 确认填写。Esc 取消。")
     lines.append("")
     for index, step in enumerate(steps, 1):
         w = scope[step["window"]]
@@ -154,6 +259,8 @@ def confirmation(steps, scope):
             line += "（按画面文字定位）"
         if "expect" in step:
             line += "，等待「" + step["expect"] + "」"
+            if is_wechat(w):
+                line += "（仅核对右上区域文字，不能证明会话身份）"
         lines.append(line)
     return "\n".join(lines)
 
@@ -162,25 +269,32 @@ def _observe(device, window, ocr, check):
     nodes = device.scan(window, ocr)
     check()
     frame = {"关闭", "最小化", "最大化", "还原", "Close", "Minimize", "Maximize", "Restore"}
-    fallback = not ocr and not any((n.name or n.automation_id) and n.name not in frame for n in nodes)
+    manual = not ocr and not is_wechat(window) and any(
+        n.role == "输入框" and not (n.name or n.automation_id) for n in nodes)
+    fallback = not ocr and not manual and not any((n.name or n.automation_id) and n.name not in frame for n in nodes)
     if fallback:
         nodes = device.scan(window, True)
         check()
     labels = [n for n in nodes if (n.name or n.automation_id)
               and not private(n.name) and not private(n.automation_id)]
-    if not labels:
+    if not labels and not manual:
         raise Stop("没有识别到可用控件或文字")
     # 不读取编辑框正文。是否为空、可写和写入后是否一致，必须在实际填写时核实。
-    edits = [n for n in labels if n.role == "输入框" and not unsafe(n.name) and not unsafe(n.automation_id)]
+    edits = [n for n in labels if n.role == "输入框" and not is_wechat(window)
+             and not unsafe(n.name) and not unsafe(n.automation_id)]
     if ocr:
         hint = "本次只识别了画面文字，未检查输入框。文字不能用于填写。"
+    elif is_wechat(window):
+        hint = "普通输入无法核实微信会话，使用 draft 核对草稿。不要把搜索框当聊天输入区。"
     elif not edits:
         hint = "未找到可定位的输入框。不要猜名称或尝试填写，可在聊天里提供草稿。"
+        if manual:
+            hint += "发现无名称的编辑区，可请用户手动选定，按 F8 核对。"
     else:
         hint = "仅可用输入框的名称或 ID 尝试填写，是否空白、可写尚未验证。"
     # 先保留输入框，避免被前 40 项普通文字挤掉。
     visible = edits + [n for n in labels if n.role != "输入框"]
-    if not visible:
+    if not visible and not manual:
         raise Stop("没有识别到可用控件或文字")
     return {"识别方式": "OCR" if ocr or fallback else "控件",
             "输入框候选数": None if ocr else len(edits), "填写说明": hint,
@@ -191,6 +305,8 @@ def run_steps(steps, scope, device, *, timeout=25, clock=time.monotonic, sleep=t
     """每一步都重新定位。命令只来自已确认的计划，界面内容只参与匹配和结果展示。"""
     validate(steps)
     deadline = clock() + timeout
+    if steps[0]["action"] in ("draft", "vision"):
+        raise Stop("草稿和视觉识别必须使用独立确认，不能通过普通桌面步骤执行")
     results = []
 
     def check():
@@ -216,15 +332,24 @@ def run_steps(steps, scope, device, *, timeout=25, clock=time.monotonic, sleep=t
             nodes = device.scan(window, ocr)
             check()
             matches = [node for node in nodes if node.matches(label, action)]
+            if is_wechat(window) and ocr and action == "wait":
+                matches = [n for n in matches if n.area == "右上"]
+                if len(matches) > 1:
+                    raise Stop("会话标题区域有多个同名目标")
+            if is_wechat(window) and action == "click":
+                matches = [n for n in matches if n.area == "左侧"]
             if action != "wait" and len(matches) > 1:
                 raise Stop("有多个同名目标，请指定唯一控件")
             if matches:
-                if expect and any(n.matches(expect, "wait") for n in nodes):
+                if expect and any(n.matches(expect, "wait") and (
+                        not is_wechat(window) or not ocr or n.area == "右上") for n in nodes):
                     raise Stop("预期文字在点击前就已出现，请选用点击后才出现的标志")
                 return matches[0]
             if clock() >= until:
                 if action == "input":
                     raise Stop("未找到指定的输入框，画面文字不能用于填写")
+                if action == "click" and i == 1:
+                    raise Replan(_observe(device, window, ocr, check))
                 raise Stop("未找到目标或结果未出现")
             sleep(.15)
 
@@ -234,6 +359,9 @@ def run_steps(steps, scope, device, *, timeout=25, clock=time.monotonic, sleep=t
         dispatched = False
         try:
             check()
+            if is_wechat(window) and op == "click" and (
+                    not ocr or key(step.get("expect", "")) != key(step["target"])):
+                raise Stop("微信切换需要核对目标名称及区域")
             if op == "observe":
                 result = _observe(device, window, ocr, check)
             elif op == "focus":
@@ -243,11 +371,16 @@ def run_steps(steps, scope, device, *, timeout=25, clock=time.monotonic, sleep=t
                 result = "已切换窗口"
             elif op == "wait":
                 locate(step["target"], op)
-                result = "目标已出现"
+                result = "右上区域已出现目标文字，未核实会话身份" if is_wechat(window) and ocr else "目标已出现"
             else:
+                if op == "input" and is_wechat(window):
+                    raise Stop("微信聊天请通过草稿核实目标")
                 if op == "click" and ocr:
                     wait_foreground()
-                node = locate(step["target"], op, step.get("expect"))
+                if op == "input" and step["target"] == PICK_EDITOR:
+                    node = device.pick_editor(window, check)
+                else:
+                    node = locate(step["target"], op, step.get("expect"))
                 if unsafe(node.name) or unsafe(node.automation_id):
                     raise Stop("目标属于敏感控件")
                 check()
@@ -256,15 +389,24 @@ def run_steps(steps, scope, device, *, timeout=25, clock=time.monotonic, sleep=t
                 check()
                 if "expect" in step:
                     locate(step["expect"], "wait")
-                    result = "已核对预期结果"
+                    result = ("右上区域已出现预期文字，未核实会话身份" if is_wechat(window) and ocr
+                              else "已核对预期结果")
+                    if is_wechat(window) and any(s["action"] in ("click", "input") for s in steps[i:]):
+                        raise UnverifiedAction("仅核对了标题位置，未确认会话身份，已停止接下来的点击或填写")
                 elif op == "input":
                     result = "已核对输入内容"
                 else:
                     device.scan(window, ocr)
                     check()
+                    if any(s["action"] in ("click", "input") for s in steps[i:]):
+                        raise UnverifiedAction("点击缺少可核对的预期结果，已停止后续点击或填写")
                     result = "已尝试点击，未核实界面是否切换或任务是否完成"
             results.append(result)
+        except Replan:
+            raise
         except Stop as exc:
-            effect = "当前步可能已生效，请核对界面" if dispatched or isinstance(exc, UnverifiedAction) else "当前步未完成"
-            raise Stop(f"第 {i} 步停止，{exc}。已完成 {len(results)} 步，{effect}，勿自动重试。") from exc
+            uncertain = dispatched or isinstance(exc, UnverifiedAction)
+            effect = "当前步可能已生效，请核对界面" if uncertain else "当前步未完成"
+            error = UnverifiedAction if uncertain else Stop
+            raise error(f"第 {i} 步停止，{exc}。已完成 {len(results)} 步，{effect}，勿自动重试。") from exc
     return results

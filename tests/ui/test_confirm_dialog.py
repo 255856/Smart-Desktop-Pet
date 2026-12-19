@@ -96,12 +96,12 @@ def test_cancelled_confirmation_does_not_approve_or_leave_pending(qapp, monkeypa
 
 
 def test_desktop_confirmation_shows_frozen_windows_and_plain_steps(qapp):
-    from app.infra.desktop_plan import Window, current_plan
+    from app.infra.desktop_plan import DesktopPlan, Window, current_plan
     from app.ui.chat_window.confirm_dialog import _DangerConfirmDialog, confirmation_text
     from app.core.qt.qt_compat import QPlainTextEdit
 
     scope = {"当前窗口": Window(1, 25, "演示程序", "demo.exe", 1)}
-    token = current_plan.set((None, scope))
+    token = current_plan.set(DesktopPlan((), scope))
     try:
         text = confirmation_text("desktop_control", {"steps": [
             {"window": "当前窗口", "action": "input", "target": "备注", "text": "<b>你好</b>"}]})
@@ -129,3 +129,69 @@ def test_email_confirmation_preserves_plain_text_and_shows_actual_address(qapp):
     dialog.reject()
     how = confirmation_text("click_mouse", {"count": 3})
     assert all(word in how for word in ["3 次", "500 毫秒", "Esc", "F8", "15 秒"])
+
+
+def test_optional_scope_never_default_and_only_for_navigation(qapp):
+    from app.infra.desktop_plan import DesktopPlan, Window, current_plan, NavigationChoice
+    from app.ui.chat_window.confirm_dialog import _DangerConfirmDialog, confirmation_text
+    scope = {"练习": Window(1, 25, "练习", "demo.exe", 1)}
+    token = current_plan.set(DesktopPlan((), scope))
+    try:
+        for action in ("observe", "click"):
+            step = dict(window="练习", action=action, target="测试")
+            text = confirmation_text("desktop_control", {"steps": [step]})
+            dialog = _DangerConfirmDialog("desktop_control", text)
+            if action == "observe":
+                assert not dialog.navigation.isChecked()
+                dialog.navigation.setChecked(True)
+                dialog._yes_btn.click()
+                assert isinstance(dialog.choice, NavigationChoice)
+            else:
+                assert not hasattr(dialog, "navigation")
+                dialog.reject()
+    finally:
+        current_plan.reset(token)
+
+
+def test_desktop_copy_choice_crosses_qt_thread_without_real_clipboard(qapp, monkeypatch, tmp_path):
+    import threading
+    from types import SimpleNamespace
+    from app.ui.chat_window import ChatWindow, confirm_dialog
+    from app.core.qt.qt_compat import QTimer
+    from app.core.configuration.config import CharacterConfig, LLMConfig
+    from app.infra.desktop_message import MessageChoice, prepare_review
+    from app.infra.desktop_plan import DesktopPlan, Window, current_plan
+
+    window = ChatWindow(LLMConfig(api_key="fake"), CharacterConfig(), cwd=str(tmp_path))
+    target = Window(1, 22, "微信", "Weixin.exe", 1)
+    step = dict(window="微信", action="draft", target="文件传输助手", text="原文", send=True)
+    review, adapter = prepare_review(target, step)
+    plan = DesktopPlan((), {"微信": target}, review=review, adapter=adapter)
+    answers, copied = [], []
+    clipboard = SimpleNamespace(setText=copied.append, text=lambda: copied[-1])
+    monkeypatch.setattr(confirm_dialog, "QApplication", SimpleNamespace(clipboard=lambda: clipboard))
+    real_exec = confirm_dialog.MessageDialog.exec
+
+    def run_dialog(dialog):
+        assert not hasattr(dialog, "send_btn")
+        dialog.editor.setPlainText("本机编辑\n第二行")
+        QTimer.singleShot(0, dialog.copy_btn.click)
+        return real_exec(dialog)
+
+    monkeypatch.setattr(confirm_dialog.MessageDialog, "exec", run_dialog)
+
+    def ask():
+        token = current_plan.set(plan)
+        try:
+            answers.append(window._confirm_dangerous_tool("desktop_control", {"steps": [step]}))
+        finally:
+            current_plan.reset(token)
+
+    worker = threading.Thread(target=ask)
+    worker.start()
+    wait_for(qapp, lambda: bool(answers))
+    worker.join(1)
+    assert answers == [MessageChoice("copy", "本机编辑\n第二行")]
+    assert copied == ["本机编辑\n第二行"]
+    assert not window._confirm_in_progress and window._confirm_box is None
+    window.deleteLater()

@@ -20,10 +20,11 @@ _TRANSIENT = (408, 409, 425, 429, 500, 502, 503, 504, 529)
 
 
 def complete_sync(cfg: LLMConfig, messages, system_prompt: str = "", *,
-                  timeout_s: float | None = None, tools=None) -> ModelReply:
+                  timeout_s: float | None = None, tools=None, single_request: bool = False) -> ModelReply:
     """同步工具/脚本桥；模型始终在其所属 loop 内创建、使用和关闭。"""
     async def generate():
-        async with LangChainModelProvider(cfg, system_prompt, timeout_s=timeout_s) as client:
+        async with LangChainModelProvider(cfg, system_prompt, timeout_s=timeout_s,
+                                          single_request=single_request) as client:
             return await client.complete(messages, tools=tools,
                                          cancel_check=current_request_cancel.get())
 
@@ -50,20 +51,22 @@ def complete_sync(cfg: LLMConfig, messages, system_prompt: str = "", *,
 
 
 def create_model(cfg: LLMConfig, *, stream: bool | None = None,
-                 timeout_s: float | None = None):
+                 timeout_s: float | None = None, single_request: bool = False):
     from langchain_openai import ChatOpenAI
     from openai import DefaultAsyncHttpxClient, DefaultHttpxClient
 
     # LangChain 默认按地址/超时缓存 transport；关闭一轮会误关其他实例的连接。
     # 明确传入本模型独占的客户端，让资源所有权与每轮关闭保持一致。
     timeout = cfg.timeout if timeout_s is None else (timeout_s or None)
+    # 单次授权只覆盖用户看到的地址，不允许自动转发或通过环境代理转交窗口画面。
+    options = {"follow_redirects": False, "trust_env": False} if single_request else {}
 
     kwargs = dict(base_url=cfg.base_url, api_key=cfg.api_key or "EMPTY",
                   model=cfg.model, temperature=cfg.temperature,
                   max_tokens=cfg.max_tokens,
                   timeout=timeout,
-                  http_client=DefaultHttpxClient(timeout=timeout),
-                  http_async_client=DefaultAsyncHttpxClient(timeout=timeout),
+                  http_client=DefaultHttpxClient(timeout=timeout, **options),
+                  http_async_client=DefaultAsyncHttpxClient(timeout=timeout, **options),
                   streaming=cfg.stream if stream is None else stream,
                   stream_usage=True, max_retries=0)
     if cfg.reasoning_effort:
@@ -96,8 +99,9 @@ def _text(content) -> str:
 
 class LangChainModelProvider:
     def __init__(self, cfg: LLMConfig, system_prompt: str = "", *,
-                 timeout_s: float | None = None):
+                 timeout_s: float | None = None, single_request: bool = False):
         self.cfg = cfg
+        self.single_request = single_request
         self.system_prompt = system_prompt
         self.timeout_s = cfg.timeout if timeout_s is None else timeout_s
         self._model = None
@@ -115,7 +119,7 @@ class LangChainModelProvider:
             raise RuntimeError("模型连接不能跨事件循环复用")
         if self._model is None:
             self._loop = loop
-            self._model = create_model(self.cfg, timeout_s=self.timeout_s)
+            self._model = create_model(self.cfg, timeout_s=self.timeout_s, single_request=self.single_request)
         return self._model
 
     async def aclose(self) -> None:
@@ -195,7 +199,7 @@ class LangChainModelProvider:
                                   _text(reply.content),
                                   parsed.emotion.value if parsed.tag_found else "")
             except Exception as exc:
-                if getattr(exc, "status_code", None) not in _TRANSIENT or retry == 2:
+                if self.single_request or getattr(exc, "status_code", None) not in _TRANSIENT or retry == 2:
                     raise
                 await self._wait(asyncio.sleep(1.5 * (retry + 1)), context, cancel_check)
         raise LLMError("模型未返回有效结果")
@@ -247,7 +251,7 @@ class LangChainModelProvider:
                                   "status": "chat", "emotion": parsed.emotion.value if parsed.tag_found else ""})
                 return
             except Exception as exc:
-                if emitted or getattr(exc, "status_code", None) not in _TRANSIENT or retry == 2:
+                if emitted or self.single_request or getattr(exc, "status_code", None) not in _TRANSIENT or retry == 2:
                     raise
                 await self._wait(asyncio.sleep(1.5 * (retry + 1)), context, cancel_check)
             finally:

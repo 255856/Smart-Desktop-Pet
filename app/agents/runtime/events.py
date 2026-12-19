@@ -6,6 +6,7 @@ from dataclasses import dataclass, field
 from typing import Any, Literal, TYPE_CHECKING
 
 from app.modules.pet.feedback import StateSnapshot
+from app.infra.desktop_plan import Navigation
 
 if TYPE_CHECKING:
     from app.agents.runtime.request_budget import RequestBudget
@@ -24,6 +25,10 @@ class RunContext:
     mail_targets: dict = field(default_factory=dict, repr=False, compare=False)
     # 仅在本轮阻止对已检查且无输入框的窗口盲填。无正文、无授权，不能跨轮继承。
     desktop_no_edits: set = field(default_factory=set, repr=False, compare=False)
+    desktop_submitted: set = field(default_factory=set, repr=False, compare=False)
+    desktop_navigation: Navigation = field(default_factory=Navigation, repr=False, compare=False)
+    desktop_replans: dict = field(default_factory=dict, repr=False, compare=False)
+    desktop_uncertain: set = field(default_factory=set, repr=False, compare=False)
 
     @property
     def interactive(self):

@@ -249,6 +249,10 @@ def test_desktop_intent(text):
 
 @pytest.mark.parametrize("text,expected", [
     ("不要控制屏幕", None), ("不要点击输入框", None),
+    ("不要给小明发微信", None), ("微信里不要给小明发一条微信", None),
+    ("不要给文件传输助手发消息", None), ("我刚才给小明发微信了", None),
+    ("微信发送失败怎么办", None), ("找一下微信发消息教程", "web_search"),
+    ("帮我搜索微信发消息教程", "web_search"), ("提醒我给小明发微信", "add_reminder"),
     ("帮我搜索微信输入框换行教程", "web_search"), ("找一下今天的新闻", "web_search"),
     ("搜一下控制屏幕的软件", "web_search"), ("在微信里输入法无法切换", None),
     ("提醒我打开微信窗口", "add_reminder"), ("帮我打开微信", "open_app"),
@@ -269,3 +273,128 @@ def test_recheck_keeps_desktop_tools_only_after_desktop_turn(text):
 def test_recheck_does_not_override_a_new_target():
     assert detect_action_intent("再仔细找一下电影内容", previous="识别微信窗口") == "web_search"
     assert detect_action_intent("再看一下天气", previous="识别微信窗口") == "get_weather"
+
+
+def test_handpicked_editor_requires_single_step_and_foreground():
+    from types import SimpleNamespace
+    from app.infra.windows_desktop import WindowsDesktop
+    from app.infra.desktop_plan import check_input_targets
+
+    ui = WindowsDesktop.__new__(WindowsDesktop)
+    el = object()
+    ui.tree = SimpleNamespace(GetFocusedElement=lambda: el, CompareElements=lambda a, b: a is b)
+    ui.foreground = lambda _: True
+    ui.scan = lambda *_: [Node("", "输入框", element=el, focused=True)]
+    assert ui.selected_editor(A).element is el
+    step = dict(STEPS[2], window="演示一", target="用户选定")
+    scope = {"演示一": A}
+    check_input_targets([step], scope, {A})
+    assert "F8" in confirmation([step], scope)
+    with pytest.raises(Stop, match="单独"):
+        validate([STEPS[0], step])
+    ui.foreground = lambda _: False
+    with pytest.raises(Stop, match="前台"):
+        ui.selected_editor(A)
+    ui.foreground = lambda _: True
+    ui.scan = lambda *_: [Node("输入", "文字定位", focused=True)]
+    with pytest.raises(Stop, match="草稿"):
+        ui.selected_editor(A)
+    device = Screen()
+    device.nodes = [Node("", "输入框")]
+    assert "F8" in run_steps(STEPS[:1], scope, device)[0]["填写说明"]
+    wechat = {"演示一": Window(1, 101, "微信", "Weixin.exe", 1)}
+    with pytest.raises(Stop, match="草稿"):
+        check_input_targets([step], wechat, set())
+    with pytest.raises(Stop, match="草稿"):
+        run_steps([step], wechat, device)
+
+
+def test_document_control_requires_write_and_readback_support():
+    from types import SimpleNamespace
+    from app.infra.windows_desktop import WindowsDesktop
+    ui = WindowsDesktop.__new__(WindowsDesktop)
+    ui.same_window = lambda w: True
+    ui.api = SimpleNamespace(UIA_IsValuePatternAvailablePropertyId=1, UIA_ValueIsReadOnlyPropertyId=2,
+                             TreeScope_Descendants=4)
+    ui.roles = {99: "输入框"}
+    ui.cache = object()
+    def edit(pattern, readonly, **other):
+        props = dict(CachedControlType=99, CachedIsEnabled=True, CachedIsPassword=False, CachedIsOffscreen=False,
+                     CachedName="备注", CachedAutomationId="", CachedProcessId=A.pid, CachedHasKeyboardFocus=True,
+                     GetCachedPropertyValue={1: pattern, 2: readonly}.__getitem__)
+        return SimpleNamespace(**{**props, **other})
+    controls = [edit(True, True), edit(False, False), edit(True, False, CachedIsPassword=True),
+                edit(True, False, CachedProcessId=B.pid), edit(True, False)]
+    items = SimpleNamespace(Length=len(controls), GetElement=controls.__getitem__)
+    root = SimpleNamespace(FindAllBuildCache=lambda *_: items)
+    ui.tree = SimpleNamespace(ElementFromHandle=lambda _: root, CreateTrueCondition=lambda: None)
+    nodes = ui.scan(A, False)
+    assert len(nodes) == 1 and nodes[0].element is controls[-1] and nodes[0].summary()["焦点"]
+
+
+def test_navigation_scope_limits_and_revocation(monkeypatch):
+    from app.infra.desktop_plan import Navigation
+    import time
+    grant = Navigation()
+    now = [10.0]
+    monkeypatch.setattr(time, "monotonic", lambda: now[0])
+    scope = {"演示一": A}
+    observe = STEPS[:1]
+    def begin():
+        assert grant.reserve("a", observe, scope, start=True) == 70
+    assert not grant.reserve("a", observe, scope)
+    begin()
+    assert grant.reserve("a", observe * 7, scope)
+    assert not grant.reserve("a", observe, scope)
+    begin()
+    assert not grant.reserve("b", observe, scope)
+    begin()
+    assert not grant.reserve("a", observe, {"演示一": B})
+    assert not grant.reserve("a", observe, scope)
+    for step in (STEPS[1], STEPS[2], dict(action="draft"), dict(action="vision")):
+        begin()
+        assert not grant.reserve("a", [step], scope)
+    begin()
+    grant.revoke()
+    assert not grant.reserve("a", observe, scope)
+    begin()
+    now[0] += 60
+    assert not grant.reserve("a", observe, scope)
+
+
+@pytest.mark.parametrize("after", ["右上", "右中", "左侧", "已有"])
+def test_chat_title_evidence_does_not_confuse_list_or_body(after):
+    name = "文件传输助手"
+    scope = {"微信": Window(1, 101, "微信", "Weixin.exe", 1)}
+    device = Screen()
+    step = dict(window="微信", action="click", ocr=True, target=name, expect=name)
+    device.foreground = lambda _: True
+    def scan(w, ocr):
+        areas = ["左侧"]
+        if after == "已有":
+            areas.append("右上")
+        elif device.actions:
+            areas.append(after)
+        return [Node(name, "文字定位", area=area) for area in areas]
+    device.scan = scan
+    ticks = iter(range(100))
+    if after == "右上":
+        assert "未核实会话" in run_steps([step], scope, device)[0]
+    else:
+        with pytest.raises(Stop, match="点击前" if after == "已有" else "可能已生效"):
+            run_steps([step], scope, device, clock=lambda: next(ticks), sleep=lambda _: None)
+    assert len(device.actions) == (0 if after == "已有" else 1)
+
+
+def test_unverified_click_stops_writes_and_missing_click_can_replan():
+    from app.infra.desktop_plan import Replan, UnverifiedAction
+    device = Screen()
+    scope = {"演示一": A, "演示二": B}
+    step = dict(window="演示一", action="click", target="不存在")
+    ticks = iter(range(100))
+    with pytest.raises(Replan) as info:
+        run_steps([step], scope, device, clock=lambda: next(ticks), sleep=lambda _: None)
+    assert not device.actions and "开始" in str(info.value.observation)
+    with pytest.raises(UnverifiedAction, match="缺少"):
+        run_steps([dict(step, target="开始"), STEPS[2]], scope, device)
+    assert device.actions == [(101, "开始")]

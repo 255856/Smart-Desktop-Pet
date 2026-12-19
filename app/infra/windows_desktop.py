@@ -10,7 +10,8 @@ import subprocess
 import sys
 import time
 
-from app.infra.desktop_plan import Window, Stop, UnverifiedAction, bind, key, private, run_steps, unsafe, validate
+from app.infra.desktop_plan import (PICK_EDITOR, Window, Stop, UnverifiedAction, Replan,
+                                    bind, key, private, run_steps, unsafe, validate)
 
 
 def identity(hwnd):
@@ -63,6 +64,8 @@ class Node:
     automation_id: str = ""
     element: object = None
     point: tuple | None = None
+    focused: bool = False
+    area: str = ""
 
     def matches(self, label, action):
         if action == "input" and self.role != "输入框":
@@ -75,8 +78,12 @@ class Node:
 
     def summary(self):
         desc = {"类型": self.role, "名称": self.name[:70]}
+        if self.area:
+            desc["区域线索"] = self.area
         if self.automation_id and not private(self.automation_id):
             desc["ID"] = "#" + self.automation_id[:60]
+        if self.role == "输入框":
+            desc["焦点"] = self.focused
         return desc
 
 
@@ -87,10 +94,12 @@ class WindowsDesktop:
         self.tree = client.CreateObject(u.CUIAutomation, interface=u.IUIAutomation)
         # 批量读取常用属性。实际操作前仍直接查询控件，避免用旧快照点击。
         self.cache = self.tree.CreateCacheRequest()
-        for prop in ("ControlType", "IsOffscreen", "IsEnabled", "IsPassword", "Name", "AutomationId"):
+        for prop in ("ControlType", "IsOffscreen", "IsEnabled", "IsPassword", "Name", "AutomationId",
+                     "HasKeyboardFocus", "IsValuePatternAvailable", "ValueIsReadOnly", "ProcessId"):
             self.cache.AddProperty(getattr(u, "UIA_" + prop + "PropertyId"))
         self.roles = {
             u.UIA_ButtonControlTypeId: "按钮", u.UIA_EditControlTypeId: "输入框",
+            u.UIA_DocumentControlTypeId: "输入框",
             u.UIA_MenuItemControlTypeId: "菜单项", u.UIA_CheckBoxControlTypeId: "复选框",
             u.UIA_TabItemControlTypeId: "选项卡", u.UIA_TextControlTypeId: "文字",
         }
@@ -129,15 +138,50 @@ class WindowsDesktop:
             if not role or el.CachedIsOffscreen or not el.CachedIsEnabled or el.CachedIsPassword:
                 continue
             name, aid = el.CachedName or "", el.CachedAutomationId or ""
-            if (name or aid) and not private(name) and not private(aid):
+            if private(name) or private(aid) or el.CachedProcessId != w.pid:
+                continue
+            if role == "输入框":
+                # 不缓存正文。只有支持写入和回读的文档/编辑框才作为候选。
+                if not el.GetCachedPropertyValue(self.api.UIA_IsValuePatternAvailablePropertyId):
+                    continue
+                if el.GetCachedPropertyValue(self.api.UIA_ValueIsReadOnlyPropertyId):
+                    continue
+                nodes.append(Node(name, role, aid, el, focused=bool(el.CachedHasKeyboardFocus)))
+            elif name or aid:
                 nodes.append(Node(name, role, aid, el))
         return nodes
+
+    def pick_editor(self, w, check):
+        from ctypes.wintypes import MSG
+        ui, message = ctypes.windll.user32, MSG()
+        if not ui.RegisterHotKey(None, 4, 0x4000, 0x77):
+            raise Stop("F8 已被占用，未填写")
+        try:
+            until = time.monotonic() + 15
+            while time.monotonic() < until:
+                check()
+                if ui.PeekMessageW(ctypes.byref(message), None, 0x312, 0x312, 1) and message.wParam == 4:
+                    return self.selected_editor(w)
+                time.sleep(.04)
+            raise Stop("未在 15 秒内按 F8 选定输入区")
+        finally:
+            ui.UnregisterHotKey(None, 4)
+
+    def selected_editor(self, w):
+        if not self.foreground(w):
+            raise Stop("选定窗口不在前台")
+        focused = self.tree.GetFocusedElement()
+        matches = [n for n in self.scan(w, False) if n.role == "输入框" and n.focused
+                   and self.tree.CompareElements(focused, n.element)]
+        if len(matches) != 1:
+            raise Stop("选定区域无法核实为可回读的输入框，请使用草稿")
+        return matches[0]
 
     def act(self, w, node, step, check):
         if node.point:
             return click_ocr(w, node, check)
         el, u = node.element, self.api
-        if (el.CurrentName != node.name or el.CurrentAutomationId != node.automation_id
+        if ((el.CurrentName or "") != node.name or (el.CurrentAutomationId or "") != node.automation_id
                 or self.roles.get(el.CurrentControlType) != node.role or el.CurrentIsOffscreen
                 or not el.CurrentIsEnabled or el.CurrentIsPassword or el.CurrentProcessId != w.pid):
             raise Stop("控件身份或可用状态已改变")
@@ -147,12 +191,24 @@ class WindowsDesktop:
             raise Stop("应用未提供这个控件的操作接口")
         p = pattern.QueryInterface(getattr(u, "IUIAutomation" + kind + "Pattern"))
         if kind == "Value":
-            if p.CurrentIsReadOnly or p.CurrentValue:
+            def verify_focus():
+                if step["target"] == PICK_EDITOR and (
+                        not self.foreground(w) or not el.CurrentHasKeyboardFocus
+                        or not self.tree.CompareElements(el, self.tree.GetFocusedElement())):
+                    raise Stop("选定输入区已失去焦点")
+            verify_focus()
+            if p.CurrentIsReadOnly or p.CurrentValue != "":
                 raise Stop("只填写可写的空白输入框")
             check()
-            p.SetValue(step["text"])
-            if p.CurrentValue != step["text"]:
-                raise UnverifiedAction("输入后核对不一致")
+            verify_focus()
+            try:
+                p.SetValue(step["text"])
+                check()
+                verify_focus()
+                if p.CurrentValue != step["text"]:
+                    raise UnverifiedAction("输入后核对不一致")
+            except Exception as exc:
+                raise UnverifiedAction("无法核实填写结果，请检查草稿") from exc
         else:
             check()
             getattr(p, "Select" if kind == "SelectionItem" else kind)()
@@ -228,7 +284,10 @@ def recognize_pixels(width, height, pixels):
             continue
         a, b = words[0].bounding_rect, words[-1].bounding_rect
         pos = (int((a.x + b.x + b.width) / (2 * scale)), int((a.y + a.height / 2) / scale))
-        nodes.append(Node(line.text, "文字定位", point=pos))
+        # 仅作相对位置线索，不能用分区推断真实会话身份或输入能力。
+        x, y = pos[0] * scale / width, pos[1] * scale / height
+        area = "左侧" if x < .32 else "右上" if y < .12 else "右下" if y > .72 else "右中"
+        nodes.append(Node(line.text, "文字定位", point=pos, area=area))
     return nodes
 
 
@@ -268,6 +327,22 @@ def click_ocr(w, node, check):
         raise UnverifiedAction("目标窗口未响应点击")
 
 
+def vision_frame(w):
+    import base64
+    import io
+    from PIL import Image
+    if identity(w.hwnd) != w:
+        raise Stop("窗口已变化，未读取画面")
+    width, height, pixels = client_pixels(w.hwnd)
+    if identity(w.hwnd) != w:
+        raise Stop("窗口已变化，已丢弃画面")
+    image = Image.frombytes("RGB", (width, height), pixels, "raw", "BGRX")
+    image.thumbnail((1280, 1280))
+    output = io.BytesIO()
+    image.save(output, format="PNG")
+    return "data:image/png;base64," + base64.b64encode(output.getvalue()).decode("ascii")
+
+
 def execute(steps, scope, cancelled):
     # 隔离可能卡死的第三方 UIA 提供方。请求超时或 Esc 后不遗留可继续操作的工作线程。
     payload = json.dumps([steps, {k: asdict(v) for k, v in scope.items()}]).encode()
@@ -285,9 +360,9 @@ def execute(steps, scope, cancelled):
                 while True:
                     if (cancelled() or ui.GetAsyncKeyState(0x1B) & 0x8000
                             or ui.PeekMessageW(ctypes.byref(message), None, 0x312, 0x312, 1)):
-                        raise Stop("已取消。当前步骤可能已执行，请核对界面，勿自动重试")
+                        raise UnverifiedAction("已取消。当前步骤可能已执行，请核对界面，勿自动重试")
                     if time.monotonic() > deadline:
-                        raise Stop("执行超时，操作结果未确认，请核对界面")
+                        raise UnverifiedAction("执行超时，操作结果未确认，请核对界面")
                     try:
                         raw, _ = worker.communicate(payload, timeout=.04)
                         break
@@ -298,8 +373,12 @@ def execute(steps, scope, cancelled):
                     worker.kill()
                     worker.communicate()
             if worker.returncode or not raw:
-                raise Stop("桌面识别进程异常，操作结果未确认")
+                raise UnverifiedAction("桌面识别进程异常，操作结果未确认")
             result = json.loads(raw)
+            if "replan" in result:
+                raise Replan(result["replan"])
+            if "unknown" in result:
+                raise UnverifiedAction(result["unknown"])
             if "error" in result:
                 raise Stop(result["error"])
             return result["results"]
@@ -312,9 +391,17 @@ if __name__ == "__main__":
         ctypes.windll.user32.SetProcessDpiAwarenessContext(-4)
         plan, bindings = json.load(sys.stdin)
         frozen = {k: Window(**v) for k, v in bindings.items()}
-        response = {"results": run_steps(plan, frozen, WindowsDesktop())}
+        validate(plan)
+        if plan[0]["action"] == "vision":
+            response = {"results": [vision_frame(frozen[plan[0]["window"]])]}
+        else:
+            response = {"results": run_steps(plan, frozen, WindowsDesktop())}
+    except Replan as exc:
+        response = {"replan": exc.observation}
+    except UnverifiedAction as exc:
+        response = {"unknown": str(exc)}
     except Stop as exc:
         response = {"error": str(exc)}
     except Exception as exc:
-        response = {"error": f"桌面接口不可用或控件已变化（{type(exc).__name__}），已停止，请核对界面"}
+        response = {"unknown": f"桌面接口不可用或控件已变化（{type(exc).__name__}），已停止，请核对界面"}
     print(json.dumps(response))
