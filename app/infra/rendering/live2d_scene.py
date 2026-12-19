@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""Live2D 触发场景动作配置：场景 → 外观组合（表情 + 发型 + 配件/手势/特殊）。"""
+"""Live2D 触发场景配置，每个场景独立选择动作、表情、发型和装扮。"""
 from __future__ import annotations
 
 import json
@@ -124,19 +124,24 @@ class SceneBundle:
     hairstyle: str = ""      # 发型条目名；"__default__"=默认发型
     toggles: list[str] = field(default_factory=list)  # 配件/手势/特殊条目名（多选）
     hold_ms: int = 0         # 一次性场景的保持时长（0=持续或用默认）
+    motion: str = ""         # 空值沿用场景默认，none 只保留外观，其他值指定动作
 
     def is_empty(self) -> bool:
-        return not (self.emotion or self.hairstyle or self.toggles)
+        return not (self.emotion or self.hairstyle or self.toggles or self.motion)
 
     def to_dict(self) -> dict:
-        return {"emotion": self.emotion, "hairstyle": self.hairstyle,
+        data = {"emotion": self.emotion, "hairstyle": self.hairstyle,
                 "toggles": list(self.toggles), "hold_ms": int(self.hold_ms or 0)}
+        if self.motion:
+            data["motion"] = self.motion
+        return data
 
     @classmethod
     def from_dict(cls, d: Optional[dict]) -> "SceneBundle":
         if not d:
             return cls()
         return cls(
+            motion=str(d.get("motion") or ""),
             emotion=str(d.get("emotion") or ""),
             hairstyle=str(d.get("hairstyle") or ""),
             toggles=[str(x) for x in (d.get("toggles") or [])],

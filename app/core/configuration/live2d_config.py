@@ -93,25 +93,12 @@ def hook_options(renderer=None) -> list[dict]:
 
 def bundle_to_dict(bundle) -> dict:
     """SceneBundle → 可 JSON 化的 dict。"""
-    if bundle is None:
-        return {"emotion": "", "hairstyle": "", "toggles": [], "hold_ms": 0}
-    return {
-        "emotion": bundle.emotion or "",
-        "hairstyle": bundle.hairstyle or "",
-        "toggles": list(bundle.toggles or []),
-        "hold_ms": int(bundle.hold_ms or 0),
-    }
+    return (bundle or SceneBundle()).to_dict()
 
 
 def dict_to_bundle(data: dict) -> SceneBundle:
     """控制台传来的 dict → SceneBundle（只认模型里有的条目名）。"""
-    data = data or {}
-    return SceneBundle(
-        emotion=str(data.get("emotion") or ""),
-        hairstyle=str(data.get("hairstyle") or ""),
-        toggles=[str(x) for x in (data.get("toggles") or [])],
-        hold_ms=int(data.get("hold_ms") or 0),
-    )
+    return SceneBundle.from_dict(data)
 
 
 def summarize(bundle, labels: Optional[dict] = None) -> str:
@@ -119,6 +106,9 @@ def summarize(bundle, labels: Optional[dict] = None) -> str:
     bundle = bundle or SceneBundle()
     labels = labels or {}
     parts = []
+    if bundle.motion:
+        from app.infra.rendering.state_motion import ILLUSTRATIONS
+        parts.append("动作·" + ILLUSTRATIONS.get(bundle.motion, "不播放"))
     if bundle.emotion:
         if bundle.emotion in ("natural", "default", "none"):
             parts.append("表情·自然")

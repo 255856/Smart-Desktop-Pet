@@ -168,7 +168,6 @@ function renderSettings(){
   });
 
   renderL2dModels();
-  renderIllustrations();
   renderL2dScenes();
   renderL2dActions();
 }
@@ -204,19 +203,18 @@ function renderL2dModels(){
   $("#settingsModels").innerHTML=html;
 }
 
-function renderIllustrations(){
-  const ap=_l2d(), box=$("#settingsIllustrations"), items=ap.illustrations||[];
-  box.hidden=!ap.available||!items.length;
-  if(box.hidden){ box.replaceChildren(); return; }
-  const scenes=new Map((ap.scenes||[]).map(s=>[s.id,s.title]));
-  box.innerHTML='<h3>状态动作</h3><p class="hint">点击图片在桌宠上预览。手势和装扮可在下方触发场景中调整。</p>'+
-    '<div class="motion-gallery">'+items.map(function(item){
-      const title=scenes.get(item.id)||item.id;
-      const note=!item.ready?"等待动作加载":item.covered?"手势或装扮已覆盖":"预览";
-      const image=item.thumbnail?'<img alt="" width="112" height="112" src="'+esc(item.thumbnail)+'">':"";
-      return '<button type="button" data-illustration-play="'+esc(item.id)+'">'+image+
-        '<strong>'+esc(item.name)+'</strong><small>'+esc(title)+'</small><span>'+note+'</span></button>';
-    }).join("")+'</div>';
+function sceneMotionPicker(key, bundle, ap){
+  if(!key.startsWith("scene:")) return "";
+  const items=ap.sceneMotions||[];
+  if(!items.length) return ap.illustrations?.length
+    ? '<p class="hint">请重启桌宠和控制台后再配置动作。</p>' : "";
+  const current=bundle.motion||"";
+  const options=[{id:"",name:"跟随默认"},{id:"none",name:"不播放"},...items];
+  return '<fieldset class="scene-motion"><legend>动作（单选）</legend><div class="set-toggle-grid">'+
+    options.map(item=>'<label><input type="radio" name="motion-'+esc(key)+'" data-bk="'+esc(key)+
+      '" data-bd="motion" value="'+esc(item.id)+'"'+(item.id===current?' checked':'')+'>'+
+      '<span class="set-chip">'+esc(item.name)+'</span></label>').join("")+'</div>'+
+    '<div class="hint">选定动作后，播放时会暂时收起冲突的手势和装扮。</div></fieldset>';
 }
 
 function renderL2dScenes(){
@@ -232,15 +230,21 @@ function renderL2dScenes(){
   Object.keys(groups).forEach(function(g){
     html+='<div class="set-card" style="margin-bottom:12px;"><h4>'+esc(g)+'</h4>';
     groups[g].forEach(function(s){
+      const base=(ap.sceneMotions||[]).find(item=>item.id===s.id);
+      let summary=s.summary||"";
+      if(base&&!s.bundle?.motion){
+        const label="默认动作·"+base.name+(base.covered?"（手势或装扮优先）":"");
+        summary=label+(summary&&summary!=="默认（不改变）"?" · "+summary:"");
+      }
       html+='<div class="set-scene"><div class="lft"><span class="nm">'+esc(s.title)+'</span>'+
-        '<span class="sum">'+esc(s.summary||"")+'</span></div><div class="rgt">'+
+        '<span class="sum">'+esc(summary)+'</span></div><div class="rgt">'+
         '<span class="tag'+(s.overridden?" over":"")+'">'+
           (s.overridden?"已自定义":(s.kind==="transient"?"一次性":"持续"))+'</span>'+
         '<button type="button" class="set-mini" data-scene-edit="'+esc(s.id)+'">配置</button>'+
         (s.overridden?'<button type="button" class="set-mini danger" data-scene-reset="'+esc(s.id)+'">恢复</button>':"")+
         '</div></div>';
       if(SETTINGS.editing==="scene:"+s.id){
-        html+=_bundleEditor("scene:"+s.id,s.title+" · 外观",s.bundle,s.kind==="transient");
+        html+=_bundleEditor("scene:"+s.id,s.title+" · 配置",s.bundle,s.kind==="transient");
       }
     });
     html+='</div>';
@@ -295,7 +299,7 @@ function _hookLabel(hook){
   return hit?hit.label:hook;
 }
 
-/* 外观组合编辑器（表情单选 / 发型单选 / 三类多选 / 时长）
+/* 场景配置（表情、发型、动作单选 / 三类装扮多选 / 时长）
    withActions=false 时只渲染字段，交给外层编辑器统一放按钮 */
 function _bundleEditor(key,title,bundle,withHold,withActions){
   const ap=_l2d();
@@ -321,6 +325,7 @@ function _bundleEditor(key,title,bundle,withHold,withActions){
         return '<option value="'+esc(it[0])+'"'+(bundle.hairstyle===it[0]?" selected":"")+'>'+esc(label)+'</option>';
       }).join("")+'</select></div>';
   }
+  html+=sceneMotionPicker(key,bundle,ap);
   toggles.forEach(function(g){
     html+='<div class="set-field"><span class="cap">'+esc(g.label)+'</span></div>'+
       '<div class="set-toggle-grid" data-tg="'+esc(g.id)+'" data-bk="'+esc(key)+'">'+
@@ -334,7 +339,7 @@ function _bundleEditor(key,title,bundle,withHold,withActions){
       '<input type="number" data-bd="hold_ms" data-bk="'+esc(key)+'" value="'+esc(bundle.hold_ms||1600)+'" step="200" min="400" max="15000"> 毫秒</div>';
   }
   if(withActions!==false){
-    html+='<div class="row"><button type="button" class="btn" data-bd-preview="'+esc(key)+'">试穿预览</button>'+
+    html+='<div class="row"><button type="button" class="btn" data-bd-preview="'+esc(key)+'">预览效果</button>'+
       '<button type="button" class="btn" data-bd-save="'+esc(key)+'">保存</button>'+
       '<button type="button" class="btn" data-bd-cancel="1">取消</button></div>';
   }
@@ -354,7 +359,7 @@ function _actionEditor(a){
       return '<option value="'+esc(h.key)+'"'+(cur.hook===h.key?" selected":"")+'>'+esc(h.label)+'</option>';
     }).join("")+'</select></div>';
   html+=_bundleEditor(key,"动作外观",cur.bundle,true,false);
-  html+='<div class="row"><button type="button" class="btn" data-bd-preview="'+esc(key)+'">试穿预览</button>'+
+  html+='<div class="row"><button type="button" class="btn" data-bd-preview="'+esc(key)+'">预览效果</button>'+
     '<button type="button" class="btn" data-act-save="'+esc(key)+'">保存</button>'+
     '<button type="button" class="btn" data-act-cancel="1">取消</button></div>';
   html+='</div>';
@@ -363,11 +368,9 @@ function _actionEditor(a){
 
 /* 编辑器里的当前取值 */
 function _bundleOf(key){
-  const ap=_l2d();
   const out={emotion:"",hairstyle:"",toggles:[],hold_ms:0};
-  const root=document.querySelector('[data-bk="'+key.replace(/"/g,'&quot;')+'"]');
   $$("[data-bk]").forEach(function(el){
-    if(el.dataset.bk!==key)return;
+    if(el.dataset.bk!==key || (el.type==="radio"&&!el.checked))return;
     if(el.dataset.bd)out[el.dataset.bd]=(el.dataset.bd==="hold_ms")?Number(el.value||0):el.value;
   });
   $$("[data-tg][data-bk]").forEach(function(g){
@@ -520,7 +523,7 @@ async function settingsAction(action, params){
       headers:{"content-type":"application/json"},
       body:JSON.stringify({action:action,params:params||{}})});
     if(r&&r.ok){
-      if(action==="live2d_illustration_play"){
+      if(action==="live2d_preview"){
         companionToast("正在桌宠上预览");
         return;
       }
@@ -534,7 +537,7 @@ async function settingsAction(action, params){
       await loadSettings(r.note?r.note:null);
       if(action==="set_avatar"){todaySignature="";await loadToday(true);companionToast("头像已更新");}
     }
-    else if(action==="live2d_illustration_play") companionToast((r&&r.error)||"预览失败");
+    else if(action==="live2d_preview") companionToast((r&&r.error)||"预览失败");
     else $("#settingsErr").innerHTML='<div class="hint warn">'+icon("alert")+' '+
       esc((r&&r.error)||"操作失败")+'</div>';
   }catch(e){

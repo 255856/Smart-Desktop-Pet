@@ -206,6 +206,110 @@ def test_gallery_previews_are_temporary_and_respect_manual_gestures(cat_renderer
     assert "就绪" in r.preview_illustration("fed")
 
 
+def test_thinking_accepts_all_eight_motions_and_resets_independently(cat_renderer):
+    import json
+    from app.infra.rendering.live2d_scene import SceneStore
+    from app.infra.rendering.state_motion import ILLUSTRATIONS
+    from app.ui.ui_controller import UIController
+
+    r, js, _ = cat_renderer
+    r.illustrations_ready, r._paused = True, False
+    r.activate_menu_item("gesture", "拿手机")
+
+    class Controller(UIController):
+        def __init__(self):
+            pass
+
+        def _live2d_renderer(self):
+            return r
+
+        def _live2d_models(self):
+            return []
+
+    controller = Controller()
+    options = controller._control_appearance()["sceneMotions"]
+    assert {item["id"]: item["name"] for item in options} == ILLUSTRATIONS
+    assert len(options) == 8
+    assert controller._live2d_scene_save("wake", {"motion": "cheerful"})["ok"]
+    for motion, label in ILLUSTRATIONS.items():
+        data = {"motion": motion, "emotion": "想", "toggles": ["比心"]}
+        assert controller._live2d_scene_save("thinking", data)["ok"]
+        r.scene_store = SceneStore(r.scene_store.path, r.profile)
+        scenes = {s["id"]: s for s in controller._control_appearance()["scenes"]}
+        assert scenes["thinking"]["bundle"]["motion"] == motion
+        assert label in scenes["thinking"]["summary"]
+        assert scenes["wake"]["bundle"]["motion"] == "cheerful"
+        r.set_thinking()
+        spec = json.loads(js[-1].split("playStateMotion(")[1][:-2])
+        assert spec["scene"] == motion and spec["illustrated"]
+        assert spec["persistent"] and not spec["loop"] and not r.is_sleeping()
+        assert spec["params"]["Think"] == 1 and spec["params"]["比心"] == 0
+        r.set_idle()
+        assert not r._motion_active() and "拿手机" in r._active_toggles
+        assert r.get_scene_bundle("thinking").toggles == ["比心"]
+    assert not controller._live2d_scene_save("thinking", {"motion": "invalid"})["ok"]
+    assert r.get_scene_bundle("thinking").motion == motion
+    assert controller._live2d_scene_reset("thinking")["ok"]
+    assert not r.get_scene_bundle("thinking").motion
+    assert r.get_scene_bundle("wake").motion == "cheerful"
+
+
+def test_motion_assignment_round_trip_and_trigger_lifetime(cat_renderer):
+    import json
+    from app.core.configuration.live2d_config import bundle_to_dict, dict_to_bundle, summarize
+    from app.infra.rendering.live2d_scene import SceneStore
+    r, js, _ = cat_renderer
+    r.activate_menu_item("gesture", "拿手机")
+    b = dict_to_bundle({"motion": "sleeping", "emotion": "笑", "hold_ms": 1800})
+    r.set_scene_bundle("reminder", b)
+    r.scene_store = SceneStore(r.scene_store.path, r.profile)
+    assert bundle_to_dict(r.get_scene_bundle("reminder"))["motion"] == "sleeping"
+    assert "抱着猫枕入睡" in summarize(b)
+    assert r.trigger_scene("reminder")
+    data = json.loads(js[-1].split("playStateMotion(")[1][:-2])
+    assert data["scene"] == "sleeping" and data["illustrated"]
+    assert not data["loop"] and not data["persistent"] and not r.is_sleeping()
+    assert data["params"]["拿手机"] == 0 and "拿手机" in r._active_toggles
+    r.reset_scene_bundle("reminder")
+    assert not r.get_scene_bundle("reminder").motion
+    for scene in ("chat_happy", "touch_head", "thinking", "dragging", "sleeping"):
+        r.set_scene_bundle(scene, dict_to_bundle({"motion": "cheerful"}))
+    r.set_chat_emotion("happy")
+    assert '"scene": "cheerful"' in js[-1]
+    r.set_talking(True)
+    assert r._motion_name == "chat_happy"
+    r.set_talking(False)
+    r.play_reaction("head")
+    assert r._motion_name == "touch_head"
+    r.start_drag()
+    assert r._motion_name == "dragging" and '"persistent": true' in js[-1]
+    r.end_drag()
+    assert not r._motion_active()
+    r.set_thinking()
+    assert r._motion_name == "thinking" and '"scene": "cheerful"' in js[-1]
+    r.set_idle()
+    assert not r._motion_active()
+    r.set_sleep()
+    assert r._motion_name == "sleeping" and '"loop": true' in js[-1]
+    r.set_wake()
+    assert not r._motion_active() and not r.is_sleeping()
+
+
+def test_disabled_motion_and_legacy_scene(cat_renderer):
+    from app.infra.rendering.live2d_scene import SceneBundle
+    from app.infra.rendering.state_motion import state_motion
+    r, js, _ = cat_renderer
+    original = SceneBundle.from_dict({"emotion": "笑"})
+    assert state_motion(r.profile, "fed", original)["illustrated"]
+    original.motion = "none"
+    r.set_scene_bundle("fed", original)
+    r.play_eat()
+    assert '"illustrated": false' in js[-1] and '"curves": {}' in js[-1]
+    r.set_scene_bundle("sleeping", SceneBundle(motion="none"))
+    r.set_sleep()
+    assert '"illustrated": false' in js[-1] and "ParamEyeLOpen" in js[-1]
+
+
 def test_new_art_defaults_and_custom_gesture_priority(cat_renderer):
     from app.infra.rendering.live2d_scene import SceneBundle
     from app.infra.rendering.state_motion import MOTION_SCENES, state_motion

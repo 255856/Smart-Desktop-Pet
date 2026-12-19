@@ -200,20 +200,46 @@ for(const script of d.querySelectorAll('script[src]')) {
     requests.length=0;
     await w.refreshCompanion();
     assert.deepEqual(requests.map(r=>r.url),['/api/state']);
-    vm.runInContext(`SETTINGS.editing="scene:hungry";
-      SETTINGS.appearance={available:true,scenes:[{id:"hungry",title:"肚子饿"}],
-        illustrations:[{id:"hungry",name:"举起空碗",thumbnail:"data:image/webp;base64,AA==",ready:true}]};
-      renderIllustrations();`,context);
-    const card=d.querySelector('[data-illustration-play="hungry"]');
-    assert(card.textContent.includes('举起空碗') && card.textContent.includes('肚子饿'));
+    vm.runInContext(`SETTINGS.editing="";
+      SETTINGS.appearance={available:true,scenes:[
+        {id:"thinking",title:"AI 思考中",bundle:{emotion:"问号",motion:"fed",toggles:["耳机"]}},
+        {id:"wake",title:"醒来",bundle:{motion:"cheerful"}}],
+        groups:[{kind:"emotion",items:[["问号","问号"]]},{kind:"category",id:"gear",items:[["耳机","耳机"]]}],
+        sceneMotions:[{id:"thinking",name:"翻看星图"},{id:"fed",name:"捧杯喝一口"},{id:"cheerful",name:"摇动金铃"}]};
+      renderL2dScenes();`,context);
+    const selected=()=>d.querySelector('[data-bd="motion"]:checked').value;
+    assert(!d.querySelector('[data-bd="motion"]'));
+    d.querySelector('[data-scene-edit="thinking"]').click();
+    assert.equal(selected(),"fed");
+    const pick=d.querySelector('[data-bd="motion"][value="cheerful"]');
+    assert(pick.closest('label').textContent.includes('摇动金铃'));
     requests.length=0;
-    card.querySelector('img').click();
+    pick.click();
+    assert.equal(selected(),"cheerful");
+    assert.equal(requests.length,0);
+    d.querySelector('[data-bd-preview="scene:thinking"]').click();
     await new Promise(resolve=>setImmediate(resolve));
-    assert.deepEqual(JSON.parse(requests[0].options.body),{action:"live2d_illustration_play",params:{scene_id:"hungry"}});
+    const preview=JSON.parse(requests[0].options.body);
+    assert.equal(preview.action,"live2d_preview");
+    assert.equal(preview.params.scene_id,"thinking");
+    assert.equal(preview.params.bundle.motion,"cheerful");
     assert(!requests.some(r=>r.url==='/api/settings'));
-    assert.equal(vm.runInContext('SETTINGS.editing',context),'scene:hungry');
-    vm.runInContext('SETTINGS.appearance={}; renderIllustrations();',context);
-    assert(d.querySelector('#settingsIllustrations').hidden);
+    assert.equal(vm.runInContext('SETTINGS.editing',context),'scene:thinking');
+    d.querySelector('[data-bd-cancel]').click();
+    d.querySelector('[data-scene-edit="wake"]').click();
+    assert.equal(selected(),"cheerful");
+    d.querySelector('[data-scene-edit="thinking"]').click();
+    assert.equal(selected(),"fed");
+    d.querySelector('[data-bd="motion"][value="none"]').click();
+    assert.equal(selected(),"none");
+    d.querySelector('[data-bd="motion"][value="cheerful"]').click();
+    d.querySelector('[data-bd-save="scene:thinking"]').click();
+    await new Promise(resolve=>setImmediate(resolve));
+    const save=JSON.parse(requests[1].options.body);
+    assert.equal(save.action,"live2d_scene_save");
+    assert.deepEqual(save.params,preview.params);
+    assert.equal(save.params.bundle.emotion,"问号");
+    assert.deepEqual(save.params.bundle.toggles,["耳机"]);
     assert.deepEqual(issues, []);
     console.log('dashboard DOM: script order, overview, scroll and keyboard controls OK');
   } finally {

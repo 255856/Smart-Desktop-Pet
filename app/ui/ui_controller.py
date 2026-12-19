@@ -2102,7 +2102,12 @@ class UIController(QObject, DesktopVoice, CompanionModes):
             return {"ok": False, "error": "当前不是 Live2D 渲染器"}
         if not scene_id:
             return {"ok": False, "error": "没给场景 id"}
-        r.set_scene_bundle(scene_id, dict_to_bundle(bundle or {}))
+        from app.infra.rendering.state_motion import MOTION_SCENES
+        selection = dict_to_bundle(bundle or {})
+        if selection.motion and (getattr(r.profile, "name", "") != "超频猫猫"
+                                 or selection.motion not in MOTION_SCENES | {"none"}):
+            return {"ok": False, "error": "当前模型没有这个动作"}
+        r.set_scene_bundle(scene_id, selection)
         return {"ok": True, "scene_id": scene_id}
 
     def _live2d_scene_reset(self, scene_id: str) -> dict:
@@ -2169,7 +2174,13 @@ class UIController(QObject, DesktopVoice, CompanionModes):
         r = self._live2d_renderer()
         if r is None:
             return {"ok": False, "error": "当前不是 Live2D 渲染器"}
-        r.preview_bundle(dict_to_bundle(bundle or {}), scene_id=scene_id)
+        selection = dict_to_bundle(bundle or {})
+        if selection.motion and selection.motion != "none":
+            if not getattr(r, "illustrations_ready", False):
+                return {"ok": False, "error": "动作素材未就绪，请先显示桌宠"}
+            if r._sleeping or r._thinking or r._dragging or r._paused:
+                return {"ok": False, "error": "请在桌宠醒来、回复完成或拖动结束后预览"}
+        r.preview_bundle(selection, scene_id=scene_id)
         return {"ok": True}
 
     def _control_appearance(self) -> dict:
@@ -2205,7 +2216,7 @@ class UIController(QObject, DesktopVoice, CompanionModes):
             "scenes": scene_configs(r),
             "actions": action_configs(r),
             "modelActions": model_action_configs(r),
-            "illustrations": r.illustration_configs() if hasattr(r, "illustration_configs") else [],
+            "sceneMotions": r.illustration_configs() if hasattr(r, "illustration_configs") else [],
             "hooks": hook_options(r),
             "models": self._live2d_models(),
         }
