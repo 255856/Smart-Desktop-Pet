@@ -244,6 +244,17 @@ class RiskyToolConfirm:
         @wrap_tool_call
         async def gate(request, handler):
             tc = getattr(request, "tool_call", None) or {}
+            ctx = current_run_context.get()
+            if tc.get("name") != "desktop_control" or not ctx:
+                return await checked_call(request, handler)
+            # 模型可能并行查询多个窗口。序列化整个操作，避免争用确认框和执行器。
+            # 并发提交的写操作不能依赖尚未返回的观察结果，也不能在失败后继续排队执行。
+            busy = ctx.desktop_lock.locked()
+            async with ctx.desktop_lock:
+                return await checked_call(request, handler, queued=busy)
+
+        async def checked_call(request, handler, *, queued=False):
+            tc = getattr(request, "tool_call", None) or {}
             name, call_id = tc.get("name", ""), tc.get("id", "")
             args = copy.deepcopy(tc.get("args") or {})
             if isinstance(args, dict):
@@ -294,6 +305,13 @@ class RiskyToolConfirm:
             if name == "desktop_control":
                 from app.infra.windows_desktop import prepare
                 try:
+                    if cancel and cancel():
+                        return stopped("cancelled", "请求已取消。")
+                    if queued:
+                        from app.infra.desktop_plan import validate
+                        validate(args.get("steps") if isinstance(args, dict) else None)
+                        if any(s["action"] not in ("observe", "wait") for s in args["steps"]):
+                            raise PlanError("不并行执行桌面操作，请将有先后顺序的步骤放在同一次调用中。")
                     scope = await asyncio.to_thread(prepare, args.get("steps") if isinstance(args, dict) else None)
                     if binding[-1] in ctx.desktop_replans:
                         raise PlanError("上次未找到目标，不能原样重复点击，请核对目标。")

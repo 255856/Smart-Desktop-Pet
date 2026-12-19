@@ -19,6 +19,52 @@ def request(name="run_script", args=None, call="one"):
                            tool=None, state={}, runtime=None)
 
 
+@pytest.mark.parametrize("second", ["observe", "click", "cancel"])
+def test_parallel_desktop_calls_only_queue_reads(monkeypatch, second):
+    from app.infra import windows_desktop
+    from app.infra.desktop_plan import Window, current_plan
+
+    windows = {name: Window(i, i, name, "demo.exe", 1) for i, name in enumerate(("甲", "乙"), 1)}
+    monkeypatch.setattr(windows_desktop, "prepare", lambda steps: {
+        s["window"]: windows[s["window"]] for s in steps})
+    events = []
+
+    def confirm(cid, name, args):
+        assert current_plan.get().scope == {cid: windows[cid]}
+        events.append(("确认", cid))
+        return True
+
+    async def execute(req):
+        cid = req.tool_call["id"]
+        await asyncio.sleep(.02)
+        events.append(("执行", cid))
+        return ToolMessage(content="ok", tool_call_id=cid)
+
+    async def run():
+        ctrl = RiskyToolConfirm()
+        ctrl.on_blocked(confirm)
+        gate = ctrl.as_middleware()
+        token = current_run_context.set(RunContext("run", "root", "thread", RequestBudget()))
+        cancel = current_request_cancel.set(lambda: second == "cancel" and ("执行", "甲") in events)
+        try:
+            steps = [{"window": "甲", "action": "observe"}, {"window": "乙", "action": "observe"}]
+            if second == "click":
+                steps[1].update(action="click", target="开始")
+            return await asyncio.gather(*(gate.awrap_tool_call(request("desktop_control", {
+                "steps": [step]}, step["window"]), execute) for step in steps))
+        finally:
+            current_request_cancel.reset(cancel)
+            current_run_context.reset(token)
+
+    first, other = asyncio.run(run())
+    assert first.content == "ok"
+    if second == "observe":
+        assert events == [("确认", "甲"), ("执行", "甲"), ("确认", "乙"), ("执行", "乙")]
+    else:
+        assert events == [("确认", "甲"), ("执行", "甲")]
+        assert json.loads(other.content)["status"] == ("cancelled" if second == "cancel" else "error")
+
+
 @pytest.mark.parametrize("answer,count,status", [(True, 1, "ok"), (False, 0, "rejected"), (None, 0, "blocked")])
 def test_user_confirmation_counts_and_replay(answer, count, status):
     async def run():

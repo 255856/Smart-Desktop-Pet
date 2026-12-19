@@ -25,6 +25,9 @@ def intent_middleware():
             request = request.override(tools=[t for t in request.tools if t.name in PROJECT_PATH_ARGUMENTS])
         elif allowed:
             names = set(allowed) | set(_ALWAYS_TOOL_NAMES)
+            # 操作现有窗口时重复启动程序会产生同名窗口，导致后续确认无法绑定唯一目标。
+            if intent == "desktop" and not re.search(r"打开|启动|拉起|调出|运行|新建|开一下|开个", current_user_text.get()):
+                names.discard("open_app")
             if turn is not None and turn.allowed and not turn.sent:
                 names.add("send_sticker")
             request = request.override(tools=[t for t in request.tools if t.name in names])
@@ -88,6 +91,7 @@ _INTENT_TOOL_PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
         r"|(?:查看|看看|看一?下|找一?下).{0,20}(?:输入(?:文字|文本)?的?区域|编辑区)"
         r"|(?:找到|点击|点一下|按下).{0,10}(?:计算器|Calculator)(?:上|里|中)?的?(?:数字|按键|键|[0-9])"
         r"|(?:计算器|Calculator)(?:上|里|中)?\s*(?:点击|点一下|按下)\s*(?:数字)?\s*[0-9]"
+        r"|(?<!不)(?:用|在)\s*(?:Windows\s*)?(?:标准)?(?:计算器|Calculator)(?:上|里|中)?\s*(?:计算|算)(?:一下|下)?\s*[0-9]"
         r"|(?:窗口|界面|应用).{0,28}(?:点击|点一下|查找|寻找|输入|填写|切换)"
         r"|在(?:微信|QQ|WeChat|[^，。！？,\n]{1,12}(?:里|中|上))\s*(?:输入(?!法)|填入|键入|打几个字|打字)"
         r"|(?:输入框|搜索框|编辑框|聊天框)(?:中|里|内|上)?\s*(?:输入|填写|填入|写入|键入|粘贴|打字)"

@@ -194,8 +194,8 @@ def test_desktop_no_editor_prevents_guessing_without_new_confirmation(chat, monk
     assert len(shown) == 4
 
 
-@pytest.mark.parametrize("followup", [False, True])
-def test_desktop_tool_visible_for_input_request_and_short_followup(chat, monkeypatch, followup):
+@pytest.mark.parametrize("scenario", ["input", "followup", "calculator", "launch"])
+def test_desktop_tool_visible_for_input_request_and_short_followup(chat, monkeypatch, scenario):
     """验证模型最终拿到的工具，包含聊天窗口实际注入的动态信息。"""
     from langchain_core.language_models.chat_models import BaseChatModel
     from langchain_core.messages import AIMessage
@@ -226,13 +226,18 @@ def test_desktop_tool_visible_for_input_request_and_short_followup(chat, monkeyp
     agent = LangChainAgent(LLMConfig(api_key="test", model="fixture"), reg, "测试", thread_id="desktop-turn",
                            cfg=LangChainAgentConfig(enable_checkpointer=False))
     dialog = [{"role": "user", "content": "我给你开发了一个控制屏幕，能够点击的工具，你试一下在微信上当前输入框输入一些内容然后发送"}]
-    if followup:
+    if scenario == "calculator":
+        dialog = [{"role": "user", "content": "用计算器算一下 23+15，把结果填入记事本。"}]
+    elif scenario == "launch":
+        dialog = [{"role": "user", "content": "打开记事本，识别窗口的输入框"}]
+    elif scenario == "followup":
         dialog.extend([{"role": "assistant", "content": "没有操作屏幕的工具。"},
                        {"role": "user", "content": "你在仔细找一下"}])
     try:
         agent.run_sync_streaming(inject_dynamic_context(dialog, context=DYNAMIC_CONTEXT_HEADER + "\n天气"),
                                  on_event=events.append)
         assert offered and all("desktop_control" in names and "web_search" not in names for names in offered)
+        assert all(("open_app" in names) == (scenario == "launch") for names in offered)
         assert events[-1].payload["status"] == "chat"
         assert not any(event.kind in ("tool", "confirmation") for event in events)
     finally:

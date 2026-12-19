@@ -1,6 +1,7 @@
 """桌面、网页和后台任务共享的请求上下文及事件。"""
 from __future__ import annotations
 
+import asyncio
 from contextvars import ContextVar
 from dataclasses import dataclass, field
 from typing import Any, Literal, TYPE_CHECKING
@@ -27,6 +28,7 @@ class RunContext:
     desktop_no_edits: set = field(default_factory=set, repr=False, compare=False)
     desktop_submitted: set = field(default_factory=set, repr=False, compare=False)
     desktop_navigation: Navigation = field(default_factory=Navigation, repr=False, compare=False)
+    desktop_lock: asyncio.Lock = field(default_factory=asyncio.Lock, repr=False, compare=False)
     desktop_replans: dict = field(default_factory=dict, repr=False, compare=False)
     desktop_uncertain: set = field(default_factory=set, repr=False, compare=False)
 

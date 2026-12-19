@@ -291,10 +291,19 @@ def confirmation(steps, scope):
 def _observe(device, window, ocr, check):
     nodes = device.scan(window, ocr)
     check()
+    app = window.exe.casefold()
+    if app == "calculatorapp.exe" and not ocr:
+        # 历史列表可能含有以前的算式，既不作为核对依据，也不回传给模型。
+        nodes = [n for n in nodes if n.role == "按钮" or n.automation_id in
+                 {"CalculatorResults", "CalculatorExpression", "Header"}]
+    elif app == "notepad.exe" and not ocr:
+        nodes = [n for n in nodes if n.role != "选项卡"]
     frame = {"关闭", "最小化", "最大化", "还原", "Close", "Minimize", "Maximize", "Restore"}
     manual = not ocr and not is_wechat(window) and any(
         n.role == "输入框" and not (n.name or n.automation_id) for n in nodes)
-    fallback = not ocr and not manual and not any((n.name or n.automation_id) and n.name not in frame for n in nodes)
+    # 自动回退到整窗 OCR 会重新带入刚过滤的历史或其他文档标题。
+    fallback = not ocr and app not in {"calculatorapp.exe", "notepad.exe"} and not manual and not any(
+        (n.name or n.automation_id) and n.name not in frame for n in nodes)
     if fallback:
         nodes = device.scan(window, True)
         check()
@@ -329,12 +338,60 @@ def _calculator_value(label):
     return match[1] if match else None
 
 
+def _formula(label):
+    return re.sub(r"^(?:表达式为|expressionis)", "", key(label))
+
+
+@dataclass(frozen=True)
+class _CalculatorState:
+    display: str
+    formula: str
+
+    @classmethod
+    def read(cls, nodes):
+        values = [n.name for n in nodes if n.role == "文字" and n.automation_id == "CalculatorResults"]
+        formulas = [n.name for n in nodes if n.role == "文字" and n.automation_id == "CalculatorExpression"]
+        if len(values) > 1 or len(formulas) > 1:
+            raise Stop("无法确定唯一的计算器显示区和表达式")
+        if len(values) == 1 and (value := _calculator_value(values[0])) is not None:
+            return cls(value, _formula(formulas[0]) if formulas else "")
+        return None
+
+    def after(self, button, expect, *, after_plus):
+        # Windows 按加号后只改变表达式，下一位会替换左操作数。按等号后两栏须同时吻合。
+        pending = re.fullmatch(r"([0-9]{1,5})\+", self.formula)
+        digit = re.fullmatch(r"num([0-9])Button", button)
+        if digit and (not self.formula or pending):
+            prefix = "" if self.display == "0" or after_plus else self.display
+            result = _CalculatorState(prefix + digit[1], self.formula)
+        elif button == "plusButton" and not self.formula:
+            result = _CalculatorState(self.display, self.display + "+")
+        elif button == "equalButton" and pending:
+            result = _CalculatorState(str(int(pending[1]) + int(self.display)), self.formula + self.display + "=")
+        else:
+            return None
+        if len(result.display) > 5:
+            raise Stop("计算器显示超出可核对的整数范围")
+        if result == self:
+            raise Stop("点击前后显示相同，无法核实此次按键")
+        if expect and not (
+            (_calculator_value(expect) == result.display and self.display != result.display)
+            or (_formula(expect) == result.formula and self.formula != result.formula)
+            or (button == "plusButton" and key(expect) == "+")
+        ):
+            raise Stop("指定的预期与计算器当前算式不符")
+        return result
+
+
 def _matching_nodes(nodes, label, action, *, calculator):
     # 中文版把按键 7 读作“七”。数字预期只核对显示区，不能命中按键本身或历史记录。
     if calculator and action == "click":
         digit = re.fullmatch(r"(?:数字)?([0-9])", key(label))
         if digit:
             return [n for n in nodes if n.role == "按钮" and n.automation_id == f"num{digit[1]}Button"]
+        symbol = {"+": "plusButton", "=": "equalButton"}.get(key(label))
+        if symbol:
+            return [n for n in nodes if n.role == "按钮" and n.automation_id == symbol]
     if calculator and action == "wait" and (value := _calculator_value(label)) is not None:
         displays = [n for n in nodes if n.role == "文字" and n.automation_id == "CalculatorResults"]
         if len(displays) > 1:
@@ -350,6 +407,7 @@ def run_steps(steps, scope, device, *, timeout=25, clock=time.monotonic, sleep=t
     if steps[0]["action"] in ("draft", "vision"):
         raise Stop("草稿和视觉识别必须使用独立确认，不能通过普通桌面步骤执行")
     results = []
+    calculator_steps = {}
 
     def check():
         if clock() >= deadline or device.cancelled():
@@ -374,6 +432,13 @@ def run_steps(steps, scope, device, *, timeout=25, clock=time.monotonic, sleep=t
             check()
             nodes = device.scan(window, ocr)
             check()
+            if isinstance(label, _CalculatorState):
+                if _CalculatorState.read(nodes) == label:
+                    return None, None
+                if clock() >= until:
+                    raise Stop("未核实计算器的显示值和表达式")
+                sleep(.08)
+                continue
             matches = _matching_nodes(nodes, label, action, calculator=calculator)
             if is_wechat(window) and ocr and action == "wait":
                 matches = [n for n in matches if n.area == "右上"]
@@ -387,11 +452,15 @@ def run_steps(steps, scope, device, *, timeout=25, clock=time.monotonic, sleep=t
                 if expect and any(not is_wechat(window) or not ocr or n.area == "右上"
                                   for n in _matching_nodes(nodes, expect, "wait", calculator=calculator)):
                     raise Stop("预期文字在点击前就已出现，请选用点击后才出现的标志")
-                if calculator and action == "click" and not expect:
-                    digit = re.fullmatch(r"num([1-9])Button", matches[0].automation_id)
-                    if (digit and matches[0].role == "按钮"
-                            and _matching_nodes(nodes, "0", "wait", calculator=True)):
-                        expect = digit[1]
+                if calculator and action == "click" and matches[0].role == "按钮":
+                    state = _CalculatorState.read(nodes)
+                    previous, last_key = calculator_steps.get(window, (None, None))
+                    if previous and previous != state:
+                        raise Stop("计算器在两步之间发生变化")
+                    if state:
+                        after_plus = last_key == "plusButton" or (
+                            last_key is None and state.formula == state.display + "+")
+                        expect = state.after(matches[0].automation_id, expect, after_plus=after_plus) or expect
                 return matches[0], expect
             if clock() >= until:
                 if action == "input":
@@ -440,6 +509,12 @@ def run_steps(steps, scope, device, *, timeout=25, clock=time.monotonic, sleep=t
                     locate(expect, "wait")
                     result = ("右上区域已出现预期文字，未核实会话身份" if is_wechat(window) and ocr
                               else "已核对预期结果")
+                    if isinstance(expect, _CalculatorState):
+                        calculator_steps[window] = (expect, node.automation_id)
+                        if node.automation_id == "equalButton":
+                            result += "，计算器显示为 " + expect.display
+                    else:
+                        calculator_steps.pop(window, None)
                     if is_wechat(window) and any(s["action"] in ("click", "input") for s in steps[i:]):
                         raise UnverifiedAction("仅核对了标题位置，未确认会话身份，已停止接下来的点击或填写")
                 elif op == "input":

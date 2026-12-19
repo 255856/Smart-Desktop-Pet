@@ -146,6 +146,109 @@ def test_unchanged_calculator_display_stops_chain_after_one_click():
     assert not device.actions
 
 
+CALC = Window(31, 301, "计算器", "CalculatorApp.exe", 1)
+
+
+def calculator_screen(states):
+    device = Screen()
+
+    def scan(window, ocr):
+        value, formula = states[len(device.actions)]
+        nodes = [Node("显示为 " + value, "文字", "CalculatorResults"),
+                 Node("标准 计算器模式", "文字", "Header"),
+                 Node("加", "按钮", "plusButton"), Node("等于", "按钮", "equalButton"),
+                 Node("显示为 579", "文字", "history"),
+                 Node("表达式为 123 + 456=", "文字", "historyExpression")]
+        if formula:
+            nodes.append(Node("表达式为 " + formula, "文字", "CalculatorExpression"))
+        return nodes + [Node(str(i), "按钮", f"num{i}Button") for i in range(10)]
+
+    device.scan = scan
+    return device
+
+
+def calc_click(target, **fields):
+    return dict(window=CALC.title, action="click", target=target, **fields)
+
+
+def test_calculator_addition_verifies_real_expression_including_unchanged_operator_display():
+    device = calculator_screen([("0", ""), ("1", ""), ("12", ""), ("123", ""), ("123", "123 + "),
+                                ("4", "123 +"), ("45", "123 +"), ("456", "123 +"), ("579", "123 + 456=")])
+    steps = [calc_click(k) for k in ("#num1Button", "2", "3", "#plusButton", "4", "5", "6", "#equalButton")]
+    results = run_steps(steps, {CALC.title: CALC}, device)
+    assert len(results) == 8 and "显示为 579" in results[-1]
+    assert [label for _, label in device.actions] == list("123加456") + ["等于"]
+
+
+def test_calculator_different_operands_and_explicit_expectations():
+    device = calculator_screen([("20", ""), ("20", "20 +"), ("3", "20 +"), ("23", "20 + 3=")])
+    steps = [calc_click("+", expect="20 +"), calc_click("3", expect="3"), calc_click("=", expect="23")]
+    assert "显示为 23" in run_steps(steps, {CALC.title: CALC}, device)[-1]
+
+
+@pytest.mark.parametrize("target,before,after", [
+    ("2", ("1", ""), ("13", "")), ("加", ("123", ""), ("123", "")),
+    ("加", ("123", ""), ("123", "456 +")), ("4", ("123", "123 +"), ("4", "999 +")),
+    ("等于", ("456", "123 +"), ("579", "123 +")), ("等于", ("456", "123 +"), ("578", "123 + 456=")),
+    ("等于", ("456", "123 +"), ("579", "123 + 455=")),
+])
+def test_calculator_must_stop_before_next_action_on_wrong_transition(target, before, after):
+    from app.infra.desktop_plan import UnverifiedAction
+    device = calculator_screen([before, after])
+    ticks = iter(range(60))
+    with pytest.raises(UnverifiedAction):
+        run_steps([calc_click(target), calc_click("6")], {CALC.title: CALC}, device,
+                  clock=lambda: next(ticks), sleep=lambda _: None)
+    assert len(device.actions) == 1
+
+
+def test_calculator_observation_excludes_calculation_history():
+    device = calculator_screen([("12", "")])
+    summary, = run_steps([dict(window="计算器", action="observe")], {CALC.title: CALC}, device)
+    assert "history" not in str(summary) and "CalculatorResults" in str(summary)
+
+
+def test_notepad_observation_does_not_return_other_tab_names_or_fall_back_to_ocr():
+    window = Window(2, 11, "文档 - Notepad", "Notepad.exe", 1)
+    device = Screen()
+    device.nodes = [Node("其他文档.txt", "选项卡"), Node("文本编辑器", "输入框")]
+    steps = [dict(window="记事本", action="observe")]
+    summary, = run_steps(steps, {"记事本": window}, device)
+    assert "其他文档" not in str(summary) and summary["输入框候选数"] == 1
+    device.nodes.pop()
+    device.scans.clear()
+    with pytest.raises(Stop, match="没有识别到"):
+        run_steps(steps, {"记事本": window}, device)
+    assert device.scans == [window.pid]
+
+
+def test_calculator_does_not_continue_after_unexpected_intervening_change():
+    device = calculator_screen([("0", ""), ("1", ""), ("12", "")])
+    scan = device.scan
+
+    def interrupted(w, ocr):
+        if len(device.scans) == 2:
+            return [Node("2", "按钮", "num2Button"), Node("显示为 9", "文字", "CalculatorResults")]
+        device.scans.append(w.pid)
+        return scan(w, ocr)
+
+    device.scan = interrupted
+    with pytest.raises(Stop, match="两步之间"):
+        run_steps([calc_click("1"), calc_click("2")], {CALC.title: CALC}, device)
+    assert device.actions == [(CALC.pid, "1")]
+
+
+@pytest.mark.parametrize("before,target,fields", [
+    (("12", ""), "3", {"expect": "124"}), (("0", ""), "0", {}),
+    (("99999", ""), "1", {}), (("12", "99999 +"), "=", {}),
+])
+def test_calculator_rejects_impossible_expectations_before_clicking(before, target, fields):
+    device = calculator_screen([before])
+    with pytest.raises(Stop):
+        run_steps([calc_click(target, **fields)], {CALC.title: CALC}, device)
+    assert device.actions == []
+
+
 @pytest.mark.parametrize("focus", [True, False])
 def test_ocr_waits_for_confirmed_foreground_before_reading_positions(focus):
     device = Screen()
@@ -346,6 +449,8 @@ def test_cancel_or_change_during_lookup_and_missing_result():
     "看一下计算器和记事本这两个窗口，告诉我分别有哪些可以操作的地方，先不要操作。",
     "帮我找到计算器上的数字7，并点击一下。",
     "在计算器上点击数字 7，最后告诉我结果",
+    "用计算器算一下 123+456，把结果填入记事本的空白文档，只填数字，最后告诉我结果。",
+    "帮我在 Windows 标准计算器上算 24 加 18，写到记事本。",
     "帮我用计算器计算 123 加 456，通过点击计算器上的按钮完成，最后告诉我计算器显示的结果。",
 ])
 def test_desktop_intent(text):
@@ -354,6 +459,7 @@ def test_desktop_intent(text):
 
 @pytest.mark.parametrize("text,expected", [
     ("不要控制屏幕", None), ("不要点击输入框", None),
+    ("不用计算器算一下 123+456", None), ("不要用计算器算 1+2", None),
     ("在计算器上不要点击数字7", None), ("三分钟后告诉我计算器结果", "add_reminder"),
     ("不要给小明发微信", None), ("微信里不要给小明发一条微信", None),
     ("不要给文件传输助手发消息", None), ("我刚才给小明发微信了", None),
