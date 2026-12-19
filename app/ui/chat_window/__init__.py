@@ -3178,6 +3178,11 @@ class ChatWindow(QWidget, VoiceJobActions, ToolRendering, ReplyStream, ChatVoice
         if self._generating:
             self.mic_state.emit("busy")
             return
+        from app.agents.prompting.intent import ambiguous_voice_action
+        if ambiguous_voice_action(text):
+            self.mic_state.emit("idle")
+            self._append_system_msg(f"我听到的是「{text.strip()[:120]}」。操作或目标没听清，尚未执行。请再说一次应用名和要做的事。")
+            return
         # 不经过草稿输入框，避免语音发送时附带待发附件或覆盖文字。
         self.mic_state.emit("sending")
         self._next_voice_reply = getattr(self, "read_voice_replies", False)

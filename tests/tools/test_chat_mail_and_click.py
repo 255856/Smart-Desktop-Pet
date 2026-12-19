@@ -104,6 +104,60 @@ def test_literal_address_must_come_from_user(chat):
     assert not shown and not sent
 
 
+@pytest.mark.parametrize("mode", ["allow", "change", "cancel", "unknown", "reject"])
+def test_recycle_needs_its_own_approval_and_stops_after_one_attempt(chat, tmp_path, monkeypatch, mode):
+    from app.agents.prompting.intent import current_user_text
+    from app.agents.tools import _filesearch
+    from app.infra import windows_recycle
+    from app.core.execution_context import current_request_cancel
+    from app.agents.runtime.events import current_recycle_target
+    call, _, shown, reg, _ = chat
+    path = tmp_path / "测试.txt"
+    path.write_text("test")
+    monkeypatch.setattr(_filesearch, "safe_roots", lambda: [tmp_path])
+    attempts = []
+    def move(p, check):
+        assert p == path and check()
+        attempts.append(p)
+        if mode == "unknown":
+            p.rename(tmp_path / "changed.txt")
+            return False
+        return True
+    monkeypatch.setattr(windows_recycle, "move_to_bin", move)
+    args = {"path": str(path)}
+    token = current_user_text.set("不要删除这个文件")
+    cancel = current_request_cancel.set(lambda: mode == "cancel" and bool(shown))
+    try:
+        assert reg.execute("recycle_file", args).status == "denied"
+        assert call("recycle_file", args, "negative")["status"] == "blocked"
+        current_user_text.set("请把桌面上的测试.txt文件删了")
+        bg = RunContext("bg", "bg", "bg", RequestBudget(), origin="background")
+        assert call("recycle_file", args, "bg", bg)["status"] == "blocked"
+        assert call("run_script", {"script_path": "test.py"}, "script")["status"] == "blocked"
+        assert call("create_file", {"path": str(path), "content": "test"}, "write")["status"] == "blocked"
+        assert not shown
+        if mode == "change":
+            from app.agents.tools._recycle import Target
+            original = Target.matches
+            def changed(self):
+                assert current_recycle_target.get() == self
+                path.write_text("changed")
+                return original(self)
+            monkeypatch.setattr(Target, "matches", changed)
+        first = call("recycle_file", args, mode)
+        assert first["status"] == {"allow": "ok", "change": "denied", "cancel": "cancelled",
+                                   "unknown": "unknown", "reject": "rejected"}[mode]
+        if mode in {"allow", "unknown"}:
+            assert call("recycle_file", args, "again")["status"] == "blocked"
+            assert attempts == [path]
+        else:
+            assert not attempts and path.exists()
+        assert len(shown) == 1
+    finally:
+        current_request_cancel.reset(cancel)
+        current_user_text.reset(token)
+
+
 def test_address_from_user_statement_and_immediate_followup(chat):
     from app.agents.prompting.intent import current_user_text, previous_user_text
     call, sent, shown, *_ = chat
@@ -427,7 +481,7 @@ def test_chat_round_trip_uses_memory_result_and_requires_ui(chat, monkeypatch, f
             else:
                 calls = []
             return ChatResult(generations=[ChatGeneration(message=AIMessage(
-                content="" if calls else "邮件已发送。", tool_calls=calls))])
+                content="" if calls else "邮件已发送，对方已经收到啦！", tool_calls=calls))])
 
     monkeypatch.setattr(provider, "create_model", lambda *a, **kw: Model())
     agent = LangChainAgent(LLMConfig(api_key="test", model="fixture"), reg, "测试", thread_id="test-mail",
@@ -444,6 +498,8 @@ def test_chat_round_trip_uses_memory_result_and_requires_ui(chat, monkeypatch, f
         agent.run_sync_streaming(dialog, on_event=events.append)
         assert [ev.payload["tool_name"] for ev in events if ev.kind == "tool"] == ["lookup_email", "send_email"]
         assert events[-1].payload["status"] == "success"
+        assert "发件服务器" in events[-1].payload["text"]
+        assert all("已经收到" not in e.payload.get("text", "") for e in events)
         assert offered and all({"lookup_email", "search_mail", "send_email"} <= names for names in offered)
         assert len(confirmations) == len(sent) == 1
         assert confirmations[0][1]["recipient"] == sent[0]["To"] == ("lin@example.org" if followup else "ming@example.org")
@@ -749,6 +805,48 @@ def test_desktop_vision_ordinary_yes_cannot_upload(chat, monkeypatch):
     monkeypatch.setattr(windows_desktop, "execute", lambda *_: pytest.fail("普通允许不应截图"))
     result = call("desktop_control", {"steps": [{"window": "练习", "action": "vision", "target": "图标"}]}, "test")
     assert result["status"] == "rejected"
+
+
+def test_site_search_launch_only_is_partial_and_cannot_claim_results(chat, monkeypatch):
+    from langchain_core.language_models.chat_models import BaseChatModel
+    from langchain_core.messages import AIMessage, ToolMessage
+    from langchain_core.outputs import ChatGeneration, ChatResult
+    from app.agents.llm import provider
+    from app.agents.runtime.langchain_agent import LangChainAgent, LangChainAgentConfig
+    from app.agents.tools import _system
+    from app.core.configuration.config import LLMConfig
+    _, _, _, reg, _ = chat
+    events, opened = [], []
+    url = "https://example.org/search?q=test"
+
+    class Model(BaseChatModel):
+        @property
+        def _llm_type(self):
+            return "site-fixture"
+
+        def bind_tools(self, tools, **kwargs):
+            return self
+
+        def _generate(self, messages, stop=None, run_manager=None, **kwargs):
+            if any(isinstance(m, ToolMessage) for m in messages):
+                answer = AIMessage(content="搜索结果已经加载，找到了四条视频。")
+            else:
+                answer = AIMessage(content="", tool_calls=[dict(id="site", name="open_website", args={"url": url})])
+            return ChatResult(generations=[ChatGeneration(message=answer)])
+
+    monkeypatch.setattr(_system, "_probe_reachable", lambda _: True)
+    monkeypatch.setattr(_system.webbrowser, "open", lambda link: opened.append(link) or True)
+    monkeypatch.setattr(provider, "create_model", lambda *a, **kw: Model())
+    agent = LangChainAgent(LLMConfig(api_key="test", model="fixture"), reg, "测试", thread_id="test-site",
+                           cfg=LangChainAgentConfig(enable_checkpointer=False))
+    try:
+        agent.run_sync_streaming([{"role": "user", "content": "浏览器点开抖音搜索test"}], on_event=events.append)
+        assert opened == [url]
+        assert events[-1].payload["status"] == "partial"
+        assert "还没核实" in events[-1].payload["text"]
+        assert all("已经加载" not in e.payload.get("text", "") for e in events)
+    finally:
+        agent.close()
 
 
 @pytest.mark.parametrize("goal", ["给微信文件传输助手发送一段自我介绍", "通过微信给小明发条消息",

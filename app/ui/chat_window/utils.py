@@ -28,6 +28,7 @@ _DANGEROUS_LABELS = {
     "send_email": "发送邮件",
     "click_mouse": "定点点击",
     "desktop_control": "操作桌面",
+    "recycle_file": "移入回收站",
     "open_app": "打开应用",
     "open_website": "打开网址",
     "lock_screen": "锁屏",

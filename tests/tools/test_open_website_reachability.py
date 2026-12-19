@@ -54,7 +54,7 @@ def test_open_website_opens_reachable_url(qapp, monkeypatch):
     monkeypatch.setattr(_system, "_probe_reachable", lambda *a, **k: True)
     monkeypatch.setattr(_system.webbrowser, "open", lambda u: opened.append(u) or True)
     out = str(_system.open_website("https://www.bilibili.com"))
-    assert "已在浏览器打开" in out, out
+    assert "已请求浏览器打开" in out, out
     assert opened, opened
 
 

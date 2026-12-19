@@ -103,6 +103,7 @@ tool_unlock:
       - send_email                # 每封均需用户确认
       - click_mouse               # 确认后还需 F8 选定位置
       - desktop_control           # 逐批确认窗口与操作步骤
+      - recycle_file              # 单个普通文件移入回收站
       - take_screenshot_tool      # 截图
       - read_file                 # 读文件
       - read_text_file            # 读文本
@@ -280,6 +281,7 @@ tool_allowlist:
     - send_email
     - click_mouse
     - desktop_control
+    - recycle_file
     - take_screenshot_tool
     - understand_image
     - unmute_tts

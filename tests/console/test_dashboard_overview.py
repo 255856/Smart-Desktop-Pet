@@ -10,7 +10,7 @@
   A3  API key 不出现在任何响应体里
   A4  危险操作只走 POST + confirm 标志（重建记忆索引由 sidecar 自己干，卡片不动）
   A5  金额标 estimated（真实价目表后续才落地，这里留了挂载点）
-  A6  工具 Tab 报 83 = 73 内置 + 10 MCP（4 ActivityWatch + 3 filesystem + 3 voice）
+  A6  工具 Tab 报 84 = 74 内置 + 10 MCP（4 ActivityWatch + 3 filesystem + 3 voice）
   A7  测试全程不碰仓库里的 data/
 """
 from __future__ import annotations
@@ -799,7 +799,7 @@ class TestToolAllowlist:
         assert set(al["allowed"]) | set(al["blocked"]) == names
         assert not (set(al["allowed"]) & set(al["blocked"]))
         assert "open_app" in al["allowed"]
-        # 注册表里的 73 个工具都登记过（exact 或前缀）-> 不该有拦截项
+        # 注册表里的 74 个工具都登记过（exact 或前缀）-> 不该有拦截项
         assert al["blocked"] == []
         assert al["dead_entries"] == []
 
@@ -835,16 +835,16 @@ class TestNoStaleArchitectureText:
 
 
 # --------------------------------------------------------------------------
-# A6 · 工具 Tab：83 = 73 内置 + 10 MCP
+# A6 · 工具 Tab：84 = 74 内置 + 10 MCP
 # --------------------------------------------------------------------------
 class TestToolsTab:
     def test_tool_inventory_counts(self, panel):
         t = _get_json(panel["app"], "/api/tools")
-        assert t["count"] == 83, t["count"]
-        assert t["builtin_count"] == 73, t["builtin_count"]
+        assert t["count"] == 84, t["count"]
+        assert t["builtin_count"] == 74, t["builtin_count"]
         assert t["mcp_count"] == 10, t["mcp_count"]
         assert t["count"] == t["builtin_count"] + t["mcp_count"]
-        assert len(t["tools"]) == 83
+        assert len(t["tools"]) == 84
 
     def test_mcp_split_is_activitywatch_filesystem_and_voice(self, panel):
         t = _get_json(panel["app"], "/api/tools")
@@ -870,7 +870,7 @@ class TestToolsTab:
     def test_reconciliation_reads_check_tool_docs(self, panel):
         rec = _get_json(panel["app"], "/api/reconciliation")
         assert rec["available"] is True
-        assert rec["live_count"] == 83
+        assert rec["live_count"] == 84
         assert "sources" in rec and rec["sources"]
 
 

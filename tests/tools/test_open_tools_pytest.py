@@ -44,7 +44,7 @@ class TestOpenWebsite:
         with mock.patch("webbrowser.open", return_value=True) as m:
             result = open_website_fn("https://www.baidu.com")
         m.assert_called_once_with("https://www.baidu.com")
-        assert "已在浏览器打开" in result
+        assert "已请求浏览器打开" in result
         assert "https://www.baidu.com" in result
 
     def test_http_url(self, open_website_fn):
@@ -52,7 +52,7 @@ class TestOpenWebsite:
         with mock.patch("webbrowser.open", return_value=True) as m:
             result = open_website_fn("http://example.com")
         m.assert_called_once_with("http://example.com")
-        assert "已在浏览器打开" in result
+        assert "已请求浏览器打开" in result
 
     def test_www_url_auto_https(self, open_website_fn):
         """www.xxx 自动补全 https://（之前的 bug：被严格拒绝）。"""
@@ -305,5 +305,5 @@ class TestToolRegistryIntegration:
         """通过 ToolRegistry.execute 调用 open_website 能正确工作。"""
         with mock.patch("webbrowser.open", return_value=True):
             result = tools.execute("open_website", '{"url": "baidu.com"}')
-        assert "已在浏览器打开" in result
+        assert "已请求浏览器打开" in result
         assert "https://baidu.com" in result

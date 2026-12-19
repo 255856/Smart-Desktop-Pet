@@ -1385,6 +1385,8 @@ class LangChainAgent:
         holding_tag = False
         pending_replan = ""
         desktop_hint = False
+        receipts = set()
+        completed_tools = set()
         desktop_fallback = ""
         emitted = False
         try:
@@ -1428,13 +1430,13 @@ class LangChainAgent:
                             # 写入回执中的标签可能跨块，等核对后再交给气泡及朗读。
                             text = "" if holding_tag else text.partition("[")[0]
                             holding_tag = True
-                        if text and not (missing_editor or pending_replan or desktop_hint):
+                        if text and not (missing_editor or pending_replan or desktop_hint or receipts):
                             emitted = True
                             yield ("text", text)
                     elif isinstance(chunk, ToolMessage):
                         emitted = True
                         tail = visible_text.end_call()
-                        if tail and not (missing_editor or pending_replan or desktop_hint or holding_tag):
+                        if tail and not (missing_editor or pending_replan or desktop_hint or holding_tag or receipts):
                             yield ("text", tail)
                         name = chunk.name or ""
                         import json as _json
@@ -1448,7 +1450,7 @@ class LangChainAgent:
                         try:
                             parsed = _json.loads(result)
                             sentinel = not isinstance(getattr(chunk, "artifact", None), dict) and isinstance(parsed, dict)
-                            if sentinel and name == "desktop_control" and parsed.get("tool") == name and parsed.get("status") in (
+                            if sentinel and name in ("desktop_control", "recycle_file") and parsed.get("tool") == name and parsed.get("status") in (
                                     "error", "blocked", "rejected", "cancelled", "unknown"):
                                 # 预检发生在确认前。只显示本地生成的原因，不回显未经批准的窗口名或正文。
                                 reason = parsed.get("message") or "桌面操作已停止。"
@@ -1484,6 +1486,9 @@ class LangChainAgent:
                             status, _ = classify_tool_result(name, result)
                         if status == "ok":
                             grounded_texts.append(result)
+                            completed_tools.add(name)
+                            if name in ("open_website", "send_email"):
+                                receipts.add(name)
                         recovery = {}
                         if name == "desktop_control" and isinstance(artifact, dict):
                             plan = tool_args.get(chunk.tool_call_id) or {}
@@ -1517,6 +1522,9 @@ class LangChainAgent:
                                 **recovery,
                                 **({"error_code": artifact["error_code"]}
                                    if isinstance(artifact, dict) and artifact.get("error_code") else {})})
+                        if name == "recycle_file" and isinstance(artifact, dict):
+                            yield ("done", result.removeprefix("失败："), {})
+                            return
                         if name == "desktop_control" and isinstance(artifact, dict):
                             if code in {"desktop_copied", "desktop_sent", "desktop_unknown", "desktop_stopped", "timeout"}:
                                 if code == "desktop_copied" and any(
@@ -1537,6 +1545,13 @@ class LangChainAgent:
             elif checked_input:
                 from app.agents.prompting.reply_guard import checked_input_reply
                 final = checked_input_reply(final, current_user_text.get())
+            if receipts:
+                from app.agents.prompting.reply_guard import receipt_reply
+                from app.agents.prompting.intent import current_user_text
+                only_receipts = completed_tools <= {"open_website", "lookup_email", "search_mail", "send_email"}
+                final = receipt_reply("" if only_receipts else final, receipts)
+                if "open_website" in receipts and "搜" in current_user_text.get() and only_receipts:
+                    yield ("meta", {"event": "website_unverified"})
             yield ("done", final or desktop_fallback, {"emotion": visible_text.emotion if not missing_editor else ""})
             return
         except Exception as e:

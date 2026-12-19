@@ -731,6 +731,7 @@ _CONFIG_EDITABLE = {
     },
     "multimodal": {
         "enabled": ("bool", False),
+        "desktop_vision_use_chat": ("bool", False),
         "provider": ("enum", ["auto", "minimax", "openai"]),
         "base_url": ("url", ""),
         "api_key": ("secret", ""),
@@ -836,6 +837,7 @@ def _config_edit_view(raw: dict, cfg) -> dict:
     mm = raw.get("multimodal") if isinstance(raw, dict) else None
     mm = mm if isinstance(mm, dict) else {}
     edit["multimodal"] = {
+        "desktop_vision_use_chat": mm.get("desktop_vision_use_chat") is True,
         "enabled": mm.get("enabled", True) not in (False, "false", "0", 0, ""),
         "provider": str(mm.get("provider", "auto")),
         "base_url": str(mm.get("base_url") or ""),

@@ -61,8 +61,11 @@ function renderConfigEdit(e){
       +field("cfg_app_open_chat_on_start","启动时打开对话","bool",!!(e.app&&e.app.open_chat_on_start))
       +field("cfg_app_start_minimized","启动最小化","bool",!!(e.app&&e.app.start_minimized))
       +field("cfg_app_log_level","日志级别","select",(e.app&&e.app.log_level)||"INFO",["INFO","DEBUG","WARNING","ERROR"]),
-    '<div class="sub-head">媒体生成 · 远程 API</div>'
-      +field("cfg_mm_enabled","启用媒体生成","bool",!!mm.enabled)
+    '<div class="sub-head">多模态与桌面识图</div>'
+      +field("cfg_mm_enabled","启用多模态","bool",!!mm.enabled)
+      +field("cfg_mm_desktop_vision","用聊天模型识别窗口","bool",!!mm.desktop_vision_use_chat)
+      +'<div class="hint" style="grid-column:1/-1;">开启后，桌面识图优先使用当前聊天模型。每张窗口图片都需单独确认。关闭后恢复专用识图配置，未配置时只用本机识别。</div>'
+      +'<div class="sub-head">媒体生成 · 远程 API</div>'
       +field("cfg_mm_provider","接口协议","select",mm.provider||"auto",["auto","minimax","openai"])
       +field("cfg_mm_base_url","API 地址（留空共享聊天配置）","text",mm.base_url||"")
       +field("cfg_mm_api_key","多模态 API Key","secret",mk.configured,null,{section:"multimodal",field:"api_key"})
@@ -113,7 +116,7 @@ async function saveConfigEdit(){
     app:{open_chat_on_start:gb("cfg_app_open_chat_on_start"),
          start_minimized:gb("cfg_app_start_minimized"),
          log_level:gv("cfg_app_log_level")},
-    multimodal:{enabled:gb("cfg_mm_enabled"),provider:gv("cfg_mm_provider"),
+    multimodal:{enabled:gb("cfg_mm_enabled"),desktop_vision_use_chat:gb("cfg_mm_desktop_vision"),provider:gv("cfg_mm_provider"),
                 base_url:gv("cfg_mm_base_url"),api_key:gv("cfg_mm_api_key"),
                 image_model:gv("cfg_mm_image_model"),aspect_ratio:gv("cfg_mm_aspect_ratio"),
                 video_model:gv("cfg_mm_video_model"),video_resolution:gv("cfg_mm_video_resolution"),

@@ -340,6 +340,19 @@ def test_voice_does_not_replace_the_draft_or_send_pending_files(window, monkeypa
     assert window.input_edit.toPlainText() == "草稿"
 
 
+def test_unclear_voice_action_stays_local_and_preserves_draft(window, monkeypatch):
+    window.char_cfg.voice_service_enabled = True
+    window.input_edit.setPlainText("保留草稿")
+    sent, notices = [], []
+    monkeypatch.setattr(window, "_quick_send", sent.append)
+    monkeypatch.setattr(window, "_append_system_msg", notices.append)
+    window._on_speech_text("流浪器打開得盈並射鎖大飛魚")
+    assert not sent and "尚未执行" in notices[0]
+    assert window.input_edit.toPlainText() == "保留草稿"
+    window._on_speech_text("在网易云音乐搜索爱错")
+    assert sent == ["在网易云音乐搜索爱错"]
+
+
 def test_cancelled_speech_cannot_return_late(window):
     window._tts_seq_next = 3
     window._pending_speak[2] = "过期"

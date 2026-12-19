@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 from app.core.paths import app_root
+from app.core.platform.desktop_apps import app_name as canonical_app
 import json
 import logging
 import os
@@ -32,7 +33,9 @@ _BUILTIN_MAP: dict[str, list[str]] = {
     "任务管理器": ["taskmgr.exe"],
     "msedge": ["msedge.exe"],
     "edge": ["msedge.exe"],
-    "chrome": ["chrome.exe"],
+    "chrome": [r"%PROGRAMFILES%\Google\Chrome\Application\chrome.exe",
+               r"%PROGRAMFILES(X86)%\Google\Chrome\Application\chrome.exe",
+               r"%LOCALAPPDATA%\Google\Chrome\Application\chrome.exe"],
     "google chrome": ["chrome.exe"],
     "firefox": ["firefox.exe"],
     "word": ["winword.exe"],
@@ -388,6 +391,9 @@ class AppRegistry:
             return None
 
         key = _normalize_key(name)
+        if key not in self._custom and (canonical := canonical_app(name)):
+            name = canonical
+            key = _normalize_key(name)
 
         # 内置精确匹配
         paths = self._all.get(key)

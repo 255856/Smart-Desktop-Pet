@@ -12,6 +12,19 @@ log = logging.getLogger(__name__)
 
 
 def confirmation_text(name, args):
+    if name == "recycle_file":
+        from app.agents.runtime.events import current_run_context, current_recycle_target
+        target = current_recycle_target.get()
+        if not current_run_context.get() or not target:
+            raise ValueError("文件未核对")
+        return target.review()
+    if name == "run_script":
+        from app.agents.runtime.events import current_script
+        path = args.get("script_path", "")
+        script = current_script.get()
+        preview = script.preview() if script else "无法读取预览，请先在本机核对脚本。"
+        return (f"脚本　{path}\n参数　{args.get('args', '')}\n"
+                "脚本会使用当前用户的权限，可能修改或永久删除文件。\n\n脚本内容\n" + preview)
     if name == "send_email":
         from app.agents.runtime.events import current_run_context
         ctx = current_run_context.get()
@@ -198,7 +211,7 @@ class _DangerConfirmDialog(QDialog):
         )
         layout.addWidget(title)
 
-        if name in {"send_email", "desktop_control"}:
+        if name in {"send_email", "desktop_control", "recycle_file", "run_script"}:
             self.resize(560, 480)
             body = QPlainTextEdit()
             body.setReadOnly(True)
@@ -215,6 +228,9 @@ class _DangerConfirmDialog(QDialog):
             "padding:10px 12px;"
         )
         layout.addWidget(body, 1)
+        if name == "recycle_file":
+            self.setWindowTitle("核对文件")
+            title.setText("将这个文件移入回收站吗？")
         from app.infra.desktop_plan import DesktopTaskPrompt
         if name == "desktop_control" and isinstance(args_pretty, DesktopTaskPrompt):
             title.setText("允许桌宠完成这次桌面任务吗？")
@@ -236,10 +252,9 @@ class _DangerConfirmDialog(QDialog):
         # Tab order 第一（No 是默认，跟 QMessageBox 一致）
         btn_row.addWidget(self._no_btn)
 
-        from app.infra.desktop_plan import DesktopTaskPrompt
         yes_label = "允许本次任务" if name == "desktop_control" and isinstance(args_pretty, DesktopTaskPrompt) else "允许执行"
         self._yes_btn = QPushButton({"send_email": "发送邮件", "click_mouse": "允许，等待 F8",
-                                     "remember_fact": "保存记忆"}.get(name, yes_label))
+                                     "recycle_file": "移入回收站", "remember_fact": "保存记忆"}.get(name, yes_label))
         self._yes_btn.setMinimumWidth(120)
         self._yes_btn.setMinimumHeight(34)
         self._yes_btn.setStyleSheet(

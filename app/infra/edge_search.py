@@ -1,11 +1,12 @@
-"""一次确认仅允许在新建的 Edge 访客窗口提交指定的必应搜索。"""
+"""一次确认仅允许在独立 Edge 或 Chrome 访客窗口提交指定的必应搜索。"""
 from __future__ import annotations
 
 import os
 from pathlib import Path
+import re
 import subprocess
 import time
-from urllib.parse import parse_qs, urlsplit
+from urllib.parse import parse_qs, urlsplit, urlencode
 
 from app.infra.desktop_plan import Stop, UnverifiedAction
 
@@ -29,22 +30,24 @@ def _bing(address, query=None):
         return False
 
 
-def _launch():
+def _launch(browser="Edge", url="https://www.bing.com/"):
     import win32gui as gui
 
+    chrome = browser == "Chrome"
+    binary = "Google/Chrome/Application/chrome.exe" if chrome else "Microsoft/Edge/Application/msedge.exe"
     for folder in ("ProgramFiles(x86)", "ProgramFiles"):
         if os.environ.get(folder):
-            exe = Path(os.environ[folder]) / "Microsoft/Edge/Application/msedge.exe"
+            exe = Path(os.environ[folder]) / binary
             if exe.is_file():
                 break
     else:
-        raise Stop("未找到系统安装的 Microsoft Edge，未搜索")
+        raise Stop(f"未找到系统安装的 {browser}，未搜索")
     # 独立配置目录使访客窗口不复用用户日常浏览器进程。只记录启动前的句柄，不读取页面标题。
-    profile = Path(os.environ["LOCALAPPDATA"]) / "DesktopPet" / "EdgeSearch"
+    profile = Path(os.environ["LOCALAPPDATA"]) / "DesktopPet" / (browser + "Search")
     before = set()
     gui.EnumWindows(lambda h, _: before.add(h) or True, None)
     subprocess.Popen([str(exe), "--guest", "--disable-sync", "--no-first-run", "--no-default-browser-check",
-                      f"--user-data-dir={profile}", "--new-window", "https://www.bing.com/"],
+                      f"--user-data-dir={profile}", "--new-window", url],
                      stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
 
     def created():
@@ -61,7 +64,7 @@ def _launch():
                 if (Path(proc.exe()) == exe and
                         {"--guest", "--disable-sync", f"--user-data-dir={profile}"} <= set(proc.cmdline())):
                     w = identity(h)
-                    if w and w.pid == proc.pid and _guest(w.title):
+                    if w and w.pid == proc.pid and (chrome or _guest(w.title)):
                         found.append(w)
             except psutil.Error:
                 pass
@@ -69,7 +72,7 @@ def _launch():
 
         gui.EnumWindows(collect, None)
         if len(found) > 1:
-            raise Stop("同时出现多个 Edge 访客窗口，无法确定搜索目标")
+            raise Stop(f"同时出现多个 {browser} 访客窗口，无法确定搜索目标")
         return found[0] if found else None
 
     return created
@@ -90,7 +93,8 @@ def _element(ui, window, aid, *, address=False):
             if not bar or bar.CurrentClassName != "LocationBarView":
                 continue
             toolbar = tree.ControlViewWalker.GetParentElement(bar)
-            if not toolbar or toolbar.CurrentClassName != "EdgeToolbarView":
+            toolbar_name = "ToolbarView" if window.exe.lower() == "chrome.exe" else "EdgeToolbarView"
+            if not toolbar or toolbar.CurrentClassName != toolbar_name:
                 continue
         if (el.CurrentProcessId == window.pid and el.CurrentIsEnabled and not el.CurrentIsOffscreen
                 and not el.CurrentIsPassword):
@@ -115,7 +119,32 @@ def _address(ui, w):
     return value.CurrentValue if value else ""
 
 
-def search(query, ui):
+def _guest_label(label):
+    # Chrome 同时打开多个访客窗口时会在原生头像按钮上显示计数。
+    return bool(re.fullmatch(r"(?:访客|Guest)(?: \([1-9]\d{0,2}\))?", label or ""))
+
+
+def _chrome_guest(ui, window):
+    api, tree = ui.api, ui.tree
+    root = tree.ElementFromHandle(window.hwnd)
+    avatars = root.FindAll(api.TreeScope_Descendants,
+                           tree.CreatePropertyCondition(api.UIA_ClassNamePropertyId, "AvatarToolbarButton"))
+    if avatars.Length != 1:
+        return False
+    avatar = avatars.GetElement(0)
+    toolbar = tree.ControlViewWalker.GetParentElement(avatar)
+    return bool(toolbar and toolbar.CurrentClassName == "ToolbarView" and avatar.CurrentProcessId == window.pid
+                and not avatar.CurrentIsOffscreen and _guest_label(avatar.CurrentName))
+
+
+def _chrome_address(address, query):
+    # Chrome 的原生地址栏可能省略 https://，只验证可见域名、路径和完整搜索词。
+    if not address or address.startswith(("/", "\\")):
+        return False
+    return _bing(address if "://" in address else "https://" + address, query)
+
+
+def search(query, ui, *, browser="Edge"):
     from app.infra.windows_desktop import identity
 
     deadline = time.monotonic() + 22
@@ -133,6 +162,21 @@ def search(query, ui):
             time.sleep(.12)
 
     check()
+    if browser == "Chrome":
+        # 此版本的 Chrome 不向 UIA 暴露网页表单。由启动参数提交一次，之后只读原生工具栏。
+        created = _launch("Chrome", "https://www.bing.com/search?" + urlencode({"q": query}))
+
+        def chrome_result():
+            w = created()
+            return (w and _chrome_guest(ui, w) and _chrome_address(_address(ui, w), query)
+                    and ui.same_window(w))
+        try:
+            wait_for(chrome_result)
+        except Exception as exc:
+            raise UnverifiedAction("已请求 Chrome 搜索，未核实访客窗口的地址或搜索词，请查看窗口，勿重复提交。") from exc
+        return "已在 Chrome 访客窗口核对必应搜索地址和搜索词，未检查结果正文。"
+    if browser != "Edge":
+        raise Stop("未指定受支持的浏览器")
     created = _launch()
 
     def search_button(w):

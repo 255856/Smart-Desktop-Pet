@@ -5,6 +5,7 @@ import re
 import json
 from contextvars import ContextVar
 from typing import Optional
+from app.core.platform.desktop_apps import BROWSERS, app_name
 
 current_action_intent = ContextVar("action_intent", default=None)
 current_user_text = ContextVar("user_text", default="")
@@ -21,13 +22,18 @@ def intent_middleware():
         allowed = _INTENT_TOOL_NAMES.get(intent)
         from app.modules.chat.sticker_policy import current_sticker_turn
         turn = current_sticker_turn.get()
-        if current_project_workspace.get() is not None:
+        if intent == "recycle":
+            request = request.override(tools=[t for t in request.tools if t.name in RECYCLE_TOOLS])
+        elif current_project_workspace.get() is not None:
             request = request.override(tools=[t for t in request.tools if t.name in PROJECT_PATH_ARGUMENTS])
         elif allowed:
             names = set(allowed) | set(_ALWAYS_TOOL_NAMES)
             # 操作现有窗口时重复启动程序会产生同名窗口，导致后续确认无法绑定唯一目标。
-            if intent == "desktop" and (edge_search_query(current_user_text.get()) or not re.search(
-                    r"打开|启动|拉起|调出|运行|新建|开一下|开个", current_user_text.get())):
+            text = current_user_text.get()
+            search = desktop_search(text)
+            if intent == "desktop" and ((search and search[0] in BROWSERS)
+                    or re.search(r"已(?:经)?打开|打开.{0,12}了[，。啊,]", text)
+                    or not re.search(r"打开|启动|拉起|调出|运行|新建|开一下|开个|点开", text)):
                 names.discard("open_app")
             if turn is not None and turn.allowed and not turn.sent:
                 names.add("send_sticker")
@@ -44,22 +50,60 @@ def intent_middleware():
 log = logging.getLogger(__name__)
 
 
-_EDGE_COMMAND = re.compile(
-    r"(?:^|打开|启动|使用|在|用)\s*(?:桌面(?:上)?的?)?\s*(?:microsoft\s*)?edge(?![a-z0-9_])", re.I)
-_SEARCH_VERB = re.compile(r"搜(?:索(?!框|栏|引擎)|一下|一搜)|查一下")
+_SEARCH_COMMAND = re.compile(
+    r"(?:^|打开|启动|使用|在|用|点开)\s*(?:(?:我?电脑|桌面)(?:上)?的?)?\s*"
+    r"((?:microsoft\s*)?edge|(?:google\s*)?chrome|谷歌浏览器|网易云(?:音乐)?|cloudmusic)(?![a-z0-9_])", re.I)
+_SEARCH_VERB = re.compile(r"搜索(?!框|栏|引擎)(?:一下)?|搜一下|搜一搜|查一下")
 _QUOTED = re.compile(r"""“([^”]*)”|"([^"]*)"|「([^」]*)」|‘([^’]*)’|'([^']*)'""")
 
 
-def edge_search_query(text: str) -> str | None:
-    """只接受明确要求提交的单个搜索词，保留引号内的标点。"""
+RECYCLE_TOOLS = ("list_desktop_files", "search_files", "recycle_file")
+_FILE_TARGET = re.compile(r"文件(?!传输助手)|文档|桌面上|回收站|[A-Za-z]:[\\/]|[.][a-zA-Z0-9]{1,8}(?![a-zA-Z0-9])", re.I)
+_REMOVE = re.compile(r"删(?:除|掉|了|一下|去)?|移除|(?:放|移|扔|丢)(?:到|进|入)回收站|回收文件")
+
+
+def removal_request(text: str) -> bool:
+    """只有本轮明确要求删除文件才提供回收入口。引用内容本身不能触发。"""
+    if not isinstance(text, str) or not text:
+        return False
     command = _QUOTED.sub("□", text)
-    edge = _EDGE_COMMAND.search(command)
-    if (not edge or _NEGATION_RE.search(command)
+    return bool(_REMOVE.search(command) and _FILE_TARGET.search(text)
+                and not _NEGATION_RE.search(command)
+                and not re.search(r"怎么|如何|为什么|能否|教程|提醒我|记住|已经|上次|刚才删|撤销|恢复|还原"
+                                  r"|删(?:除|掉)?(?:这个|那个|一条)?(?:提醒|闹钟|邮件|消息|记录|最后一位)", command))
+
+
+def desktop_search(text: str) -> tuple[str, str] | None:
+    command = _QUOTED.sub("□", text)
+    matches = list(_SEARCH_COMMAND.finditer(command))
+    if len(matches) != 1:
+        return None
+    match = matches[0]
+    app = app_name(match[1])
+    query = _search_query(text, command, match)
+    if not app or not query or query in ("吗", "吗？", "吗?", "呢", "呢？", "什么", "一下"):
+        return None
+    return app, query
+
+
+def matches_search(step, text):
+    return desktop_search(text) == (app_name(step["window"]), step["text"])
+
+
+def edge_search_query(text: str) -> str | None:
+    search = desktop_search(text)
+    return search[1] if search and search[0] == "Edge" else None
+
+
+def _search_query(text, command, match):
+    """只接受明确要求提交的单个搜索词，保留引号内的标点。"""
+    if (_NEGATION_RE.search(command)
             or re.search(r"只(?:需|要)?(?:填|输入)|不.{0,5}(?:搜|提交|回车|查一下)", command)):
         return None
-    tail = command[edge.end():]
+    tail = command[match.end():]
     verb = _SEARCH_VERB.search(tail)
-    if not verb or re.search(r"怎么|如何|为什么|提醒|记住|刚才|刚刚|已经|昨天", command[:edge.end()+verb.start()]):
+    if not verb or re.search(r"怎么|如何|为什么|提醒|记住|刚才|刚刚|已经(?!打开)|昨天|哔哩哔哩|B站|抖音|百度|谷歌搜索",
+                             command[:match.end()+verb.start()], re.I):
         return None
     quoted = list(_QUOTED.finditer(text))
     if quoted:
@@ -68,6 +112,8 @@ def edge_search_query(text: str) -> str | None:
             return None
         return quoted[0].group(quoted[0].lastindex) or None
     query = tail[verb.end():].lstrip(" ：:")
+    if re.search(r"[，,；;]\s*(?:然后|接着|再|并|顺便|帮我|记住|发送|删除|打开|提醒)", query):
+        return None
     if not query:
         typed = re.search(r"(?:输入(?!框)|填入|键入)\s*(.+?)(?:进行|并|然后|再)?$", tail[:verb.start()])
         query = typed[1].strip(" ，,") if typed else ""
@@ -75,6 +121,8 @@ def edge_search_query(text: str) -> str | None:
 
 
 _CALC_TASK = re.compile(
+    r"(?:计算器|计数器|calculator).{0,24}?(?:退格|删(?:掉|除|去)?(?:最后|末尾|一位|[。！!？?]?$)|backspace)"
+    r"|"
     r"(?:计算器|计数器|calculator).{0,24}?\d+\s*(?:加|[+＋])\s*\d+"
     r"|(?:点击|点一下|按下)(?:屏幕|鼠标).{0,8}(?:计算|算一下)"
     r"|(?:点击|操作|按一下)(?:计算器|计数器|calculator)(?:啊|吧|呀|[。！!]?$)", re.I)
@@ -86,8 +134,20 @@ def calculator_task(text):
 
 def linked_desktop_task(text):
     # “打开计算器，并且计算…”和“打开 Edge，在输入框输入…进行搜索”都只需桌面工具链。
-    return bool(edge_search_query(text) or calculator_task(text)) and not re.search(
-        r"提醒|邮件|微信|发给|翻译|下载|另[外一]|顺便|记住|天气|发送|删除|关闭|锁屏|新建|设置|生成", _QUOTED.sub("", text))
+    return bool(desktop_search(text) or calculator_task(text)) and not re.search(
+        r"提醒|邮件|微信|发给|翻译|下载|另[外一]|顺便|记住|天气|发送|关闭|锁屏|新建|设置|生成", _QUOTED.sub("", text))
+
+
+def ambiguous_voice_action(text):
+    """只拦截语音里可见的指令缺损、冲突或同音误识别，不自动猜测更正后的操作。"""
+    command = _QUOTED.sub("□", text.strip())
+    if not re.search(r"打开|打開|搜|射鎖|射锁|查找|点击|點擊|删除|刪除|发送|發送|回收", command):
+        return False
+    if (re.search(r"流浪器|浏览气|瀏覽氣|射[鎖锁]|搜[鎖锁]|打[開开]得盈|听不清|聽不清|�|\[噪音\]", command)
+            or re.search(r"(?:搜索|打开|发送|删除).{0,24}(?:不对|说错了|算了|別了|取消)[。！!]*$", command)):
+        return True
+    return not desktop_search(text) and bool(re.fullmatch(
+        r"(?:请|麻烦|帮我|你|给我|现在|再|\s)*(?:打开|打開|搜索?|查找|点击|删除|发送)(?:一下)?[啊吧呢吗嗎。！？?!\s]*", command))
 
 _CHAT_ACTION = re.compile(
     r"(?:微信|WeChat|文件传输助手|QQ)[^，。！？\n]{0,24}"
@@ -127,7 +187,8 @@ _INTENT_TOOL_PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
     # 明确要上网找教程、软件时，不能把搜索词当作本机操作。
     ("web_search", re.compile(
         r"(?:联网搜|上网搜|网上搜|搜索|搜一下|查一下|找一下)[^，。！？\n]{0,32}(?:教程|攻略|插件|软件|用法)")),
-    ("desktop", _EDGE_COMMAND),
+    ("desktop", _SEARCH_COMMAND),
+    ("web_search", re.compile(r"(?:浏览器|网页).{0,10}(?:抖音|哔哩哔哩|B站).{0,14}搜", re.I)),
     ("desktop", _CHAT_ACTION),
     ("desktop", _CALC_TASK),
     # 桌面控件操作优先于联网搜索的「找一下」「内容」「消息」等泛词。
@@ -243,7 +304,10 @@ def detect_action_intent(text: str, *, previous: str = "") -> Optional[str]:
     if not text:
         return None
     text = text.strip()
-    if previous and _RECHECK.fullmatch(text):
+    if removal_request(text):
+        return "recycle"
+    if previous and (_RECHECK.fullmatch(text) or re.fullmatch(
+            r"(?:你|我)?(?:已经|刚刚)?(?:打开|恢复)(?:了)?(?:窗口|程序|应用)了?[啊呀吧。！!]*|(?:你)?(?:重新|再)试一?下[。！!]*", text)):
         # 只沿用可见的工具类别。上一轮的步骤和确认都不能带到本轮。
         prior = detect_action_intent(previous)
         if prior in ("desktop", "mouse_click"):
@@ -252,7 +316,7 @@ def detect_action_intent(text: str, *, previous: str = "") -> Optional[str]:
         m = pat.search(text)
         if not m:
             continue
-        if pat is _EDGE_COMMAND and not edge_search_query(text):
+        if pat is _SEARCH_COMMAND and not desktop_search(text):
             continue
         if pat is _CHAT_ACTION:
             # 否定或复述发送经历时不要再让「消息」命中联网搜索。
@@ -267,10 +331,12 @@ def detect_action_intent(text: str, *, previous: str = "") -> Optional[str]:
         return intent
     return None
 
-_NEGATION_RE = re.compile(r"(?:不要|别|不用|不需要|无需|没必要|禁止|甭|勿|取消)")
+_NEGATION_RE = re.compile(r"(?:不要|别|不用|不需要|不想|不能|不许|无需|没必要|禁止|甭|勿|取消)")
 
 def request_action_parts(text: str) -> list[str]:
     """Return the explicit action clauses used by completion tracking."""
+    if removal_request(text):
+        return [text.strip()]
     parts = re.split(r"[，,；;]|\s*(?:然后|接着|再帮|并且|并|同时|顺便|另外|以及|还有)\s*",
                      (text or "").strip())
     return [p.strip() for p in parts if p.strip() and _ACTION_VERB_RE.search(p)]
@@ -300,6 +366,7 @@ _ALWAYS_TOOL_NAMES: tuple[str, ...] = (
 )
 
 _INTENT_TOOL_NAMES: dict[str, tuple[str, ...]] = {
+    "recycle": RECYCLE_TOOLS,
     "mail": ("lookup_email", "search_mail", "send_email", "get_current_time", "date_info"),
     "desktop": ("desktop_control", "open_app", "list_installed_apps"),
     "mouse_click": ("click_mouse", "calculate", "convert_units", "desktop_control"),

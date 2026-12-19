@@ -10,7 +10,8 @@ import subprocess
 import sys
 import time
 
-from app.infra.desktop_plan import (PICK_EDITOR, Window, Stop, UnverifiedAction, Replan,
+from app.core.platform.desktop_apps import BROWSERS, app_name
+from app.infra.desktop_plan import (PICK_EDITOR, Window, Stop, UnverifiedAction, Replan, WindowMissing,
                                     bind, key, private, run_steps, unsafe, validate)
 
 
@@ -68,7 +69,7 @@ def prepare(steps):
     import win32gui as gui
     import win32process
     validate(steps)
-    if steps[0]["action"] == "search":
+    if steps[0]["action"] == "search" and app_name(steps[0]["window"]) in BROWSERS:
         # 仅在确认后创建专用访客窗口，不枚举或绑定用户正在浏览的页面。
         return {}
     foreground = gui.GetForegroundWindow()
@@ -80,11 +81,19 @@ def prepare(steps):
             windows.append(w)
         return True
 
-    gui.EnumWindows(collect, None)
-    # 从桌宠聊天框发起时，前台是桌宠本身。选用它下面第一个普通窗口，完整标题仍需用户核对。
-    if foreground and win32process.GetWindowThreadProcessId(foreground)[1] == os.getpid():
-        foreground = next((w.hwnd for w in windows if not gui.GetWindowLong(w.hwnd, -20) & 0x80), 0)
-    return bind(steps, windows, foreground)
+    deadline = time.monotonic() + 1.8
+    while True:
+        windows.clear()
+        gui.EnumWindows(collect, None)
+        # 从桌宠聊天框发起时，选用它下面第一个普通窗口。仅已知应用可等待启动。
+        if foreground and win32process.GetWindowThreadProcessId(foreground)[1] == os.getpid():
+            foreground = next((w.hwnd for w in windows if not gui.GetWindowLong(w.hwnd, -20) & 0x80), 0)
+        try:
+            return bind(steps, windows, foreground)
+        except WindowMissing:
+            if time.monotonic() >= deadline or not all(app_name(s["window"]) for s in steps):
+                raise
+            time.sleep(.2)
 
 
 @dataclass
@@ -257,6 +266,12 @@ class WindowsDesktop:
             verify_focus()
             try:
                 p.SetValue(step["text"])
+                # Chromium 内嵌编辑框异步应用更改。只等待空值，不重写，也不覆盖其他输入。
+                deadline = time.monotonic() + 1
+                while p.CurrentValue == "" and time.monotonic() < deadline:
+                    check(after_input=True)
+                    verify_focus()
+                    time.sleep(.05)
                 check(after_input=True)
                 verify_focus()
                 if p.CurrentValue != step["text"]:
@@ -381,7 +396,27 @@ def click_ocr(w, node, check):
         raise UnverifiedAction("目标窗口未响应点击")
 
 
-def vision_frame(w):
+def _local_landmark(w, target, width, height, pixels):
+    """优先用同名的原生控件复核。只把唯一匹配项的类型和相对区域带出识别进程。"""
+    import win32gui
+    from app.infra.desktop_plan import region_of
+    try:
+        matches = [n for n in WindowsDesktop().scan(w, False) if n.matches(target, "wait")]
+        if len(matches) == 1:
+            node = matches[0]
+            rect = node.element.CurrentBoundingRectangle
+            point = win32gui.ScreenToClient(w.hwnd, ((rect.left + rect.right) // 2, (rect.top + rect.bottom) // 2))
+            return {"来源": "控件", "类型": node.role, "区域": region_of(point, width, height)}
+        if not matches and not target.startswith("#"):
+            matches = [n for n in recognize_pixels(width, height, pixels) if key(n.name) == key(target)]
+            if len(matches) == 1:
+                return {"来源": "OCR", "类型": "文字", "区域": region_of(matches[0].point, width, height)}
+    except Exception:
+        pass  # 无本地旁证时保留只读识图，不赋予操作权限。
+    return None
+
+
+def vision_frame(w, target=None):
     import base64
     import io
     from PIL import Image
@@ -394,7 +429,13 @@ def vision_frame(w):
     image.thumbnail((1280, 1280))
     output = io.BytesIO()
     image.save(output, format="PNG")
-    return "data:image/png;base64," + base64.b64encode(output.getvalue()).decode("ascii")
+    frame = "data:image/png;base64," + base64.b64encode(output.getvalue()).decode("ascii")
+    if target is None:
+        return frame
+    local = _local_landmark(w, target, width, height, pixels)
+    if identity(w.hwnd) != w:
+        raise Stop("复核期间窗口发生变化，已丢弃画面")
+    return {"frame": frame, "local": local}
 
 
 def execute(steps, scope, cancelled):
@@ -447,10 +488,17 @@ if __name__ == "__main__":
         frozen = {k: Window(**v) for k, v in bindings.items()}
         validate(plan)
         if plan[0]["action"] == "search":
-            from app.infra.edge_search import search
-            response = {"results": [search(plan[0]["text"], WindowsDesktop())]}
+            step = plan[0]
+            app = app_name(step["window"])
+            if app in BROWSERS:
+                from app.infra.edge_search import search
+                result = search(step["text"], WindowsDesktop(), browser=app)
+            else:
+                from app.infra.app_search import search
+                result = search(WindowsDesktop(), frozen[step["window"]], step["text"])
+            response = {"results": [result]}
         elif plan[0]["action"] == "vision":
-            response = {"results": [vision_frame(frozen[plan[0]["window"]])]}
+            response = {"results": [vision_frame(frozen[plan[0]["window"]], plan[0]["target"])]}
         else:
             response = {"results": run_steps(plan, frozen, WindowsDesktop())}
     except Replan as exc:

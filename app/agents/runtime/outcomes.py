@@ -122,6 +122,9 @@ def reduce_run_outcome(context: RunContext, events: list[AgentEvent]) -> RunOutc
     if any(e.kind == "meta" and e.payload.get("event") == "budget_closing" for e in events):
         return RunOutcome(context.root_run_id, "partial" if "ok" in statuses else "unknown", tuple(results),
                           "执行预算已到收尾边界，尚未确认完整任务完成")
+    if status == "success" and any(e.kind == "meta" and e.payload.get("event") == "website_unverified"
+                                   for e in events):
+        return RunOutcome(context.root_run_id, "partial", tuple(results), "已请求打开网址，未核实搜索结果页")
     if status == "success" and any(e.kind == "meta" and e.payload.get("event") == "desktop_chat_hint"
                                    for e in events):
         return RunOutcome(context.root_run_id, "partial", tuple(results), "仅观察到会话标题线索")

@@ -159,19 +159,14 @@ def open_website(url: str) -> str:
     # 让桌宠换一个国内能直连的站点（B 站 / 网易云 / 酷狗…）。
     reach = _probe_reachable(url)
     if reach is False:
-        return (f"错误：这个网址在这台机器上**连不通**（{url}）。",
-                f"多半是站点被墙或网络不通（YouTube / X / Twitter 在本机都连不上）。",
-                f"请换一个国内能直连的来源再打开（B 站 / 网易云 / 酷狗 / QQ 音乐），",
-                f"或者把网页内容**读给我**（web_search / fetch），别让主人点开打不开的页面。")
+        return f"错误：这个网址在这台机器上**连不通**（{url}），未请求打开。"
     try:
         ok = webbrowser.open(url)
         if not ok:
             return f"错误：浏览器打开失败（可能没有默认浏览器），URL={url}"
     except Exception as e:  # noqa: BLE001
         return f"错误：打开网址失败：{e}（URL={url}）"
-    if reach is None:
-        return f"已在浏览器打开 {url}{warning}（没探到可达性，可能打不开）"
-    return f"已在浏览器打开 {url}{warning}"
+    return f"已请求浏览器打开 {url}{warning}，尚未核实页面是否加载或显示结果。"
 
 
 @tool(

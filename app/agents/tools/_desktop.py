@@ -52,8 +52,8 @@ def desktop_control(**args):
         if stopped():
             raise Stop("请求已取消或本轮桌面授权已过期。")
         if args["steps"][0]["action"] == "search":
-            from app.agents.prompting.intent import current_user_text, edge_search_query
-            if edge_search_query(current_user_text.get()) != args["steps"][0]["text"]:
+            from app.agents.prompting.intent import current_user_text, matches_search
+            if not matches_search(args["steps"][0], current_user_text.get()):
                 raise Stop("搜索词与本轮要求不一致，未提交。")
             if ctx.desktop_searches:
                 raise Stop("本轮已发起过搜索，请核对窗口，勿重复提交。")
@@ -66,11 +66,20 @@ def desktop_control(**args):
             w = plan.scope[step["window"]]
             if not plan.vision or identity(w.hwnd) != w:
                 raise Stop("识图目标已变化，已丢弃画面。")
-            results = [locate_icon(plan.vision, step["target"], results[0], stopped)]
+            frame = results[0]
+            try:
+                results = [locate_icon(plan.vision, step["target"], frame["frame"], stopped, local=frame["local"])]
+            except Stop as exc:
+                local = frame["local"]
+                if not local or stopped() or identity(w.hwnd) != w:
+                    raise
+                raise Stop(f"{exc} 本机{local['来源']}在{local['区域']}找到同名{local['类型']}，仅供参考。") from exc
+            if identity(w.hwnd) != w:
+                raise Stop("识图期间窗口发生变化，已丢弃过时结果。")
         remember_inputs(args["steps"], plan.scope, results, ctx.desktop_no_edits)
         if any(isinstance(r, str) and r.startswith("已尝试点击") for r in results):
             ctx.desktop_uncertain.update(plan.scope.values())
-            return ToolResult("unknown", "已尝试点击，无法核实切换结果。请检查目标窗口，勿重复点击。",
+            return ToolResult("unknown", "已尝试点击，缺少可核对的结果。请检查目标窗口，勿重复点击。",
                               error_code="desktop_unknown")
         if any(isinstance(r, str) and "未核实会话身份" in r for r in results):
             return ToolResult("ok", json.dumps({"步骤结果": results, "提示": "仅为画面线索，不代表已进入会话。"},
@@ -106,8 +115,9 @@ def desktop_control(**args):
 def register(reg):
     reg.register(Tool("desktop_control",
         "应用户要求识别 Windows 窗口、按名称找按钮、跨应用连续操作。未知控件先 observe，"
-        "用户指定 Edge 搜索时仅用单步 search，window 填 Edge，text 照抄搜索词，自动打开访客窗口、输入并提交到必应。"
+        "用户指定 Edge、Chrome 或网易云音乐搜索时仅用单步 search，window 填指定应用，text 照抄搜索词。"
+        "浏览器使用独立访客窗口向必应提交。网易云使用客户端搜索框，不播放。"
         "按名称或 #ID 操作。expect 只用点击后新出现的标签。input 只填空白输入框，不能填 OCR 文字。"
         "聊天消息直接单步 draft，window 填应用，target 填收件人，text 填全文，明确要求发送才传 send=true。"
-        "微信文件传输助手请用 draft，未核实会话仅可复制。单独 vision 可定位图标。一次任务确认可覆盖所列窗口内最多 12 步普通操作、有效 60 秒，外发等专项动作单独确认。Esc 停止。"
+        "微信文件传输助手请用 draft，未核实会话仅可复制。单独 vision 可核对图标、界面结构和状态。一次任务确认可覆盖所列窗口内最多 12 步普通操作、有效 60 秒，外发等专项动作单独确认。Esc 停止。"
         "只操作明确授权的非敏感目标，失败勿重放。", SCHEMA, desktop_control))

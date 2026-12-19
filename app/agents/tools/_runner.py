@@ -2,6 +2,8 @@
 from __future__ import annotations
 
 import logging
+from dataclasses import dataclass, field
+import hashlib
 import os
 import platform
 import signal
@@ -35,6 +37,34 @@ def _is_under_sandbox(p: Path) -> bool:
     C:\\Users\\alice-backup\\x.py 通过 C:\\Users\\alice 的沙箱检查。
     """
     return is_under_any(p, _sandbox_roots())
+
+
+@dataclass(frozen=True)
+class ScriptReview:
+    path: Path
+    digest: bytes
+    data: bytes = field(repr=False)
+
+    def preview(self):
+        return self.data[:65536].decode("utf-8-sig", errors="replace") + (
+            "\n（内容过长，仅显示开头 64 KiB）" if len(self.data) > 65536 else "")
+
+
+def review_script(path):
+    if not isinstance(path, str) or not path:
+        return None
+    try:
+        p = Path(path).expanduser().resolve(strict=True)
+        if not _is_under_sandbox(p) or not p.is_file() or p.suffix.lower() not in {".py", ".ps1", ".cmd", ".sh", ".bat"}:
+            return None
+        with p.open("rb") as source:
+            data = source.read(65537)
+            digest = hashlib.sha256(data)
+            for block in iter(lambda: source.read(65536), b""):
+                digest.update(block)
+        return ScriptReview(p, digest.digest(), data)
+    except (OSError, RuntimeError, ValueError):
+        return None
 
 
 def _command_for(script: Path) -> list[str]:
@@ -85,6 +115,12 @@ def register(reg: ToolRegistry) -> None:
         if not _is_under_sandbox(p):
             return (f"安全策略拒绝：脚本必须在用户主目录下。"
                     f"路径 {p} 在沙箱外。")
+        from app.agents.runtime.events import current_script, current_tool_grant
+        reviewed = current_script.get()
+        if current_tool_grant.get() and reviewed is None:
+            return "错误：未核对脚本内容，已停止执行。"
+        if reviewed and reviewed != review_script(script_path):
+            return "错误：脚本在确认后发生变化，已停止执行。"
         cmd = _command_for(p)
         from app.core.execution_context import current_project_workspace, current_request_cancel
         if p.suffix.lower() == ".py" and current_project_workspace.get() is not None:

@@ -7,13 +7,14 @@ import re
 import time
 import threading
 import unicodedata
+from app.core.platform.desktop_apps import BROWSERS, PROCESSES, SEARCH_APPS, app_name
 
 current_plan = ContextVar("confirmed_desktop_plan", default=None)
 PICK_EDITOR = "用户选定"
 ACTIONS = {"observe": "识别界面", "click": "点击", "input": "填写空白输入框", "wait": "等待出现", "focus": "切到前台"}
 ACTIONS["draft"] = "核对消息草稿"
-ACTIONS["vision"] = "视觉查找图标"
-ACTIONS["search"] = "在 Edge 新访客窗口搜索必应"
+ACTIONS["vision"] = "视觉识别界面结构"
+ACTIONS["search"] = "在指定应用搜索"
 _TEXT = {"type": "string", "minLength": 1, "maxLength": 100}
 SCHEMA = {
     "type": "object", "additionalProperties": False, "required": ["steps"],
@@ -50,6 +51,10 @@ class PlanError(Stop):
     """计划或目标不可用，尚未执行，也不属于权限拒绝。"""
 
 
+class WindowMissing(PlanError):
+    """应用可能尚在启动，只对未找到窗口的情况允许短暂等待。"""
+
+
 class UnverifiedAction(Stop):
     """调用已经发出，无法确认应用最终状态。"""
 
@@ -62,6 +67,14 @@ class Replan(Stop):
 
 def key(s):
     return re.sub(r"\s+", "", unicodedata.normalize("NFKC", s)).casefold()
+
+
+def region_of(point, width, height):
+    x, y = point
+    if not (0 <= x < width and 0 <= y < height):
+        return "未知"
+    return (("左上", "中上", "右上"), ("左中", "中央", "右中"),
+            ("左下", "中下", "右下"))[3 * y // height][3 * x // width]
 
 
 def private(s):
@@ -202,14 +215,14 @@ def validate(steps):
                 raise PlanError(prefix + "只允许可见的单行文字。")
         if op == "search":
             if (len(steps) != 1 or set(step) != {"window", "action", "text"}
-                    or _APP_ALIASES.get(key(step["window"]).removesuffix(".exe")) != "Edge"):
-                raise PlanError("浏览器搜索需单独一步，窗口填 Edge，text 填本轮指定的搜索词。")
+                    or app_name(step["window"]) not in SEARCH_APPS):
+                raise PlanError("搜索需单独一步，窗口填 Edge、Chrome 或网易云音乐，text 填本轮指定的搜索词。")
             if private(step["text"]) or len(step["text"]) > 200:
                 raise Stop("请使用不含敏感信息且不超过 200 字的搜索词。")
             continue
         if op == "vision":
             if len(steps) != 1 or set(step) != {"window", "action", "target"}:
-                raise PlanError("视觉识别需要单独指定一个窗口和要查找的图标。")
+                raise PlanError("视觉识别需要单独指定一个窗口和要核对的界面元素。")
             if private(step["window"]) or unsafe(step["target"]):
                 raise Stop("不提供敏感窗口或高风险控件的视觉定位。")
             continue
@@ -248,16 +261,6 @@ def validate(steps):
         raise PlanError("一次最多指定 4 个窗口。")
 
 
-_APP_NAMES = {
-    "记事本": ("notepad.exe",),
-    "计算器": ("calculatorapp.exe", "calculator.exe", "calc.exe"),
-    "Edge": ("msedge.exe",),
-}
-_APP_ALIASES = {exe.removesuffix(".exe"): name for name, exes in _APP_NAMES.items() for exe in exes}
-_APP_ALIASES.update({"计数器": "计算器", "edge": "Edge", "microsoftedge": "Edge",
-                     "edge浏览器": "Edge", "microsoftedge浏览器": "Edge"})
-
-
 def _visible_title(w):
     # 标题原文仍用于冻结窗口身份。仅处理 Edge 自带的品牌后缀，不移除网页标题中的控制字符。
     if w.exe.casefold() == "msedge.exe" and w.title.endswith("Microsoft\u200b Edge"):
@@ -285,7 +288,7 @@ def _notepad_after_input(window, text, device):
 
 def bind(steps, windows, foreground):
     validate(steps)
-    if steps[0]["action"] == "search":
+    if steps[0]["action"] == "search" and app_name(steps[0]["window"]) in BROWSERS:
         return {}
     scope = {}
     for index, step in enumerate(steps, 1):
@@ -293,24 +296,24 @@ def bind(steps, windows, foreground):
         if name in scope:
             continue
         query = key(name)
-        app = _APP_ALIASES.get(query.removesuffix(".exe"), query)
+        app = app_name(name)
         if name == "当前窗口":
             found = [w for w in windows if w.hwnd == foreground]
-        elif app in _APP_NAMES:
+        elif app in PROCESSES:
             # 本地化标题可能只有英文，网页标题也可能恰好叫“记事本”。应用名仅匹配对应进程。
-            found = [w for w in windows if w.exe.casefold() in _APP_NAMES[app]]
+            found = [w for w in windows if w.exe.casefold() in PROCESSES[app]]
         else:
             found = [w for w in windows if query == key(w.title)]
             if not found and len(query) >= 2:
                 found = [w for w in windows if query in key(w.title)
                          or query in (w.exe.casefold(), w.exe.casefold().removesuffix(".exe"))]
         # 确认前只回显内置应用名，不把真实标题或模型传入的任意文本带回聊天。
-        label = app if app in _APP_NAMES else "目标"
+        label = app or "目标"
         if not found:
             if manual_notepad(step):
                 # 单步且明确要求手选。等 F8 时再绑定前台记事本，不能用其他程序的同名标题。
                 return {}
-            raise PlanError(f"第 {index} 步未找到可用的{label}窗口。请打开窗口，确认未最小化并核对标题。")
+            raise WindowMissing(f"第 {index} 步未找到可用的{label}窗口。请打开窗口，确认未最小化并核对标题。")
         if len(found) > 1:
             raise PlanError(f"第 {index} 步匹配到多个{label}窗口。请指定唯一的窗口标题，或将其他同名窗口最小化。")
         w = found[0]
@@ -366,6 +369,15 @@ def confirmation(steps, scope, task_goal=""):
                 "请在 15 秒内打开空白文档，点击正文区，按 F8 选定。只填写此时位于前台的记事本空白正文。"
                 "不会保存文件。按 Esc 取消。")
     if steps[0]["action"] == "search":
+        app = app_name(steps[0]["window"])
+        query = steps[0]["text"]
+        if app == "网易云音乐":
+            w = scope[steps[0]["window"]]
+            return (f"在网易云音乐（{w.exe}，进程 {w.pid}）的空白搜索框中填写并提交一次。\n\n搜索词　{query}\n\n"
+                    "搜索词会交给网易云音乐，可能留下搜索记录。只核对搜索框和结果区域，不播放。Esc 可停止。")
+        if app == "Chrome":
+            return (f"在 Google Chrome 独立访客窗口向必应提交一次搜索网址。\n\n搜索词　{query}\n\n"
+                    "只核对访客标识、地址栏域名和搜索词，不读取其他标签或结果正文。Esc 可停止，提交后无法撤回。")
         return ("将打开 Microsoft Edge 新访客窗口，在必应搜索框填写并提交一次下列搜索词。\n\n"
                 f"搜索词　{steps[0]['text']}\n\n"
                 "搜索词将发送至必应。只核对搜索页地址，不读取其他标签或返回网页正文。Esc 可停止，已提交的搜索无法撤回。")
@@ -473,7 +485,13 @@ class _CalculatorState:
         # Windows 按加号后只改变表达式，下一位会替换左操作数。按等号后两栏须同时吻合。
         pending = re.fullmatch(r"([0-9]{1,5})\+", self.formula)
         digit = re.fullmatch(r"num([0-9])Button", button)
-        if digit and (not self.formula or pending):
+        if button == "backSpaceButton":
+            if self.formula.endswith("="):
+                raise Stop(f"计算器显示的是运算结果 {self.display}，退格只能清掉表达式，不能删掉末位，未按键")
+            if self.formula or self.display == "0":
+                raise Stop("当前不是可核对的整数输入状态，未按退格")
+            result = _CalculatorState(self.display[:-1] or "0", "")
+        elif digit and (not self.formula or pending):
             prefix = "" if self.display == "0" or after_plus else self.display
             result = _CalculatorState(prefix + digit[1], self.formula)
         elif button == "plusButton" and not self.formula:
@@ -503,7 +521,8 @@ def _matching_nodes(nodes, label, action, *, calculator):
         digit = re.fullmatch(r"(?:数字)?([0-9])", key(label))
         if digit:
             return [n for n in nodes if n.role == "按钮" and n.automation_id == f"num{digit[1]}Button"]
-        symbol = {"+": "plusButton", "=": "equalButton"}.get(key(label))
+        symbol = {"+": "plusButton", "=": "equalButton", "退格": "backSpaceButton",
+                  "backspace": "backSpaceButton", "⌫": "backSpaceButton"}.get(key(label))
         if symbol:
             return [n for n in nodes if n.role == "按钮" and n.automation_id == symbol]
     if calculator and action == "wait" and (value := _calculator_value(label)) is not None:
@@ -541,7 +560,7 @@ def run_steps(steps, scope, device, *, timeout=25, clock=time.monotonic, sleep=t
             sleep(.1)
         check()
 
-    def locate(label, action, expect=None):
+    def locate(label, action, expect=None, *, clicked_id=""):
         until = min(deadline, clock() + 3)
         calculator = window.exe.casefold() == "calculatorapp.exe" and not ocr
         while True:
@@ -552,6 +571,9 @@ def run_steps(steps, scope, device, *, timeout=25, clock=time.monotonic, sleep=t
                 if _CalculatorState.read(nodes) == label:
                     return None, None
                 if clock() >= until:
+                    current = _CalculatorState.read(nodes)
+                    if clicked_id == "backSpaceButton" and current:
+                        raise Stop(f"已按退格，计算器仍显示 {current.display}，未核实末位删除")
                     raise Stop("未核实计算器的显示值和表达式")
                 sleep(.08)
                 continue
@@ -580,6 +602,8 @@ def run_steps(steps, scope, device, *, timeout=25, clock=time.monotonic, sleep=t
                     raise Stop("预期文字在点击前就已出现，请选用点击后才出现的标志")
                 if calculator and action == "click" and matches[0].role == "按钮":
                     state = _CalculatorState.read(nodes)
+                    if not state and matches[0].automation_id == "backSpaceButton":
+                        raise Stop("无法读取计算器的整数显示，未按退格")
                     previous, last_key = calculator_steps.get(window, (None, None))
                     if previous and previous != state:
                         raise Stop("计算器在两步之间发生变化")
@@ -652,12 +676,12 @@ def run_steps(steps, scope, device, *, timeout=25, clock=time.monotonic, sleep=t
                 dispatched = True
                 check(after_input=op == "input")
                 if expect:
-                    locate(expect, "wait")
+                    locate(expect, "wait", clicked_id=node.automation_id)
                     result = ("右上区域已出现预期文字，未核实会话身份" if is_wechat(window) and ocr
                               else "已核对预期结果")
                     if isinstance(expect, _CalculatorState):
                         calculator_steps[window] = (expect, node.automation_id)
-                        if node.automation_id == "equalButton":
+                        if node.automation_id in ("equalButton", "backSpaceButton"):
                             result += "，计算器显示为 " + expect.display
                     else:
                         calculator_steps.pop(window, None)

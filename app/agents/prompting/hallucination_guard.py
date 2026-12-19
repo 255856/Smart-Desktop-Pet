@@ -235,7 +235,7 @@ class RiskyToolConfirm:
         import uuid
         from langchain.agents.middleware import wrap_tool_call
         from app.agents.runtime.events import (AgentEvent, current_run_context,
-            current_event_sink, current_tool_grant, args_digest)
+            current_event_sink, current_tool_grant, current_script, current_recycle_target, args_digest)
         from app.core.execution_context import current_request_cancel
         from app.agents.prompting.companion_policy import evaluate_tool, Decision
 
@@ -245,7 +245,7 @@ class RiskyToolConfirm:
         async def gate(request, handler):
             tc = getattr(request, "tool_call", None) or {}
             ctx = current_run_context.get()
-            if tc.get("name") != "desktop_control" or not ctx:
+            if tc.get("name") not in ("desktop_control", "recycle_file") or not ctx:
                 return await checked_call(request, handler)
             # 模型可能并行查询多个窗口。序列化整个操作，避免争用确认框和执行器。
             # 并发提交的写操作不能依赖尚未返回的观察结果，也不能在失败后继续排队执行。
@@ -275,6 +275,26 @@ class RiskyToolConfirm:
             from app.agents.tools._risk import INTERACTIVE_TOOLS
             if name in INTERACTIVE_TOOLS and (not ctx or not ctx.interactive):
                 return stopped("blocked", "此工具仅限用户主动聊天时使用。")
+            from app.agents.prompting.intent import current_user_text, removal_request, RECYCLE_TOOLS
+            from app.agents.tools import _recycle
+            removal = removal_request(current_user_text.get())
+            if removal and name not in RECYCLE_TOOLS:
+                return stopped("blocked", "删除文件仅可使用回收站，请核对单个文件的完整路径。")
+            recycle = None
+            script = None
+            if name == "run_script" and isinstance(args, dict) and "script_path" in args:
+                from app.agents.tools._runner import review_script
+                script = await asyncio.to_thread(review_script, args.get("script_path"))
+                if script is None:
+                    return stopped("blocked", "无法读取脚本预览。请核对脚本路径、类型和读取权限，未执行。")
+            if name == "recycle_file":
+                if (not removal or queued or ctx.recycle_attempts or not isinstance(args, dict)
+                        or set(args) != {"path"}):
+                    return stopped("blocked", "请单独指定一个要移入回收站的文件。")
+                try:
+                    recycle = await asyncio.to_thread(_recycle.requested_target, args["path"], current_user_text.get())
+                except ValueError as exc:
+                    return stopped("blocked", str(exc))
             if name == "send_email" and (not isinstance(args, dict) or not ctx.mail_target(args)):
                 return stopped("blocked", "请先在本轮用 lookup_email 核对联系人，或用 search_mail 定位原信并使用返回的地址和回复主题。")
             from app.agents.memory.privacy import sensitive_memory
@@ -319,16 +339,15 @@ class RiskyToolConfirm:
                                                      for s in args["steps"]):
                         raise PlanError("之前的操作结果不确定，请先人工核对，未继续执行。")
                     check_input_targets(args["steps"], scope, ctx.desktop_no_edits)
-                    from app.agents.prompting.intent import current_user_text
                     task_goal = current_user_text.get().strip() or "完成当前桌面操作"
                     task_binding = args_digest({"goal": task_goal})
                     until = ctx.desktop_task_authorization.reserve(root, args["steps"], scope, task_binding)
                     desktop = DesktopPlan(binding, scope, expires=until, task_goal=task_goal)
                     step = args["steps"][0]
                     if step["action"] == "search":
-                        from app.agents.prompting.intent import current_user_text, edge_search_query
-                        if edge_search_query(current_user_text.get()) != step["text"]:
-                            raise PlanError("请明确指定 Edge 搜索并提供原文搜索词。只要求填写时不会提交。")
+                        from app.agents.prompting.intent import matches_search
+                        if not matches_search(step, current_user_text.get()):
+                            raise PlanError("请明确指定搜索应用和原文搜索词。只要求填写时不会提交。")
                         if ctx.desktop_searches:
                             raise Stop("本轮已发起搜索，未重复提交。")
                     if step["action"] == "vision":
@@ -363,6 +382,8 @@ class RiskyToolConfirm:
                     # 回调只能将显示的原参数交给用户；修改它会使授权失效。
                     shown = copy.deepcopy(args)
                     async def ask():
+                        current_script.set(script)
+                        current_recycle_target.set(recycle)
                         if desktop:
                             current_plan.set(desktop)
                         for callback in tuple(outer._on_blocked):
@@ -413,6 +434,8 @@ class RiskyToolConfirm:
             with outer._lock:
                 outer._executing.add(key)
             plan_token = current_plan.set(desktop)
+            recycle_token = current_recycle_target.set(recycle)
+            script_token = current_script.set(script)
             grant = current_tool_grant.set(binding)
             from app.core.execution_context import current_browser_dispatch
             loop = asyncio.get_running_loop()
@@ -448,6 +471,8 @@ class RiskyToolConfirm:
                 with outer._lock:
                     outer._executing.discard(key)
                 current_plan.reset(plan_token)
+                current_recycle_target.reset(recycle_token)
+                current_script.reset(script_token)
                 current_tool_grant.reset(grant)
 
         return gate

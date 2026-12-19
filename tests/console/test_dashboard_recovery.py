@@ -3,6 +3,26 @@ from fastapi.testclient import TestClient
 from app.modules.console import dashboard
 
 
+def test_vision_share_switch_preserves_dedicated_service_and_hides_keys(tmp_path, monkeypatch):
+    import yaml
+    dedicated = {"enabled": False, "base_url": "https://vision.example.org", "api_key": "separate-test-key"}
+    config = {"llm": {"api_key": "chat-test-key", "model": "test", "base_url": "https://chat.example.org"},
+              "multimodal": {"enabled": True, "desktop_vision": dedicated}}
+    path = tmp_path / "config.yaml"
+    path.write_text(yaml.safe_dump(config), encoding="utf-8")
+    monkeypatch.setattr(dashboard, "_project_root", lambda: tmp_path)
+    with TestClient(dashboard.create_app(tmp_path / "traces.db")) as client:
+        for shared in (True, False):
+            changed = client.put("/api/config", json={"multimodal": {"desktop_vision_use_chat": shared}}).json()
+            assert changed["ok"]
+            response = client.get("/api/config")
+            assert "chat-test-key" not in response.text and "separate-test-key" not in response.text
+            assert response.json()["edit"]["multimodal"]["desktop_vision_use_chat"] is shared
+            saved = yaml.safe_load(path.read_text(encoding="utf-8-sig"))
+            assert saved["multimodal"]["desktop_vision"] == dedicated
+            assert saved["llm"] == config["llm"]
+
+
 def test_config_actual_changes_can_be_restored_without_overwriting_newer_edits(tmp_path, monkeypatch):
     path = tmp_path / "config.yaml"
     original = "app:\n  log_level: INFO\n"

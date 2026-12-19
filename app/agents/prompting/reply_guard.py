@@ -42,6 +42,22 @@ def checked_input_reply(text, user_text):
     return text
 
 
+def receipt_reply(text, receipts):
+    """保留其他任务的回答，通过可信回执替换可能超出证据的结论。"""
+    notes = []
+    # 分句后再筛选，避免长输出上重复匹配整个后缀。
+    sentences = re.split(r"(?<=[。！？\n])", text)
+    if "send_email" in receipts:
+        sentences = [s for s in sentences if not re.search(
+            r"收到|送达|收件箱|已读|查收|已发送|发出|发送成功|投递|发件服务器|已阅|对方.{0,5}看到了", s)]
+        notes.append("邮件已交给发件服务器，暂时无法确认对方是否收到。")
+    if "open_website" in receipts:
+        sentences = [s for s in sentences if not re.search(
+            r"浏览器|打开|结果页|搜到|找到|搜出|已搜|加载|播放|搜索结果|页面|网页|网址|跳转|搞定", s)]
+        notes.append("已请求浏览器打开网址，还没核实页面内容。")
+    return "\n".join([*notes, "".join(sentences).strip()]).strip()
+
+
 def missing_editor_reply(text):
     """仅替换与本轮控件检查相矛盾的说法，保留单列的草稿和追问。"""
     notice = "刚才未找到可定位的输入框，没有填写或发送。"
@@ -78,6 +94,7 @@ _TOOL_PRETTY = {
     "send_email": "发送邮件",
     "click_mouse": "定点点击",
     "desktop_control": "操作桌面",
+    "recycle_file": "移入回收站",
 }
 
 _APP_NICE = {
@@ -142,7 +159,7 @@ def _tool_ack_sentence(name: str, args: str, result) -> str:
                                str(a.get("app_name", "")).strip())
         return f"好的，已经帮主人打开{target}啦~"
     if name == "open_website":
-        return "好的主人，已经帮你打开网页啦~"
+        return "已请求浏览器打开网址，还没核实页面内容。"
     if name == "web_search":
         q = a.get("query", "")
         return f"好的主人，{pretty}的结果来啦~" if not q else f"好的主人，{q}的结果来啦~"

@@ -92,3 +92,34 @@ def test_one_image_consent_disallows_redirect_and_retry(config, monkeypatch, sta
     with pytest.raises(Stop, match="视觉定位失败"):
         vision.locate_icon(endpoint, "放大镜", "data:image/png;base64,AA==", lambda: False)
     assert calls == [endpoint.url + "/chat/completions"]
+
+
+def test_explicit_share_never_combines_chat_credentials_and_external_vision_url(config, monkeypatch):
+    from app.modules.console.dashboard import _apply_config_update
+    mm = _multimodal._CONFIG["multimodal"]
+    llm = dict(base_url="https://chat.example.org", model="chat", api_key="sample")
+    monkeypatch.setitem(_multimodal._CONFIG, "llm", llm)
+    assert vision.configured_vision().api_key == ""
+    sections, applied, rejected, restart = _apply_config_update({"multimodal": {"desktop_vision_use_chat": True}})
+    assert not rejected and not restart and applied == ["multimodal.desktop_vision_use_chat"]
+    mm.update(sections["multimodal"])
+    endpoint = vision.configured_vision()
+    assert endpoint.url == llm["base_url"] and endpoint.api_key == "sample" and endpoint.model == "chat"
+    assert "sample" not in repr(endpoint)
+    mm["enabled"] = False
+    with pytest.raises(Stop):
+        vision.configured_vision()
+
+
+def test_visual_evidence_agrees_conflicts_or_is_missing():
+    from app.infra.desktop_plan import region_of
+    assert region_of((350, 12), 400, 240) == "右上"
+    text = '{"类型":"按钮","区域":"右上","状态":"禁用"}'
+    assert "仅供参考" in vision.structure(text)["交叉核对"]
+    local = {"来源": "控件", "类型": "按钮", "区域": "右上"}
+    assert "一致" in vision.structure(text, local)["交叉核对"]
+    assert "冲突" in vision.structure(text, {**local, "区域": "左上"})["交叉核对"]
+    assert "冲突" in vision.structure(text, {**local, "类型": "输入框"})["交叉核对"]
+    for invalid in ("点击并发送", text.replace("禁用", "自动执行"), text[:-1] + ',"操作":"点击"}'):
+        with pytest.raises(Stop):
+            vision.structure(invalid)

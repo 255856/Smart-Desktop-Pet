@@ -27,6 +27,7 @@ class RunContext:
     # 仅在本轮阻止对已检查且无输入框的窗口盲填。无正文、无授权，不能跨轮继承。
     desktop_no_edits: set = field(default_factory=set, repr=False, compare=False)
     desktop_submitted: set = field(default_factory=set, repr=False, compare=False)
+    recycle_attempts: set = field(default_factory=set, repr=False, compare=False)
     desktop_searches: set = field(default_factory=set, repr=False, compare=False)
     desktop_task_authorization: DesktopTaskAuthorization = field(
         default_factory=DesktopTaskAuthorization, repr=False, compare=False)
@@ -58,6 +59,8 @@ class AgentEvent:
 current_run_context: ContextVar[RunContext | None] = ContextVar("run_context", default=None)
 current_event_sink: ContextVar[Any] = ContextVar("run_event_sink", default=None)
 current_tool_grant: ContextVar[tuple | None] = ContextVar("tool_grant", default=None)
+current_recycle_target = ContextVar("recycle_target", default=None)
+current_script = ContextVar("script_review", default=None)
 
 
 def args_digest(args) -> str:
