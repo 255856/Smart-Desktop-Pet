@@ -726,34 +726,64 @@ def test_document_control_requires_write_and_readback_support():
     assert len(nodes) == 1 and nodes[0].element is controls[-1] and nodes[0].summary()["焦点"]
 
 
-def test_navigation_scope_limits_and_revocation(monkeypatch):
-    from app.infra.desktop_plan import Navigation
+def test_desktop_task_authorization_covers_ordinary_actions_in_scope(monkeypatch):
+    from app.infra.desktop_plan import DesktopTaskAuthorization
     import time
-    grant = Navigation()
+    grant = DesktopTaskAuthorization()
     now = [10.0]
     monkeypatch.setattr(time, "monotonic", lambda: now[0])
     scope = {"演示一": A}
-    observe = STEPS[:1]
-    def begin():
-        assert grant.reserve("a", observe, scope, start=True) == 70
-    assert not grant.reserve("a", observe, scope)
-    begin()
-    assert grant.reserve("a", observe * 7, scope)
-    assert not grant.reserve("a", observe, scope)
-    begin()
-    assert not grant.reserve("b", observe, scope)
-    begin()
-    assert not grant.reserve("a", observe, {"演示一": B})
-    assert not grant.reserve("a", observe, scope)
-    for step in (STEPS[1], STEPS[2], dict(action="draft"), dict(action="vision")):
-        begin()
-        assert not grant.reserve("a", [step], scope)
-    begin()
+    observe = [dict(window="演示一", action="observe")]
+    click = [dict(window="演示一", action="click", target="开始")]
+    fill = [dict(window="演示一", action="input", target="备注", text="已完成")]
+    goal = "goal-digest"
+    assert grant.authorize("root", observe, scope, goal) == 70
+    assert grant.reserve("root", click, scope, goal) == 70
+    assert grant.reserve("root", fill, scope, goal) == 70
+    assert not grant.reserve("other-root", observe, scope, goal)
+    assert not grant.reserve("root", click, {"演示一": B}, goal)
+    assert not grant.reserve("root", click, scope, "different-goal")
+
+
+def test_desktop_task_authorization_is_bounded_and_expires(monkeypatch):
+    from app.infra.desktop_plan import DesktopTaskAuthorization
+    import time
+    grant = DesktopTaskAuthorization()
+    now = [10.0]
+    monkeypatch.setattr(time, "monotonic", lambda: now[0])
+    scope = {"演示一": A}
+    observe = [dict(window="演示一", action="observe")]
+    assert grant.authorize("root", observe, scope, "goal") == 70
+    assert grant.reserve("root", observe * 11, scope, "goal") == 70
+    assert not grant.reserve("root", observe, scope, "goal")
+    assert grant.authorize("root", observe, scope, "goal") == 70
     grant.revoke()
-    assert not grant.reserve("a", observe, scope)
-    begin()
+    assert not grant.reserve("root", observe, scope, "goal")
+    assert grant.authorize("root", observe, scope, "goal") == 70
     now[0] += 60
-    assert not grant.reserve("a", observe, scope)
+    assert not grant.reserve("root", observe, scope, "goal")
+
+
+@pytest.mark.parametrize("action", ["draft", "vision", "search"])
+def test_desktop_task_authorization_does_not_cover_separate_effects(action):
+    from app.infra.desktop_plan import DesktopTaskAuthorization
+    grant = DesktopTaskAuthorization()
+    scope = {"演示一": A}
+    observe = [dict(window="演示一", action="observe")]
+    assert grant.authorize("root", observe, scope, "goal")
+    separate = [dict(window="演示一", action=action, target="测试", text="内容")]
+    assert not grant.reserve("root", separate, scope, "goal")
+
+
+@pytest.mark.parametrize("step", [
+    dict(window="演示一", action="click", target="发送"),
+    dict(window="演示一", action="click", target="删除"),
+    dict(window="记事本", action="input", target="用户选定", text="内容"),
+    dict(window="演示一", action="click", target="标题", ocr=True),
+])
+def test_task_authorization_rejects_manual_or_sensitive_operations(step):
+    from app.infra.desktop_plan import task_authorizable
+    assert not task_authorizable([step])
 
 
 @pytest.mark.parametrize("after", ["右上", "右中", "左侧", "已有"])

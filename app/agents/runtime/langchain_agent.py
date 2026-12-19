@@ -950,7 +950,7 @@ class LangChainAgent:
                 yield
             finally:
                 cancelled.set()
-                current_run_context.get().desktop_navigation.revoke()
+                current_run_context.get().desktop_task_authorization.revoke()
                 current_request_cancel.reset(cancel_token)
                 current_subagent_factory.reset(factory_token)
                 current_request_budget.reset(token)

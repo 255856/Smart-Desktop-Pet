@@ -7,7 +7,7 @@ from dataclasses import dataclass, field
 from typing import Any, Literal, TYPE_CHECKING
 
 from app.modules.pet.feedback import StateSnapshot
-from app.infra.desktop_plan import Navigation
+from app.infra.desktop_plan import DesktopTaskAuthorization
 
 if TYPE_CHECKING:
     from app.agents.runtime.request_budget import RequestBudget
@@ -28,7 +28,8 @@ class RunContext:
     desktop_no_edits: set = field(default_factory=set, repr=False, compare=False)
     desktop_submitted: set = field(default_factory=set, repr=False, compare=False)
     desktop_searches: set = field(default_factory=set, repr=False, compare=False)
-    desktop_navigation: Navigation = field(default_factory=Navigation, repr=False, compare=False)
+    desktop_task_authorization: DesktopTaskAuthorization = field(
+        default_factory=DesktopTaskAuthorization, repr=False, compare=False)
     desktop_lock: asyncio.Lock = field(default_factory=asyncio.Lock, repr=False, compare=False)
     desktop_replans: dict = field(default_factory=dict, repr=False, compare=False)
     desktop_uncertain: set = field(default_factory=set, repr=False, compare=False)

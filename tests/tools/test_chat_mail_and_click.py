@@ -69,9 +69,9 @@ def chat(tmp_path, monkeypatch):
         "小明的邮箱是 ming@example.org", "小王的邮箱是 friend@example.com"), data_dir=tmp_path)
     ctx = RunContext("new", "new", "test", RequestBudget())
     ctrl = RiskyToolConfirm()
-    from app.infra.desktop_plan import NavigationChoice
+    from app.infra.desktop_plan import DesktopTaskChoice
     ctrl.on_blocked(lambda cid, name, args: shown.append((name, args)) or (
-        NavigationChoice() if cid == "scope" else cid != "reject"))
+        DesktopTaskChoice() if cid == "scope" else cid != "reject"))
     gate = ctrl.as_middleware()
 
     async def invoke(name, args, cid, context):
@@ -661,7 +661,7 @@ def test_chat_desktop_message_requires_single_use_choice(chat, monkeypatch, acti
         assert not app.writes
 
 
-def test_desktop_scope_reuses_only_explicit_same_window_navigation(chat, monkeypatch):
+def test_desktop_task_scope_reuses_ordinary_same_window_actions(chat, monkeypatch):
     from app.infra import windows_desktop
     from app.infra.desktop_plan import Window, bind, Stop
     call, _, shown, *_ = chat
@@ -678,7 +678,7 @@ def test_desktop_scope_reuses_only_explicit_same_window_navigation(chat, monkeyp
     assert invoke("ask", action="input", target="备注", text="文字")["status"] == "ok"
     assert invoke("other", "笔记")["status"] == "ok"
     assert invoke("first")["status"] == "ok"
-    assert len(shown) == 4
+    assert len(shown) == 3
     def stopped(*_):
         raise Stop("已取消")
     monkeypatch.setattr(windows_desktop, "execute", stopped)

@@ -20,8 +20,8 @@ from typing import Any, Callable, Optional, TYPE_CHECKING
 
 if TYPE_CHECKING:
     from app.infra.desktop_message import MessageChoice, Review
-    from app.infra.desktop_plan import NavigationChoice, VisionChoice
-    ConfirmationAnswer = bool | MessageChoice | NavigationChoice | VisionChoice | None
+    from app.infra.desktop_plan import DesktopTaskChoice, VisionChoice
+    ConfirmationAnswer = bool | MessageChoice | DesktopTaskChoice | VisionChoice | None
 
 
 def _theme_color(name: str) -> str:
@@ -3349,6 +3349,12 @@ class ChatWindow(QWidget, VoiceJobActions, ToolRendering, ReplyStream, ChatVoice
             self._set_composer_busy(False)
         except Exception:  # noqa: BLE001
             pass
+        if getattr(self, "_desktop_progress_active", False):
+            self._desktop_progress_active = False
+            try:
+                self._update_input_count()
+            except Exception:  # noqa: BLE001
+                pass
 
     def _on_worker_finished(self) -> None:
         """worker 线程退出后的兜底闸（最后一次「必须复位」的机会）。
@@ -3918,6 +3924,13 @@ class ChatWindow(QWidget, VoiceJobActions, ToolRendering, ReplyStream, ChatVoice
             if self._current_bot_msg is not None and text:
                 self._current_bot_msg.project_progress.append(text)
                 self._refresh_streaming_message()
+            return
+
+        if kind == "meta" and ev_name == "desktop_progress":
+            label = getattr(self, "input_status", None)
+            if label is not None:
+                label.setText(str(payload.get("text", "桌面任务进行中")))
+                self._desktop_progress_active = True
             return
 
         # 思考块累积（推理模型的 planning / 反思 / reasoning_delta 内容）

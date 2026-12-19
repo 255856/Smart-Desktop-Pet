@@ -111,9 +111,23 @@ def test_desktop_confirmation_shows_frozen_windows_and_plain_steps(qapp):
     dialog = _DangerConfirmDialog("desktop_control", text)
     body = dialog.findChild(QPlainTextEdit)
     assert body.isReadOnly() and body.toPlainText() == text
-    assert all(value in text for value in ("演示程序", "demo.exe", "25", "<b>你好</b>", "备注", "Esc", "聊天模型"))
+    assert all(value in text for value in ("演示程序", "demo.exe", "<b>你好</b>", "备注", "Esc", "聊天模型", "12 步"))
+    assert "进程 25" not in text
     assert dialog._no_btn.isDefault() and not dialog._yes_btn.isDefault()
     dialog.reject()
+
+
+def test_desktop_progress_is_visible_and_cleared_after_the_turn(qapp, tmp_path):
+    from app.ui.chat_window import ChatWindow
+    from app.core.configuration.config import CharacterConfig, LLMConfig
+    window = ChatWindow(LLMConfig(api_key="fake"), CharacterConfig(), cwd=str(tmp_path))
+    window._on_meta("meta", {"event": "desktop_progress", "text": "正在识别目标窗口"})
+    assert window.input_status.text() == "正在识别目标窗口"
+    assert window._desktop_progress_active
+    window._release_turn_state()
+    assert not window._desktop_progress_active
+    assert window.input_status.text() != "正在识别目标窗口"
+    window.deleteLater()
 
 
 def test_email_confirmation_preserves_plain_text_and_shows_actual_address(qapp):
@@ -132,29 +146,29 @@ def test_email_confirmation_preserves_plain_text_and_shows_actual_address(qapp):
     assert all(word in how for word in ["3 次", "500 毫秒", "Esc", "F8", "15 秒"])
 
 
-def test_optional_scope_never_default_and_only_for_navigation(qapp):
-    from app.infra.desktop_plan import DesktopPlan, Window, current_plan, NavigationChoice
+def test_desktop_confirmation_explains_bounded_task_and_returns_task_choice(qapp):
+    from app.infra.desktop_plan import DesktopPlan, DesktopTaskPrompt, Window, current_plan, DesktopTaskChoice
     from app.ui.chat_window.confirm_dialog import _DangerConfirmDialog, confirmation_text
     scope = {"练习": Window(1, 25, "练习", "demo.exe", 1)}
-    token = current_plan.set(DesktopPlan((), scope))
+    scope["记事本"] = Window(2, 26, "无标题 - Notepad", "Notepad.exe", 2)
+    token = current_plan.set(DesktopPlan((), scope, task_goal="算出结果并填写备注"))
     try:
-        for action in ("observe", "click"):
-            step = dict(window="练习", action=action, target="测试")
-            text = confirmation_text("desktop_control", {"steps": [step]})
-            dialog = _DangerConfirmDialog("desktop_control", text)
-            if action == "observe":
-                assert not dialog.navigation.isChecked()
-                dialog.navigation.setChecked(True)
-                dialog._yes_btn.click()
-                assert isinstance(dialog.choice, NavigationChoice)
-            else:
-                assert not hasattr(dialog, "navigation")
-                dialog.reject()
+        step = dict(window="练习", action="click", target="开始")
+        text = confirmation_text("desktop_control", {"steps": [step]})
+        dialog = _DangerConfirmDialog("desktop_control", text)
+        assert dialog._yes_btn.text() == "允许本次任务"
+        assert all(fragment in text for fragment in ("算出结果并填写备注", "练习", "60 秒", "12 步"))
+        dialog._yes_btn.click()
+        assert isinstance(dialog.choice, DesktopTaskChoice)
+
+        manual = dict(window="记事本", action="input", target="用户选定", text="仅本地测试")
+        manual_text = confirmation_text("desktop_control", {"steps": [manual]})
+        assert type(manual_text) is str and not isinstance(manual_text, DesktopTaskPrompt)
     finally:
         current_plan.reset(token)
 
 
-@pytest.mark.parametrize("action", ["once", "scope", "click_mouse", "deny", "close", "vision"])
+@pytest.mark.parametrize("action", ["task", "click_mouse", "deny", "close", "vision"])
 def test_modal_confirmation_keeps_explicit_choice_after_close(qapp, monkeypatch, tmp_path, action):
     """必须经过真实 exec() 和跨线程回调，直接调用按钮槽无法复现关闭后丢失确认。"""
     import threading
@@ -162,7 +176,7 @@ def test_modal_confirmation_keeps_explicit_choice_after_close(qapp, monkeypatch,
     from app.ui.chat_window import ChatWindow, confirm_dialog
     from app.core.qt.qt_compat import QTimer
     from app.core.configuration.config import CharacterConfig, LLMConfig
-    from app.infra.desktop_plan import DesktopPlan, NavigationChoice, VisionChoice, Window, current_plan
+    from app.infra.desktop_plan import DesktopPlan, DesktopTaskChoice, VisionChoice, Window, current_plan
 
     window = ChatWindow(LLMConfig(api_key="fake"), CharacterConfig(), cwd=str(tmp_path))
     target = Window(1, 22, "计算器", "CalculatorApp.exe", 1)
@@ -174,8 +188,6 @@ def test_modal_confirmation_keeps_explicit_choice_after_close(qapp, monkeypatch,
     real_exec = confirm_dialog._DangerConfirmDialog.exec
 
     def run_dialog(dialog):
-        if action == "scope":
-            dialog.navigation.setChecked(True)
         finish = {"deny": dialog._no_btn.click, "close": window._close_confirm_box}
         QTimer.singleShot(0, finish.get(action, dialog._yes_btn.click))
         return real_exec(dialog)
@@ -197,8 +209,8 @@ def test_modal_confirmation_keeps_explicit_choice_after_close(qapp, monkeypatch,
     wait_for(qapp, lambda: bool(answers))
     worker.join(1)
     assert len(answers) == 1
-    if action == "scope":
-        assert isinstance(answers[0], NavigationChoice)
+    if action == "task":
+        assert isinstance(answers[0], DesktopTaskChoice)
     elif action == "vision":
         assert isinstance(answers[0], VisionChoice)
     else:

@@ -5,7 +5,7 @@ import logging
 
 from app.core.qt.qt_compat import (
     QDialog, QVBoxLayout, QHBoxLayout, QLabel, QPushButton,
-    Qt, QSize, pyqtSlot, QPlainTextEdit, QApplication, QCheckBox,
+    Qt, QSize, pyqtSlot, QPlainTextEdit, QApplication,
 )
 
 log = logging.getLogger(__name__)
@@ -40,11 +40,9 @@ def confirmation_text(name, args):
                 f"识图模型　{ep.model}\n{kind}　{ep.url}\n\n"
                 "将把此窗口整个客户区的一张图片和查找目标交给上述服务。画面可能包含聊天记录或其他隐私。"
                 "桌宠不保存图片，定位描述会返回聊天模型。请先隐藏无关信息。不会执行点击或填写。")
-        from app.infra.desktop_plan import NavigationPrompt, navigation_only
-        text = confirmation(args["steps"], plan.scope)
-        if navigation_only(args["steps"]) and len(args["steps"]) <= 8:
-            return NavigationPrompt(text)
-        return text
+        from app.infra.desktop_plan import DesktopTaskPrompt, task_authorizable
+        text = confirmation(args["steps"], plan.scope, plan.task_goal)
+        return DesktopTaskPrompt(text) if task_authorizable(args["steps"]) else text
     if name == "click_mouse":
         return (f"左键点击 {args.get('count', 1)} 次，间隔 {args.get('interval_ms', 500)} 毫秒。\n\n"
                 "允许后 15 秒内切换到目标窗口，鼠标移到目标上，按 F8 开始。\n"
@@ -217,14 +215,9 @@ class _DangerConfirmDialog(QDialog):
             "padding:10px 12px;"
         )
         layout.addWidget(body, 1)
-        from app.infra.desktop_plan import NavigationPrompt
-        if name == "desktop_control" and isinstance(args_pretty, NavigationPrompt):
-            self.navigation = QCheckBox("本轮允许在以上窗口识别、等待和切换前台")
-            layout.addWidget(self.navigation)
-            limits = QLabel("含本次，60 秒内最多 8 步。点击和填写仍需单独确认。")
-            limits.setWordWrap(True)
-            limits.setStyleSheet("color:@sub; padding-left:22px; font-size:9pt;")
-            layout.addWidget(limits)
+        from app.infra.desktop_plan import DesktopTaskPrompt
+        if name == "desktop_control" and isinstance(args_pretty, DesktopTaskPrompt):
+            title.setText("允许桌宠完成这次桌面任务吗？")
 
         # 按钮
         btn_row = QHBoxLayout()
@@ -243,8 +236,10 @@ class _DangerConfirmDialog(QDialog):
         # Tab order 第一（No 是默认，跟 QMessageBox 一致）
         btn_row.addWidget(self._no_btn)
 
+        from app.infra.desktop_plan import DesktopTaskPrompt
+        yes_label = "允许本次任务" if name == "desktop_control" and isinstance(args_pretty, DesktopTaskPrompt) else "允许执行"
         self._yes_btn = QPushButton({"send_email": "发送邮件", "click_mouse": "允许，等待 F8",
-                                     "remember_fact": "保存记忆"}.get(name, "允许执行"))
+                                     "remember_fact": "保存记忆"}.get(name, yes_label))
         self._yes_btn.setMinimumWidth(120)
         self._yes_btn.setMinimumHeight(34)
         self._yes_btn.setStyleSheet(
@@ -271,12 +266,11 @@ class _DangerConfirmDialog(QDialog):
 
     @pyqtSlot()
     def _on_yes(self):
-        from app.infra.desktop_plan import VisionChoice, VisionPrompt
+        from app.infra.desktop_plan import DesktopTaskChoice, DesktopTaskPrompt, VisionChoice, VisionPrompt
         if isinstance(self._args_pretty, VisionPrompt):
             self.choice = VisionChoice()
-        elif hasattr(self, "navigation") and self.navigation.isChecked():
-            from app.infra.desktop_plan import NavigationChoice
-            self.choice = NavigationChoice()
+        elif isinstance(self._args_pretty, DesktopTaskPrompt):
+            self.choice = DesktopTaskChoice()
         else:
             self.choice = True
         log.info("danger confirm: user pressed YES for tool=%r", self._name)

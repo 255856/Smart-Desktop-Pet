@@ -128,7 +128,7 @@ TOOL_RISK_LEVEL: dict[str, int] = {
     "send_notification":         HIGH,
     "send_email":                HIGH,
     "click_mouse":               HIGH,
-    "desktop_control":           HIGH,  # 仅同轮识别与切前台可合并，消息和模型识图各需专用确认。
+    "desktop_control":           HIGH,  # 每个桌面任务显式确认一次，普通操作受窗口、步数及时限约束。
     "set_wifi":                  HIGH,
     "set_bluetooth":             HIGH,
     "run_script":                HIGH,

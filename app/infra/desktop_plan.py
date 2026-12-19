@@ -95,12 +95,25 @@ def _calculator_clear(step):
             key(step["window"]).removesuffix(".exe") in {"计算器", "计数器", "calculator", "calculatorapp", "calc"})
 
 
-def navigation_only(steps):
-    return all(s["action"] in {"observe", "wait", "focus"} for s in steps)
+TASK_ACTIONS = frozenset({"observe", "wait", "focus", "click", "input"})
+TASK_MAX_STEPS = 12
+TASK_TTL_SECONDS = 60
 
 
-class NavigationChoice:
-    """仅由本地确认界面的可选复选框返回。"""
+def task_authorizable(steps):
+    """判断一组普通 UIA 操作能否纳入一次有界任务授权。"""
+    if not steps or len(steps) > TASK_MAX_STEPS:
+        return False
+    try:
+        validate(steps)
+    except Stop:
+        return False
+    return all(step.get("action") in TASK_ACTIONS and not manual_notepad(step)
+               and not (step.get("action") == "click" and step.get("ocr")) for step in steps)
+
+
+class DesktopTaskChoice:
+    """由桌面任务确认返回，表示同意一次有界的普通窗口操作。"""
 
 
 class VisionChoice:
@@ -111,36 +124,53 @@ class VisionPrompt(str):
     """与普通本地识别区分。"""
 
 
-class NavigationPrompt(str):
-    """避免使用模型可控的窗口标题或正文来决定是否提供连续授权。"""
+class DesktopTaskPrompt(str):
+    """本地确认界面展示任务目标和有界操作范围。"""
 
 
-class Navigation:
-    """按实际窗口身份和请求隔离。每次使用先扣步数，执行期间继续检查截止时间。"""
+class DesktopTaskAuthorization:
+    """限制普通桌面操作的请求、窗口、目标及执行时长。"""
     def __init__(self):
         self.lock = threading.Lock()
         self.windows = frozenset()
         self.remaining = 0
         self.until = 0
         self.root = None
+        self.goal = None
 
     def revoke(self):
         with self.lock:
             self.remaining = self.until = 0
             self.windows = frozenset()
+            self.root = self.goal = None
 
-    def reserve(self, root, steps, scope, *, start=False):
+    def authorize(self, root, steps, scope, goal):
         windows = frozenset(scope.values())
         with self.lock:
-            if not navigation_only(steps) or not windows or len(steps) > 8:
+            if not task_authorizable(steps) or not windows or not goal:
                 self.remaining = self.until = 0
+                self.windows = frozenset()
+                self.root = self.goal = None
                 return None
-            if start:
-                self.root, self.windows = root, windows
-                self.remaining, self.until = 8, time.monotonic() + 60
-            if (self.root != root or not windows <= self.windows or self.remaining < len(steps)
-                    or time.monotonic() >= self.until):
+            now = time.monotonic()
+            self.root, self.windows, self.goal = root, windows, goal
+            self.until = now + TASK_TTL_SECONDS
+            self.remaining = TASK_MAX_STEPS - len(steps)
+            return self.until
+
+    def reserve(self, root, steps, scope, goal):
+        windows = frozenset(scope.values())
+        with self.lock:
+            if not task_authorizable(steps) or not windows:
                 self.remaining = self.until = 0
+                self.windows = frozenset()
+                self.root = self.goal = None
+                return None
+            if (self.root != root or self.goal != goal or not windows <= self.windows
+                    or self.remaining < len(steps) or time.monotonic() >= self.until):
+                self.remaining = self.until = 0
+                self.windows = frozenset()
+                self.root = self.goal = None
                 return None
             self.remaining -= len(steps)
             return self.until
@@ -151,6 +181,7 @@ class DesktopPlan:
     binding: tuple
     scope: dict
     expires: float | None = None
+    task_goal: str = ""
     review: object = None
     adapter: object = None
     choice: object = None
@@ -323,7 +354,7 @@ def remember_inputs(steps, scope, results, no_edits):
             no_edits.add(window)
 
 
-def confirmation(steps, scope):
+def confirmation(steps, scope, task_goal=""):
     if manual_notepad(steps[0]):
         if scope:
             w = scope[steps[0]["window"]]
@@ -338,8 +369,13 @@ def confirmation(steps, scope):
         return ("将打开 Microsoft Edge 新访客窗口，在必应搜索框填写并提交一次下列搜索词。\n\n"
                 f"搜索词　{steps[0]['text']}\n\n"
                 "搜索词将发送至必应。只核对搜索页地址，不读取其他标签或返回网页正文。Esc 可停止，已提交的搜索无法撤回。")
-    lines = ["只操作以下窗口。界面摘要会返回当前聊天模型，截图仅在本机内存处理。",
-             "核对每一步，按 Esc 可停止。已执行的步骤无法自动撤销。"]
+    lines = ["任务目标", task_goal.strip()[:500] or "完成下列桌面操作", "",
+             "操作范围"]
+    lines.extend(f"  · {_visible_title(w)}（{w.exe}）" for w in dict.fromkeys(scope.values()))
+    lines.extend(["", "允许后，本轮可在以上窗口完成普通识别、点击与空白输入。",
+                  "授权限 60 秒、最多 12 步。发送、付款、删除、授权及视觉模型提交不在此范围内。",
+                  "界面摘要会返回当前聊天模型，截图仅在本机内存处理。按 Esc 可停止，已执行步骤无法自动撤销。", "",
+                  "当前操作计划"])
     if any(s["action"] == "focus" or (s["action"] == "click" and s.get("ocr")) for s in steps):
         lines.append("允许后请在 5 秒内将目标窗口切到前台，并保持目标位置无遮挡。")
     if any(s["action"] == "input" and s["target"] == PICK_EDITOR for s in steps):
@@ -347,7 +383,7 @@ def confirmation(steps, scope):
     lines.append("")
     for index, step in enumerate(steps, 1):
         w = scope[step["window"]]
-        lines.append(f"{index}. {_visible_title(w)}（{w.exe}，进程 {w.pid}）")
+        lines.append(f"{index}. {_visible_title(w)}")
         line = "    " + ACTIONS[step["action"]] + " " + step.get("target", "")
         if _calculator_clear(step):
             line = "    清零标准计算器当前算式（C），不删除历史"

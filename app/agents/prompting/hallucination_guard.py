@@ -299,8 +299,8 @@ class RiskyToolConfirm:
             if policy.decision in (Decision.REFUSE, Decision.REJECT):
                 return stopped("blocked", policy.reason)
             cancel = current_request_cancel.get()
-            from app.infra.desktop_plan import (DesktopPlan, NavigationChoice, VisionChoice, current_plan, Stop, PlanError,
-                                                check_input_targets)
+            from app.infra.desktop_plan import (DesktopPlan, DesktopTaskChoice, VisionChoice, current_plan,
+                                                Stop, PlanError, check_input_targets)
             desktop = None
             if name == "desktop_control":
                 from app.infra.windows_desktop import prepare
@@ -319,8 +319,11 @@ class RiskyToolConfirm:
                                                      for s in args["steps"]):
                         raise PlanError("之前的操作结果不确定，请先人工核对，未继续执行。")
                     check_input_targets(args["steps"], scope, ctx.desktop_no_edits)
-                    until = ctx.desktop_navigation.reserve(root, args["steps"], scope)
-                    desktop = DesktopPlan(binding, scope, expires=until)
+                    from app.agents.prompting.intent import current_user_text
+                    task_goal = current_user_text.get().strip() or "完成当前桌面操作"
+                    task_binding = args_digest({"goal": task_goal})
+                    until = ctx.desktop_task_authorization.reserve(root, args["steps"], scope, task_binding)
+                    desktop = DesktopPlan(binding, scope, expires=until, task_goal=task_goal)
                     step = args["steps"][0]
                     if step["action"] == "search":
                         from app.agents.prompting.intent import current_user_text, edge_search_query
@@ -338,10 +341,10 @@ class RiskyToolConfirm:
                         review, adapter = await asyncio.to_thread(prepare_review, scope[step["window"]], step)
                         desktop = DesktopPlan(binding, scope, review=review, adapter=adapter)
                 except PlanError as exc:
-                    ctx.desktop_navigation.revoke()
+                    ctx.desktop_task_authorization.revoke()
                     return stopped("error", str(exc))
                 except Stop as exc:
-                    ctx.desktop_navigation.revoke()
+                    ctx.desktop_task_authorization.revoke()
                     return stopped("blocked", str(exc))
             if policy.decision == Decision.CONFIRM and not (desktop and desktop.expires):
                 if not outer._on_blocked:
@@ -390,9 +393,10 @@ class RiskyToolConfirm:
                             approved = True
                         elif approved is not False:
                             approved = None
-                    if desktop and isinstance(approved, NavigationChoice) and args_digest(shown) == binding[-1]:
-                        until = ctx.desktop_navigation.reserve(root, args["steps"], scope, start=True)
-                        desktop = DesktopPlan(binding, scope, expires=until)
+                    if desktop and isinstance(approved, DesktopTaskChoice) and args_digest(shown) == binding[-1]:
+                        until = ctx.desktop_task_authorization.authorize(
+                            root, args["steps"], scope, task_binding)
+                        desktop = DesktopPlan(binding, scope, expires=until, task_goal=task_goal)
                         approved = until is not None
                     if approved is not True or args_digest(shown) != binding[-1]:
                         result = stopped("rejected" if approved is False else "blocked", "未获得本次操作的有效确认。")
