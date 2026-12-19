@@ -631,6 +631,7 @@ class BrainController(QObject):
                 reminders=reminders,
                 # 记忆三件套走 sidecar 客户端（不再用进程内的老记忆库）
                 memory=self.memory_client,
+                data_dir=Path(self.root) / "data",
                 items=self.items,
                 hooks={
                     "bubble": self._emit_bubble,

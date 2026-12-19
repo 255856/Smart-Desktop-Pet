@@ -345,9 +345,10 @@ document.addEventListener("click",function(e){
     "[data-scene-edit],[data-scene-reset],[data-action-play],[data-action-edit],"+
     "[data-action-del],[data-action-new],[data-tg-item],[data-bd-preview],"+
     "[data-bd-save],[data-bd-cancel],[data-act-save],[data-act-cancel],"+
-    "[data-model-action-play]"):null;
+    "[data-model-action-play],[data-illustration-play]"):null;
   if(!el)return;
   const d=el.dataset;
+  if(d.illustrationPlay){ settingsAction("live2d_illustration_play",{scene_id:d.illustrationPlay}); return; }
   if(d.modelActionPlay){ settingsAction("live2d_model_action_play",{key:d.modelActionPlay}); return; }
   if(d.l2dReset){ settingsAction("live2d_reset"); return; }
   if(d.l2d){ settingsAction("live2d_activate",{group_id:d.l2d,item_id:d.l2dItem}); return; }

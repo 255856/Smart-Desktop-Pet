@@ -882,7 +882,7 @@ class LangChainAgent:
 
 
     async def run(self, messages, cancel_check=None):
-        from app.agents.prompting.intent import current_action_intent, detect_action_intent, count_request_actions
+        from app.agents.prompting.intent import current_action_intent, current_user_text, detect_action_intent, count_request_actions
         from app.agents.runtime.project_graph import is_project_request, run_project
         from app.agents.runtime.events import current_run_context
         text = next((m.get("content", "") for m in reversed(messages) if m.get("role") == "user"), "")
@@ -891,6 +891,7 @@ class LangChainAgent:
                    and not (context and (context.parent_run_id or context.origin != "user")))
         intent = detect_action_intent(text) if not project and isinstance(text, str) and count_request_actions(text) <= 1 else None
         token = current_action_intent.set(intent)
+        user_token = current_user_text.set(text if isinstance(text, str) else "")
         try:
             async with self._request_session(cancel_check):
                 from app.modules.chat.sticker_policy import sticker_turn
@@ -901,6 +902,7 @@ class LangChainAgent:
                         async for event in stream:
                             yield event
         finally:
+            current_user_text.reset(user_token)
             current_action_intent.reset(token)
 
     @asynccontextmanager

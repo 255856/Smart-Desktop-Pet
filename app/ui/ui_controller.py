@@ -2027,6 +2027,11 @@ class UIController(QObject, DesktopVoice, CompanionModes):
             return self._live2d_action_delete(str(params.get("id") or ""))
         if action == "live2d_action_play":
             return self._live2d_action_play(str(params.get("id") or ""))
+        if action == "live2d_illustration_play":
+            renderer = self._live2d_renderer()
+            error = (renderer.preview_illustration(str(params.get("scene_id") or ""))
+                     if renderer else "当前不是 Live2D 渲染器")
+            return {"ok": not error, "error": error}
         if action == "live2d_model_action_play":
             return self._live2d_model_action_play(str(params.get("key") or ""))
         if action == "live2d_preview":
@@ -2200,6 +2205,7 @@ class UIController(QObject, DesktopVoice, CompanionModes):
             "scenes": scene_configs(r),
             "actions": action_configs(r),
             "modelActions": model_action_configs(r),
+            "illustrations": r.illustration_configs() if hasattr(r, "illustration_configs") else [],
             "hooks": hook_options(r),
             "models": self._live2d_models(),
         }

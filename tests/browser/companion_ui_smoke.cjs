@@ -16,7 +16,7 @@ w.$ = selector => d.querySelector(selector);
 w.icon = () => '';
 w.fmtNum = String;
 w.SETTINGS = {schema:[], values:{}, appearance:{}, avatars:[], draft:{}};
-w.renderL2dModels = w.renderL2dScenes = w.renderL2dActions = () => {};
+w.renderIllustrations = w.renderL2dModels = w.renderL2dScenes = w.renderL2dActions = () => {};
 w.api = async url => {assert.equal(url,'/api/today?compact=true');return JSON.parse(JSON.stringify(snapshot));};
 w.fetch = async (url, options) => {
   uploads.push({url, options});

@@ -87,7 +87,7 @@ trace:
 # 解锁顺序参考工具风险等级 TOOL_RISK_LEVEL (SAFE 早, IRREVERSIBLE 晚)
 tool_unlock:
   levels:
-    1:  # 基础体验 (35 个) - 全部 SAFE + LOW + 部分桌面操作
+    1:  # 基础体验 (39 个) - 全部 SAFE + LOW + 部分桌面操作
       - get_current_time          # 时间
       - get_weather               # 天气
       - date_info                 # 日期/农历
@@ -98,6 +98,10 @@ tool_unlock:
       - change_pet_emotion        # 切换表情
       - say_to_user               # 主动搭话
       - feed_self                 # 喂食
+      - lookup_email
+      - search_mail
+      - send_email                # 每封均需用户确认
+      - click_mouse               # 确认后还需 F8 选定位置
       - take_screenshot_tool      # 截图
       - read_file                 # 读文件
       - read_text_file            # 读文本
@@ -270,6 +274,10 @@ tool_allowlist:
     - system_info
     - update_self
     - use_skill
+    - lookup_email
+    - search_mail
+    - send_email
+    - click_mouse
     - take_screenshot_tool
     - understand_image
     - unmute_tts

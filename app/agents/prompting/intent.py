@@ -6,6 +6,7 @@ import json
 from contextvars import ContextVar
 
 current_action_intent = ContextVar("action_intent", default=None)
+current_user_text = ContextVar("user_text", default="")
 
 
 def intent_middleware():
@@ -59,6 +60,11 @@ _INTENT_TOOL_PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
         r"(?:[：:，,。\s]*)"
         r"([\u4e00-\u9fffA-Za-z0-9].{1,80})",
         re.UNICODE)),
+    ("mail", re.compile(
+        r"(?:回复|回一下|回封|查找?|找一下|搜索|看看|看一下|写|发送?|寄).{0,32}?(?:邮件|来信|电邮|邮箱|收件箱|e-?mail|[\w.+-]+@[\w.-]+)"
+        r"|(?:邮件|来信|电邮|收件箱).{0,16}?(?:回复|发送|发给|查找|搜索)", re.I)),
+    ("mouse_click", re.compile(
+        r"(?:连点|连续点击|连续点|自动点击|鼠标(?:左键)?(?:单击|点击|双击)|(?:点击|单击|双击)(?:屏幕|鼠标|当前位置|这里|\s*\d+\s*次))")),
     # 中文动作：打开 / 启动 / 拉起 / 调出 / 运行 / 打开 XX 吧
     # 「开」单独使用时必须后接空白 / 引号 / 数字 / 字母，避免「开会」误匹配
     ("open_app", re.compile(
@@ -190,6 +196,8 @@ _ALWAYS_TOOL_NAMES: tuple[str, ...] = (
 )
 
 _INTENT_TOOL_NAMES: dict[str, tuple[str, ...]] = {
+    "mail": ("lookup_email", "search_mail", "send_email", "get_current_time", "date_info"),
+    "mouse_click": ("click_mouse", "calculate", "convert_units"),
     "open_app": (
         "open_app", "list_installed_apps", "open_website",
         "open_file_explorer", "open_terminal", "open_notepad",
@@ -268,7 +276,8 @@ def _pending_actions(text: str, executed_tools: list) -> list[str]:
 
     def primary(index, key):
         intent = detect_action_intent(goals[index])
-        names = {"open_app": ("open_app", "open_website", "open_notepad",
+        names = {"mouse_click": ("click_mouse",), "mail": ("send_email",),
+                 "open_app": ("open_app", "open_website", "open_notepad",
                                "open_terminal", "open_file_explorer"),
                  "web_search": ("web_search",), "get_weather": ("get_weather",),
                  "add_reminder": ("add_reminder",), "remember_fact": ("remember_fact",)}

@@ -1,0 +1,327 @@
+"""只使用临时数据库、模拟 SMTP 和可控的窗口适配器。"""
+import asyncio
+import json
+import threading
+from types import SimpleNamespace
+
+import pytest
+from langgraph.prebuilt.tool_node import ToolCallRequest
+
+from app.agents.prompting.hallucination_guard import RiskyToolConfirm
+from app.agents.prompting.intent import detect_action_intent
+from app.agents.runtime.events import RunContext, current_run_context
+from app.agents.runtime.langchain_agent import _internal_tool_to_langchain
+from app.agents.runtime.request_budget import RequestBudget
+from app.agents.tools import build_default_tools
+from app.agents.tools._click import click_loop
+from app.agents.tools._mail import contact_addresses
+from app.modules.mail.service import MailService
+from app.modules.mail.content import parse_message, reply_target
+from app.modules.notifications.repository import NotificationStore
+from tests.support.mail import mail_bytes
+
+
+def memory(*facts):
+    return SimpleNamespace(search=lambda *args, **kwargs: [{"text": fact} for fact in facts])
+
+
+def test_contact_requires_direct_association_and_handles_ambiguity():
+    cards = memory("我朋友小明的邮箱是 ming@example.com。", "小明让我找小红，邮箱是 hong@example.com",
+                   "王小明的邮箱是 wang@example.com", "小明 邮箱：ming@example.com", "小明 <work@example.org>")
+    assert contact_addresses(cards, "小明") == ["ming@example.com", "work@example.org"]
+    assert not contact_addresses(cards, "小李")
+    assert contact_addresses(None, "m@example.com") == ["m@example.com"]
+    with pytest.raises(ValueError):
+        reply_target({"reply_to": "a@example.com,b@example.com", "subject": "test"})
+
+
+@pytest.mark.parametrize("text,intent", [
+    ("给小明发一封邮件，说明天会到", "mail"), ("回复小明昨天的邮件", "mail"),
+    ("帮我在电脑上连续点击屏幕10次", "mouse_click"), ("不要连点", None),
+    ("记住，小明的邮箱是 ming@example.org", "remember_fact"), ("明天提醒我给小明发邮件", "add_reminder")
+])
+def test_user_intents(text, intent):
+    assert detect_action_intent(text) == intent
+
+
+@pytest.fixture
+def chat(tmp_path, monkeypatch):
+    monkeypatch.setattr("app.modules.mail.service.protect", lambda data, **kwargs: data)
+    store = NotificationStore(tmp_path / "notifications.db")
+    mailbox = MailService(tmp_path, store)
+    mailbox.save({"address": "me@example.org", "password": "test", "provider": "qq"})
+    config = mailbox.status()["account"]
+    metadata = parse_message(mail_bytes("明天开会", "不得交给模型的原始正文"))
+    with mailbox.connection() as conn:
+        conn.execute("INSERT INTO messages(id,account,metadata,subject_search,sender_search) VALUES(?,?,?,?,?)",
+                     ("original", config["id"], json.dumps(metadata), metadata["subject"], metadata["sender"]))
+    sent, shown = [], []
+    class Smtp:
+        def send_message(self, msg, **kwargs):
+            sent.append(msg)
+            return {}
+
+        def close(self):
+            pass
+    monkeypatch.setattr(MailService, "smtp", lambda *args: Smtp())
+    monkeypatch.setattr(MailService, "imap", lambda *args: pytest.fail("不应访问真实 IMAP"))
+    reg = build_default_tools(state=None, reminders=None, memory=memory(
+        "小明的邮箱是 ming@example.org", "小王的邮箱是 friend@example.com"), data_dir=tmp_path)
+    ctx = RunContext("new", "new", "test", RequestBudget())
+    ctrl = RiskyToolConfirm()
+    ctrl.on_blocked(lambda cid, name, args: shown.append((name, args)) or cid != "reject")
+    gate = ctrl.as_middleware()
+
+    async def invoke(name, args, cid, context):
+        token = current_run_context.set(context)
+        try:
+            tool = _internal_tool_to_langchain(reg._tools[name], reg)
+            req = ToolCallRequest(tool=tool, tool_call={"type": "tool_call", "id": cid, "name": name,
+                                                       "args": args}, state={}, runtime=None)
+            async def run(request):
+                return await tool.ainvoke(request.tool_call)
+            reply = await gate.awrap_tool_call(req, run)
+            return reply.artifact or json.loads(reply.content)
+        finally:
+            current_run_context.reset(token)
+
+    def call(name, args, cid, context=ctx):
+        return asyncio.run(invoke(name, args, cid, context))
+    return call, sent, shown, reg, mailbox
+
+
+def test_literal_address_must_come_from_user(chat):
+    from app.agents.prompting.intent import current_user_text
+    call, sent, shown, _, _ = chat
+    token = current_user_text.set("给 m@example.org 发邮件")
+    try:
+        assert call("lookup_email", {"contact": "bot@example.org"}, "fake")["status"] == "denied"
+        assert call("lookup_email", {"contact": "m@example.org"}, "real")["status"] == "ok"
+    finally:
+        current_user_text.reset(token)
+    assert not shown and not sent
+
+
+def test_contact_send_reject_repeat_and_wrong_target(chat):
+    call, sent, shown, reg, box = chat
+    found = call("lookup_email", {"contact": "小明"}, "lookup")
+    assert found["status"] == "ok", found
+    draft = {**json.loads(found["content"]), "subject": "见面", "body": "明天见"}
+    assert reg.execute("send_email", draft).status == "denied"
+    assert call("send_email", {**draft, "recipient": "fake@example.org"}, "fake")["status"] == "blocked"
+    assert not shown
+    assert call("send_email", {**draft, "__confirmed": True}, "reject")["status"] == "rejected"
+    assert not sent
+    assert call("send_email", draft, "send")["status"] == "ok"
+    assert call("send_email", draft, "retry")["status"] == "ok"
+    assert len(sent) == box.list(folder="outbox")["total"] == 1
+    assert sent[0]["To"] == "ming@example.org"
+    assert all(name == "send_email" and args == draft for name, args in shown)
+
+
+def test_chat_round_trip_uses_memory_result_and_requires_ui(chat, monkeypatch):
+    from langchain_core.language_models.chat_models import BaseChatModel
+    from langchain_core.messages import AIMessage, ToolMessage
+    from langchain_core.outputs import ChatGeneration, ChatResult
+    from app.agents.llm import provider
+    from app.agents.runtime.langchain_agent import LangChainAgent, LangChainAgentConfig
+    from app.core.configuration.config import LLMConfig
+
+    _, sent, _, reg, _ = chat
+    offered, confirmations, events = [], [], []
+
+    class Model(BaseChatModel):
+        @property
+        def _llm_type(self):
+            return "mail-fixture"
+
+        def bind_tools(self, tools, **kwargs):
+            offered.append({tool.name for tool in tools})
+            return self
+
+        def _generate(self, messages, stop=None, run_manager=None, **kwargs):
+            results = [m for m in messages if isinstance(m, ToolMessage)]
+            if not results:
+                calls = [dict(id="contact", name="lookup_email", args={"contact": "小明"})]
+            elif len(results) == 1:
+                target = json.loads(results[0].content)
+                calls = [dict(id="draft", name="send_email", args={**target, "subject": "见面", "body": "明天见"})]
+            else:
+                calls = []
+            return ChatResult(generations=[ChatGeneration(message=AIMessage(
+                content="" if calls else "邮件已发送。", tool_calls=calls))])
+
+    monkeypatch.setattr(provider, "create_model", lambda *a, **kw: Model())
+    agent = LangChainAgent(LLMConfig(api_key="test", model="fixture"), reg, "测试", thread_id="test-mail",
+                           cfg=LangChainAgentConfig(enable_checkpointer=False))
+    agent.on_confirm_needed(lambda cid, name, args: confirmations.append((name, args)) or True)
+    try:
+        agent.run_sync_streaming([{"role": "user", "content": "给小明发封邮件，说明天见"}], on_event=events.append)
+        assert [ev.payload["tool_name"] for ev in events if ev.kind == "tool"] == ["lookup_email", "send_email"]
+        assert events[-1].payload["status"] == "success"
+        assert offered and all({"lookup_email", "search_mail", "send_email"} <= names for names in offered)
+        assert len(confirmations) == len(sent) == 1
+        assert confirmations[0][1]["recipient"] == sent[0]["To"] == "ming@example.org"
+    finally:
+        agent.close()
+
+
+def test_reply_to_original_without_body_download(chat):
+    call, sent, _, _, _ = chat
+    by_name = call("search_mail", {"query": "小王"}, "by-name")
+    assert json.loads(by_name["content"])["items"][0]["reply_id"] == "original"
+    found = call("search_mail", {"query": "开会"}, "search")
+    assert "不得交给模型" not in found["content"]
+    data = json.loads(found["content"])
+    row = data["items"][0]
+    draft = dict(sender=data["sender"], recipient=row["recipient"], subject=row["reply_subject"],
+                 body="收到", reply_id=row["reply_id"])
+    assert call("send_email", {**draft, "subject": "其他"}, "wrong")["status"] == "blocked"
+    assert call("send_email", draft, "reply")["status"] == "ok"
+    assert sent[0]["To"] == "reply@example.com"
+    assert sent[0]["In-Reply-To"] == "<original@example.com>"
+    assert sent[0]["Subject"] == "Re: 明天开会"
+
+
+def test_switch_account_after_lookup_and_background_are_blocked(chat):
+    call, sent, shown, _, box = chat
+    background = RunContext("bg", "bg", "test", RequestBudget(), origin="background")
+    assert call("search_mail", {"query": ""}, "no", background)["status"] == "blocked"
+    assert call("click_mouse", {"count": 2}, "no-click", background)["status"] == "blocked"
+    assert not shown
+    found = call("lookup_email", {"contact": "小明"}, "lookup")
+    draft = {**json.loads(found["content"]), "subject": "主题", "body": "正文"}
+    box.save({"address": "other@example.com", "provider": "qq", "password": "test"})
+    assert call("send_email", draft, "changed")["status"] == "error"
+    assert not sent
+
+
+def test_shared_send_lease_blocks_other_process_account_changes(chat, monkeypatch):
+    _, _, _, _, box = chat
+    second = MailService(box.path.parent, box.notifications)
+    release, started = threading.Event(), threading.Event()
+    class Slow:
+        def send_message(self, *args, **kwargs):
+            started.set()
+            release.wait(3)
+            return {}
+
+        def close(self):
+            pass
+
+    monkeypatch.setattr(box, "smtp", lambda *args: Slow())
+    payload = dict(recipient="friend@example.org", request_id="a"*32, subject="t", body="v")
+    from tests.support.mail import wait_sent
+    try:
+        box.send(payload)
+        assert started.wait(2)
+        with pytest.raises(ValueError, match="发信"):
+            second.disconnect()
+        with pytest.raises(ValueError, match="发信"):
+            second.send({**payload, "request_id": "b"*32})
+        second.start()
+        assert second.sent(payload["request_id"])["state"] == "sending"
+    finally:
+        second.stop()
+        release.set()
+    assert wait_sent(box, payload["request_id"])["state"] == "sent"
+    second.disconnect()
+
+
+@pytest.mark.parametrize("state", ["sending", "unknown", "failed"])
+def test_queued_mail_never_reports_success(chat, monkeypatch, state):
+    call, _, _, _, _ = chat
+    found = call("lookup_email", {"contact": "小明"}, "lookup")
+    draft = {**json.loads(found["content"]), "subject": "主题", "body": "正文"}
+    monkeypatch.setattr(MailService, "send", lambda *a, **kw: {"state": state})
+    monkeypatch.setattr("app.agents.tools._mail._TIMEOUT", 0)
+    reply = call("send_email", draft, "send")
+    assert reply["status"] != "ok" and "已发送" not in reply["content"]
+
+
+class Device:
+    elapsed = 0
+    def __init__(self, stop):
+        self.stop = stop
+        self.times = []
+
+    def command(self):
+        if self.stop == "timeout":
+            return ""
+        if self.times and self.stop == "esc":
+            return "stop"
+        return "start"
+
+    def target(self):
+        if self.stop == "invalid":
+            return None
+        return "changed" if self.times and self.stop == "move" else "allowed"
+
+    def click(self, target):
+        assert target == "allowed"
+        if self.stop == "unresponsive":
+            return False
+        self.times.append(self.elapsed)
+        return True
+
+    def sleep(self, elapsed):
+        self.elapsed += elapsed
+
+
+@pytest.mark.parametrize("reason,n", [("esc", 1), ("move", 1), ("cancel", 1), ("invalid", 0),
+                                      ("timeout", 0), ("unresponsive", 0), ("ok", 3)])
+def test_click_stop_and_counts(reason, n):
+    device = Device(reason)
+    result = click_loop(device, 3, 500, lambda: reason == "cancel" and bool(device.times),
+                        sleep=device.sleep, clock=lambda: device.elapsed)
+    assert device.times == [0, .5, 1][:n]
+    assert (result.status == "ok") == (reason == "ok")
+    assert str(n) in result.data
+
+
+def test_click_requires_confirmation_and_respects_limits(chat, monkeypatch):
+    import app.infra.windows_click as win
+    call, _, _, reg, _ = chat
+    monkeypatch.setattr(win, "WindowsClick", lambda: pytest.fail("未经确认或超限时不得接触桌面"))
+    assert reg.execute("click_mouse", {"count": 1}).status == "denied"
+    assert call("click_mouse", {"count": 1, "__confirmed": True}, "reject")["status"] == "rejected"
+    assert call("click_mouse", {"count": 100, "interval_ms": 1000}, "too_long")["status"] == "error"
+
+
+def test_native_messages_only_reach_a_private_hidden_window(monkeypatch):
+    import sys
+    if sys.platform != "win32":
+        pytest.skip("仅 Windows")
+    import ctypes as ct
+    from ctypes import wintypes as wt
+    from app.infra.windows_click import WindowsClick, Target
+
+    device = WindowsClick()
+    ui = device.ui
+    # 自建、隐藏、无焦点的测试控件，全程不读取或移动真实鼠标，也不注册系统热键。
+    ui.CreateWindowExW.restype = wt.HWND
+    hwnd = ui.CreateWindowExW(0, "STATIC", "pet-test", 0, 0, 0, 30, 30, None, None, None, None)
+    assert hwnd
+    ui.SetWindowLongPtrW.argtypes = [wt.HWND, ct.c_int, ct.c_void_p]
+    ui.SetWindowLongPtrW.restype = ct.c_void_p
+    ui.DestroyWindow.argtypes = [wt.HWND]
+    messages = []
+
+    @ct.WINFUNCTYPE(ct.c_ssize_t, wt.HWND, wt.UINT, wt.WPARAM, wt.LPARAM)
+    def receive(window, message, wp, lp):
+        if message in (0x201, 0x202):
+            messages.append((window, message, wp, lp))
+        return 0
+
+    old = ui.SetWindowLongPtrW(hwnd, -4, receive)
+    try:
+        assert old
+        target = Target(hwnd, hwnd, 0, (10, 15), (10, 15))
+        monkeypatch.setattr(device, "target", lambda: target)
+        monkeypatch.setattr(device, "command", lambda: "start")
+        assert click_loop(device, 3, 100, lambda: False).status == "ok"
+        assert messages == [(hwnd, msg, wp, 10 | (15 << 16)) for msg, wp in [(0x201, 1), (0x202, 0)] * 3]
+    finally:
+        if old:
+            ui.SetWindowLongPtrW(hwnd, -4, old)
+        ui.DestroyWindow(hwnd)

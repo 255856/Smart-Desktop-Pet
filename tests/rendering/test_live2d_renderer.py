@@ -47,6 +47,13 @@ def test_model_http_only_downsizes_registered_textures(tmp_path, monkeypatch):
         for asset in ("chaopin_actions.svg", "chaopin_actions.js"):
             with urlopen(f"http://127.0.0.1:{server.server_port}/{asset}", timeout=5) as response:
                 assert response.read() == (_PROJECT_ROOT / "app/infra/rendering" / asset).read_bytes()
+        art = tmp_path / "desktop-pet"
+        art.mkdir()
+        (art / "chaopin_actions.svg").write_bytes(b"<svg/>")
+        (art / "chaopin_actions.js").write_bytes(b"ignored")
+        for ext, expected in (("svg", b"<svg/>"), ("js", (_PROJECT_ROOT / "app/infra/rendering/chaopin_actions.js").read_bytes())):
+            with urlopen(f"http://127.0.0.1:{server.server_port}/chaopin_actions.{ext}", timeout=5) as response:
+                assert response.read() == expected
         for name, size in (("texture.png", (512, 256)), ("preview.png", (1024, 512))):
             with urlopen(f"http://127.0.0.1:{server.server_port}/model/{name}", timeout=5) as response:
                 with Image.open(io.BytesIO(response.read())) as served:
@@ -177,6 +184,26 @@ def cat_renderer(expressive_renderer):
     r.profile.categories.append(Category("gesture", "手势", items=[
         MenuItem(n, n, "gesture", {n: 1.}) for n in ("右比耶", "右打招呼", "比心", "拿手机", "前倾")]))
     return r, js, timers
+
+
+def test_gallery_previews_are_temporary_and_respect_manual_gestures(cat_renderer):
+    from app.infra.rendering.live2d_scene import SceneBundle
+    from app.infra.rendering.state_motion import MOTION_SCENES
+    r, js, _ = cat_renderer
+    r.illustrations_ready, r._paused = True, False
+    r.scene_store.overrides["idle_lonely"] = SceneBundle(toggles=["拿手机"])
+    items = r.illustration_configs()
+    assert {x["id"] for x in items} == MOTION_SCENES and len(items) == 8
+    assert [x["id"] for x in items if x["covered"]] == ["idle_lonely"]
+    for scene in MOTION_SCENES:
+        assert not r.preview_illustration(scene)
+        assert '"illustrated": true' in js[-1] and '"persistent": false' in js[-1]
+    assert r.get_scene_bundle("idle_lonely").toggles == ["拿手机"]
+    assert r.preview_illustration("fake")
+    r._active_toggles["比心"] = []
+    assert "手动" in r.preview_illustration("fed")
+    r.illustrations_ready = False
+    assert "就绪" in r.preview_illustration("fed")
 
 
 def test_new_art_defaults_and_custom_gesture_priority(cat_renderer):

@@ -948,7 +948,10 @@ class ToolRegistry:
                               error_code="bad_args")
         from app.agents.runtime.events import current_run_context, current_tool_grant, args_digest
         from app.agents.runtime.request_budget import RequestBudgetExceeded
+        from ._risk import INTERACTIVE_TOOLS
         context = current_run_context.get()
+        if name in INTERACTIVE_TOOLS and (context is None or not context.interactive):
+            return ToolResult("denied", "错误：请在主聊天窗口发起本次操作。", error_code="interactive_only")
         ticket = None
         if context is not None:
             grant = current_tool_grant.get()

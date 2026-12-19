@@ -168,6 +168,7 @@ function renderSettings(){
   });
 
   renderL2dModels();
+  renderIllustrations();
   renderL2dScenes();
   renderL2dActions();
 }
@@ -201,6 +202,21 @@ function renderL2dModels(){
     html+='<div class="hint">重启桌宠后切换模型。每个模型单独保存场景。</div>';
   }
   $("#settingsModels").innerHTML=html;
+}
+
+function renderIllustrations(){
+  const ap=_l2d(), box=$("#settingsIllustrations"), items=ap.illustrations||[];
+  box.hidden=!ap.available||!items.length;
+  if(box.hidden){ box.replaceChildren(); return; }
+  const scenes=new Map((ap.scenes||[]).map(s=>[s.id,s.title]));
+  box.innerHTML='<h3>状态动作</h3><p class="hint">点击图片在桌宠上预览。手势和装扮可在下方触发场景中调整。</p>'+
+    '<div class="motion-gallery">'+items.map(function(item){
+      const title=scenes.get(item.id)||item.id;
+      const note=!item.ready?"等待动作加载":item.covered?"手势或装扮已覆盖":"预览";
+      const image=item.thumbnail?'<img alt="" width="112" height="112" src="'+esc(item.thumbnail)+'">':"";
+      return '<button type="button" data-illustration-play="'+esc(item.id)+'">'+image+
+        '<strong>'+esc(item.name)+'</strong><small>'+esc(title)+'</small><span>'+note+'</span></button>';
+    }).join("")+'</div>';
 }
 
 function renderL2dScenes(){
@@ -504,6 +520,10 @@ async function settingsAction(action, params){
       headers:{"content-type":"application/json"},
       body:JSON.stringify({action:action,params:params||{}})});
     if(r&&r.ok){
+      if(action==="live2d_illustration_play"){
+        companionToast("正在桌宠上预览");
+        return;
+      }
       if(action==="reset_defaults"){
         SETTINGS.schema.filter(item=>item.group!=="模型").forEach(item=>delete SETTINGS.draft[item.key]);
       }
@@ -514,6 +534,7 @@ async function settingsAction(action, params){
       await loadSettings(r.note?r.note:null);
       if(action==="set_avatar"){todaySignature="";await loadToday(true);companionToast("头像已更新");}
     }
+    else if(action==="live2d_illustration_play") companionToast((r&&r.error)||"预览失败");
     else $("#settingsErr").innerHTML='<div class="hint warn">'+icon("alert")+' '+
       esc((r&&r.error)||"操作失败")+'</div>';
   }catch(e){

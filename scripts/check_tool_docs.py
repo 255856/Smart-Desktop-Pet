@@ -111,8 +111,6 @@ ALLOWLIST: dict[str, dict[str, str]] = {
     "docs/tools-reference.md": {},
     ".agents/skills/desktop-pet-tool-usage/SKILL.md": {},
     "app/agents/tools/_risk.py TOOL_RISK_LEVEL": {
-        "send_email": "从未实现：_risk.py / hallucination_guard.py / settings_window.py "
-                      "里的历史引用，工具本体不存在（改这些文件不在本阶段范围）",
         "take_screenshot": "别名：真实注册名是 take_screenshot_tool，_risk.py 里两个名字"
                            "都留着（表里带注释说明）",
         "shutdown_computer": "预留未实现(docs/tools-reference.md 写明本版本不做这个工具函数): "
@@ -143,8 +141,6 @@ ALLOWLIST: dict[str, dict[str, str]] = {
 
 # 幽灵工具名 -> 已知还在引用它们的位置（只报告，不阻断）
 PHANTOM_REFS: dict[str, tuple[str, ...]] = {
-    "send_email": ("app/agents/tools/_risk.py", "app/agents/prompting/hallucination_guard.py",
-                   "app/agents/tools/_subagent.py"),
     "shutdown_computer": ("app/agents/runtime/agent.py", "app/agents/prompting/hallucination_guard.py",
                           "app/ui/chat_window/utils.py"),
 }

@@ -286,6 +286,28 @@ def _pet_control(base_url: Optional[str] = None, timeout: float = 8.0):
     return PetControlClient(base_url or "", timeout=timeout)
 
 
+def _illustration_thumbnails(appearance: dict, root: Path) -> dict:
+    """只读取当前模型下按场景命名的小图，不经过桌宠主线程传图。"""
+    import base64
+    from app.infra.rendering.state_motion import ILLUSTRATIONS
+
+    if not appearance.get("illustrations") or not appearance.get("model"):
+        return appearance
+    folder = (root / appearance["model"]).resolve()
+    if not folder.is_relative_to((root / "assets/live2d").resolve()):
+        return appearance
+    for item in appearance["illustrations"]:
+        if item["id"] not in ILLUSTRATIONS:
+            continue
+        file = (folder / "desktop-pet/previews" / (item["id"] + ".webp")).resolve()
+        try:
+            if file.is_relative_to(folder) and file.stat().st_size <= 32768:
+                item["thumbnail"] = "data:image/webp;base64," + base64.b64encode(file.read_bytes()).decode("ascii")
+        except OSError:
+            continue
+    return appearance
+
+
 def _live2d_model_state(appearance: dict) -> dict:
     """Live2D「当前模型」只有一个真值：**渲染器实际加载的那个**。
 
@@ -1585,8 +1607,8 @@ def create_app(trace_db: str | Path,
             "controlUrl": client.base_url,
             "schema": client.schema().get("schema") or [],
             "values": client.settings().get("values") or {},
-            "appearance": _live2d_model_state(
-                client.appearance().get("appearance") or {}),
+            "appearance": _illustration_thumbnails(_live2d_model_state(
+                client.appearance().get("appearance") or {}), _root),
             "avatars": client.avatars().get("avatars") or [],
         }
 

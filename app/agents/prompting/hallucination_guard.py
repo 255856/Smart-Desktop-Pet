@@ -261,6 +261,11 @@ class RiskyToolConfirm:
                 if key in outer._resolved:
                     old_binding, result = outer._resolved[key]
                     return result if old_binding == binding else stopped("blocked", "工具调用参数已改变，必须重新申请确认。")
+            from app.agents.tools._risk import INTERACTIVE_TOOLS
+            if name in INTERACTIVE_TOOLS and (not ctx or not ctx.interactive):
+                return stopped("blocked", "此工具仅限用户主动聊天时使用。")
+            if name == "send_email" and (not isinstance(args, dict) or not ctx.mail_target(args)):
+                return stopped("blocked", "请先在本轮用 lookup_email 核对联系人，或用 search_mail 定位原信并使用返回的地址和回复主题。")
             from app.agents.memory.privacy import sensitive_memory
             base = (Decision.CONFIRM if name == "remember_fact" and sensitive_memory(args)
                     else Decision.ALLOW)

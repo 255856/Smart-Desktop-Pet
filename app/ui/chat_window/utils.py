@@ -25,6 +25,8 @@ from app.agents.tools._core import _ERROR_PREFIXES
 
 # 危险工具的中文标签（弹窗里给主人看）
 _DANGEROUS_LABELS = {
+    "send_email": "发送邮件",
+    "click_mouse": "定点点击",
     "open_app": "打开应用",
     "open_website": "打开网址",
     "lock_screen": "锁屏",
@@ -41,6 +43,10 @@ _CONFIRM_TIMEOUT_S = 60.0
 
 # 工具名 -> (中文名, 动作目标参数键，按优先级)
 _TOOL_UI_META = {
+    "lookup_email": ("核对邮箱", ["contact"]),
+    "search_mail": ("查找邮件", ["query"]),
+    "send_email": ("发送邮件", ["subject"]),
+    "click_mouse": ("定点点击", ["count"]),
     # 语音 MCP：桌宠自己决定要不要发语音/唱歌
     "mcp_voice_speak": ("念一段话", ["text"]),
     "mcp_voice_sing": ("唱几句", ["lyrics"]),

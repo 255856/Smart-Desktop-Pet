@@ -50,6 +50,17 @@ def address(value: str) -> str:
     return parsed.addr_spec
 
 
+def reply_target(original):
+    """只接受一个明确的回复地址，禁止把多地址静默截成第一个。"""
+    from email.utils import getaddresses
+    values = getaddresses([original.get("reply_to") or original.get("sender") or ""])
+    if len(values) != 1:
+        raise ValueError("没有唯一回复地址，请在控制台查看原邮件")
+    recipient = address(values[0][1])
+    subject = original["subject"].strip()
+    return recipient, (subject if subject.lower().startswith("re:") else "Re: " + subject)[:300].strip()
+
+
 def header(value, limit=300):
     return re.sub(r"[\r\n\x00]+", " ", str(value or ""))[:limit]
 

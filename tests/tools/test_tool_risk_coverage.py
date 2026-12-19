@@ -28,7 +28,6 @@ from app.agents.tools._risk import HIGH, IRREVERSIBLE, LOW, MEDIUM, SAFE
 # 表里有、live 注册表里没有的名字 —— 每一个都必须**有意登记**并写明理由,
 # 否则就是幽灵工具漂移 (思路跟 scripts/check_tool_docs.py 的 ALLOWLIST 一致)。
 INTENTIONALLY_NOT_REGISTERED: dict[str, str] = {
-    "send_email": "工具本体从未实现; 风险表 / hallucination_guard / settings_window 仍在引用",
     "take_screenshot": "别名: 真实注册名是 take_screenshot_tool, 表里两个名字都留着",
     "shutdown_computer": "预留未实现 (docs/tools-reference.md 写明本版本不做); 等级先定死",
     "delete_file": "工具本体不存在; 风险表按 RISK_RATIONALE[4]「文件物理删除」占档",

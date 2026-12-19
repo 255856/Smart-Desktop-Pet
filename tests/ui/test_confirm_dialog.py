@@ -93,3 +93,19 @@ def test_cancelled_confirmation_does_not_approve_or_leave_pending(qapp, monkeypa
     assert not window._confirm_in_progress
     qapp.processEvents()
     window.deleteLater()
+
+
+def test_email_confirmation_preserves_plain_text_and_shows_actual_address(qapp):
+    from app.ui.chat_window.confirm_dialog import _DangerConfirmDialog, confirmation_text
+    from app.core.qt.qt_compat import QPlainTextEdit
+    args = dict(sender="me@example.org", recipient="friend@example.org", subject="会议",
+                reply_id="message-1", body="<h1>保持纯文本</h1>" + "正文" * 1200)
+    text = confirmation_text("send_email", args)
+    dialog = _DangerConfirmDialog("send_email", text)
+    body = dialog.findChild(QPlainTextEdit)
+    assert body.isReadOnly() and body.toPlainText() == text
+    assert all(x in text for x in args.values())
+    assert dialog._no_btn.isDefault() and not dialog._yes_btn.isDefault()
+    dialog.reject()
+    how = confirmation_text("click_mouse", {"count": 3})
+    assert all(word in how for word in ["3 次", "500 毫秒", "Esc", "F8", "15 秒"])

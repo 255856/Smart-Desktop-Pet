@@ -96,6 +96,10 @@ class _BridgeProxy(QObject):
         self._renderer._on_model_ready(expressions_json)
 
     @Slot(str)
+    def onIllustrations(self, ready: str) -> None:
+        self._renderer.illustrations_ready = ready == "1"
+
+    @Slot(str)
     def onError(self, error: str) -> None:
         self._renderer._on_model_error(error)
 
@@ -250,7 +254,13 @@ def _make_handler(model_dir: Path, settings_name: str, settings_payload: bytes):
         def _route(self, path: str):
             if path in ("/", "/bridge.html"):
                 return bridge
-            if path in ("/chaopin_actions.js", "/chaopin_actions.svg"):
+            if path == "/chaopin_actions.svg":
+                # 只允许模型替换图集，执行脚本始终来自应用目录。
+                atlas = (model_dir / "desktop-pet" / "chaopin_actions.svg").resolve()
+                if atlas.is_relative_to(model_dir) and atlas.is_file():
+                    return atlas
+                return bridge.with_name("chaopin_actions.svg")
+            if path == "/chaopin_actions.js":
                 return bridge.with_name(path[1:])
             if path.startswith("/cubism-sdk/"):
                 rel = path[len("/cubism-sdk/"):]
@@ -324,6 +334,7 @@ class Live2DRenderer(PetRenderer):
             )
 
         self.model_dir = Path(model_dir)
+        self.illustrations_ready = False
         self.widget_size = widget_size
         self.scale = scale
         self.hide_watermark = hide_watermark
@@ -853,6 +864,34 @@ class Live2DRenderer(PetRenderer):
     def end_idle_scene(self):
         if self._motion_name == "idle_lonely":
             self._stop_state_motion()
+
+    def illustration_configs(self):
+        from app.infra.rendering.state_motion import ILLUSTRATIONS
+        if self.profile.name != "超频猫猫" or not self.scene_store:
+            return []
+        manual = self._active_toggles.keys() - {getattr(self, "_random_gesture", "")}
+        return [
+            {"id": scene, "name": name, "ready": self.illustrations_ready,
+             "covered": not state_motion(self.profile, scene, self.get_scene_bundle(scene),
+                                         active_items=manual)["illustrated"]}
+            for scene, name in ILLUSTRATIONS.items()
+        ]
+
+    def preview_illustration(self, scene):
+        if not self.illustrations_ready or not self._ready or self._closed or self._paused:
+            return "桌宠动作还未就绪，请先显示桌宠"
+        if self._sleeping or self._thinking or self._dragging:
+            return "请在桌宠醒来、回复完成或拖动结束后预览"
+        if scene not in MOTION_SCENES or self.profile.name != "超频猫猫" or not self.scene_store:
+            return "当前模型没有这个动作"
+        bundle = self.get_scene_bundle(scene)
+        if not state_motion(self.profile, scene, bundle)["illustrated"]:
+            bundle = self.scene_store.default_bundle(scene) or SceneBundle()
+        manual = self._active_toggles.keys() - {getattr(self, "_random_gesture", "")}
+        if not state_motion(self.profile, scene, bundle, active_items=manual)["illustrated"]:
+            return "请先解除手动手势或不兼容的装扮，再预览动作"
+        self.preview_bundle(bundle, scene_id=scene)
+        return ""
 
     def _play_state_motion(self, scene, bundle, *, hold_ms=None, preview=False):
         # 挂机随机抽到的手势可以被暂时盖住，否则第一次随机后新动作就无法再出现。

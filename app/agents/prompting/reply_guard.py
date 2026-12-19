@@ -32,6 +32,10 @@ _TOOL_PRETTY = {
     "system_info": "查看系统信息",
     "list_installed_apps": "查看已安装应用",
     "recall_memory": "记忆检索",
+    "lookup_email": "核对邮箱",
+    "search_mail": "查找邮件",
+    "send_email": "发送邮件",
+    "click_mouse": "定点点击",
 }
 
 _APP_NICE = {
@@ -67,6 +71,11 @@ def _tool_ack_sentence(name: str, args: str, result) -> str:
     # 用户主动取消
     if state == "cancel":
         return "好的主人，那就不弄啦~"
+
+    if name in {"send_email", "click_mouse"} and isinstance(result, dict) and result.get("data"):
+        return result_text
+    if name in {"lookup_email", "search_mail"}:
+        return "已完成查询，尚未发送邮件。" if state == "ok" else "请核对联系人和邮件信息，尚未发送邮件。"
 
     # 工具失败 / 无结果：诚实告知，绝不假装成功
     if state == "fail":

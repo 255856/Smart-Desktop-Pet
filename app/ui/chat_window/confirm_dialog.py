@@ -5,10 +5,29 @@ import logging
 
 from app.core.qt.qt_compat import (
     QDialog, QVBoxLayout, QHBoxLayout, QLabel, QPushButton,
-    Qt, QSize, pyqtSlot,
+    Qt, QSize, pyqtSlot, QPlainTextEdit,
 )
 
 log = logging.getLogger(__name__)
+
+
+def confirmation_text(name, args):
+    if name == "send_email":
+        from app.agents.runtime.events import current_run_context
+        ctx = current_run_context.get()
+        target = (ctx.mail_target(args) if ctx else None) or {}
+        lines = [f"发件人　{args.get('sender', '')}", f"收件人　{args.get('recipient', '')}"]
+        if args.get("reply_id"):
+            lines.extend([f"回复原信　{target.get('from', '')}　{target.get('date', '')}",
+                          f"原信编号　{args['reply_id']}"])
+        lines.extend([f"主题　{args.get('subject', '')}", "", "正文", str(args.get("body", ""))])
+        return "\n".join(lines)
+    if name == "click_mouse":
+        return (f"左键点击 {args.get('count', 1)} 次，间隔 {args.get('interval_ms', 500)} 毫秒。\n\n"
+                "允许后 15 秒内切换到目标窗口，鼠标移到目标上，按 F8 开始。\n"
+                "按 Esc、移开鼠标或切换窗口即可停止。\n\n"
+                "目标内容可能变化，请避开支付、删除、提交和授权按钮。")
+    return "\n".join(f"  {k}: {v}" for k, v in (args or {}).items())
 
 
 class _DangerConfirmDialog(QDialog):
@@ -42,7 +61,8 @@ class _DangerConfirmDialog(QDialog):
         from app.ui.chat_window.utils import _DANGEROUS_LABELS
         label = _DANGEROUS_LABELS.get(name, name)
         memory = name == "remember_fact"
-        self.setWindowTitle("确认保存记忆" if memory else "危险工具确认")
+        titles = {"send_email": "确认发送邮件", "click_mouse": "确认定点点击", "remember_fact": "确认保存记忆"}
+        self.setWindowTitle(titles.get(name, "危险工具确认"))
         self.setMinimumSize(QSize(420, 200))
 
         # --- 布局:标题 + 参数,下方拒绝 / 允许按钮 ---
@@ -51,27 +71,30 @@ class _DangerConfirmDialog(QDialog):
         layout.setSpacing(12)
 
         # 标题行(粗体红字)
-        title = QLabel("要将这些个人信息保存到长期记忆吗？" if memory else f"桌宠想要调用危险工具：{label}")
+        title = QLabel({"send_email": "核对收件地址和正文后发送", "click_mouse": "允许桌宠在指定位置点击吗？"}.get(
+            name, "要将这些个人信息保存到长期记忆吗？" if memory else f"桌宠想要调用危险工具：{label}"))
         title.setStyleSheet(
             "font-size:13pt; font-weight:600; color:@danger;"
             "padding-bottom:4px;"
         )
         layout.addWidget(title)
 
-        # 参数(纯文本 monospace)
-        body = QLabel(
-            "参数：\n"
-            f"{self._args_pretty}\n\n"
-            "是否允许？（默认拒绝 —— 不点「允许执行」就不会执行）"
-        )
-        body.setTextFormat(Qt.TextFormat.PlainText)
+        if name == "send_email":
+            self.resize(560, 480)
+            body = QPlainTextEdit()
+            body.setReadOnly(True)
+            body.setPlainText(self._args_pretty)
+        else:
+            body = QLabel(self._args_pretty if name == "click_mouse" else
+                          "参数：\n" + self._args_pretty + "\n\n是否允许？（默认拒绝）")
+            body.setTextFormat(Qt.TextFormat.PlainText)
+            body.setWordWrap(True)
+            body.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
         body.setStyleSheet(
             "color:@text; font-size:10.5pt; line-height:1.55;"
             "background:@surface-sunken; border:1px solid @line; border-radius:6px;"
             "padding:10px 12px;"
         )
-        body.setWordWrap(True)
-        body.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
         layout.addWidget(body, 1)
 
         # 按钮
@@ -91,7 +114,8 @@ class _DangerConfirmDialog(QDialog):
         # Tab order 第一（No 是默认，跟 QMessageBox 一致）
         btn_row.addWidget(self._no_btn)
 
-        self._yes_btn = QPushButton("保存记忆" if memory else "允许执行")
+        self._yes_btn = QPushButton({"send_email": "发送邮件", "click_mouse": "允许，等待 F8",
+                                     "remember_fact": "保存记忆"}.get(name, "允许执行"))
         self._yes_btn.setMinimumWidth(120)
         self._yes_btn.setMinimumHeight(34)
         self._yes_btn.setStyleSheet(

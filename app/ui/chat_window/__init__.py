@@ -3048,7 +3048,8 @@ class ChatWindow(QWidget, VoiceJobActions, ToolRendering, ReplyStream, ChatVoice
             args_obj = _json.loads(args_json) if isinstance(args_json, str) else args_json
         except Exception:  # noqa: BLE001
             args_obj = {"raw": args_json}
-        args_pretty = "\n".join(f"  {k}: {v}" for k, v in (args_obj or {}).items())
+        from .confirm_dialog import confirmation_text
+        args_pretty = confirmation_text(name, args_obj)
 
         self._confirm_in_progress = True
         # 用 threading.Event 跨线程等结果(不能用 QEventLoop.exec:子线程用会卡死)

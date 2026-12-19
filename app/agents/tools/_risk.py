@@ -31,7 +31,7 @@ IRREVERSIBLE: int = 4
 # 等级和情绪都不能取消这些原有确认要求。
 DANGEROUS_TOOLS = frozenset({
     "lock_screen", "kill_process", "run_script", "set_wifi", "set_bluetooth",
-    "shutdown_computer",
+    "shutdown_computer", "send_email", "click_mouse",
 })
 
 # 风险等级的人类可读标签 (注入 prompt 给 LLM 看)
@@ -52,7 +52,10 @@ RISK_RATIONALE: dict[int, str] = {
     IRREVERSIBLE: "锁屏 / 杀进程 / 文件物理删除, 主人立刻被影响, 难撤销",
 }
 
-# 工具风险等级主表（65 个内置工具 + MCP 工具共 69 条）
+# 仅限用户聊天，后台、子任务和脱离请求的调用都不开放。
+INTERACTIVE_TOOLS = frozenset({"lookup_email", "search_mail", "send_email", "click_mouse"})
+
+# 工具风险等级主表
 TOOL_RISK_LEVEL: dict[str, int] = {
     # ---- SAFE (0): 纯读 / 纯计算 / 纯查询 ----
     "get_current_time":          SAFE,
@@ -81,6 +84,8 @@ TOOL_RISK_LEVEL: dict[str, int] = {
     "get_clipboard":             SAFE,
     "ocr_image":                 SAFE,
     "understand_image":          SAFE,
+    "lookup_email":              SAFE,
+    "search_mail":               SAFE,
     "recall_memory":             SAFE,
     "query_slang":               SAFE,   # 只读: 查已收录的黑话表
     "send_sticker":              SAFE,   # 只读本地表情包素材 + 在聊天里发一条图
@@ -122,6 +127,7 @@ TOOL_RISK_LEVEL: dict[str, int] = {
     # ---- HIGH (3): 网络开关 / 通知 / 邮件 / 脚本执行 ----
     "send_notification":         HIGH,
     "send_email":                HIGH,
+    "click_mouse":               HIGH,
     "set_wifi":                  HIGH,
     "set_bluetooth":             HIGH,
     "run_script":                HIGH,

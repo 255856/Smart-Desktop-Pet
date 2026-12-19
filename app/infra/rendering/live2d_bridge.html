@@ -262,6 +262,7 @@ window.live2d = {
                     console.warn("新动作不可用，沿用模型手势", error);
                 }
             }
+            this._py("onIllustrations", this._actions ? "1" : "0");
             this.ready = true;
             // 渲染帧率封顶（性能）：Live2D 待机 30fps 足够顺滑，rAF 满帧（60/144）
             // 只会让 GPU/CPU 空转、风扇狂转

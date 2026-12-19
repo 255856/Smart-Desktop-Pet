@@ -38,6 +38,7 @@ w.confirm = text => {confirms.push(text);return true;};
 const overview = {cards:Array.from({length:8}, (_,i) => ({label:'指标'+i,value:i}))};
 w.fetch = async (url,options={}) => ({ok:true, json:async () => {
   requests.push({url,options});
+  if(url==='/api/settings/action') return {ok:true};
   if(url.startsWith('/api/maintenance/state')){
     if(options.method==='POST')Object.assign(stateValues,JSON.parse(options.body).changes);
     return {ok:true,version:1,fields:[{key:'feeling',label:'心情',min:0,max:100,step:.1},{key:'level',label:'等级',min:1,max:10,step:1}],values:stateValues};
@@ -199,6 +200,20 @@ for(const script of d.querySelectorAll('script[src]')) {
     requests.length=0;
     await w.refreshCompanion();
     assert.deepEqual(requests.map(r=>r.url),['/api/state']);
+    vm.runInContext(`SETTINGS.editing="scene:hungry";
+      SETTINGS.appearance={available:true,scenes:[{id:"hungry",title:"肚子饿"}],
+        illustrations:[{id:"hungry",name:"举起空碗",thumbnail:"data:image/webp;base64,AA==",ready:true}]};
+      renderIllustrations();`,context);
+    const card=d.querySelector('[data-illustration-play="hungry"]');
+    assert(card.textContent.includes('举起空碗') && card.textContent.includes('肚子饿'));
+    requests.length=0;
+    card.querySelector('img').click();
+    await new Promise(resolve=>setImmediate(resolve));
+    assert.deepEqual(JSON.parse(requests[0].options.body),{action:"live2d_illustration_play",params:{scene_id:"hungry"}});
+    assert(!requests.some(r=>r.url==='/api/settings'));
+    assert.equal(vm.runInContext('SETTINGS.editing',context),'scene:hungry');
+    vm.runInContext('SETTINGS.appearance={}; renderIllustrations();',context);
+    assert(d.querySelector('#settingsIllustrations').hidden);
     assert.deepEqual(issues, []);
     console.log('dashboard DOM: script order, overview, scroll and keyboard controls OK');
   } finally {

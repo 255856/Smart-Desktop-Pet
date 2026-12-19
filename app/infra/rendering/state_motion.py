@@ -53,6 +53,11 @@ _CURVES = {
 }
 _DURATION = {"thinking": 1750, "idle_lonely": 6200, "sleeping": 4200}
 MOTION_SCENES = set(CARE_SCENES) | set(_DURATION)
+ILLUSTRATIONS = {
+    "low_energy": "猫爪揉眼", "hungry": "举起空碗", "fed": "捧杯喝一口",
+    "voice_wake": "侧耳倾听", "thinking": "翻看星图", "cheerful": "摇动金铃",
+    "idle_lonely": "挥动逗猫棒", "sleeping": "抱着猫枕入睡",
+}
 INCOMPATIBLE_OUTFITS = frozenset({"飞头", "飞头（无脖）", "前倾", "外套", "袖子"})
 
 

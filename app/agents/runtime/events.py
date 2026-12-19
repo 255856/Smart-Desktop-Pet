@@ -20,6 +20,21 @@ class RunContext:
     origin: str = "user"
     parent_run_id: str | None = None
     snapshot: StateSnapshot | None = None
+    # 只在同一轮聊天内有效。保存发件账户和回复对象的核对结果，不保存邮件正文。
+    mail_targets: dict = field(default_factory=dict, repr=False, compare=False)
+
+    @property
+    def interactive(self):
+        return self.origin == "user" and not self.parent_run_id
+
+    def mail_target(self, args):
+        key = (args.get("sender"), args.get("recipient"), args.get("reply_id") or "")
+        if not all(isinstance(value, str) for value in key):
+            return None
+        target = self.mail_targets.get(key)
+        if target and (not key[2] or target["subject"] == args.get("subject")):
+            return target
+        return None
 
 
 @dataclass(frozen=True)

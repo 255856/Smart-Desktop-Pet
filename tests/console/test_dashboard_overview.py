@@ -10,7 +10,7 @@
   A3  API key 不出现在任何响应体里
   A4  危险操作只走 POST + confirm 标志（重建记忆索引由 sidecar 自己干，卡片不动）
   A5  金额标 estimated（真实价目表后续才落地，这里留了挂载点）
-  A6  工具 Tab 报 68 = 61 内置 + 7 MCP（4 ActivityWatch + 3 filesystem）
+  A6  工具 Tab 报 82 = 72 内置 + 10 MCP（4 ActivityWatch + 3 filesystem + 3 voice）
   A7  测试全程不碰仓库里的 data/
 """
 from __future__ import annotations
@@ -629,6 +629,19 @@ class TestEstimatedAmounts:
 # 面板以前只标 cfg 那一个 -> 换了模型没重启时会把「没生效的」标成当前。
 # --------------------------------------------------------------------------
 class TestLive2dCurrentModel:
+    def test_thumbnails_are_limited_to_the_active_model_and_registered_scenes(self, tmp_path):
+        from app.modules.console.dashboard import _illustration_thumbnails
+        for folder in ("assets/live2d/猫猫", "private"):
+            directory = tmp_path / folder / "desktop-pet/previews"
+            directory.mkdir(parents=True)
+            (directory / "fed.webp").write_bytes(b"preview")
+            (directory / "unknown.webp").write_bytes(b"other")
+            ap = {"model": folder, "illustrations": [{"id": "fed"}, {"id": "unknown"}, {"id": "missing"}]}
+            items = _illustration_thumbnails(ap, tmp_path)["illustrations"]
+            assert ("thumbnail" in items[0]) == (folder != "private")
+            assert not any("thumbnail" in item for item in items[1:])
+
+
     def test_absolute_renderer_path_matches_relative_model(self, tmp_path, monkeypatch):
         from app.modules.console import dashboard
         monkeypatch.setattr(dashboard, "_project_root", lambda: tmp_path)
@@ -786,7 +799,7 @@ class TestToolAllowlist:
         assert set(al["allowed"]) | set(al["blocked"]) == names
         assert not (set(al["allowed"]) & set(al["blocked"]))
         assert "open_app" in al["allowed"]
-        # 注册表里的 68 个工具都登记过（exact 或前缀）-> 不该有拦截项
+        # 注册表里的 72 个工具都登记过（exact 或前缀）-> 不该有拦截项
         assert al["blocked"] == []
         assert al["dead_entries"] == []
 
@@ -822,16 +835,16 @@ class TestNoStaleArchitectureText:
 
 
 # --------------------------------------------------------------------------
-# A6 · 工具 Tab：68 = 61 内置 + 7 MCP
+# A6 · 工具 Tab：82 = 72 内置 + 10 MCP
 # --------------------------------------------------------------------------
 class TestToolsTab:
     def test_tool_inventory_counts(self, panel):
         t = _get_json(panel["app"], "/api/tools")
-        assert t["count"] == 78, t["count"]
-        assert t["builtin_count"] == 68, t["builtin_count"]
+        assert t["count"] == 82, t["count"]
+        assert t["builtin_count"] == 72, t["builtin_count"]
         assert t["mcp_count"] == 10, t["mcp_count"]
         assert t["count"] == t["builtin_count"] + t["mcp_count"]
-        assert len(t["tools"]) == 78
+        assert len(t["tools"]) == 82
 
     def test_mcp_split_is_activitywatch_filesystem_and_voice(self, panel):
         t = _get_json(panel["app"], "/api/tools")
@@ -857,7 +870,7 @@ class TestToolsTab:
     def test_reconciliation_reads_check_tool_docs(self, panel):
         rec = _get_json(panel["app"], "/api/reconciliation")
         assert rec["available"] is True
-        assert rec["live_count"] == 78
+        assert rec["live_count"] == 82
         assert "sources" in rec and rec["sources"]
 
 

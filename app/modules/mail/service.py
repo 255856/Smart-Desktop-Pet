@@ -17,7 +17,9 @@ from email.policy import SMTP
 from email.utils import formatdate, make_msgid
 from pathlib import Path
 
-from app.modules.mail.content import MAX_MESSAGE_BYTES, address, attachment, header, parse_message
+from filelock import FileLock, Timeout
+
+from app.modules.mail.content import MAX_MESSAGE_BYTES, address, attachment, header, parse_message, reply_target
 from app.modules.mail.secret import protect
 
 log = logging.getLogger(__name__)
@@ -126,12 +128,31 @@ class MailService:
         return {"configured": bool(row), "account": config, "syncing": self._syncing,
                 "error": self._error, "last_sync": self._last_sync, "presets": PRESETS}
 
+    def _claim_outbox(self):
+        # 控制台与桌宠进程共用邮箱。发信线程在写入最终状态后释放跨进程锁。
+        self.path.parent.mkdir(parents=True, exist_ok=True)
+        lock = FileLock(str(self.path) + ".send.lock", thread_local=False)
+        try:
+            lock.acquire(timeout=0)
+        except Timeout:
+            raise ValueError("邮箱正在同步或发信，请稍后修改连接") from None
+        return lock
+
+    @contextmanager
+    def _edit_account(self):
+        with self._config_lock:
+            lock = self._claim_outbox()
+            try:
+                yield
+            finally:
+                lock.release()
+
     def save(self, payload):
         config = configuration(payload)
         secret = str(payload.get("password") or "")
         if any(c in secret for c in "\r\n\x00") or len(secret) > 2048:
             raise ValueError("授权码格式无效")
-        with self._config_lock:
+        with self._edit_account():
             old = self.account()
             same = old and json.loads(old["config"])["id"] == config["id"]
             if not secret and not same:
@@ -155,7 +176,7 @@ class MailService:
         return self.status()
 
     def disconnect(self):
-        with self._config_lock:
+        with self._edit_account():
             if self._syncing or self._send_lock.locked():
                 raise ValueError("邮箱正在同步或发信，请稍后断开")
             with self.connection() as conn:
@@ -228,8 +249,11 @@ class MailService:
         if self._thread and self._thread.is_alive():
             return
         self._stop.clear()
-        with self.connection() as conn:
-            conn.execute("UPDATE outbox SET state='unknown',error='程序在发信时退出，请先核对已发送邮件' WHERE state='sending'")
+        try:
+            with self._edit_account(), self.connection() as conn:
+                conn.execute("UPDATE outbox SET state='unknown',error='程序在发信时退出，请先核对已发送邮件' WHERE state='sending'")
+        except ValueError:
+            pass  # 另一个进程仍在发信。
 
         def loop():
             while not self._stop.wait(60):
@@ -396,8 +420,10 @@ class MailService:
     def file(self, message_id, index):
         return attachment(self.message(message_id)["raw"], index)
 
-    def send(self, payload):
-        config, password, _ = self.credentials()
+    def send(self, payload, *, expected_sender=None, expected_account=None, cancelled=None):
+        config, password, account = self.credentials()
+        if expected_sender is not None and (config["address"] != expected_sender or config["id"] != expected_account):
+            raise ValueError("发件邮箱已变化，请重新核对发件人")
         recipient = address(payload.get("recipient", ""))
         subject = str(payload.get("subject") or "").strip()
         body = str(payload.get("body") or "")
@@ -424,27 +450,37 @@ class MailService:
         message["To"], message["Subject"] = recipient, subject
         message["Date"], message["Message-ID"] = formatdate(localtime=True), make_msgid()
         if reply_id:
-            original = self.message(reply_id)
+            # 聊天回复只需同步时保存的邮件头，不下载正文或附件。
+            original = self.message(reply_id, download=expected_sender is None)
+            if expected_sender is not None and reply_target(original) != (recipient, subject):
+                raise ValueError("收件人或主题与原信不符，请重新查找并确认邮件")
             if original["message_id"]:
                 message["In-Reply-To"] = original["message_id"]
                 message["References"] = header(original["references"] + " " + original["message_id"], 3500)
         message.set_content(body)
         with self._config_lock:
-            current = self.account()
-            if not current or json.loads(current["config"])["id"] != config["id"]:
-                raise ValueError("邮箱账户已变化，请重新打开草稿")
             if not self._send_lock.acquire(blocking=False):
                 raise ValueError("另一封邮件正在发送，请稍候")
+            lease = None
             try:
+                lease = self._claim_outbox()
+                current = self.account()
+                if not current or current["config"] != account["config"] or current["secret"] != account["secret"]:
+                    raise ValueError("邮箱账户已变化，请重新打开草稿")
+                if cancelled and cancelled():
+                    raise ValueError("已取消，未发信")
                 with self.connection() as conn:
                     existing = conn.execute("SELECT * FROM outbox WHERE id=?", (request_id,)).fetchone()
                     if existing:
                         result = existing_result(existing)
+                        lease.release()
                         self._send_lock.release()
                         return result
                     conn.execute("INSERT INTO outbox(id,account,recipient,subject,body,reply_id,state,error,created,message_id,subject_search,sender_search) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)",
                         (request_id, config["id"], recipient, subject, body, reply_id, "sending", "", time.time(), str(message["Message-ID"]), subject.casefold(), recipient.casefold()))
             except Exception:
+                if lease:
+                    lease.release()
                 self._send_lock.release()
                 raise
 
@@ -452,6 +488,8 @@ class MailService:
             client, attempted = None, False
             try:
                 client = self.smtp(config, password)
+                if cancelled and cancelled():
+                    raise ValueError("已取消，未发信")
                 attempted = True
                 rejected = client.send_message(message, from_addr=config["address"], to_addrs=[recipient])
                 if rejected:
@@ -478,8 +516,16 @@ class MailService:
                     except Exception:
                         log.warning("邮件发送结果已保存，通知写入失败")
                 finally:
+                    lease.release()
                     self._send_lock.release()
-        threading.Thread(target=run, daemon=True, name="mail-send").start()
+        try:
+            threading.Thread(target=run, daemon=True, name="mail-send").start()
+        except RuntimeError:
+            lease.release()
+            self._send_lock.release()
+            with self.connection() as conn:
+                conn.execute("UPDATE outbox SET state='failed',error='无法启动发信线程' WHERE id=?", (request_id,))
+            raise
         return {"ok": True, "id": request_id, "state": "sending"}
 
     def sent(self, request_id):
