@@ -11,9 +11,24 @@ const actions = {lookup_email:"核对联系人",search_mail:"查询邮件",send_
   play_animation:"播放动作",get_pet_status:"桌宠状态",get_current_time:"时间",recall_memory:"查找记忆"};
 let me, active, stream, ticket, draftRequest, lastEvent, recording, notifying = false, refreshBusy = false, submitting = false;
 let reconnectTimer, portraitTimer, frameURL, lastJobs, revision, syncing = false, refreshPending = false;
-const pairKey = new URLSearchParams(location.hash.slice(1)).get("pair");
-if (location.hash) history.replaceState(null,"","/");
-if (pairKey) $("key").value = pairKey;
+let pairing=false, pairAttempt, pairEpoch=0, pairProblem="", pending=false;
+let jobs=[], desktopMessages=[], historyVersion, localVersion, shared=false;
+let syncError="", latestRun;
+// 手机扫码可能复用同一标签页，只更新片段而不重新加载脚本。
+function readPairLink(){
+  if(!location.hash) return;
+  const key=new URLSearchParams(location.hash.slice(1)).get("pair");
+  window.history.replaceState(null,"","/");
+  if(!key || me || pairing) return;
+  $("key").value=key;
+  pairProblem="";
+  pairHint("已填入配对码，请点「申请配对」。");
+}
+readPairLink();
+addEventListener("hashchange",()=>{readPairLink();refresh();});
+function randomId(){
+  return Array.from(crypto.getRandomValues(new Uint8Array(16)),n=>n.toString(16).padStart(2,"0")).join("");
+}
 
 function notice(text=""){
   $("notice").textContent = text;
@@ -25,60 +40,122 @@ function el(tag,text,cls=""){
   node.textContent = text;
   return node;
 }
-function api(path, data){
+async function api(path, data, headers={}){
   const controller = new AbortController();
-  const timer = setTimeout(()=>controller.abort(),path==="voice"?90000:15000);
-  return fetch("/api/"+path,{signal:controller.signal,cache:"no-store",...(data===undefined?{}:{
-    method:"POST",headers:{"Content-Type":data instanceof ArrayBuffer?"application/octet-stream":"application/json","X-Pet-Mobile":"1"},
-    body:data instanceof ArrayBuffer?data:JSON.stringify(data)
-  })}).then(async r=>{
-    const value = await r.json();
-    if (!r.ok) throw Object.assign(new Error(value.detail||"请求失败"),{status:r.status});
+  const timer = setTimeout(()=>controller.abort(),path==="voice"?90000:path==="me"||path==="pair"?8000:15000);
+  try {
+    const r = await fetch("/api/"+path,{signal:controller.signal,cache:"no-store",...(data===undefined?{}:{
+      method:"POST",headers:{"Content-Type":data instanceof ArrayBuffer?"application/octet-stream":"application/json","X-Pet-Mobile":"1",...headers},
+      body:data instanceof ArrayBuffer?data:JSON.stringify(data)
+    })});
+    let value;
+    try{value=await r.json();}
+    catch(e){
+      if(e.name!=="SyntaxError") throw e;
+      throw Object.assign(new Error("电脑入口返回异常（HTTP "+r.status+"），请检查手机入口和私网转发。"),{connection:true});
+    }
+    if(!r.ok) throw Object.assign(new Error(value.detail||"请求失败（HTTP "+r.status+"）"),{status:r.status,code:value.code});
     return value;
-  }).finally(()=>clearTimeout(timer));
+  }catch(e){
+    if(e.name!=="AbortError" && !(e instanceof TypeError)) throw e;
+    const message=!navigator.onLine?"手机已离线，请恢复网络。":e.name==="AbortError"?
+      "连接电脑超时，请检查两端的 Tailscale。":"无法连接电脑，请检查 Tailscale、私网转发和电脑的手机入口。";
+    throw Object.assign(new Error(message),{connection:true});
+  }finally{clearTimeout(timer);}
+}
+function pairHint(text,problem=false,retry=false){
+  $("pairHint").textContent=text;
+  $("pairHint").className=problem?"problem":"";
+  $("retryPair").hidden=!retry;
+}
+function verify(code){
+  pending=true;
+  pairProblem="";
+  pairAttempt=null;
+  $("key").value="";
+  $("pair").hidden=$("verify").hidden=false;
+  $("pairForm").hidden=true;
+  if(code) $("code").textContent=code;
+  const missing=!$("code").textContent;
+  pairHint(missing?"未找回核对数字，请在电脑重新生成配对码并扫码。":"申请已送达，请在两分钟内核对。",missing);
+  notice();
+}
+function resetSession(){
+  me = active = ticket = draftRequest = lastJobs = revision = null;
+  jobs=[];
+  desktopMessages=[];
+  shared=false;
+  localVersion=historyVersion=latestRun=null;
+  syncError="";
+  disconnect();
+  stopVoice(true);
+  $("mirror").checked=false;
+  notifying=false;
+  $("notify").textContent="开启本页任务通知";
+  hidePortrait();
+  if($("review").open) $("review").close();
+  for(const id of ["messages","jobs","params","progress","code","accountName","stats","grants","name","operation"]) $(id).replaceChildren();
+  $("draft").value = "";
+  $("home").hidden = true;
+  notice();
 }
 function error(e){
-  if (e.status===401) {
-    const wasPaired = !!me;
-    me = active = ticket = draftRequest = lastJobs = revision = null;
-    disconnect();
-    stopVoice(true);
-    $("mirror").checked=false;
-    notifying=false;
-    $("notify").textContent="开启本页任务通知";
-    hidePortrait();
-    $("review").close();
-    for(const id of ["messages","jobs","desktop","params","progress","code","accountName","stats","grants","name","operation"]) $(id).replaceChildren();
-    $("draft").value = "";
-    $("home").hidden = true;
-    $("pair").hidden = $("pairForm").hidden = false;
-    $("verify").hidden = true;
-    if (wasPaired) notice(e.message);
-    else if(!$("notice").textContent.includes("配对码")) notice();
-  } else if (e.status===425) {
-    $("pair").hidden = $("verify").hidden = false;
-    $("pairForm").hidden = true;
-  } else {
-    notice(e.status?e.message:"连接中断，正在重连…");
-    if(e.status) return;
-    $("online").textContent = "正在重连";
-    $("online").className = "off";
-    if(!me) $("pair").hidden = false;
+  if(e.status===401){
+    if(me || pending){
+      pairProblem=pending?"申请已失效或浏览器未保留凭据，请允许 Cookie 并重新扫码。":"授权已失效，请重新配对。";
+      resetSession();
+    }
+    pending=false;
+    $("pair").hidden=$("pairForm").hidden=false;
+    $("verify").hidden=true;
+    const ready=pairAttempt?"已连接电脑，请再次点「申请配对」。":"已连接电脑，可以申请配对。";
+    pairHint(pairProblem||ready,!!pairProblem);
+    return;
+  }
+  if(e.status===425) return verify(e.code);
+  const reason=e.status||e.connection?e.message:"页面出错，请刷新后重试。";
+  if(!me){
+    $("pair").hidden=false;
+    if(!e.connection || (pairing && navigator.onLine)) pairProblem=reason;
+    pairHint(reason+(pairAttempt && e.connection?" 恢复后可再次申请。":""),true,true);
+  }else {
+    notice(reason);
+    if(e.connection){
+      $("online").textContent="正在重连";
+      $("online").className="off";
+    }
   }
 }
 $("pairForm").onsubmit = async e=>{
   e.preventDefault();
-  const button = e.target.querySelector("button");
-  button.disabled = true;
+  if(pairing || me || pending) return;
+  const key=$("key").value.trim(),name=$("device").value.trim();
+  if(!key || !name || name.length>40){
+    pairProblem=!key?"请填写配对码，或重新扫码。":"请填写设备名称，最长 40 字。";
+    return pairHint(pairProblem,true);
+  }
+  pairing=true;
+  pairEpoch++;
+  pairProblem="";
+  const button=$("pairSubmit");
+  button.disabled=true;
+  button.textContent="正在申请…";
+  pairHint("正在联系电脑…");
   try {
-    const data = await api("pair",{key:$("key").value.trim(),name:$("device").value.trim()});
-    $("key").value = "";
-    $("code").textContent = data.code;
-    $("pairForm").hidden = true;
-    $("verify").hidden = false;
-    notice();
+    if(pairAttempt?.key!==key || pairAttempt.name!==name) pairAttempt={key,name,id:randomId()};
+    const data=await api("pair",{key,name},{"X-Pet-Pair-Attempt":pairAttempt.id});
+    verify(data.code);
   } catch(e){error(e);}
-  finally{button.disabled=false;}
+  finally{
+    pairing=false;
+    button.disabled=false;
+    button.textContent="申请配对";
+  }
+};
+$("retryPair").onclick=()=>{
+  pairProblem="";
+  pairHint("正在重新连接电脑…");
+  refresh();
 };
 
 function display(info){
@@ -87,17 +164,22 @@ function display(info){
   $("home").hidden = false;
   $("pair").hidden = true;
   $("name").textContent = s.name;
-  $("online").textContent = "在线 · Lv."+s.level+" · 心情 "+s.mood;
+  $("online").textContent = (allows("sync")?"双向同步":"在线")+" · Lv."+s.level+" · 心情 "+s.mood;
   $("online").className = "";
   $("accountName").textContent = me.device;
   $("stats").textContent = "体力 "+s.strength+"　饱食 "+s.satiety+"　心情 "+s.mood;
   $("grants").textContent = ["聊天与状态",...me.options.map(k=>labels[k])].join(" · ");
   $("mic").hidden = !allows("voice");
-  $("history").hidden = !allows("sync");
-  if (!allows("sync")) $("desktop").replaceChildren();
+  $("history").textContent = allows("sync")?"双向同步已开启，聊天页显示最近 20 条电脑消息。":"在电脑的「手机连接」为本机开启「双向同步电脑聊天」，最近对话就会显示在聊天页。";
   $("mirrorOption").hidden = !allows("mirror");
   if (!allows("mirror")) { $("mirror").checked=false; hidePortrait(); }
   if (!allows("voice")) stopVoice(true);
+  if(shared!==allows("sync")){
+    shared=allows("sync");
+    historyVersion=localVersion=latestRun=null;
+    desktopMessages=[];
+    renderThread(true);
+  }
   controls();
 }
 function controls(){
@@ -106,10 +188,63 @@ function controls(){
   $("send").disabled = submitting||!!recording;
   $("mic").disabled = submitting||!!active||!!recording?.finishing;
 }
-function bubble(role, text){
-  const box = el("div",text,"bubble "+role);
-  $("messages").append(box);
-  return box;
+function renderThread(changed=false){
+  const thread=$("thread"), messages=$("messages");
+  const pinned=thread.scrollHeight-thread.clientHeight-thread.scrollTop<90;
+  const mirrored=new Set(desktopMessages.map(m=>m.run).filter(Boolean));
+  const visible=shared ? jobs.filter(j=>!mirrored.has(j.run) && (
+    j.status==="running" || j.publishing || (j.run===latestRun && (!j.answer || j.status==="cancelled"))
+  )) : jobs;
+  const version=JSON.stringify(visible.map(j=>[j.run,j.status]));
+  if(!changed && localVersion===version) return;
+  const prior=active;
+  if(localVersion!==version){
+    localVersion=version;
+    const running=visible.find(j=>j.status==="running");
+    if(prior?.run!==running?.run){
+      disconnect();
+      if(prior) notify();
+      active=running?{run:running.run,seq:0,text:"",box:el("div","正在想…","bubble assistant")}:null;
+      $("progress").textContent="";
+    }
+  }
+  const rows=desktopMessages.map(m=>el("div",m.content,"bubble "+m.role));
+  for(const j of visible){
+    rows.push(el("div",j.question,"bubble user"));
+    rows.push(j.run===active?.run ? active.box :
+      el("div",clean(j.answer)||states[j.status]||"本轮没有正文","bubble assistant"));
+  }
+  if(!rows.length) rows.push(el("p","已经连上电脑，和我聊聊吧。","empty"));
+  messages.replaceChildren(...rows);
+  controls();
+  if(pinned || (active && prior!==active)) scrollEnd();
+}
+async function syncThread(){
+  if(!shared) return renderThread();
+  let changed=false;
+  try{
+    const data=await api("history"+(historyVersion?"?since="+encodeURIComponent(historyVersion):""));
+    if(!shared) return;
+    if(data.messages){
+      changed=!!data.revision || JSON.stringify(data.messages)!==JSON.stringify(desktopMessages);
+      desktopMessages=data.messages;
+      historyVersion=data.revision;
+    }
+    if(syncError && $("notice").textContent===syncError) notice();
+    syncError="";
+  }catch(e){
+    if(e.status===403 || e.status===401){
+      shared=false;
+      desktopMessages=[];
+      historyVersion=null;
+      changed=true;
+    }
+    if(e.status!==503) throw e;
+    syncError=e.message;
+    notice(syncError);
+  }finally{
+    renderThread(changed);
+  }
 }
 function scrollEnd(){
   $("thread").scrollTop = $("thread").scrollHeight;
@@ -205,6 +340,9 @@ function subscribe(){
       if(pinned) scrollEnd();
     } else if(item.type==="completed"){
       task.box.textContent=clean(item.text)||states[item.status]||"本轮没有正文";
+      const job=jobs.find(j=>j.run===task.run);
+      if(job) Object.assign(job,{status:item.status,answer:item.text,publishing:shared});
+      revision=null;
       $("progress").textContent="";
       disconnect();
       active=null;
@@ -226,44 +364,34 @@ function subscribe(){
   };
 }
 async function refresh(){
-  if (document.hidden) return;
+  if (document.hidden || pairing) return;
   if (refreshBusy) {refreshPending=true;return;}
+  const epoch=pairEpoch;
   refreshBusy=true;
   try{
     const info=await api("me");
+    if(epoch!==pairEpoch) return;
+    pending=false;
+    pairAttempt=null;
+    $("code").textContent=$("key").value="";
     const recovered = !me||$("online").className==="off";
     display(info);
     if(recovered) notice();
-    if(info.revision===revision){
-      if(active&&(!stream||Date.now()-lastEvent>35000)) subscribe();
-      return;
-    }
-    const data=await api("runs");
-    revision=data.revision;
-    const version=JSON.stringify(data.jobs.map(j=>[j.run,j.status]));
-    review(data.reviews[0]);
-    if(version!==lastJobs){
-      const prior=active;
-      lastJobs=version;
-      tasks(data.jobs);
-      $("progress").textContent="";
-      $("messages").replaceChildren();
-      if(!data.jobs.length) $("messages").append(el("p","已经连上电脑，和我聊聊吧。","empty"));
-      active=null;
-      for(const j of data.jobs){
-        bubble("user",j.question);
-        const running=j.status==="running";
-        const old=prior&&prior.run===j.run;
-        const box=bubble("assistant",running?(old&&prior.text||"正在想…"):clean(j.answer)||states[j.status]||"本轮没有正文");
-        if(running) active={run:j.run,seq:old?prior.seq:0,text:old?prior.text:"",box};
+    if(info.revision!==revision){
+      const data=await api("runs");
+      jobs=data.jobs;
+      revision=data.revision;
+      review(data.reviews[0]);
+      const version=JSON.stringify(jobs.map(j=>[j.run,j.status]));
+      if(version!==lastJobs){
+        lastJobs=version;
+        tasks(jobs);
       }
-      if(prior&&!active) notify();
-      disconnect();
-      controls();
-      scrollEnd();
     }
+    // 电脑可以单独发消息，手机任务版本不变时仍需核对桌面对话。
+    await syncThread();
     if (active && (!stream||Date.now()-lastEvent>35000)) subscribe();
-  } catch(e){error(e);}
+  } catch(e){if(epoch===pairEpoch) error(e);}
   finally {
     refreshBusy=false;
     if(refreshPending){refreshPending=false;queueMicrotask(refresh);}
@@ -274,9 +402,10 @@ $("composer").onsubmit=async e=>{
   const text=$("draft").value.trim();
   if(!text||active||submitting||recording) return;
   submitting=true; controls();
-  if(draftRequest?.text!==text) draftRequest={text,request_id:crypto.randomUUID()};
   try{
-    await api("runs",draftRequest);
+    if(draftRequest?.text!==text) draftRequest={text,request_id:randomId()};
+    const submitted=await api("runs",draftRequest);
+    latestRun=submitted.run_id;
     draftRequest=null;
     if($("draft").value.trim()===text) $("draft").value="";
     $("draft").style.height="";
@@ -296,14 +425,6 @@ async function cancel(run){
 }
 $("stop").onclick=()=>active&&cancel(active.run);
 $("refresh").onclick=()=>{notice();refresh();};
-$("history").onclick=async()=>{
-  try{
-    const {messages}=await api("history");
-    if(!me?.options.includes("sync")) return;
-    $("desktop").replaceChildren(...messages.map(m=>el("div",m.content,"bubble "+m.role)));
-    if(!messages.length) $("desktop").append(el("p","电脑上还没有对话。"));
-  }catch(e){error(e);}
-};
 for(const btn of document.querySelectorAll("[data-tab]")){
   btn.onclick=()=>{
     for(const tab of document.querySelectorAll("[data-tab]")){

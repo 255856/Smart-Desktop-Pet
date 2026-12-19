@@ -15,7 +15,7 @@ from fastapi import FastAPI, HTTPException, Request
 from fastapi.responses import FileResponse, JSONResponse, Response, StreamingResponse
 from starlette.concurrency import run_in_threadpool
 
-from .service import MobileService
+from .service import MobileService, digest
 
 PORT = 8767
 LOCAL = f"http://localhost:{PORT}"
@@ -85,8 +85,11 @@ def mobile_app(service: MobileService):
             try:
                 request.state.info = service.identify(request.cookies.get(COOKIE, ""))
             except HTTPException as exc:
+                data = {"detail": exc.detail}
+                if exc.status_code == 425 and request.url.path == "/api/me":
+                    data["code"] = service.pending_code(request.cookies.get(COOKIE, ""))
                 return JSONResponse(
-                    {"detail": exc.detail}, status_code=exc.status_code, headers={"Cache-Control": "no-store"}
+                    data, status_code=exc.status_code, headers={"Cache-Control": "no-store"}
                 )
         response = await call_next(request)
         response.headers.update(
@@ -107,7 +110,10 @@ def mobile_app(service: MobileService):
         name = data["name"].strip()
         if not 1 <= len(name) <= 40 or not name.isprintable():
             raise HTTPException(400, "请填写设备名称，最长 40 字")
-        token, code = service.pair(data["key"], name)
+        attempt = request.headers.get("x-pet-pair-attempt", "")
+        if attempt and not re.fullmatch(r"[0-9a-f]{32}", attempt):
+            raise HTTPException(400, "配对请求无效，请刷新页面")
+        token, code = service.pair(data["key"], name, attempt)
         response = JSONResponse({"code": code})
         response.set_cookie(
             COOKIE, token, httponly=True, secure=True, samesite="strict", max_age=30 * 86400, path="/"
@@ -125,12 +131,18 @@ def mobile_app(service: MobileService):
         }
 
     @app.get("/api/history")
-    def history(request: Request):
+    def history(request: Request, since: str = ""):
         device = request.state.info["id"]
         service.check(device, "sync")
-        messages = service.bridge.history()
+        try:
+            messages = service.bridge.history(device)
+        except (TimeoutError, RuntimeError) as exc:
+            raise HTTPException(503, "电脑聊天窗口暂时忙，正在重试同步") from exc
         service.check(device, "sync")
-        return {"messages": messages}
+        version = digest(json.dumps(messages, ensure_ascii=False))
+        if since == version:
+            return {"revision": version}
+        return {"messages": messages, "revision": version}
 
     @app.get("/api/runs")
     def runs(request: Request):

@@ -34,12 +34,13 @@ class Bridge:
     def state(self):
         return {"name": "小汐", "level": 4, "mood": 75}
 
-    def history(self):
+    def history(self, device=None):
         return [{"role": "user", "content": "电脑留言"}]
 
-    def publish(self, text, answer, can_share):
+    def publish(self, text, answer, can_share, *, source, finished):
         assert can_share()
         self.saved.append((text, answer))
+        finished()
 
     def run_sync_streaming(self, messages, *, context, cancel_check, on_event, plan):
         self.calls.append(messages)
@@ -143,6 +144,125 @@ def test_mobile_auth_and_isolation(mobile):
     assert api.get("/api/me").status_code == 401
 
 
+def test_retry_lost_pair_response_and_resume_approval(mobile):
+    service, api, _ = mobile
+    data = {"key": service.admin("pair")["key"], "name": "浏览器"}
+    headers = {"X-Pet-Pair-Attempt": "b" * 32}
+    assert api.post("/api/pair", json=data, headers={"X-Pet-Pair-Attempt": "bad"}).status_code == 400
+    code = api.post("/api/pair", json=data, headers=headers).json()["code"]
+    first_token = api.cookies.get(COOKIE)
+    until = service.pending["until"]
+    device = service.pending["id"]
+    api.cookies.clear()
+    assert api.get("/api/me").status_code == 401
+    assert "code" not in api.get("/api/me").json()
+    assert api.post("/api/pair", json=data, headers={"X-Pet-Pair-Attempt": "c" * 32}).status_code == 403
+    assert api.post("/api/pair", json={**data, "name": "其他"}, headers=headers).status_code == 403
+    assert api.post("/api/pair", json=data, headers=headers).json()["code"] == code
+    # 两次响应即使乱序抵达，先前的 Cookie 也仍对应同一项待批准申请。
+    assert api.cookies.get(COOKIE) == first_token
+    assert service.pending["until"] == until
+    assert api.get("/api/me").json()["code"] == code
+    assert "code" not in api.get("/api/history").json()
+    with pytest.raises(ValueError):
+        service.admin("approve", device, ["mail"])
+    service.admin("approve", device, ["sync"])
+    assert api.get("/api/me").json()["options"] == ["sync"]
+    assert api.post("/api/pair", json=data, headers=headers).status_code == 403
+
+
+@pytest.mark.parametrize("action", ["expire", "reject", "pair"])
+def test_pair_retry_cannot_revive_stale_request(mobile, action):
+    service, api, _ = mobile
+    data = {"key": service.admin("pair")["key"], "name": "手机"}
+    headers = {"X-Pet-Pair-Attempt": "a" * 32}
+    assert api.post("/api/pair", json=data, headers=headers).is_success
+    if action == "expire":
+        service.pending["until"] = 0
+    else:
+        service.admin(action, service.pending["id"])
+    assert api.get("/api/me").status_code == 401
+    assert api.post("/api/pair", json=data, headers=headers).status_code == 403
+
+
+def test_desktop_changes_without_mobile_job_and_revoke_during_read(mobile):
+    service, api, bridge = mobile
+    device = pair(service, api)
+    service.admin("permissions", device, ["sync"])
+    snapshot = api.get("/api/history").json()
+    path = "/api/history?since=" + snapshot["revision"]
+    assert api.get(path).json() == {"revision": snapshot["revision"]}
+    bridge.history = lambda device=None: [{"role": "user", "content": "新消息"}]
+    changed = api.get(path).json()
+    assert changed["messages"][0]["content"] == "新消息"
+    assert changed["revision"] != snapshot["revision"]
+
+    def revoke_during_read(device=None):
+        service.admin("permissions", device, [])
+        return [{"role": "user", "content": "不应返回"}]
+
+    bridge.history = revoke_during_read
+    result = api.get(path)
+    assert result.status_code == 403 and "不应返回" not in result.text
+    assert api.get(path).status_code == 403
+
+
+def test_shared_chat_follows_visible_turns_and_hides_private_metadata():
+    from app.modules.mobile.desktop import DesktopBridge
+    from app.ui.chat_window.message import Message
+
+    current = Message("assistant", "正在回复", thoughts=["隐藏"], tools=[("敏感",)])
+    chat = SimpleNamespace(
+        _generating=True, _current_bot_msg=current, _view_ctx_start=1, _ctx_start=1,
+        history=[Message("user", "摘要")],
+        _view_history=[Message("user", "上个人设"), Message("user", "本轮")],
+    )
+    bridge = DesktopBridge(SimpleNamespace(_main_call=lambda f: f(), _ensure_chat=lambda: chat))
+    assert bridge.history() == [{"role": "user", "content": "本轮"}]
+    assert bridge.history("a") == [
+        {"role": "user", "content": "本轮"}, {"role": "assistant", "content": "正在回复"}
+    ]
+    chat._view_history.append(current)
+    assert len(bridge.history("a")) == 2
+    chat._generating = False
+    chat._view_history = [Message("user", str(i)) for i in range(25)]
+    assert len(bridge.history("a")) == 20 and bridge.history("a")[0]["content"] == "5"
+    chat._view_history.clear()
+    assert bridge.history("a") == []
+
+
+def test_mobile_question_and_answer_in_real_chat_window(qapp, tmp_path, monkeypatch):
+    from app.core.configuration.config import CharacterConfig, LLMConfig
+    from app.modules.chat.chat_store import ChatStore
+    from app.modules.mobile.desktop import DesktopBridge
+    from app.ui import chat_window
+
+    db = tmp_path / "desktop.db"
+    monkeypatch.setattr(chat_window, "ChatStore", lambda **kw: ChatStore(db, legacy_json=None, **kw))
+    chat = chat_window.ChatWindow(LLMConfig(), CharacterConfig(name="测试"), asr_enabled=False)
+    bridge = DesktopBridge(SimpleNamespace(_main_call=lambda f: f(), _ensure_chat=lambda: chat))
+    try:
+        chat._generating = True
+        done = []
+        bridge.publish("同一个问题", "手机答复 [happiness]", lambda: True,
+                       source=("phone", "first"), finished=lambda: done.append(True))
+        assert not bridge.history() and not done
+        chat._generating = False
+        wait_for(lambda: qapp.processEvents() or done)
+        assert "手机答复" in chat.chat_view.toPlainText()
+        assert [m.content for m in ChatStore(db).all()] == ["同一个问题", "手机答复"]
+        assert all(m["run"] == "first" for m in bridge.history("phone"))
+        assert all("run" not in m for m in bridge.history("another"))
+        assert [m["content"] for m in bridge.history()] == ["同一个问题", "手机答复"]
+        chat._record_chat_message(chat_window.Message("user", "同一个问题"))
+        assert len(bridge.history("phone")) == 3
+        assert "run" not in bridge.history("phone")[-1]
+        chat._on_clear()
+        assert not bridge.history("phone")
+    finally:
+        chat.close()
+
+
 def test_mobile_resume_dedup_and_history(mobile, tmp_path):
     service, api, bridge = mobile
     device = pair(service, api)
@@ -244,7 +364,8 @@ def test_revoked_sync_drops_delayed_desktop_write(mobile, monkeypatch):
         _render_message=lambda *_: None,
     )
     bridge = DesktopBridge(SimpleNamespace(_main_call=lambda fn: fn(), _ensure_chat=lambda: chat))
-    bridge.publish("问题", "答复", lambda: service.has_option(device, "sync"))
+    bridge.publish("问题", "答复", lambda: service.has_option(device, "sync"),
+                   source=(device, "run"), finished=lambda: None)
     service.admin("permissions", device, [])
     chat._generating = False
     delayed.pop()()

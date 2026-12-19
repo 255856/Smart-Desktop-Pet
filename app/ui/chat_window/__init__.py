@@ -985,6 +985,7 @@ class ChatWindow(QWidget, VoiceJobActions, ToolRendering, ReplyStream, ChatVoice
             return False, msg
         # 模型上下文从此刻重新开始（旧消息留在聊天区，但不再进上下文）
         self._ctx_start = len(self.history)
+        self._view_ctx_start = len(self._view_history if self._view_history is not None else self.history)
         # checkpoint 换一条新线程（台账 session 不变 —— 一个钱包）
         self._char_switch_seq = int(getattr(self, "_char_switch_seq", 0)) + 1
         self._session_id = "%s#%d" % (SHARED_SESSION_ID, self._char_switch_seq)
@@ -1801,6 +1802,7 @@ class ChatWindow(QWidget, VoiceJobActions, ToolRendering, ReplyStream, ChatVoice
     def history(self, messages: list[Message]) -> None:
         # 整段替换意味着换了对话。仅裁剪模型上下文时则保留已排版的记录。
         self._context_history = messages
+        self._view_ctx_start = 0
         self._view_history: list[Message] | None = None
         self._page_start = 0
 
@@ -1857,6 +1859,7 @@ class ChatWindow(QWidget, VoiceJobActions, ToolRendering, ReplyStream, ChatVoice
             QMessageBox.information(self, "提示", "生成中，请先停止再清空")
             return
         self._view_history = []
+        self._view_ctx_start = 0
         self._page_start = 0
         self._voice_arrived = []
         self._sticker_arrived = []

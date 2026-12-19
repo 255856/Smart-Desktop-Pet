@@ -33,11 +33,16 @@ TAG_TO_EMOTION: dict[str, Emotion] = {
     "thinking": Emotion.THINKING,
     "talking": Emotion.TALKING,
     "love": Emotion.SHY,
+    # 与手机流式气泡接受的情绪别名保持一致。
+    "happiness": Emotion.HAPPY,
+    "sadness": Emotion.SAD,
+    "anger": Emotion.ANGRY,
+    "surprise": Emotion.SURPRISED,
 }
 
 # 匹配「整串末尾 1 个」[emotion] 标签，允许前后空格
 _EMOTION_TAG_RE = re.compile(
-    r"\s*\[(happy|sad|angry|surprised|scared|confused|shy|proud|thinking|talking|love)\]\s*$",
+    r"\s*\[(" + "|".join(map(re.escape, TAG_TO_EMOTION)) + r")\]\s*$",
     re.IGNORECASE,
 )
 

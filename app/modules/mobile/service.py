@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import hashlib
+import hmac
 import json
 from pathlib import Path
 import secrets
@@ -60,7 +61,9 @@ class MobileService:
         self.lock = threading.RLock()
         self.active = True
         self.pair_key = self.pending = None
+        self._pair_secret = secrets.token_bytes(32)
         self.reviews = {}
+        self._publishing = set()
         self._revisions = {}
         self.notes = directory / "手机便签"
         directory.mkdir(parents=True, exist_ok=True)
@@ -106,11 +109,7 @@ class MobileService:
                 raise HTTPException(401, "手机入口已关闭")
             row = self.db.execute("SELECT id FROM devices WHERE token=?", (digest(token),)).fetchone()
             if not row:
-                if (
-                    self.pending
-                    and self.pending["until"] > time.monotonic()
-                    and self.pending["token"] == digest(token)
-                ):
+                if self.pending_code(token):
                     raise HTTPException(425, "请在电脑核对数字并批准")
                 raise HTTPException(401, "请先配对")
             return self._device(row["id"])
@@ -119,8 +118,27 @@ class MobileService:
         if option not in self._device(device)["options"]:
             raise HTTPException(403, "请先在电脑上为这台手机启用此权限")
 
-    def pair(self, key, name):
+    def pending_code(self, token):
         with self.lock:
+            if (
+                self.active
+                and self.pending
+                and self.pending["until"] > time.monotonic()
+                and secrets.compare_digest(self.pending["token"], digest(token))
+            ):
+                return self.pending["code"]
+            return None
+
+    def pair(self, key, name, attempt=""):
+        with self.lock:
+            # 同一次申请在响应丢失后可恢复。二维码本身不能重用，也不能刷新审批时限。
+            # 同一次尝试返回相同的 Cookie，避免先发的响应晚到时覆盖有效凭据。
+            token = (
+                hmac.digest(self._pair_secret, (key + "\0" + attempt).encode(), "sha256").hex()
+                if attempt else secrets.token_urlsafe(32)
+            )
+            if attempt and self.pending_code(token) and self.pending["name"] == name:
+                return token, self.pending["code"]
             if (
                 not self.active
                 or not self.pair_key
@@ -129,10 +147,9 @@ class MobileService:
             ):
                 raise HTTPException(403, "配对码无效或已用过，请在电脑重新生成")
             self.pair_key = None
-            token = secrets.token_urlsafe(32)
             code = f"{secrets.randbelow(1000000):06d}"
             self.pending = dict(
-                id=uuid.uuid4().hex, token=digest(token), code=code, name=name, until=time.monotonic() + 120
+                id=uuid.uuid4().hex, token=digest(token), code=code, name=name, until=time.monotonic() + 120,
             )
             return token, code
 
@@ -153,10 +170,12 @@ class MobileService:
                 if not self.pending or device != self.pending["id"]:
                     raise ValueError("配对已过期")
                 if action == "approve":
+                    if options and options != ["sync"]:
+                        raise ValueError("配对时只可选择同步聊天")
                     p = self.pending
                     self.db.execute(
-                        "INSERT INTO devices(id,token,name,expires) VALUES(?,?,?,?)",
-                        (device, p["token"], p["name"], int(time.time()) + 30 * 86400),
+                        "INSERT INTO devices(id,token,name,expires,options) VALUES(?,?,?,?,?)",
+                        (device, p["token"], p["name"], int(time.time()) + 30 * 86400, json.dumps(options or [])),
                     )
                 self.pending = None
             elif action in ("revoke", "permissions"):
@@ -181,6 +200,7 @@ class MobileService:
             return dict(ok=True, enabled=True, origin=self.origin, devices=devices, pending=pending, **extra)
 
     def _stop_device(self, device):
+        self._publishing = {source for source in self._publishing if source[0] != device}
         for row in self.db.execute("SELECT run FROM jobs WHERE device=? AND status='running'", (device,)):
             if row[0]:
                 self.runtime.cancel(row[0])
@@ -322,7 +342,9 @@ class MobileService:
                 if r["device"] == device and not r["done"].is_set()
             ]
             return dict(
-                jobs=[dict(r) for r in reversed(jobs)], reviews=reviews, revision=self.revision(device)
+                jobs=[dict(r, publishing=(device, r["run"]) in self._publishing) for r in reversed(jobs)],
+                reviews=reviews,
+                revision=self.revision(device),
             )
 
     def submit(self, device, request_id, text):
@@ -379,6 +401,7 @@ class MobileService:
                 if event.kind != "completed":
                     return
                 result = self.runtime.get_run(event.run_id)
+                source = (device, event.run_id)
                 with self.lock:
                     if not self.active:
                         return
@@ -393,9 +416,25 @@ class MobileService:
                         (device, device),
                     )
                     self.db.commit()
+                    publish = (
+                        sync and bool(result["text"]) and result["status"] != "cancelled"
+                        and self.has_option(device, "sync") and not self.runtime.is_cancelled(event.run_id)
+                    )
+                    if publish:
+                        self._publishing.add(source)
 
                 def can_share():
-                    return self.has_option(device, "sync") and not self.runtime.is_cancelled(event.run_id)
+                    with self.lock:
+                        return (
+                            source in self._publishing and self.has_option(device, "sync")
+                            and not self.runtime.is_cancelled(event.run_id)
+                        )
+
+                def finished():
+                    with self.lock:
+                        if source in self._publishing:
+                            self._publishing.remove(source)
+                            self._changed(device)
 
                 try:
                     if "mirror" in info["options"]:
@@ -406,8 +445,12 @@ class MobileService:
                             event.payload.get("emotion", ""),
                         )
                 finally:
-                    if sync and result["text"] and can_share():
-                        self.bridge.publish(text, result["text"], can_share)
+                    if publish:
+                        try:
+                            self.bridge.publish(text, result["text"], can_share, source=source, finished=finished)
+                        except Exception:
+                            finished()
+                            raise
 
             try:
 

@@ -26,6 +26,8 @@ class Message:
     # 换人设后老消息仍显示当时的名字，不会被改成新人设；
     # 空串 = 用当前人设名兜底（老记录没有这个字段）。
     speaker: str = ""
+    # 仅进程内给发起手机核对已入窗的消息，不进模型上下文或历史库。
+    mobile_source: Optional[tuple[str, str]] = None
 
 
 __all__ = ["Message"]

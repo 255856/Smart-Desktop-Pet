@@ -70,34 +70,53 @@ class DesktopBridge:
 
         return self.ui._main_call(create)
 
-    def history(self):
+    def history(self, device=None):
         def read():
             cw = self.ui._ensure_chat()
-            return [
-                {"role": msg.role, "content": msg.content[:16000]}
-                for msg in cw.history[cw._ctx_start :][-20:]
-                if msg.role in ("user", "assistant") and msg.content
-            ]
+            # 窗口保有原文。模型侧的摘要、裁剪及临时计划均不应成为聊天气泡。
+            visible = cw._view_history
+            if visible is None:
+                visible, start = cw.history, cw._ctx_start
+            else:
+                start = cw._view_ctx_start
+            recent = visible[max(start, len(visible) - 20):]
+            current = cw._current_bot_msg
+            if (device and cw._generating and current and current.content
+                    and not any(m is current for m in recent)):
+                recent.append(current)
+            messages = []
+            for msg in recent[-20:]:
+                if msg.role not in ("user", "assistant") or not msg.content:
+                    continue
+                item = {"role": msg.role, "content": msg.content[:16000]}
+                if device and msg.mobile_source and msg.mobile_source[0] == device:
+                    item["run"] = msg.mobile_source[1]
+                messages.append(item)
+            return messages
 
         return self.ui._main_call(read)
 
-    def publish(self, question, answer, can_share):
+    def publish(self, question, answer, can_share, *, source, finished):
         from app.ui.chat_window.message import Message
         from app.core.qt.qt_compat import QTimer
         from app.modules.voice.character import parse_reply
 
         def append():
             if not can_share():
+                finished()
                 return
             cw = self.ui._ensure_chat()
             if cw._generating:
                 QTimer.singleShot(400, append)
                 return
-            for role, text in (("user", question), ("assistant", parse_reply(answer).text or answer)):
-                msg = Message(role=role, content=text)
-                cw._record_chat_message(msg)
-                cw.chat_store.add(role, text)
-                cw._render_message(msg)
+            try:
+                for role, text in (("user", question), ("assistant", parse_reply(answer).text or answer)):
+                    msg = Message(role=role, content=text, mobile_source=source)
+                    cw._record_chat_message(msg)
+                    cw.chat_store.add(role, text)
+                    cw._render_message(msg)
+            finally:
+                finished()
 
         self.ui._main_call(append)
 

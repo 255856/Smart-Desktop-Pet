@@ -15,6 +15,8 @@ button:disabled{opacity:.55}button:active{filter:brightness(.91)}
 #pairForm{text-align:left;display:grid;gap:16px}#pairForm label{font-size:14px;font-weight:600}
 #pair input{display:block;background:var(--card);border:1px solid var(--line);font-size:16px;font-weight:400;width:100%;margin-top:7px}
 #pairForm button{margin-top:7px}#verify{background:var(--card);padding:18px;border-radius:18px}
+#pair #pairHint{margin:16px auto 8px;overflow-wrap:anywhere}
+#pairHint.problem{color:var(--warn)}
 #code{display:block;font-size:32px;letter-spacing:.19em;color:var(--primary);margin:12px 0}
 #home,#chat{display:flex;flex-direction:column;flex:1;min-height:0}
 header,nav,#composer,.row{display:flex;align-items:center;gap:10px}
@@ -23,7 +25,7 @@ header h1{line-height:1.35}#online{font-size:13px}#online:before{content:"";disp
 #online.off:before{background:#cc8258}#refresh{margin-left:auto;background:none}
 #live{height:clamp(86px,19vh,176px);width:100%;object-fit:contain}
 #thread,#account,#tasks{padding:20px 17px;flex:1;overflow:auto;overscroll-behavior:contain;overflow-wrap:anywhere}
-#messages,.list,#desktop{display:flex;flex-direction:column;gap:15px}
+#messages{display:flex;flex-direction:column;gap:15px}
 .bubble{max-width:88%;padding:11px 15px;white-space:pre-wrap;align-self:flex-start;border-radius:6px 20px 20px;background:var(--card);box-shadow:0 2px 6px #1b335008}
 .bubble.user{align-self:flex-end;border-radius:20px 6px 20px 20px;background:var(--tint)}
 #progress{padding:10px 4px 0}.empty{margin:18vh auto 0;text-align:center;color:var(--muted)}

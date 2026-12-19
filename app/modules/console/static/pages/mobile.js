@@ -48,13 +48,18 @@
     }
     const p = data.pending;
     if (p) clearCode();
-    $("#mobilePending").innerHTML = p ? '<div class="surface-actions"><b>'+esc(p.name)+
-      ' · 核对数字 '+esc(p.code)+'</b><button class="btn primary" data-mobile="approve" data-device="'+esc(p.id)+
-      '">数字相同，允许</button><button class="btn" data-mobile="reject" data-device="'+esc(p.id)+'">拒绝</button></div>' : "";
+    const pending = $("#mobilePending");
+    if (!p) pending.replaceChildren();
+    else if (pending.firstElementChild?.dataset.device !== p.id) {
+      pending.innerHTML = '<div class="surface-actions" data-device="'+esc(p.id)+'"><b>'+esc(p.name)+
+        ' · 核对数字 '+esc(p.code)+'</b><label><input type="checkbox" value="sync"> 同时双向同步电脑聊天（最近 20 条）</label>'+
+        '<button class="btn primary" data-mobile="approve">数字相同，允许</button>'+
+        '<button class="btn" data-mobile="reject">拒绝</button></div>';
+    }
     const version = JSON.stringify(data.devices);
     if (version === fingerprint) return;
     fingerprint = version;
-    $("#mobileDevices").innerHTML = data.devices.length ? '<p>新设备仅可聊天和查看状态。邮件、桌面、便签、新增记忆和投喂会逐次确认。更改授权会停止该设备正在执行的任务。</p>'+
+    $("#mobileDevices").innerHTML = data.devices.length ? '<p>开启双向同步后，手机能查看电脑最近的聊天，手机问答也会写入电脑聊天。更改授权会停止该设备正在执行的任务。</p>'+
       data.devices.map(d=>'<fieldset class="mobile-device" data-device="'+esc(d.id)+'"><legend>'+esc(d.name)+
         ' · '+new Date(d.expires*1000).toLocaleDateString()+' 到期</legend><div class="set-toggle-grid">'+
         Object.entries(groups).map(([k,label])=>'<label><input type="checkbox" value="'+k+'"'+
