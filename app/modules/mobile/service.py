@@ -1,0 +1,464 @@
+"""手机设备、任务归属和确认。仅桌面端能增加权限或批准配对。"""
+
+from __future__ import annotations
+
+import hashlib
+import json
+from pathlib import Path
+import secrets
+import sqlite3
+import threading
+import time
+import uuid
+
+from fastapi import HTTPException
+
+from app.agents.runtime.events import current_run_context
+
+GROUPS = {
+    "basic": {
+        "get_current_time",
+        "get_pet_status",
+        "calculate",
+        "get_weather",
+        "system_info",
+        "list_reminders",
+        "add_reminder",
+        "play_animation",
+        "feed_self",
+    },
+    "mail": {"lookup_email", "search_mail", "send_email"},
+    "memory": {"recall_memory", "remember_fact"},
+    "desktop": {"desktop_control", "open_app"},
+    "notes": {"create_file", "read_text_file"},
+}
+REVIEW = frozenset().union(GROUPS["mail"], GROUPS["desktop"], GROUPS["notes"], {"feed_self", "remember_fact"})
+OPTIONS = frozenset(GROUPS) | {"sync", "voice", "mirror"}
+APPS = frozenset(
+    {
+        "计算器",
+        "calculator",
+        "calc",
+        "记事本",
+        "notepad",
+        "网易云音乐",
+        "edge",
+        "microsoft edge",
+        "chrome",
+        "谷歌浏览器",
+    }
+)
+
+
+def digest(value):
+    return hashlib.sha256(value.encode("utf-8")).hexdigest()
+
+
+class MobileService:
+    def __init__(self, directory: Path, runtime, bridge, origin: str):
+        self.origin, self.runtime, self.bridge = origin, runtime, bridge
+        self.lock = threading.RLock()
+        self.active = True
+        self.pair_key = self.pending = None
+        self.reviews = {}
+        self._revisions = {}
+        self.notes = directory / "手机便签"
+        directory.mkdir(parents=True, exist_ok=True)
+        self.db = sqlite3.connect(directory / "mobile.db", check_same_thread=False)
+        self.db.row_factory = sqlite3.Row
+        self.db.executescript("""
+            CREATE TABLE IF NOT EXISTS devices (
+                id TEXT PRIMARY KEY, token TEXT UNIQUE NOT NULL, name TEXT, expires INTEGER,
+                options TEXT DEFAULT '[]');
+            CREATE TABLE IF NOT EXISTS jobs (
+                device TEXT NOT NULL, request TEXT NOT NULL, run TEXT UNIQUE, created INTEGER,
+                status TEXT, question TEXT, answer TEXT DEFAULT '', last_seq INTEGER DEFAULT 0,
+                signature TEXT, PRIMARY KEY(device,request));
+            UPDATE jobs SET status='interrupted' WHERE status='running';
+        """)
+        with self.db:
+            self.db.execute("DELETE FROM devices WHERE expires<=?", (time.time(),))
+            self.db.execute("DELETE FROM jobs WHERE device NOT IN (SELECT id FROM devices)")
+
+    def revision(self, device):
+        with self.lock:
+            if device not in self._revisions:
+                self._changed(device)
+            return self._revisions[device]
+
+    def _changed(self, device):
+        self._revisions[device] = uuid.uuid4().hex
+
+    def _device(self, device):
+        with self.lock:
+            if not self.active:
+                raise HTTPException(401, "手机入口已关闭")
+            row = self.db.execute(
+                "SELECT id,name,options,expires FROM devices WHERE id=? AND expires>?", (device, time.time())
+            ).fetchone()
+            if not self.active or not row:
+                raise HTTPException(401, "设备未配对或授权已撤销")
+            return {**dict(row), "options": json.loads(row["options"])}
+
+    def identify(self, token):
+        with self.lock:
+            if not self.active:
+                raise HTTPException(401, "手机入口已关闭")
+            row = self.db.execute("SELECT id FROM devices WHERE token=?", (digest(token),)).fetchone()
+            if not row:
+                if (
+                    self.pending
+                    and self.pending["until"] > time.monotonic()
+                    and self.pending["token"] == digest(token)
+                ):
+                    raise HTTPException(425, "请在电脑核对数字并批准")
+                raise HTTPException(401, "请先配对")
+            return self._device(row["id"])
+
+    def check(self, device, option):
+        if option not in self._device(device)["options"]:
+            raise HTTPException(403, "请先在电脑上为这台手机启用此权限")
+
+    def pair(self, key, name):
+        with self.lock:
+            if (
+                not self.active
+                or not self.pair_key
+                or self.pair_key[1] <= time.monotonic()
+                or not secrets.compare_digest(self.pair_key[0], digest(key))
+            ):
+                raise HTTPException(403, "配对码无效或已用过，请在电脑重新生成")
+            self.pair_key = None
+            token = secrets.token_urlsafe(32)
+            code = f"{secrets.randbelow(1000000):06d}"
+            self.pending = dict(
+                id=uuid.uuid4().hex, token=digest(token), code=code, name=name, until=time.monotonic() + 120
+            )
+            return token, code
+
+    def admin(self, action="status", device="", options=()):
+        with self.lock, self.db:
+            if self.pending and self.pending["until"] <= time.monotonic():
+                self.pending = None
+            extra = {}
+            if action == "pair":
+                import segno
+
+                key = secrets.token_urlsafe(24)
+                url = self.origin + "/#pair=" + key
+                self.pending = None
+                self.pair_key = digest(key), time.monotonic() + 120
+                extra = {"key": key, "qr": segno.make(url).png_data_uri(scale=5)}
+            elif action in ("approve", "reject"):
+                if not self.pending or device != self.pending["id"]:
+                    raise ValueError("配对已过期")
+                if action == "approve":
+                    p = self.pending
+                    self.db.execute(
+                        "INSERT INTO devices(id,token,name,expires) VALUES(?,?,?,?)",
+                        (device, p["token"], p["name"], int(time.time()) + 30 * 86400),
+                    )
+                self.pending = None
+            elif action in ("revoke", "permissions"):
+                self._device(device)
+                if action == "revoke":
+                    self.db.execute("DELETE FROM devices WHERE id=?", (device,))
+                else:
+                    if not isinstance(options, list) or not set(options) <= OPTIONS:
+                        raise ValueError("权限选项无效")
+                    self.db.execute("UPDATE devices SET options=? WHERE id=?", (json.dumps(options), device))
+                self._stop_device(device)
+                self._revisions.pop(device, None)
+                if action == "revoke":
+                    self.db.execute("DELETE FROM jobs WHERE device=?", (device,))
+            elif action != "status":
+                raise ValueError("未知手机操作")
+            devices = [
+                self._device(r[0])
+                for r in self.db.execute("SELECT id FROM devices WHERE expires>?", (time.time(),))
+            ]
+            pending = self.pending and {k: self.pending[k] for k in ("id", "code", "name")}
+            return dict(ok=True, enabled=True, origin=self.origin, devices=devices, pending=pending, **extra)
+
+    def _stop_device(self, device):
+        for row in self.db.execute("SELECT run FROM jobs WHERE device=? AND status='running'", (device,)):
+            if row[0]:
+                self.runtime.cancel(row[0])
+        for entry in self.reviews.values():
+            if entry["device"] == device:
+                entry["done"].set()
+
+    def stop(self):
+        with self.lock:
+            if not self.active:
+                return
+            self.active = False
+            self.pair_key = self.pending = None
+            for row in self.db.execute("SELECT id FROM devices"):
+                self._stop_device(row[0])
+            with self.db:
+                self.db.execute("UPDATE jobs SET status='interrupted' WHERE status='running'")
+
+    def close(self):
+        self.stop()
+        with self.lock:
+            self.db.close()
+
+    def has_option(self, device, option):
+        try:
+            self.check(device, option)
+            return True
+        except HTTPException:
+            return False
+
+    def permits(self, device, name, args):
+        try:
+            options = self._device(device)["options"]
+            if not any(name in GROUPS.get(key, ()) for key in options) or not isinstance(args, dict):
+                return False
+            if name == "open_app":
+                return str(args.get("app_name", "")).strip().lower() in APPS
+            if name == "remember_fact":
+                return not args.get("supersedes")
+            if name in GROUPS["notes"]:
+                path = Path(args.get("path", ""))
+                return (
+                    path.is_absolute()
+                    and path.parent == self.notes
+                    and path.suffix.lower() in {".txt", ".md"}
+                    and ":" not in path.name
+                    and not path.is_reserved()
+                    and path.resolve().parent == self.notes.resolve()
+                    and self.notes.resolve().parent == self.notes.parent.resolve()
+                    and not path.is_symlink()
+                )
+            if name == "desktop_control":
+                return bool(args.get("steps")) and all(
+                    isinstance(step, dict)
+                    and step.get("action") in {"observe", "search", "wait", "click", "input"}
+                    and not step.get("send")
+                    and not step.get("vision")
+                    and step.get("target") != "用户选定"
+                    and isinstance(step.get("window"), str)
+                    and step["window"].strip() not in ("", "当前窗口", "前台窗口")
+                    for step in args["steps"]
+                )
+            return True
+        except (HTTPException, TypeError, ValueError, OSError, RuntimeError):
+            return False
+
+    def confirm(self, device, name, args, timeout=60):
+        ctx = current_run_context.get()
+        if not ctx or ctx.thread_id != "mobile:" + device or not self.permits(device, name, args):
+            return False
+        run = ctx.run_id
+        shown = json.dumps(args, ensure_ascii=False, indent=2)
+        if len(shown) > 20000 or any(
+            c in shown for c in "\u202a\u202b\u202c\u202d\u202e\u2066\u2067\u2068\u2069"
+        ):
+            return False
+        entry = dict(
+            device=device,
+            run=run,
+            id=uuid.uuid4().hex,
+            name=name,
+            args=shown,
+            expires=time.time() + timeout,
+            done=threading.Event(),
+            approved=False,
+        )
+        with self.lock:
+            if not self.active or self.runtime.is_cancelled(run):
+                return False
+            self.reviews[entry["id"]] = entry
+            self._changed(device)
+        try:
+            while not entry["done"].wait(0.2):
+                if time.time() >= entry["expires"] or self.runtime.is_cancelled(run):
+                    return False
+            return (
+                entry["approved"] and self.permits(device, name, args) and not self.runtime.is_cancelled(run)
+            )
+        finally:
+            with self.lock:
+                self.reviews.pop(entry["id"], None)
+                self._changed(device)
+
+    def decide(self, device, run, ticket, approve):
+        with self.lock:
+            self.job(device, run)
+            entry = self.reviews.get(ticket)
+            if (
+                not entry
+                or entry["device"] != device
+                or entry["run"] != run
+                or entry["done"].is_set()
+                or entry["expires"] <= time.time()
+                or self.runtime.is_cancelled(run)
+            ):
+                raise HTTPException(409, "本次确认已结束")
+            entry["approved"] = approve
+            entry["done"].set()
+
+    def job(self, device, run):
+        with self.lock:
+            self._device(device)
+            row = self.db.execute("SELECT * FROM jobs WHERE device=? AND run=?", (device, run)).fetchone()
+            if not row:
+                raise HTTPException(404, "找不到任务")
+            return dict(row)
+
+    def listing(self, device):
+        with self.lock:
+            self._device(device)
+            jobs = self.db.execute(
+                "SELECT run,created,status,question,answer,last_seq FROM jobs "
+                "WHERE device=? AND question IS NOT NULL ORDER BY rowid DESC LIMIT 20",
+                (device,),
+            ).fetchall()
+            reviews = [
+                {k: r[k] for k in ("id", "run", "name", "args", "expires")}
+                for r in self.reviews.values()
+                if r["device"] == device and not r["done"].is_set()
+            ]
+            return dict(
+                jobs=[dict(r) for r in reversed(jobs)], reviews=reviews, revision=self.revision(device)
+            )
+
+    def submit(self, device, request_id, text):
+        info = self._device(device)
+        sync = "sync" in info["options"]
+        history = self.bridge.history() if sync else []
+        with self.lock:
+            if self._device(device)["options"] != info["options"]:
+                raise HTTPException(409, "授权已更新，请重试")
+            old = self.db.execute(
+                "SELECT run,signature FROM jobs WHERE device=? AND request=?", (device, request_id)
+            ).fetchone()
+            if old:
+                if old["signature"] != digest(text):
+                    raise HTTPException(409, "请求标识已使用")
+                return old["run"]
+            if not sync:
+                for job in self.listing(device)["jobs"]:
+                    if job["answer"]:
+                        history.extend(
+                            [
+                                dict(role="user", content=job["question"]),
+                                dict(role="assistant", content=job["answer"]),
+                            ]
+                        )
+            # 在投递线程前持久化请求，进程中断后也不自动重放。
+            self.db.execute(
+                "INSERT INTO jobs(device,request,created,status,question,signature) "
+                "VALUES (?,?,?,'running',?,?)",
+                (device, request_id, int(time.time()), text, digest(text)),
+            )
+            self.db.commit()
+
+            waiting = "mirror" in info["options"]
+            animation = (device, request_id)
+            # 控制每次模型请求的上下文大小，较早的完整消息仍可在任务页查看。
+            remaining = 32000
+            recent = []
+            for item in reversed(history):
+                if len(item["content"]) > remaining:
+                    break
+                remaining -= len(item["content"])
+                recent.append(item)
+            history = list(reversed(recent))
+            if history and history[0]["role"] == "assistant":
+                history.pop(0)
+
+            def received(event):
+                nonlocal waiting
+                if waiting and event.kind == "text":
+                    waiting = False
+                    if self.has_option(device, "mirror"):
+                        self.bridge.animate(animation, "text")
+                if event.kind != "completed":
+                    return
+                result = self.runtime.get_run(event.run_id)
+                with self.lock:
+                    if not self.active:
+                        return
+                    self._changed(device)
+                    self.db.execute(
+                        "UPDATE jobs SET status=?,answer=?,last_seq=? WHERE device=? AND request=?",
+                        (result["status"], result["text"][:64000], event.payload["seq"], device, request_id),
+                    )
+                    self.db.execute(
+                        "UPDATE jobs SET question=NULL,answer='' WHERE device=? AND rowid NOT IN "
+                        "(SELECT rowid FROM jobs WHERE device=? ORDER BY rowid DESC LIMIT 20)",
+                        (device, device),
+                    )
+                    self.db.commit()
+
+                def can_share():
+                    return self.has_option(device, "sync") and not self.runtime.is_cancelled(event.run_id)
+
+                try:
+                    if "mirror" in info["options"]:
+                        self.bridge.animate(
+                            animation,
+                            "complete",
+                            result["text"] if self.has_option(device, "mirror") else "",
+                            event.payload.get("emotion", ""),
+                        )
+                finally:
+                    if sync and result["text"] and can_share():
+                        self.bridge.publish(text, result["text"], can_share)
+
+            try:
+
+                def make_agent(thread):
+                    if "mirror" in info["options"] and self.has_option(device, "mirror"):
+                        self.bridge.animate(animation, "start")
+                    return self.bridge.agent(self, device, thread)
+
+                run = self.runtime.submit(
+                    "mobile:" + device,
+                    text,
+                    request_id=request_id,
+                    agent_factory=make_agent,
+                    history=history,
+                    on_event=received,
+                )
+            except RuntimeError as exc:
+                self.db.execute("DELETE FROM jobs WHERE device=? AND request=?", (device, request_id))
+                self.db.commit()
+                raise HTTPException(409, "桌宠忙，请稍后再试") from exc
+            self.db.execute("UPDATE jobs SET run=? WHERE device=? AND request=?", (run, device, request_id))
+            self.db.commit()
+            self._changed(device)
+            return run
+
+    def cancel(self, device, run):
+        with self.lock:
+            if self.job(device, run)["status"] == "running":
+                self.runtime.cancel(run)
+
+    def page(self, device, run, after):
+        job = self.job(device, run)
+        try:
+            result = self.runtime.get_run(run, after)
+        except KeyError:
+            return [(job["last_seq"], {"type": "completed", "status": job["status"], "text": job["answer"]})]
+        except ValueError as exc:
+            raise HTTPException(400, "无效的进度位置") from exc
+        events = []
+        for e in result["events"]:
+            p, kind = e["payload"], e["kind"]
+            # 不转发思维链、工具原始回执、内部路径或异常详情。
+            safe = {"type": "progress"}
+            if kind in ("text", "completed"):
+                safe = {"type": kind, "text": p.get("text", "")}
+                if kind == "completed":
+                    safe["status"] = result["status"]
+                    safe["text"] = result["text"]
+            elif kind in ("tool", "confirmation"):
+                safe = {"type": kind, "name": p.get("tool_name", ""), "status": p.get("status", "")}
+            events.append((p["seq"], safe))
+        if not events and result["status"] != "running":
+            events.append((after, dict(type="completed", status=result["status"], text=result["text"])))
+        return events

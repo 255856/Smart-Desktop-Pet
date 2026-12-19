@@ -181,6 +181,7 @@ scikit-learn==1.7.2 ; python_full_version < '3.11'
 scikit-learn==1.9.1 ; python_full_version >= '3.11'
 scipy==1.15.3 ; python_full_version < '3.11'
 scipy==1.17.1 ; python_full_version >= '3.11'
+segno==1.6.6
 sentence-transformers==5.7.0
 setuptools==84.2.1
 shellingham==1.5.4

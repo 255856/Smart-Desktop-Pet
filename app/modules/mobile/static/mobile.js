@@ -1,0 +1,413 @@
+"use strict";
+const $ = id=>document.getElementById(id);
+const labels = {basic:"日常工具",mail:"邮件",memory:"长期记忆",desktop:"桌面操作",notes:"手机便签",sync:"电脑对话同步",voice:"语音输入",mirror:"角色同步"};
+const states = {running:"进行中",cancelled:"已停止",interrupted:"运行中断，结果待核对",provider_error:"模型连接失败",
+  unknown:"结果待核对",rejected:"已拒绝",blocked:"已拦截",error:"执行出错",failed:"执行失败",awaiting_confirmation:"等待确认",
+  chat:"已回复",completed:"已完成",ok:"已完成",success:"已完成",task_success:"已完成",task_failure:"执行失败",
+  partial:"部分完成",blocked_by_policy:"已拦截",rejected_by_user:"已拒绝",failure:"未完成"};
+const actions = {lookup_email:"核对联系人",search_mail:"查询邮件",send_email:"发送邮件",desktop_control:"操作电脑",
+  open_app:"打开应用",feed_self:"投喂",read_text_file:"读取便签",create_file:"新建便签",remember_fact:"新增长期记忆",
+  system_info:"电脑状态",calculate:"计算",get_weather:"天气",list_reminders:"查询提醒",add_reminder:"添加提醒",
+  play_animation:"播放动作",get_pet_status:"桌宠状态",get_current_time:"时间",recall_memory:"查找记忆"};
+let me, active, stream, ticket, draftRequest, lastEvent, recording, notifying = false, refreshBusy = false, submitting = false;
+let reconnectTimer, portraitTimer, frameURL, lastJobs, revision, syncing = false, refreshPending = false;
+const pairKey = new URLSearchParams(location.hash.slice(1)).get("pair");
+if (location.hash) history.replaceState(null,"","/");
+if (pairKey) $("key").value = pairKey;
+
+function notice(text=""){
+  $("notice").textContent = text;
+  $("notice").hidden = !text;
+}
+function el(tag,text,cls=""){
+  const node = document.createElement(tag);
+  node.className = cls;
+  node.textContent = text;
+  return node;
+}
+function api(path, data){
+  const controller = new AbortController();
+  const timer = setTimeout(()=>controller.abort(),path==="voice"?90000:15000);
+  return fetch("/api/"+path,{signal:controller.signal,cache:"no-store",...(data===undefined?{}:{
+    method:"POST",headers:{"Content-Type":data instanceof ArrayBuffer?"application/octet-stream":"application/json","X-Pet-Mobile":"1"},
+    body:data instanceof ArrayBuffer?data:JSON.stringify(data)
+  })}).then(async r=>{
+    const value = await r.json();
+    if (!r.ok) throw Object.assign(new Error(value.detail||"请求失败"),{status:r.status});
+    return value;
+  }).finally(()=>clearTimeout(timer));
+}
+function error(e){
+  if (e.status===401) {
+    const wasPaired = !!me;
+    me = active = ticket = draftRequest = lastJobs = revision = null;
+    disconnect();
+    stopVoice(true);
+    $("mirror").checked=false;
+    notifying=false;
+    $("notify").textContent="开启本页任务通知";
+    hidePortrait();
+    $("review").close();
+    for(const id of ["messages","jobs","desktop","params","progress","code","accountName","stats","grants","name","operation"]) $(id).replaceChildren();
+    $("draft").value = "";
+    $("home").hidden = true;
+    $("pair").hidden = $("pairForm").hidden = false;
+    $("verify").hidden = true;
+    if (wasPaired) notice(e.message);
+    else if(!$("notice").textContent.includes("配对码")) notice();
+  } else if (e.status===425) {
+    $("pair").hidden = $("verify").hidden = false;
+    $("pairForm").hidden = true;
+  } else {
+    notice(e.status?e.message:"连接中断，正在重连…");
+    if(e.status) return;
+    $("online").textContent = "正在重连";
+    $("online").className = "off";
+    if(!me) $("pair").hidden = false;
+  }
+}
+$("pairForm").onsubmit = async e=>{
+  e.preventDefault();
+  const button = e.target.querySelector("button");
+  button.disabled = true;
+  try {
+    const data = await api("pair",{key:$("key").value.trim(),name:$("device").value.trim()});
+    $("key").value = "";
+    $("code").textContent = data.code;
+    $("pairForm").hidden = true;
+    $("verify").hidden = false;
+    notice();
+  } catch(e){error(e);}
+  finally{button.disabled=false;}
+};
+
+function display(info){
+  me = info;
+  const s = info.state, allows=k=>me.options.includes(k);
+  $("home").hidden = false;
+  $("pair").hidden = true;
+  $("name").textContent = s.name;
+  $("online").textContent = "在线 · Lv."+s.level+" · 心情 "+s.mood;
+  $("online").className = "";
+  $("accountName").textContent = me.device;
+  $("stats").textContent = "体力 "+s.strength+"　饱食 "+s.satiety+"　心情 "+s.mood;
+  $("grants").textContent = ["聊天与状态",...me.options.map(k=>labels[k])].join(" · ");
+  $("mic").hidden = !allows("voice");
+  $("history").hidden = !allows("sync");
+  if (!allows("sync")) $("desktop").replaceChildren();
+  $("mirrorOption").hidden = !allows("mirror");
+  if (!allows("mirror")) { $("mirror").checked=false; hidePortrait(); }
+  if (!allows("voice")) stopVoice(true);
+  controls();
+}
+function controls(){
+  $("send").hidden = !!active;
+  $("stop").hidden = !active;
+  $("send").disabled = submitting||!!recording;
+  $("mic").disabled = submitting||!!active||!!recording?.finishing;
+}
+function bubble(role, text){
+  const box = el("div",text,"bubble "+role);
+  $("messages").append(box);
+  return box;
+}
+function scrollEnd(){
+  $("thread").scrollTop = $("thread").scrollHeight;
+}
+function clean(text){
+  return text.replace(/\s*\[(happy|happiness|sad|sadness|angry|anger|surprised|surprise|scared|confused|shy|proud|thinking|talking|love)\]\s*$/i,"");
+}
+function tasks(jobs){
+  $("jobs").replaceChildren();
+  if (!jobs.length) $("jobs").append(el("p","还没有手机任务。"));
+  for (const j of [...jobs].reverse()){
+    const row = el("article","");
+    const when = new Date(j.created*1000).toLocaleString("zh-CN",{month:"short",day:"numeric",hour:"2-digit",minute:"2-digit"});
+    row.append(el("small",when+" · "+(states[j.status]||j.status)),el("div",j.question));
+    if (j.status==="running"){
+      const btn = el("button","停止任务");
+      btn.onclick = ()=>cancel(j.run);
+      row.append(btn);
+    } else if(j.answer) row.append(el("p",clean(j.answer)));
+    $("jobs").append(row);
+  }
+}
+const fields={app_name:"应用",sender:"发件人",recipient:"收件人",subject:"主题",body:"正文",reply_id:"原信编号",
+  query:"检索词",contact:"联系人",offset:"起始位置",path:"文件位置",content:"内容",food_name:"食物",max_chars:"字数上限",
+  category:"分类",kind:"类型",importance:"重要性",scope:"范围",supersedes:"替换编号",delay_minutes:"延时分钟",at_time:"提醒时间",
+  steps:"操作顺序",window:"窗口",action:"操作",target:"目标",text:"文字",ocr:"文字识别",expect:"预期结果",send:"同时发送"};
+const steps={observe:"识别界面",search:"搜索",wait:"等待出现",click:"点击",input:"填写空白输入框"};
+function describe(args,container){
+  for(const [key,value] of Object.entries(args)){
+    container.append(el("strong",fields[key]||key));
+    if(key==="steps" && Array.isArray(value)){
+      value.forEach((step,i)=>{
+        const box=el("section","");
+        box.append(el("b","第 "+(i+1)+" 步"));
+        describe(step,box);
+        container.append(box);
+      });
+    }else{
+      const text=key==="action"?steps[value]||value:typeof value==="boolean"?(value?"是":"否"):value;
+      container.append(el("div",String(text)));
+    }
+  }
+}
+function review(next){
+  if (ticket?.id===next?.id) return;
+  ticket = next;
+  if (!ticket) { $("review").close(); $("params").replaceChildren(); return; }
+  $("operation").textContent = actions[ticket.name]||ticket.name;
+  $("params").replaceChildren();
+  describe(JSON.parse(ticket.args),$("params"));
+  $("params").scrollTop=0;
+  if(!$("review").open) $("review").showModal();
+}
+async function decide(choice){
+  const current=ticket;
+  if(!current) return;
+  $("allow").disabled = $("deny").disabled = true;
+  try {
+    await api("runs/"+current.run+"/decision",{ticket:current.id,choice});
+    review(null);
+    $("progress").textContent = choice==="approve"?"已确认，等待执行结果…":"已拒绝";
+  } catch(e){error(e);}
+  finally { $("allow").disabled = $("deny").disabled = false; refresh(); }
+}
+$("review").oncancel=e=>{e.preventDefault();decide("reject");};
+$("allow").onclick=()=>decide("approve");
+$("deny").onclick=()=>decide("reject");
+
+function disconnect(){
+  clearTimeout(reconnectTimer);
+  stream?.close();
+  stream=null;
+}
+function subscribe(){
+  disconnect();
+  if (!active||document.hidden) return;
+  const task=active;
+  lastEvent=Date.now();
+  const source=stream=new EventSource("/api/runs/"+task.run+"/stream?after_seq="+task.seq);
+  source.onmessage=e=>{
+    if (stream!==source) return;
+    lastEvent=Date.now();
+    const item=JSON.parse(e.data);
+    if(item.type==="heartbeat") return;
+    const seq=Number(e.lastEventId);
+    if (seq<=task.seq && item.type!=="completed") return;
+    task.seq=seq;
+    if(item.type==="text"){
+      const t=$("thread"), pinned=t.scrollHeight-t.clientHeight-t.scrollTop<90;
+      task.text+=item.text;
+      task.box.textContent=clean(task.text);
+      $("progress").textContent="";
+      if(pinned) scrollEnd();
+    } else if(item.type==="completed"){
+      task.box.textContent=clean(item.text)||states[item.status]||"本轮没有正文";
+      $("progress").textContent="";
+      disconnect();
+      active=null;
+      controls();
+      notify();
+      refresh();
+    } else if(item.type==="confirmation") {
+      $("progress").textContent="等待你的确认";
+      refresh();
+    } else if(item.type==="tool"){
+      $("progress").textContent=(actions[item.name]||item.name||"处理任务")+" · "+(states[item.status]||"处理中");
+    }
+  };
+  source.onerror=()=>{
+    if(stream!==source) return;
+    disconnect();
+    $("progress").textContent="连接恢复后继续读取…";
+    reconnectTimer=setTimeout(refresh,1600);
+  };
+}
+async function refresh(){
+  if (document.hidden) return;
+  if (refreshBusy) {refreshPending=true;return;}
+  refreshBusy=true;
+  try{
+    const info=await api("me");
+    const recovered = !me||$("online").className==="off";
+    display(info);
+    if(recovered) notice();
+    if(info.revision===revision){
+      if(active&&(!stream||Date.now()-lastEvent>35000)) subscribe();
+      return;
+    }
+    const data=await api("runs");
+    revision=data.revision;
+    const version=JSON.stringify(data.jobs.map(j=>[j.run,j.status]));
+    review(data.reviews[0]);
+    if(version!==lastJobs){
+      const prior=active;
+      lastJobs=version;
+      tasks(data.jobs);
+      $("progress").textContent="";
+      $("messages").replaceChildren();
+      if(!data.jobs.length) $("messages").append(el("p","已经连上电脑，和我聊聊吧。","empty"));
+      active=null;
+      for(const j of data.jobs){
+        bubble("user",j.question);
+        const running=j.status==="running";
+        const old=prior&&prior.run===j.run;
+        const box=bubble("assistant",running?(old&&prior.text||"正在想…"):clean(j.answer)||states[j.status]||"本轮没有正文");
+        if(running) active={run:j.run,seq:old?prior.seq:0,text:old?prior.text:"",box};
+      }
+      if(prior&&!active) notify();
+      disconnect();
+      controls();
+      scrollEnd();
+    }
+    if (active && (!stream||Date.now()-lastEvent>35000)) subscribe();
+  } catch(e){error(e);}
+  finally {
+    refreshBusy=false;
+    if(refreshPending){refreshPending=false;queueMicrotask(refresh);}
+  }
+}
+$("composer").onsubmit=async e=>{
+  e.preventDefault();
+  const text=$("draft").value.trim();
+  if(!text||active||submitting||recording) return;
+  submitting=true; controls();
+  if(draftRequest?.text!==text) draftRequest={text,request_id:crypto.randomUUID()};
+  try{
+    await api("runs",draftRequest);
+    draftRequest=null;
+    if($("draft").value.trim()===text) $("draft").value="";
+    $("draft").style.height="";
+    $("progress").textContent="";
+    notice();
+    await refresh();
+  } catch(e){error(e); if(!e.status) notice("提交结果待核对。请先查看任务，再重试原消息。");}
+  finally{submitting=false;controls();}
+};
+$("draft").oninput=e=>{e.target.style.height="auto";e.target.style.height=e.target.scrollHeight+"px";};
+$("draft").onkeydown=e=>{
+  if (e.key==="Enter"&&!e.shiftKey&&!e.isComposing){e.preventDefault();$("composer").requestSubmit();}
+};
+async function cancel(run){
+  try { await api("runs/"+run+"/cancel",{}); $("progress").textContent="已请求停止，等待结果…"; }
+  catch(e){error(e);}
+}
+$("stop").onclick=()=>active&&cancel(active.run);
+$("refresh").onclick=()=>{notice();refresh();};
+$("history").onclick=async()=>{
+  try{
+    const {messages}=await api("history");
+    if(!me?.options.includes("sync")) return;
+    $("desktop").replaceChildren(...messages.map(m=>el("div",m.content,"bubble "+m.role)));
+    if(!messages.length) $("desktop").append(el("p","电脑上还没有对话。"));
+  }catch(e){error(e);}
+};
+for(const btn of document.querySelectorAll("[data-tab]")){
+  btn.onclick=()=>{
+    for(const tab of document.querySelectorAll("[data-tab]")){
+      $(tab.dataset.tab).hidden=tab!==btn;
+      if(tab===btn) tab.setAttribute("aria-current","page");
+      else tab.removeAttribute("aria-current");
+    }
+    if(!$("chat").hidden) scrollEnd();
+    portrait();
+    refresh();
+  };
+}
+function hidePortrait(){
+  clearTimeout(portraitTimer);
+  $("live").hidden=true;
+  $("live").removeAttribute("src");
+  if(frameURL) URL.revokeObjectURL(frameURL);
+  frameURL=null;
+}
+async function portrait(){
+  clearTimeout(portraitTimer);
+  if(!$("mirror").checked||$("chat").hidden||document.hidden) return hidePortrait();
+  if(syncing) return;
+  syncing=true;
+  try{
+    const r=await fetch("/api/portrait",{cache:"no-store"});
+    if(!r.ok) throw Error();
+    const blob=await r.blob();
+    if(document.hidden||!$("mirror").checked||$("chat").hidden) return;
+    if(frameURL) URL.revokeObjectURL(frameURL);
+    frameURL=URL.createObjectURL(blob);
+    $("live").src=frameURL;
+    $("live").hidden=false;
+    portraitTimer=setTimeout(portrait,navigator.connection?.saveData?1500:350);
+  }catch{hidePortrait();notice("角色画面不可用，请检查电脑桌宠是否可见。");$("mirror").checked=false;}
+  finally{syncing=false;}
+}
+$("mirror").onchange=portrait;
+function stopVoice(discard=false){
+  if (!recording) return;
+  recording.discard=discard;
+  recording.finishing=true;
+  if(recording.recorder?.state==="recording") recording.recorder.stop();
+  recording.input?.getTracks().forEach(t=>t.stop());
+}
+$("mic").onclick=async()=>{
+  if(recording){stopVoice();return;}
+  const session=recording={};
+  controls();
+  try{
+    const context=new AudioContext();
+    session.context=context;
+    const input=session.input=await navigator.mediaDevices.getUserMedia({audio:true});
+    if(document.hidden||session.discard){stopVoice(true);throw Error();}
+    const chunks=[],recorder=session.recorder=new MediaRecorder(input);
+    recorder.ondataavailable=e=>chunks.push(e.data);
+    recorder.onstop=async()=>{
+      clearTimeout(session.timer);
+      input.getTracks().forEach(t=>t.stop());
+      $("mic").disabled=true;
+      $("mic").textContent="识别中";
+      try{
+        if(session.discard) return;
+        const src=await context.decodeAudioData(await new Blob(chunks).arrayBuffer());
+        const offline=new OfflineAudioContext(1,Math.min(480000,Math.ceil(src.duration*16000)),16000);
+        const node=offline.createBufferSource();
+        node.buffer=src;node.connect(offline.destination);node.start();
+        const data=(await offline.startRendering()).getChannelData(0);
+        const pcm=Int16Array.from(data,x=>Math.max(-1,Math.min(1,x))*32767);
+        if(session.discard) return;
+        const {text}=await api("voice",pcm.buffer);
+        if(!session.discard && me){
+          $("draft").value+=text;
+          $("draft").dispatchEvent(new Event("input"));
+          notice(text?"":"没听清，请重试。");
+        }
+      }catch(e){if(e.status) error(e);else notice("语音识别失败，请重试。");}
+      finally{context.close();recording=null;$("mic").textContent="语音";controls();}
+    };
+    recorder.start();
+    session.timer=setTimeout(()=>stopVoice(),29000);
+    $("mic").textContent="结束";
+    notice("正在录音，点结束后转成草稿。");
+  }catch{
+    session.input?.getTracks().forEach(t=>t.stop());session.context?.close();
+    recording=null;controls();notice("无法录音，请检查浏览器的麦克风权限。");
+  }
+};
+$("notify").onclick=async()=>{
+  if(!("Notification" in window)||!("serviceWorker" in navigator)) return notice("此浏览器不支持通知，请尝试添加到主屏幕。");
+  notifying=!notifying&&await Notification.requestPermission()==="granted";
+  $("notify").textContent=notifying?"关闭本页任务通知":"开启本页任务通知";
+  if(Notification.permission!=="granted") notice("通知未获授权。");
+};
+async function notify(){
+  if(!notifying) return;
+  try{await (await navigator.serviceWorker.ready).showNotification("随身桌宠",{body:"手机任务已结束，请打开查看。",tag:"pet-task"});}catch{notice("无法显示通知。");}
+}
+document.addEventListener("visibilitychange",()=>{
+  if(document.hidden){disconnect();hidePortrait();stopVoice(true);}
+  else{refresh();portrait();}
+});
+addEventListener("online",refresh);
+addEventListener("pageshow",refresh);
+setInterval(refresh,2500);
+if("serviceWorker" in navigator) navigator.serviceWorker.register("/sw.js").catch(()=>notice("暂时无法缓存页面。"));
+refresh();

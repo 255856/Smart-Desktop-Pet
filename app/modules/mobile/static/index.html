@@ -1,0 +1,65 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,interactive-widget=resizes-content">
+<meta name="theme-color" content="#f4f6fc">
+<title>随身桌宠</title>
+<link rel="manifest" href="/manifest.webmanifest">
+<link rel="apple-touch-icon" href="/icon-192.png">
+<link rel="icon" href="/icon-192.png">
+<link rel="stylesheet" href="/mobile.css">
+<script src="/mobile.js" defer></script>
+</head>
+<body>
+<main>
+  <p role="status" id="notice" hidden></p>
+  <section id="pair" hidden>
+    <img src="/icon-192.png" width="98" alt="">
+    <h1>和桌宠一起出门</h1>
+    <p>打开电脑控制台的「连接与偏好 → 手机连接」，扫描二维码或粘贴配对码。</p>
+    <form id="pairForm">
+      <label>这台设备的名称<input id="device" required maxlength="40" value="我的手机" autocomplete="off"></label>
+      <label>一次性配对码<input id="key" required autocomplete="off" autocapitalize="none" spellcheck="false" placeholder="两分钟内有效"></label>
+      <button class="primary">申请配对</button>
+    </form>
+    <div id="verify" hidden>请在电脑确认数字一致<strong id="code"></strong>等待电脑允许…</div>
+  </section>
+  <div id="home" hidden>
+    <header><img src="/icon-192.png" alt="" width="48" height="48">
+      <div><h1 id="name">随身桌宠</h1><div id="online">连接中…</div></div>
+      <button id="refresh" aria-label="重新连接">刷新</button>
+    </header>
+    <section id="chat">
+      <img id="live" alt="桌宠实时画面" hidden>
+      <div id="thread"><div id="messages"></div><div id="progress" role="status"></div></div>
+      <form id="composer">
+        <button type="button" id="mic" hidden>语音</button>
+        <textarea rows="1" id="draft" maxlength="16000" aria-label="消息" placeholder="和我说说吧…" enterkeyhint="send"></textarea>
+        <button type="submit" class="primary" id="send">发送</button>
+        <button type="button" id="stop" hidden>停止</button>
+      </form>
+    </section>
+    <section id="tasks" hidden><h2>最近的任务</h2><div id="jobs"></div></section>
+    <section id="account" hidden>
+      <h2 id="accountName">我的手机</h2><p id="stats"></p><p id="grants"></p>
+      <label id="mirrorOption" hidden><input type="checkbox" id="mirror"> 显示电脑上的 Live2D 画面</label>
+      <button id="notify">开启本页任务通知</button>
+      <button id="history" hidden>查看最近的电脑对话</button>
+      <div id="desktop"></div>
+      <h3>添加到主屏幕</h3>
+      <p>在浏览器的分享或菜单中选择「添加到主屏幕」。如果独立打开后需要重新配对，可从电脑获取新的配对码。</p>
+      <p>需要解除配对时，请在电脑的「手机连接」里移除这台设备。</p>
+    </section>
+    <nav aria-label="主要功能">
+      <button data-tab="chat" aria-current="page">对话</button>
+      <button data-tab="tasks">任务</button>
+      <button data-tab="account">我的</button>
+    </nav>
+  </div>
+  <dialog id="review"><h2 id="operation"></h2><p>核对以下内容，超时自动拒绝。</p>
+    <div id="params"></div><div class="row"><button id="deny">拒绝</button><button class="primary" id="allow">确认执行</button></div>
+  </dialog>
+</main>
+</body>
+</html>

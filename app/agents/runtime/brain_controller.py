@@ -959,13 +959,14 @@ class BrainController(QObject):
         from app.core.configuration.config import switch_character as _switch
         return _switch(self.cfg, self.root, rel_path)
 
-    def create_agent(self, *, thread_id="default", persona=None):
+    def create_agent(self, *, thread_id="default", persona=None, registry=None):
         """唯一 Agent 工厂；无工具模式仍使用相同 LangChain 执行入口。"""
         from app.agents.runtime.langchain_agent import LangChainAgent
         from app.agents.tools import ToolRegistry
         cfg = self.cfg.brain.langchain
         return LangChainAgent(
-            self.cfg.llm, self.tool_registry if self.cfg.brain.tools_enabled else ToolRegistry(),
+            self.cfg.llm, (self.tool_registry if registry is None else registry)
+            if self.cfg.brain.tools_enabled else ToolRegistry(),
             persona=persona if persona is not None else self.cfg.character.persona + "\n\n" + self.chat_context(),
             thread_id=thread_id, cwd=str(self.root), memory_store=self.memory,
             skills_dir=str(self.skills_dir),

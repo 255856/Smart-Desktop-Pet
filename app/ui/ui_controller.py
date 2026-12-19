@@ -1878,6 +1878,15 @@ class UIController(QObject, DesktopVoice, CompanionModes):
         """控制台点的那些「一次性动作」。"""
         action = str(action or "")
         params = params or {}
+        if action == "mobile":
+            from app.modules.mobile.desktop import DesktopBridge
+            from app.modules.mobile.gateway import Gateway
+            if not getattr(self, "_mobile", None):
+                self._mobile = Gateway(self.root / "data", self.runtime_service, DesktopBridge(self))
+            try:
+                return self._mobile.manage(params)
+            except (ValueError, OSError, ImportError) as exc:
+                return {"ok": False, "error": str(exc)}
         if action == "companion_snapshot":
             return self._companion_snapshot()
         if action == "open_chat":
@@ -2285,6 +2294,8 @@ class UIController(QObject, DesktopVoice, CompanionModes):
             return
         self.__class__._cleanup_done = True
         log.info("=== 退出清理开始 ===")
+        if getattr(self, "_mobile", None):
+            self._mobile.stop()
         if getattr(self, "_temporary", None):
             self._temporary.close()
         if getattr(self, "_wake", None):

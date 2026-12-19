@@ -763,7 +763,7 @@ def _state_strategy_text(state, thread_id) -> str:
 
 
 def build_turn_context(*, now=None, state=None, thread_id=None,
-                        query: str = "") -> str:
+                        query: str = "", include_memory: bool = True) -> str:
     """构造本轮**易变**上下文：当前时间 + 桌宠实时状态 + 状态策略 + 召回的记忆。
 
     这是易变通道（独立的 user 消息），**不能**进 system prompt ——
@@ -793,7 +793,7 @@ def build_turn_context(*, now=None, state=None, thread_id=None,
     if strategy:
         lines.append(strategy.strip())
     # 长期记忆块（按本轮 query 召回）—— 同样走易变通道，**不进 system prompt**
-    memory = get_memory_block(query)
+    memory = get_memory_block(query) if include_memory else ""
     if memory:
         lines.append(memory.strip())
     return "\n".join(lines)

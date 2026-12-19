@@ -199,6 +199,8 @@ class RiskyToolConfirm:
         self._resolved = {}
         self._executing = set()
         self._on_blocked = []
+        self.tool_filter = None
+        self.confirm_always = frozenset()
         self._companion_state = None
 
     def on_blocked(self, callback):
@@ -266,6 +268,8 @@ class RiskyToolConfirm:
             def stopped(status, message):
                 return ToolMessage(content=json.dumps({"status": status, "tool": name,
                     "message": message}, ensure_ascii=False), tool_call_id=call_id, name=name)
+            if outer.tool_filter and not outer.tool_filter(name, args):
+                return stopped("blocked", "当前设备未授权此操作或参数超出范围。")
             with outer._lock:
                 if key in outer._executing:
                     return stopped("blocked", "此工具调用正在执行，不会重复提交。")
@@ -377,7 +381,7 @@ class RiskyToolConfirm:
                 except Stop as exc:
                     ctx.desktop_task_authorization.revoke()
                     return stopped("blocked", str(exc))
-            if policy.decision == Decision.CONFIRM and not (desktop and desktop.expires):
+            if name in outer.confirm_always or (policy.decision == Decision.CONFIRM and not (desktop and desktop.expires)):
                 if not outer._on_blocked:
                     return stopped("blocked", "当前没有可信确认界面，未执行工具。")
                 with outer._lock:
@@ -441,6 +445,8 @@ class RiskyToolConfirm:
                         outer._pending.pop(call_id, None)
             if cancel and cancel():
                 return stopped("cancelled", "请求已取消。")
+            if outer.tool_filter and not outer.tool_filter(name, args):
+                return stopped("blocked", "设备授权已失效。")
             # 到实际注册表执行时仍校验白名单、等级、参数与预算。
             clean_request = request.override(tool_call={**tc, "args": args})
             with outer._lock:

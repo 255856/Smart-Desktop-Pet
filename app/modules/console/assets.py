@@ -12,7 +12,7 @@ ASSETS = frozenset({
     "companion.js", "desktop-navigation.js", "companion-art.jpg",
     "pages/runs.js", "pages/cost.js", "pages/memory.js", "pages/memory-network.js",
     "pages/decision.js", "pages/tools.js", "pages/settings.js",
-    "pages/diagnostics.js", "pages/companion-views.js",
+    "pages/diagnostics.js", "pages/companion-views.js", "pages/mobile.js",
 })
 
 

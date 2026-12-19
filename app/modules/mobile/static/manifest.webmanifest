@@ -1,0 +1,8 @@
+{
+  "name": "随身桌宠", "short_name": "桌宠", "start_url": "/", "scope": "/",
+  "display": "standalone", "theme_color": "#f4f6fc", "background_color": "#f4f6fc",
+  "icons": [
+    {"src": "/icon-192.png", "sizes": "192x192", "type": "image/png"},
+    {"src": "/icon-512.png", "sizes": "512x512", "type": "image/png"}
+  ]
+}

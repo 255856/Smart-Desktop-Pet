@@ -263,6 +263,24 @@
       <section class="panel surface-card"><div class="surface-head"><h2>聊天模型</h2><span class="today-pill" id="modelConnectionState">正在读取</span></div><div id="modelSettingsErr"></div><div id="modelSettingsGroups"></div><div class="surface-actions"><span class="hint">保存后应用到当前桌宠。</span><button type="button" class="btn primary" id="modelSettingsSave">保存模型连接</button></div></section>
       <section class="panel surface-card"><h2>界面与通知</h2><div class="preference-row"><div><b>界面主题</b><p>控制台与桌面窗口保持一致</p></div><div class="appearance-row" id="appearanceRow"><button type="button" class="theme-btn active" data-theme="light">浅色</button><button type="button" class="theme-btn" data-theme="dark">深色</button><button type="button" class="theme-btn" data-theme="system">跟随系统</button></div></div><div id="uiSettingsErr"></div><div id="uiSettingsGroups"></div><div class="surface-note">声音与朗读统一在“声音”页管理。</div><div class="surface-actions"><button type="button" class="btn primary" id="uiSettingsSave">保存通知偏好</button></div></section>
     </div>
+    <details id="mobileSetup" class="surface-details surface-space">
+      <summary>手机连接</summary>
+      <p>仅在本次运行开启。先在本机试用，手机连接时填写 Tailscale Serve 提供的 HTTPS 地址。</p>
+      <div class="surface-actions"><button type="button" class="btn" id="mobileCheck">检查连接</button>
+        <span class="hint" id="mobileNetwork" role="status"></span></div>
+      <div id="mobileOff" hidden><label>私网地址 <input id="mobileHost" placeholder="留空仅限电脑本机测试" type="url"></label>
+        <button type="button" class="btn primary" data-mobile="start">开启入口</button></div>
+      <div id="mobileOn" hidden>
+        <div class="surface-actions"><a id="mobileUrl" target="_blank" rel="noreferrer"></a>
+          <button type="button" class="btn primary" data-mobile="pair">生成配对码</button>
+          <button type="button" class="btn" data-mobile="stop">关闭入口</button></div>
+        <div id="mobileCode" hidden><img alt="一次性配对二维码" width="196">
+          <p>配对码两分钟有效，仅供本人使用。本机测试可在上方链接中粘贴配对码。</p>
+          <code></code></div>
+        <div id="mobilePending" aria-live="polite"></div><div id="mobileDevices"></div>
+      </div>
+      <p role="status" id="mobileError" class="hint"></p>
+    </details>
     <details class="surface-details surface-space"><summary>生效配置与高级选项</summary><span id="configPath" class="hint"></span><div id="configErr"></div><div class="surface-split"><div><h3>当前模型</h3><div id="configModel"></div></div><div><h3>密钥状态</h3><div id="configKey"></div></div></div><h3>工具解锁</h3><div id="configUnlock"></div><h3>应用与运行参数</h3><div id="configEdit"></div></details>
   </div>
 
@@ -324,6 +342,7 @@
 <script src="/static/pages/decision.js"></script>
 <script src="/static/pages/tools.js"></script>
 <script src="/static/pages/settings.js"></script>
+<script src="/static/pages/mobile.js"></script>
 <script src="/static/pages/diagnostics.js"></script>
 <script src="/static/pages/companion-views.js"></script>
 <script src="/static/dashboard.js"></script>

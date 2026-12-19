@@ -1663,6 +1663,11 @@ def create_app(trace_db: str | Path,
                         "error": "读 config.yaml 失败：%s" % exc}
         return {"ok": True, "key": f"{section}.{field}", "value": value}
 
+    @app.get("/api/mobile/network")
+    def mobile_network():
+        from app.modules.mobile.network import check_network
+        return check_network()
+
     @app.post("/api/settings/action")
     def settings_action(payload: Optional[dict] = None):
         """设置 Tab：运行时动作（换 Live2D 外观 / 试听语音 / 换头像）。"""

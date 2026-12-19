@@ -444,6 +444,7 @@ class LangChainAgent:
         self.cancel_check = cancel_check
         # 长期记忆（记忆 sidecar 客户端），跨 session 共享；注入时调 memory.system_block()
         self.memory_store = memory_store
+        self.include_memory = True
         # 会话绑定：优先用 session_id 从 session_store 拿 thread_id
         self._session_id: Optional[str] = session_id
         self._session_store = session_store
@@ -1007,8 +1008,12 @@ class LangChainAgent:
                            else getattr(m, "content", ""))
                 query = content if isinstance(content, str) else ""
                 break
+        dynamic = None
+        if not getattr(self, "include_memory", True):
+            from app.agents.prompting.prompt_layer import build_turn_context
+            dynamic = build_turn_context(state=getattr(self, "_companion_state", None), include_memory=False)
         messages = inject_dynamic_context(
-            messages, state=getattr(self, "_companion_state", None),
+            messages, context=dynamic, state=getattr(self, "_companion_state", None),
             query=query if recall_query is None else recall_query)
 
         history = self._to_lc_history(messages[:-1] if messages else [])

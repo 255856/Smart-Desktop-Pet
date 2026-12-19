@@ -159,21 +159,25 @@ class ChatRuntimeService:
             except Exception:
                 log.exception("请求资源关闭失败")
 
-    def submit(self, thread_id: str, text: str, *, request_id: str, on_event=lambda event: None) -> str:
+    def submit(self, thread_id: str, text: str, *, request_id: str, on_event=lambda event: None,
+               agent_factory=None, history=None) -> str:
         for value, limit in ((thread_id, 128), (request_id, 128), (text, 16000)):
             if not isinstance(value, str) or not value.strip() or len(value) > limit:
                 raise ValueError("会话、请求标识或消息长度无效")
-        if not self.agent_factory:
+        factory = agent_factory or self.agent_factory
+        if not factory:
             raise RuntimeError("桌宠聊天服务尚未连接")
         record, fresh = self._start(thread_id, request_id)
         if fresh:
             def work():
                 try:
-                    agent = self.agent_factory(thread_id)
+                    agent = factory(thread_id)
                     with self._lock:
-                        messages = list(self._history.get(thread_id, []))[-40:]
+                        messages = list(self._history.get(thread_id, []) if history is None else history)[-40:]
                     messages.append({"role": "user", "content": text})
                     self._drive(record, agent, messages, on_event)
+                    if history is not None:
+                        return  # 外部会话自行维护权限隔离的历史。
                     with self._lock:
                         self._history[thread_id] = (messages + ([{"role": "assistant", "content": record.text}] if record.text else []))[-40:]
                         self._history.move_to_end(thread_id)
