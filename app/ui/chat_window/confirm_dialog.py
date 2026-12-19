@@ -162,6 +162,7 @@ class _DangerConfirmDialog(QDialog):
     def __init__(self, name: str, args_pretty: str, parent=None):
         # parent=None 让 QDialog 完全独立，不继承 chat_window 的 flags
         super().__init__(parent)
+        self.choice = False
         # 显式控制所有 window flags，不让 Qt 帮我们猜
         self.setWindowFlags(
             Qt.WindowType.Dialog
@@ -273,9 +274,11 @@ class _DangerConfirmDialog(QDialog):
         from app.infra.desktop_plan import VisionChoice, VisionPrompt
         if isinstance(self._args_pretty, VisionPrompt):
             self.choice = VisionChoice()
-        if hasattr(self, "navigation") and self.navigation.isChecked():
+        elif hasattr(self, "navigation") and self.navigation.isChecked():
             from app.infra.desktop_plan import NavigationChoice
             self.choice = NavigationChoice()
+        else:
+            self.choice = True
         log.info("danger confirm: user pressed YES for tool=%r", self._name)
         self.accept()
 

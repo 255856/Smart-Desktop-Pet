@@ -1,5 +1,6 @@
 """危险工具确认弹窗 (_confirm_dangerous_tool) 单元测试。"""
 import time
+import pytest
 
 def wait_for(app, condition):
     deadline = time.monotonic() + 3
@@ -151,6 +152,59 @@ def test_optional_scope_never_default_and_only_for_navigation(qapp):
                 dialog.reject()
     finally:
         current_plan.reset(token)
+
+
+@pytest.mark.parametrize("action", ["once", "scope", "click_mouse", "deny", "close", "vision"])
+def test_modal_confirmation_keeps_explicit_choice_after_close(qapp, monkeypatch, tmp_path, action):
+    """必须经过真实 exec() 和跨线程回调，直接调用按钮槽无法复现关闭后丢失确认。"""
+    import threading
+    from types import SimpleNamespace
+    from app.ui.chat_window import ChatWindow, confirm_dialog
+    from app.core.qt.qt_compat import QTimer
+    from app.core.configuration.config import CharacterConfig, LLMConfig
+    from app.infra.desktop_plan import DesktopPlan, NavigationChoice, VisionChoice, Window, current_plan
+
+    window = ChatWindow(LLMConfig(api_key="fake"), CharacterConfig(), cwd=str(tmp_path))
+    target = Window(1, 22, "计算器", "CalculatorApp.exe", 1)
+    step = dict(window="计算器", action="observe")
+    if action == "vision":
+        step.update(action="vision", target="历史")
+    plan = DesktopPlan((), {"计算器": target}, vision=SimpleNamespace(local=True, url="本机", model="模拟"))
+    answers = []
+    real_exec = confirm_dialog._DangerConfirmDialog.exec
+
+    def run_dialog(dialog):
+        if action == "scope":
+            dialog.navigation.setChecked(True)
+        finish = {"deny": dialog._no_btn.click, "close": window._close_confirm_box}
+        QTimer.singleShot(0, finish.get(action, dialog._yes_btn.click))
+        return real_exec(dialog)
+
+    monkeypatch.setattr(confirm_dialog._DangerConfirmDialog, "exec", run_dialog)
+
+    def ask():
+        token = current_plan.set(plan)
+        try:
+            if action == "click_mouse":
+                answers.append(window._confirm_dangerous_tool("click_mouse", {"count": 1}))
+            else:
+                answers.append(window._confirm_dangerous_tool("desktop_control", {"steps": [step]}))
+        finally:
+            current_plan.reset(token)
+
+    worker = threading.Thread(target=ask)
+    worker.start()
+    wait_for(qapp, lambda: bool(answers))
+    worker.join(1)
+    assert len(answers) == 1
+    if action == "scope":
+        assert isinstance(answers[0], NavigationChoice)
+    elif action == "vision":
+        assert isinstance(answers[0], VisionChoice)
+    else:
+        assert answers[0] is (action in {"once", "click_mouse"})
+    assert not window._confirm_in_progress and window._confirm_box is None
+    window.deleteLater()
 
 
 def test_desktop_copy_choice_crosses_qt_thread_without_real_clipboard(qapp, monkeypatch, tmp_path):

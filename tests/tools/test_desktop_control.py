@@ -111,6 +111,41 @@ def test_existing_label_does_not_verify_a_click():
     assert "可能已生效" not in str(exc.value) and not device.actions
 
 
+@pytest.mark.parametrize("target,expected", [
+    ("7", None), ("七", "7"), ("数字7", "显示为 7"), ("#num7Button", None),
+])
+def test_calculator_digit_is_verified_only_by_changed_display(target, expected):
+    window = Window(1, 101, "计算器", "CalculatorApp.exe", 1)
+    step = dict(window="计算器", action="click", target=target)
+    if expected:
+        step["expect"] = expected
+    device = Screen()
+    def scan(w, ocr):
+        value = "7" if device.actions else "0"
+        return [Node("七", "按钮", "num7Button"), Node("7", "文字", "history"),
+                Node("显示为 " + value, "文字", "CalculatorResults")]
+    device.scan = scan
+    assert run_steps([step], {"计算器": window}, device) == ["已核对预期结果"]
+    assert device.actions == [(101, "七")]
+
+
+def test_unchanged_calculator_display_stops_chain_after_one_click():
+    from app.infra.desktop_plan import UnverifiedAction
+    window = Window(1, 101, "Calculator", "CalculatorApp.exe", 1)
+    step = dict(window="Calculator", action="click", target="7")
+    device = Screen()
+    device.nodes = [Node("7", "按钮", "num7Button"), Node("Display is 0", "文字", "CalculatorResults")]
+    ticks = iter(range(50))
+    with pytest.raises(UnverifiedAction):
+        run_steps([step, step], {"Calculator": window}, device, clock=lambda: next(ticks), sleep=lambda _: None)
+    assert device.actions == [(101, "7")]
+    device.actions.clear()
+    device.nodes[1] = Node("Display is 7", "文字", "CalculatorResults")
+    with pytest.raises(Stop, match="点击前"):
+        run_steps([dict(step, expect="7")], {"Calculator": window}, device)
+    assert not device.actions
+
+
 @pytest.mark.parametrize("focus", [True, False])
 def test_ocr_waits_for_confirmed_foreground_before_reading_positions(focus):
     device = Screen()
@@ -215,6 +250,71 @@ def test_limits_window_identity_and_collision():
     assert not device.actions
 
 
+def test_localized_app_lookup_stays_in_named_process_and_reports_bad_step():
+    calc = Window(3, 303, "Calculator", "CalculatorApp.exe", 3)
+    editor = Window(4, 404, "Untitled - Notepad", "Notepad.exe", 4)
+    other = Window(5, 505, "记事本", "browser.exe", 5)
+    steps = [dict(window=name, action="observe") for name in ("计算器", "记事本")]
+    scope = bind(steps, [calc, editor, other], 1)
+    assert scope == {"计算器": calc, "记事本": editor}
+    assert bind([dict(window="Notepad", action="observe")], [editor, other], 1)["Notepad"] == editor
+    with pytest.raises(Stop, match="第 2 步.*未找到.*最小化"):
+        bind(steps, [calc, other], 1)
+    second = Window(6, 606, "其他文件 - 记事本", "notepad.exe", 6)
+    with pytest.raises(Stop, match="第 2 步.*多个") as error:
+        bind(steps, [calc, editor, second], 1)
+    assert "其他文件" not in str(error.value)
+    assert bind([dict(window="Untitled", action="observe")], [editor, second], 1)["Untitled"] == editor
+    with pytest.raises(Stop, match="敏感"):
+        bind(steps, [calc, Window(6, 606, "密码 - Notepad", "Notepad.exe", 6)], 1)
+
+
+def test_hosted_calculator_checks_frame_and_content_before_scanning(monkeypatch):
+    import sys
+    from types import SimpleNamespace
+    from app.infra import windows_desktop as desktop
+    import psutil
+
+    frame, child = 101, 102
+    pids = {frame: 301, child: 302}
+    exe = {301: "ApplicationFrameHost.exe", 302: "CalculatorApp.exe"}
+    started = {301: 1, 302: 2}
+    gui = SimpleNamespace(
+        IsWindowVisible=lambda _: True, IsWindowEnabled=lambda _: True, IsIconic=lambda _: False,
+        GetClassName=lambda h: "ApplicationFrameWindow" if h == frame else "Windows.UI.Core.CoreWindow",
+        GetWindowText=lambda _: "计算器",
+        FindWindowEx=lambda h, prev, cls, title: child if (h, prev, cls) == (
+            frame, 0, "Windows.UI.Core.CoreWindow") else 0)
+    monkeypatch.setitem(sys.modules, "win32gui", gui)
+    monkeypatch.setitem(sys.modules, "win32process", SimpleNamespace(
+        GetWindowThreadProcessId=lambda h: (0, pids[h])))
+    monkeypatch.setattr(psutil, "Process", lambda pid: SimpleNamespace(
+        name=lambda: exe[pid], create_time=lambda: started[pid]))
+    w = desktop.identity(frame)
+    assert w.hwnd == frame and w.pid == pids[child] and w.exe == "CalculatorApp.exe"
+    ui = desktop.WindowsDesktop.__new__(desktop.WindowsDesktop)
+    ui.api = SimpleNamespace(TreeScope_Descendants=4)
+    ui.cache, ui.roles = object(), {1: "按钮"}
+    controls = [SimpleNamespace(CachedControlType=1, CachedIsEnabled=True, CachedIsPassword=False,
+        CachedIsOffscreen=False, CachedName="七", CachedAutomationId="num7Button", CachedProcessId=pid)
+        for pid in (301, 302, 999)]
+    items = SimpleNamespace(Length=len(controls), GetElement=controls.__getitem__)
+    root = SimpleNamespace(FindAllBuildCache=lambda *_: items)
+    ui.tree = SimpleNamespace(ElementFromHandle={child: root}.__getitem__, CreateTrueCondition=lambda: None)
+    assert [node.element for node in ui.scan(w, False)] == [controls[1]]
+    for pid in (301, 302):
+        started[pid] += 1
+        with pytest.raises(Stop, match="变化"):
+            ui.scan(w, False)
+        started[pid] -= 1
+    exe[302] = "other.exe"
+    assert not ui.same_window(w)
+    assert desktop.identity(frame).pid == pids[frame]
+    exe[302] = "CalculatorApp.exe"
+    gui.FindWindowEx = lambda *args: child
+    assert not ui.same_window(w)
+
+
 def test_cancel_or_change_during_lookup_and_missing_result():
     scope = bind(STEPS, [A, B], 1)
     for field, value in [("stop", True), ("valid", False)]:
@@ -242,6 +342,11 @@ def test_cancel_or_change_during_lookup_and_missing_result():
     "用 desktop_control 看看界面", "识别一下当前窗口的内容",
     "你看一下当前窗口的内容", "在微信里输入测试内容", "帮我在微信输入一段内容",
     "请在练习程序里输入一些内容", "查看微信有哪些输入框", "看下屏幕上有什么按钮",
+    "看看我的计算器界面上有哪些按钮", "帮我看看记事本有没有可以输入文字的区域。",
+    "看一下计算器和记事本这两个窗口，告诉我分别有哪些可以操作的地方，先不要操作。",
+    "帮我找到计算器上的数字7，并点击一下。",
+    "在计算器上点击数字 7，最后告诉我结果",
+    "帮我用计算器计算 123 加 456，通过点击计算器上的按钮完成，最后告诉我计算器显示的结果。",
 ])
 def test_desktop_intent(text):
     assert detect_action_intent(text) == "desktop"
@@ -249,6 +354,7 @@ def test_desktop_intent(text):
 
 @pytest.mark.parametrize("text,expected", [
     ("不要控制屏幕", None), ("不要点击输入框", None),
+    ("在计算器上不要点击数字7", None), ("三分钟后告诉我计算器结果", "add_reminder"),
     ("不要给小明发微信", None), ("微信里不要给小明发一条微信", None),
     ("不要给文件传输助手发消息", None), ("我刚才给小明发微信了", None),
     ("微信发送失败怎么办", None), ("找一下微信发消息教程", "web_search"),
@@ -301,7 +407,9 @@ def test_handpicked_editor_requires_single_step_and_foreground():
         ui.selected_editor(A)
     device = Screen()
     device.nodes = [Node("", "输入框")]
-    assert "F8" in run_steps(STEPS[:1], scope, device)[0]["填写说明"]
+    summary = run_steps(STEPS[:1], scope, device)[0]
+    assert summary["输入框候选数"] == 0 and summary["可手动选定编辑区"]
+    assert "F8" in summary["填写说明"] and "发现可编辑区域" in summary["填写说明"]
     wechat = {"演示一": Window(1, 101, "微信", "Weixin.exe", 1)}
     with pytest.raises(Stop, match="草稿"):
         check_input_targets([step], wechat, set())

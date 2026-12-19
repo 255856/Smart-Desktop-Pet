@@ -3141,6 +3141,14 @@ class ChatWindow(QWidget, VoiceJobActions, ToolRendering, ReplyStream, ChatVoice
                 dlg = MessageDialog(args_pretty, parent=self)
             else:
                 dlg = _DangerConfirmDialog(name=name, args_pretty=args_pretty, parent=self)
+            # WA_DeleteOnClose 会在 exec() 返回前销毁弹窗，须在 accepted 信号中取出选择。
+            answer = False
+
+            def remember_choice():
+                nonlocal answer
+                answer = dlg.choice
+
+            dlg.accepted.connect(remember_choice)
             self._confirm_box = dlg      # 供超时路径 _close_confirm_box 用
             dlg.show()
             dlg.raise_()
@@ -3150,7 +3158,7 @@ class ChatWindow(QWidget, VoiceJobActions, ToolRendering, ReplyStream, ChatVoice
                 result = dlg.exec()
             finally:
                 self._confirm_box = None
-            on_done(getattr(dlg, "choice", True) if result == 1 else False)
+            on_done(answer if result == 1 else False)
         except Exception:  # noqa: BLE001
             log.exception("confirm dialog failed")
             on_done(False)

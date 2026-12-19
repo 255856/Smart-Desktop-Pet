@@ -23,14 +23,29 @@ def identity(hwnd):
     try:
         if not (gui.IsWindowVisible(hwnd) and gui.IsWindowEnabled(hwnd)) or gui.IsIconic(hwnd):
             return None
-        if gui.GetClassName(hwnd) in {"Shell_TrayWnd", "Progman", "WorkerW", "#32770", "ConsoleWindowClass"}:
+        cls = gui.GetClassName(hwnd)
+        if cls in {"Shell_TrayWnd", "Progman", "WorkerW", "#32770", "ConsoleWindowClass"}:
             return None
         pid = win32process.GetWindowThreadProcessId(hwnd)[1]
         title = gui.GetWindowText(hwnd)
         if pid == os.getpid() or not title or len(title) > 250:
             return None
         process = psutil.Process(pid)
-        return Window(hwnd, pid, title, process.name(), process.create_time())
+        exe, started = process.name(), process.create_time()
+        if cls == "ApplicationFrameWindow" and exe.casefold() == "applicationframehost.exe":
+            # 部分 Windows 计算器的按键由独立进程提供。只认唯一、可见的直属内容窗口，
+            # 不将外框下任意第三方进程的控件加入可操作范围。
+            core = "Windows.UI.Core.CoreWindow"
+            child = gui.FindWindowEx(hwnd, 0, core, None)
+            if (child and gui.IsWindowVisible(child) and gui.IsWindowEnabled(child)
+                    and not gui.FindWindowEx(hwnd, child, core, None)):
+                content_pid = win32process.GetWindowThreadProcessId(child)[1]
+                content = psutil.Process(content_pid)
+                content_exe = content.name()
+                if content_exe.casefold() == "calculatorapp.exe":
+                    return Window(hwnd, content_pid, title, content_exe, content.create_time(),
+                                  content_hwnd=child, host_pid=pid, host_started=started)
+        return Window(hwnd, pid, title, exe, started)
     except (psutil.Error, pywintypes.error, OSError):
         return None
 
@@ -127,7 +142,7 @@ class WindowsDesktop:
             raise Stop("窗口已变化")
         if ocr:
             return scan_ocr(w)
-        root = self.tree.ElementFromHandle(w.hwnd)
+        root = self.tree.ElementFromHandle(w.content_hwnd or w.hwnd)
         items = root.FindAllBuildCache(self.api.TreeScope_Descendants, self.tree.CreateTrueCondition(), self.cache)
         if items.Length > 1600:
             raise Stop("界面控件过多，请缩小目标范围或指定文字识别")

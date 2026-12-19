@@ -78,6 +78,10 @@ class Window:
     title: str
     exe: str
     started: float
+    # 托管窗口以外框切换前台，控件属于内容进程。两者的身份一并参与确认和复核。
+    content_hwnd: int = 0
+    host_pid: int = 0
+    host_started: float = 0
 
 
 def is_wechat(window):
@@ -196,19 +200,38 @@ def validate(steps):
         raise PlanError("一次最多指定 4 个窗口。")
 
 
+_APP_NAMES = {
+    "记事本": ("notepad.exe",),
+    "计算器": ("calculatorapp.exe", "calculator.exe", "calc.exe"),
+}
+_APP_ALIASES = {exe.removesuffix(".exe"): name for name, exes in _APP_NAMES.items() for exe in exes}
+
+
 def bind(steps, windows, foreground):
     validate(steps)
     scope = {}
-    for name in dict.fromkeys(s["window"] for s in steps):
+    for index, step in enumerate(steps, 1):
+        name = step["window"]
+        if name in scope:
+            continue
+        query = key(name)
+        app = _APP_ALIASES.get(query.removesuffix(".exe"), query)
         if name == "当前窗口":
             found = [w for w in windows if w.hwnd == foreground]
+        elif app in _APP_NAMES:
+            # 本地化标题可能只有英文，网页标题也可能恰好叫“记事本”。应用名仅匹配对应进程。
+            found = [w for w in windows if w.exe.casefold() in _APP_NAMES[app]]
         else:
-            found = [w for w in windows if key(name) == key(w.title)]
-            if not found and len(key(name)) >= 2:
-                found = [w for w in windows if key(name) in key(w.title)
-                         or key(name) in (w.exe.casefold(), w.exe.casefold().removesuffix(".exe"))]
-        if len(found) != 1:
-            raise PlanError("窗口未找到或有重名，请打开目标并指定唯一标题。")
+            found = [w for w in windows if query == key(w.title)]
+            if not found and len(query) >= 2:
+                found = [w for w in windows if query in key(w.title)
+                         or query in (w.exe.casefold(), w.exe.casefold().removesuffix(".exe"))]
+        # 确认前只回显内置应用名，不把真实标题或模型传入的任意文本带回聊天。
+        label = app if app in _APP_NAMES else "目标"
+        if not found:
+            raise PlanError(f"第 {index} 步未找到可用的{label}窗口。请打开窗口，确认未最小化并核对标题。")
+        if len(found) > 1:
+            raise PlanError(f"第 {index} 步匹配到多个{label}窗口。请指定唯一的窗口标题，或将其他同名窗口最小化。")
         w = found[0]
         if _SHELL.match(w.exe) or private(w.title) or private(w.exe) or not w.title.isprintable():
             raise Stop("不操作终端、系统管理或敏感窗口。")
@@ -286,10 +309,10 @@ def _observe(device, window, ocr, check):
         hint = "本次只识别了画面文字，未检查输入框。文字不能用于填写。"
     elif is_wechat(window):
         hint = "普通输入无法核实微信会话，使用 draft 核对草稿。不要把搜索框当聊天输入区。"
+    elif manual and not edits:
+        hint = "发现可编辑区域，但没有可自动定位的名称或 ID。填写时可用「用户选定」，用户点入空白编辑区后按 F8 核对。"
     elif not edits:
         hint = "未找到可定位的输入框。不要猜名称或尝试填写，可在聊天里提供草稿。"
-        if manual:
-            hint += "发现无名称的编辑区，可请用户手动选定，按 F8 核对。"
     else:
         hint = "仅可用输入框的名称或 ID 尝试填写，是否空白、可写尚未验证。"
     # 先保留输入框，避免被前 40 项普通文字挤掉。
@@ -297,8 +320,27 @@ def _observe(device, window, ocr, check):
     if not visible and not manual:
         raise Stop("没有识别到可用控件或文字")
     return {"识别方式": "OCR" if ocr or fallback else "控件",
-            "输入框候选数": None if ocr else len(edits), "填写说明": hint,
+            "输入框候选数": None if ocr else len(edits), "可手动选定编辑区": manual, "填写说明": hint,
             "界面数据": [n.summary() for n in visible[:40]]}
+
+
+def _calculator_value(label):
+    match = re.fullmatch(r"(?:显示为|displayis)?([0-9]{1,5})", key(label))
+    return match[1] if match else None
+
+
+def _matching_nodes(nodes, label, action, *, calculator):
+    # 中文版把按键 7 读作“七”。数字预期只核对显示区，不能命中按键本身或历史记录。
+    if calculator and action == "click":
+        digit = re.fullmatch(r"(?:数字)?([0-9])", key(label))
+        if digit:
+            return [n for n in nodes if n.role == "按钮" and n.automation_id == f"num{digit[1]}Button"]
+    if calculator and action == "wait" and (value := _calculator_value(label)) is not None:
+        displays = [n for n in nodes if n.role == "文字" and n.automation_id == "CalculatorResults"]
+        if len(displays) > 1:
+            raise Stop("无法确定唯一的计算器显示区")
+        return [n for n in displays if _calculator_value(n.name) == value]
+    return [n for n in nodes if n.matches(label, action)]
 
 
 def run_steps(steps, scope, device, *, timeout=25, clock=time.monotonic, sleep=time.sleep):
@@ -327,11 +369,12 @@ def run_steps(steps, scope, device, *, timeout=25, clock=time.monotonic, sleep=t
 
     def locate(label, action, expect=None):
         until = min(deadline, clock() + 3)
+        calculator = window.exe.casefold() == "calculatorapp.exe" and not ocr
         while True:
             check()
             nodes = device.scan(window, ocr)
             check()
-            matches = [node for node in nodes if node.matches(label, action)]
+            matches = _matching_nodes(nodes, label, action, calculator=calculator)
             if is_wechat(window) and ocr and action == "wait":
                 matches = [n for n in matches if n.area == "右上"]
                 if len(matches) > 1:
@@ -341,10 +384,15 @@ def run_steps(steps, scope, device, *, timeout=25, clock=time.monotonic, sleep=t
             if action != "wait" and len(matches) > 1:
                 raise Stop("有多个同名目标，请指定唯一控件")
             if matches:
-                if expect and any(n.matches(expect, "wait") and (
-                        not is_wechat(window) or not ocr or n.area == "右上") for n in nodes):
+                if expect and any(not is_wechat(window) or not ocr or n.area == "右上"
+                                  for n in _matching_nodes(nodes, expect, "wait", calculator=calculator)):
                     raise Stop("预期文字在点击前就已出现，请选用点击后才出现的标志")
-                return matches[0]
+                if calculator and action == "click" and not expect:
+                    digit = re.fullmatch(r"num([1-9])Button", matches[0].automation_id)
+                    if (digit and matches[0].role == "按钮"
+                            and _matching_nodes(nodes, "0", "wait", calculator=True)):
+                        expect = digit[1]
+                return matches[0], expect
             if clock() >= until:
                 if action == "input":
                     raise Stop("未找到指定的输入框，画面文字不能用于填写")
@@ -377,18 +425,19 @@ def run_steps(steps, scope, device, *, timeout=25, clock=time.monotonic, sleep=t
                     raise Stop("微信聊天请通过草稿核实目标")
                 if op == "click" and ocr:
                     wait_foreground()
+                expect = step.get("expect")
                 if op == "input" and step["target"] == PICK_EDITOR:
                     node = device.pick_editor(window, check)
                 else:
-                    node = locate(step["target"], op, step.get("expect"))
+                    node, expect = locate(step["target"], op, expect)
                 if unsafe(node.name) or unsafe(node.automation_id):
                     raise Stop("目标属于敏感控件")
                 check()
                 device.act(window, node, step, check)
                 dispatched = True
                 check()
-                if "expect" in step:
-                    locate(step["expect"], "wait")
+                if expect:
+                    locate(expect, "wait")
                     result = ("右上区域已出现预期文字，未核实会话身份" if is_wechat(window) and ocr
                               else "已核对预期结果")
                     if is_wechat(window) and any(s["action"] in ("click", "input") for s in steps[i:]):

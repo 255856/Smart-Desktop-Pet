@@ -28,6 +28,9 @@ python -m pytest tests/mail -q -k protocol
 python -m pytest tests/ -q --run-slow
 python -m pytest tests/integration -q --run-real-models
 
+# Windows 桌面点击联调，使用当前配置的聊天模型，产生实际 API 用量
+python -m pytest tests/integration/test_real_desktop_click.py -q --run-real-models
+
 # JS 测试依赖固定版本，与历史截图目录脱钩
 npm --prefix tests/browser ci
 npm --prefix tests/browser test
@@ -37,7 +40,9 @@ node --test tests/demo/*.test.js
 装好 Node.js 和 `jsdom` 后，常规 pytest 也会执行 `browser/` 的四个离线脚本；缺少依赖会明确跳过。
 Python 依赖安装见 [requirements/README.md](../requirements/README.md)。
 
-模型调用统一使用 LangChain 假模型；状态反馈验证真实工具结果、拒绝中性、冷却与去重。
+桌面点击联调会新建两个独立的 Windows 练习窗口，只把它们提供给工具，并在隔离的 Qt 确认框内选择单次允许。测试以实际按钮事件的顺序、次数和窗口状态变化作为通过条件。不会操作日常应用或加载个人聊天记录。
+
+默认回归使用 LangChain 假模型。状态反馈验证真实工具结果、拒绝中性、冷却与去重。
 旧 Agent、旧 HTTP 客户端和帧动画运行管线的专属测试已移除；Live2D 恢复与保留素材的行为继续覆盖。
 
 新增回归应扩展对应功能文件。只有明显独立的行为才新建文件；复用辅助函数放 `support/`，
