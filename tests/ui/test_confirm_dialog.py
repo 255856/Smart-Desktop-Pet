@@ -95,6 +95,26 @@ def test_cancelled_confirmation_does_not_approve_or_leave_pending(qapp, monkeypa
     window.deleteLater()
 
 
+def test_desktop_confirmation_shows_frozen_windows_and_plain_steps(qapp):
+    from app.infra.desktop_plan import Window, current_plan
+    from app.ui.chat_window.confirm_dialog import _DangerConfirmDialog, confirmation_text
+    from app.core.qt.qt_compat import QPlainTextEdit
+
+    scope = {"当前窗口": Window(1, 25, "演示程序", "demo.exe", 1)}
+    token = current_plan.set((None, scope))
+    try:
+        text = confirmation_text("desktop_control", {"steps": [
+            {"window": "当前窗口", "action": "input", "target": "备注", "text": "<b>你好</b>"}]})
+    finally:
+        current_plan.reset(token)
+    dialog = _DangerConfirmDialog("desktop_control", text)
+    body = dialog.findChild(QPlainTextEdit)
+    assert body.isReadOnly() and body.toPlainText() == text
+    assert all(value in text for value in ("演示程序", "demo.exe", "25", "<b>你好</b>", "备注", "Esc", "聊天模型"))
+    assert dialog._no_btn.isDefault() and not dialog._yes_btn.isDefault()
+    dialog.reject()
+
+
 def test_email_confirmation_preserves_plain_text_and_shows_actual_address(qapp):
     from app.ui.chat_window.confirm_dialog import _DangerConfirmDialog, confirmation_text
     from app.core.qt.qt_compat import QPlainTextEdit

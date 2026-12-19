@@ -288,6 +288,15 @@ class RiskyToolConfirm:
             if policy.decision in (Decision.REFUSE, Decision.REJECT):
                 return stopped("blocked", policy.reason)
             cancel = current_request_cancel.get()
+            from app.infra.desktop_plan import current_plan, Stop
+            desktop = None
+            if name == "desktop_control":
+                from app.infra.windows_desktop import prepare
+                try:
+                    scope = await asyncio.to_thread(prepare, args.get("steps") if isinstance(args, dict) else None)
+                    desktop = (binding, scope)
+                except Stop as exc:
+                    return stopped("blocked", str(exc))
             if policy.decision == Decision.CONFIRM:
                 if not outer._on_blocked:
                     return stopped("blocked", "当前没有可信确认界面，未执行工具。")
@@ -305,6 +314,8 @@ class RiskyToolConfirm:
                     # 回调只能将显示的原参数交给用户；修改它会使授权失效。
                     shown = copy.deepcopy(args)
                     async def ask():
+                        if desktop:
+                            current_plan.set(desktop)
                         for callback in tuple(outer._on_blocked):
                             result = await asyncio.to_thread(callback, call_id, name, shown)
                             if result is not None:
@@ -337,6 +348,7 @@ class RiskyToolConfirm:
             clean_request = request.override(tool_call={**tc, "args": args})
             with outer._lock:
                 outer._executing.add(key)
+            plan_token = current_plan.set(desktop)
             grant = current_tool_grant.set(binding)
             from app.core.execution_context import current_browser_dispatch
             loop = asyncio.get_running_loop()
@@ -371,6 +383,7 @@ class RiskyToolConfirm:
                 current_browser_dispatch.reset(dispatch_token)
                 with outer._lock:
                     outer._executing.discard(key)
+                current_plan.reset(plan_token)
                 current_tool_grant.reset(grant)
 
         return gate

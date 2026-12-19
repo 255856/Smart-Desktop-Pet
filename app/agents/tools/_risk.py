@@ -31,7 +31,7 @@ IRREVERSIBLE: int = 4
 # 等级和情绪都不能取消这些原有确认要求。
 DANGEROUS_TOOLS = frozenset({
     "lock_screen", "kill_process", "run_script", "set_wifi", "set_bluetooth",
-    "shutdown_computer", "send_email", "click_mouse",
+    "shutdown_computer", "send_email", "click_mouse", "desktop_control",
 })
 
 # 风险等级的人类可读标签 (注入 prompt 给 LLM 看)
@@ -53,7 +53,7 @@ RISK_RATIONALE: dict[int, str] = {
 }
 
 # 仅限用户聊天，后台、子任务和脱离请求的调用都不开放。
-INTERACTIVE_TOOLS = frozenset({"lookup_email", "search_mail", "send_email", "click_mouse"})
+INTERACTIVE_TOOLS = frozenset({"lookup_email", "search_mail", "send_email", "click_mouse", "desktop_control"})
 
 # 工具风险等级主表
 TOOL_RISK_LEVEL: dict[str, int] = {
@@ -128,6 +128,7 @@ TOOL_RISK_LEVEL: dict[str, int] = {
     "send_notification":         HIGH,
     "send_email":                HIGH,
     "click_mouse":               HIGH,
+    "desktop_control":           HIGH,
     "set_wifi":                  HIGH,
     "set_bluetooth":             HIGH,
     "run_script":                HIGH,

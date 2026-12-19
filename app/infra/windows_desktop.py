@@ -1,0 +1,310 @@
+"""Windows UI Automation 与本地窗口 OCR。只有执行进程加载 COM 和图像模块。"""
+from __future__ import annotations
+
+import ctypes
+from dataclasses import asdict, dataclass
+import json
+import os
+from pathlib import Path
+import subprocess
+import sys
+import time
+
+from app.infra.desktop_plan import Window, Stop, bind, key, private, run_steps, unsafe, validate
+
+
+def identity(hwnd):
+    import psutil
+    import win32gui as gui
+    import win32process
+    import pywintypes
+
+    try:
+        if not (gui.IsWindowVisible(hwnd) and gui.IsWindowEnabled(hwnd)) or gui.IsIconic(hwnd):
+            return None
+        if gui.GetClassName(hwnd) in {"Shell_TrayWnd", "Progman", "WorkerW", "#32770", "ConsoleWindowClass"}:
+            return None
+        pid = win32process.GetWindowThreadProcessId(hwnd)[1]
+        title = gui.GetWindowText(hwnd)
+        if pid == os.getpid() or not title or len(title) > 250:
+            return None
+        process = psutil.Process(pid)
+        return Window(hwnd, pid, title, process.name(), process.create_time())
+    except (psutil.Error, pywintypes.error, OSError):
+        return None
+
+
+def prepare(steps):
+    if sys.platform != "win32":
+        raise Stop("桌面操作仅支持 Windows。")
+    import win32gui as gui
+    import win32process
+    validate(steps)
+    foreground = gui.GetForegroundWindow()
+    windows = []
+
+    def collect(hwnd, _):
+        w = identity(hwnd)
+        if w:
+            windows.append(w)
+        return True
+
+    gui.EnumWindows(collect, None)
+    # 从桌宠聊天框发起时，前台是桌宠本身。选用它下面第一个普通窗口，完整标题仍需用户核对。
+    if foreground and win32process.GetWindowThreadProcessId(foreground)[1] == os.getpid():
+        foreground = next((w.hwnd for w in windows if not gui.GetWindowLong(w.hwnd, -20) & 0x80), 0)
+    return bind(steps, windows, foreground)
+
+
+@dataclass
+class Node:
+    name: str
+    role: str
+    automation_id: str = ""
+    element: object = None
+    point: tuple | None = None
+
+    def matches(self, label, action):
+        if action == "input" and self.role != "输入框":
+            return False
+        if action == "click" and self.role not in ("按钮", "选项卡", "复选框", "菜单项", "文字定位"):
+            return False
+        if label.startswith("#"):
+            return bool(self.automation_id) and self.automation_id == label[1:]
+        return key(label) == key(self.name)
+
+    def summary(self):
+        desc = {"类型": self.role, "名称": self.name[:70]}
+        if self.automation_id and not private(self.automation_id):
+            desc["ID"] = "#" + self.automation_id[:60]
+        return desc
+
+
+class WindowsDesktop:
+    def __init__(self):
+        import comtypes.client as client
+        self.api = u = client.GetModule("UIAutomationCore.dll")
+        self.tree = client.CreateObject(u.CUIAutomation, interface=u.IUIAutomation)
+        # 批量读取常用属性。实际操作前仍直接查询控件，避免用旧快照点击。
+        self.cache = self.tree.CreateCacheRequest()
+        for prop in ("ControlType", "IsOffscreen", "IsEnabled", "IsPassword", "Name", "AutomationId"):
+            self.cache.AddProperty(getattr(u, "UIA_" + prop + "PropertyId"))
+        self.roles = {
+            u.UIA_ButtonControlTypeId: "按钮", u.UIA_EditControlTypeId: "输入框",
+            u.UIA_MenuItemControlTypeId: "菜单项", u.UIA_CheckBoxControlTypeId: "复选框",
+            u.UIA_TabItemControlTypeId: "选项卡", u.UIA_TextControlTypeId: "文字",
+        }
+
+    def cancelled(self):
+        return bool(ctypes.windll.user32.GetAsyncKeyState(0x1B) & 0x8000)
+
+    def same_window(self, w):
+        return identity(w.hwnd) == w
+
+    def focus(self, w):
+        import win32gui as gui
+        if gui.GetForegroundWindow() != w.hwnd:
+            try:
+                gui.SetForegroundWindow(w.hwnd)
+            except Exception:
+                pass
+        if gui.GetForegroundWindow() != w.hwnd:
+            raise Stop("Windows 未允许切换前台，请手动切换或直接按控件名操作")
+
+    def scan(self, w, ocr):
+        if not self.same_window(w):
+            raise Stop("窗口已变化")
+        if ocr:
+            return scan_ocr(w)
+        root = self.tree.ElementFromHandle(w.hwnd)
+        items = root.FindAllBuildCache(self.api.TreeScope_Descendants, self.tree.CreateTrueCondition(), self.cache)
+        if items.Length > 1600:
+            raise Stop("界面控件过多，请缩小目标范围或指定文字识别")
+        nodes = []
+        for i in range(items.Length):
+            el = items.GetElement(i)
+            role = self.roles.get(el.CachedControlType)
+            if not role or el.CachedIsOffscreen or not el.CachedIsEnabled or el.CachedIsPassword:
+                continue
+            name, aid = el.CachedName or "", el.CachedAutomationId or ""
+            if (name or aid) and not private(name) and not private(aid):
+                nodes.append(Node(name, role, aid, el))
+        return nodes
+
+    def act(self, w, node, step, check):
+        if node.point:
+            return click_ocr(w, node, check)
+        el, u = node.element, self.api
+        if (el.CurrentName != node.name or el.CurrentAutomationId != node.automation_id
+                or self.roles.get(el.CurrentControlType) != node.role or el.CurrentIsOffscreen
+                or not el.CurrentIsEnabled or el.CurrentIsPassword or el.CurrentProcessId != w.pid):
+            raise Stop("控件身份或可用状态已改变")
+        kind = {"输入框": "Value", "选项卡": "SelectionItem", "复选框": "Toggle"}.get(node.role, "Invoke")
+        pattern = el.GetCurrentPattern(getattr(u, "UIA_" + kind + "PatternId"))
+        if not pattern:
+            raise Stop("应用未提供这个控件的操作接口")
+        p = pattern.QueryInterface(getattr(u, "IUIAutomation" + kind + "Pattern"))
+        if kind == "Value":
+            if p.CurrentIsReadOnly or p.CurrentValue:
+                raise Stop("只填写可写的空白输入框")
+            check()
+            p.SetValue(step["text"])
+            if p.CurrentValue != step["text"]:
+                raise Stop("输入后核对不一致")
+        else:
+            check()
+            getattr(p, "Select" if kind == "SelectionItem" else kind)()
+
+
+def client_pixels(hwnd, flags=3):
+    """只让指定窗口绘制客户区，不截取桌面或覆盖在其上的其他程序。"""
+    import win32gui as gui
+    _, _, width, height = gui.GetClientRect(hwnd)
+    if min(width, height) < 10 or max(width, height) > 4096 or width * height > 9000000:
+        raise Stop("目标窗口尺寸超出本地识别范围")
+    dc = gui.GetDC(hwnd)
+    dst = gui.CreateCompatibleDC(dc)
+    bmp = None
+    try:
+        bmp = gui.CreateCompatibleBitmap(dc, width, height)
+        gui.SelectObject(dst, bmp)
+        if not ctypes.windll.user32.PrintWindow(ctypes.c_void_p(hwnd), ctypes.c_void_p(dst), flags):
+            raise Stop("目标窗口不支持读取画面")
+        pixels = ctypes.create_string_buffer(width * height * 4)
+        size = ctypes.windll.gdi32.GetBitmapBits(ctypes.c_void_p(int(bmp)), len(pixels), pixels)
+        if size != len(pixels):
+            raise Stop("目标窗口的画面格式不支持识别")
+        return width, height, pixels.raw
+    finally:
+        gui.DeleteDC(dst)
+        gui.ReleaseDC(hwnd, dc)
+        if bmp:
+            gui.DeleteObject(bmp)
+
+
+def scan_ocr(w):
+    # 透明窗口的合成帧有时是空白的。第二次让应用直接重画客户区，始终不读屏幕缓冲区。
+    for flags in (3, 1):
+        if identity(w.hwnd) != w:
+            raise Stop("窗口已变化")
+        nodes = recognize_pixels(*client_pixels(w.hwnd, flags))
+        if nodes:
+            return nodes
+    return []
+
+
+def recognize_pixels(width, height, pixels):
+    import asyncio
+    from winsdk.windows.graphics.imaging import SoftwareBitmap, BitmapPixelFormat, BitmapAlphaMode
+    from winsdk.windows.media.ocr import OcrEngine
+    from winsdk.windows.storage.streams import DataWriter
+
+    engine = OcrEngine.try_create_from_user_profile_languages()
+    if not engine:
+        raise Stop("本机没有可用的 Windows 文字识别语言")
+    # 系统识别器容易漏掉小字号中文。放大后再映射回客户区物理像素。
+    scale = 2 if max(width, height) <= 1600 and width * height <= 1600000 else 1
+    if scale == 2:
+        from PIL import Image
+        image = Image.frombytes("RGBA", (width, height), pixels, "raw", "BGRA")
+        width, height = width * scale, height * scale
+        pixels = image.convert("RGB").resize((width, height), Image.Resampling.LANCZOS).tobytes("raw", "BGRX")
+    with DataWriter() as writer:
+        writer.write_bytes(pixels)
+        bitmap = SoftwareBitmap.create_copy_from_buffer(writer.detach_buffer(), BitmapPixelFormat.BGRA8,
+                                                         width, height, BitmapAlphaMode.IGNORE)
+
+    async def recognize():
+        return await engine.recognize_async(bitmap)
+
+    with bitmap:
+        lines = asyncio.run(recognize()).lines
+    nodes = []
+    for line in lines:
+        words = list(line.words)
+        if not words or private(line.text):
+            continue
+        a, b = words[0].bounding_rect, words[-1].bounding_rect
+        pos = (int((a.x + b.x + b.width) / (2 * scale)), int((a.y + a.height / 2) / scale))
+        nodes.append(Node(line.text, "文字定位", point=pos))
+    return nodes
+
+
+def click_ocr(w, node, check):
+    import win32gui as gui
+    import win32process
+    # 自绘界面的整行文字需连续两次位置一致，且命中点确实属于已确认的前台窗口。
+    matches = [n for n in scan_ocr(w) if key(n.name) == key(node.name)]
+    if len(matches) != 1 or matches[0].point != node.point:
+        raise Stop("画面文字或位置已变化")
+    pt = gui.ClientToScreen(w.hwnd, node.point)
+    child = gui.WindowFromPoint(pt)
+    if (gui.GetForegroundWindow() != w.hwnd or not child or gui.GetAncestor(child, 2) != w.hwnd
+            or win32process.GetWindowThreadProcessId(child)[1] != w.pid or unsafe(gui.GetWindowText(child))
+            or gui.GetClassName(child).lower() in {"edit", "combobox"}):
+        raise Stop("文字位置被遮挡或不在目标窗口")
+    x, y = gui.ScreenToClient(child, pt)
+    if not (0 <= x < 32768 and 0 <= y < 32768):
+        raise Stop("控件位置无效")
+    check()
+    if gui.WindowFromPoint(pt) != child or gui.ClientToScreen(w.hwnd, node.point) != pt:
+        raise Stop("目标发生移动")
+    from app.infra.windows_click import WindowsClick
+    send = WindowsClick().ui.SendMessageTimeoutW
+    packed = x | (y << 16)
+    down = send(child, 0x201, 1, packed, 0x23, 200, None)
+    up = send(child, 0x202, 0, packed, 0x23, 200, None)
+    if not down or not up:
+        raise Stop("目标窗口未响应点击")
+
+
+def execute(steps, scope, cancelled):
+    # 隔离可能卡死的第三方 UIA 提供方。请求超时或 Esc 后不遗留可继续操作的工作线程。
+    payload = json.dumps([steps, {k: asdict(v) for k, v in scope.items()}]).encode()
+    ui = ctypes.windll.user32
+    if not ui.RegisterHotKey(None, 3, 0x4000, 0x1B):
+        raise Stop("无法注册 Esc 停止键，未开始操作")
+    try:
+        with subprocess.Popen([sys.executable, "-m", "app.infra.windows_desktop"],
+                              creationflags=subprocess.CREATE_NO_WINDOW, cwd=Path(__file__).resolve().parents[2],
+                              stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL) as worker:
+            deadline = time.monotonic() + 28
+            try:
+                from ctypes.wintypes import MSG
+                message = MSG()
+                while True:
+                    if (cancelled() or ui.GetAsyncKeyState(0x1B) & 0x8000
+                            or ui.PeekMessageW(ctypes.byref(message), None, 0x312, 0x312, 1)):
+                        raise Stop("已取消。当前步骤可能已执行，请核对界面，勿自动重试")
+                    if time.monotonic() > deadline:
+                        raise Stop("执行超时，操作结果未确认，请核对界面")
+                    try:
+                        raw, _ = worker.communicate(payload, timeout=.04)
+                        break
+                    except subprocess.TimeoutExpired:
+                        payload = None
+            finally:
+                if worker.poll() is None:
+                    worker.kill()
+                    worker.communicate()
+            if worker.returncode or not raw:
+                raise Stop("桌面识别进程异常，操作结果未确认")
+            result = json.loads(raw)
+            if "error" in result:
+                raise Stop(result["error"])
+            return result["results"]
+    finally:
+        ui.UnregisterHotKey(None, 3)
+
+
+if __name__ == "__main__":
+    try:
+        ctypes.windll.user32.SetProcessDpiAwarenessContext(-4)
+        plan, bindings = json.load(sys.stdin)
+        frozen = {k: Window(**v) for k, v in bindings.items()}
+        response = {"results": run_steps(plan, frozen, WindowsDesktop())}
+    except Stop as exc:
+        response = {"error": str(exc)}
+    except Exception as exc:
+        response = {"error": f"桌面接口不可用或控件已变化（{type(exc).__name__}），已停止，请核对界面"}
+    print(json.dumps(response))

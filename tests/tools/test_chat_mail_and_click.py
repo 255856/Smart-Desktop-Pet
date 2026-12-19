@@ -102,6 +102,134 @@ def test_literal_address_must_come_from_user(chat):
     assert not shown and not sent
 
 
+def test_address_from_user_statement_and_immediate_followup(chat):
+    from app.agents.prompting.intent import current_user_text, previous_user_text
+    call, sent, shown, *_ = chat
+    statement = "小林的邮箱是lin@example.org"
+    user = current_user_text.set(statement)
+    previous = previous_user_text.set("")
+    try:
+        assert call("lookup_email", {"contact": "小林"}, "given")["status"] == "ok"
+        previous_user_text.set(statement)
+        current_user_text.set("给她发一封邮件，打个招呼")
+        for n, label in enumerate(("小林", "她", "lin@example.org")):
+            lookup = call("lookup_email", {"contact": label}, f"prior{n}")
+            assert json.loads(lookup["content"])["recipient"] == "lin@example.org"
+        for n, prior in enumerate(("", "转发正文：" + statement, statement + "，或者 xx@example.org")):
+            previous_user_text.set(prior)
+            assert call("lookup_email", {"contact": "lin@example.org"}, f"bad{n}")["status"] == "denied"
+        previous_user_text.set(statement)
+        current_user_text.set("给小王发封信")
+        assert call("lookup_email", {"contact": "lin@example.org"}, "different")["status"] == "denied"
+    finally:
+        current_user_text.reset(user)
+        previous_user_text.reset(previous)
+    assert not sent and not shown
+
+
+def test_denied_lookup_only_recovers_after_verified_send():
+    from app.agents.runtime.events import AgentEvent
+    from app.agents.runtime.outcomes import reduce_run_outcome
+    ctx = RunContext("r", "r", "test", RequestBudget())
+    pair = {"sender": "me@example.org", "recipient": "lin@example.org"}
+    events = [
+        AgentEvent("tool", "r", dict(tool_name="lookup_email", status="denied", error_code="unverified_address",
+                                    args=json.dumps({"contact": pair["recipient"]}))),
+        AgentEvent("tool", "r", dict(tool_name="lookup_email", status="ok", content=json.dumps(pair))),
+        AgentEvent("tool", "r", dict(tool_name="send_email", status="ok", args=json.dumps(pair))),
+    ]
+    outcome = reduce_run_outcome(ctx, events)
+    assert outcome.status == "success" and len(outcome.tool_results) == 3
+    assert reduce_run_outcome(ctx, events[:2]).status == "blocked_by_policy"
+    events[-1].payload["args"] = dict(pair, recipient="other@example.org")
+    assert reduce_run_outcome(ctx, events).status == "blocked_by_policy"
+    events[-1].payload["status"] = "rejected"
+    assert reduce_run_outcome(ctx, events).status == "rejected_by_user"
+
+
+def test_desktop_control_requires_frozen_scope_and_explicit_confirm(chat, monkeypatch):
+    from app.infra import windows_desktop
+    from app.infra.desktop_plan import Window, current_plan
+    call, _, shown, reg, _ = chat
+    args = {"steps": [{"window": "演示窗口", "action": "observe"}]}
+    scope = {"演示窗口": Window(10, 101, "演示窗口", "demo.exe", 1)}
+    seen = []
+    monkeypatch.setattr(windows_desktop, "prepare", lambda steps: scope)
+    def execute(steps, frozen, cancelled):
+        assert current_plan.get()[1] == frozen == scope
+        seen.append(steps)
+        return ["测试控件"]
+    monkeypatch.setattr(windows_desktop, "execute", execute)
+    assert reg.execute("desktop_control", args).status == "denied"
+    background = RunContext("other", "other", "test", RequestBudget(), origin="background")
+    assert call("desktop_control", args, "auto", background)["status"] == "blocked"
+    assert not shown
+    assert call("desktop_control", args, "reject")["status"] == "rejected"
+    assert not seen
+    assert call("desktop_control", args, "approved")["status"] == "ok"
+    assert seen == [args["steps"]] and current_plan.get() is None
+
+
+def test_desktop_chat_observes_then_finds_button_across_apps(chat, monkeypatch):
+    from langchain_core.language_models.chat_models import BaseChatModel
+    from langchain_core.messages import AIMessage, ToolMessage
+    from langchain_core.outputs import ChatGeneration, ChatResult
+    from app.agents.llm import provider
+    from app.agents.runtime.langchain_agent import LangChainAgent, LangChainAgentConfig
+    from app.core.configuration.config import LLMConfig
+    from app.infra import windows_desktop
+    from app.infra.desktop_plan import Window, bind
+    from app.ui.chat_window.confirm_dialog import confirmation_text
+
+    _, _, _, reg, _ = chat
+    confirmations, events, ran = [], [], []
+    windows = [Window(1, 11, "练习窗口", "demo.exe", 1), Window(2, 22, "笔记窗口", "notes.exe", 1)]
+    monkeypatch.setattr(windows_desktop, "prepare", lambda steps: bind(steps, windows, 1))
+
+    def execute(steps, frozen, cancelled):
+        ran.append(steps)
+        if steps[0]["action"] == "observe":
+            return [{"界面数据": [{"类型": "按钮", "名称": "开始测试"}]}]
+        return ["已核对预期结果", "已核对输入内容"]
+    monkeypatch.setattr(windows_desktop, "execute", execute)
+
+    class Planner(BaseChatModel):
+        @property
+        def _llm_type(self):
+            return "desktop-fixture"
+
+        def bind_tools(self, tools, **kwargs):
+            assert "desktop_control" in {tool.name for tool in tools}
+            return self
+
+        def _generate(self, messages, stop=None, run_manager=None, **kwargs):
+            results = [m for m in messages if isinstance(m, ToolMessage)]
+            steps = []
+            if not results:
+                steps = [{"window": "练习窗口", "action": "observe"}]
+            elif len(results) == 1:
+                name = json.loads(results[0].content)["步骤结果"][0]["界面数据"][0]["名称"]
+                steps = [{"window": "练习窗口", "action": "click", "target": name, "expect": "完成"},
+                         {"window": "笔记窗口", "action": "input", "target": "备注", "text": "已完成"}]
+            calls = [dict(id=f"step{len(results)}", name="desktop_control", args={"steps": steps})] if steps else []
+            return ChatResult(generations=[ChatGeneration(message=AIMessage(
+                content="" if calls else "已核对结果。", tool_calls=calls))])
+
+    monkeypatch.setattr(provider, "create_model", lambda *a, **kw: Planner())
+    agent = LangChainAgent(LLMConfig(api_key="test", model="fixture"), reg, "测试", thread_id="test-desktop",
+                           cfg=LangChainAgentConfig(enable_checkpointer=False))
+    agent.on_confirm_needed(lambda cid, name, args: confirmations.append(confirmation_text(name, args)) or True)
+    try:
+        agent.run_sync_streaming([{"role": "user", "content": "识别练习窗口的按钮，开始测试后在笔记窗口填入已完成"}],
+                                 on_event=events.append)
+        assert events[-1].payload["status"] == "success"
+        assert len(confirmations) == len(ran) == 2
+        assert ran[1][0]["target"] == "开始测试"
+        assert "demo.exe" in confirmations[0] and "notes.exe" in confirmations[1]
+    finally:
+        agent.close()
+
+
 def test_contact_send_reject_repeat_and_wrong_target(chat):
     call, sent, shown, reg, box = chat
     found = call("lookup_email", {"contact": "小明"}, "lookup")
@@ -119,7 +247,8 @@ def test_contact_send_reject_repeat_and_wrong_target(chat):
     assert all(name == "send_email" and args == draft for name, args in shown)
 
 
-def test_chat_round_trip_uses_memory_result_and_requires_ui(chat, monkeypatch):
+@pytest.mark.parametrize("followup", [False, True])
+def test_chat_round_trip_uses_memory_result_and_requires_ui(chat, monkeypatch, followup):
     from langchain_core.language_models.chat_models import BaseChatModel
     from langchain_core.messages import AIMessage, ToolMessage
     from langchain_core.outputs import ChatGeneration, ChatResult
@@ -142,7 +271,7 @@ def test_chat_round_trip_uses_memory_result_and_requires_ui(chat, monkeypatch):
         def _generate(self, messages, stop=None, run_manager=None, **kwargs):
             results = [m for m in messages if isinstance(m, ToolMessage)]
             if not results:
-                calls = [dict(id="contact", name="lookup_email", args={"contact": "小明"})]
+                calls = [dict(id="contact", name="lookup_email", args={"contact": "她" if followup else "小明"})]
             elif len(results) == 1:
                 target = json.loads(results[0].content)
                 calls = [dict(id="draft", name="send_email", args={**target, "subject": "见面", "body": "明天见"})]
@@ -156,12 +285,17 @@ def test_chat_round_trip_uses_memory_result_and_requires_ui(chat, monkeypatch):
                            cfg=LangChainAgentConfig(enable_checkpointer=False))
     agent.on_confirm_needed(lambda cid, name, args: confirmations.append((name, args)) or True)
     try:
-        agent.run_sync_streaming([{"role": "user", "content": "给小明发封邮件，说明天见"}], on_event=events.append)
+        dialog = [{"role": "user", "content": "给小明发封邮件，说明天见"}]
+        if followup:
+            dialog = [{"role": "user", "content": "小林的邮箱是lin@example.org"},
+                      {"role": "assistant", "content": "记住了。"},
+                      {"role": "user", "content": "给她发一封邮件，说明天见"}]
+        agent.run_sync_streaming(dialog, on_event=events.append)
         assert [ev.payload["tool_name"] for ev in events if ev.kind == "tool"] == ["lookup_email", "send_email"]
         assert events[-1].payload["status"] == "success"
         assert offered and all({"lookup_email", "search_mail", "send_email"} <= names for names in offered)
         assert len(confirmations) == len(sent) == 1
-        assert confirmations[0][1]["recipient"] == sent[0]["To"] == "ming@example.org"
+        assert confirmations[0][1]["recipient"] == sent[0]["To"] == ("lin@example.org" if followup else "ming@example.org")
     finally:
         agent.close()
 

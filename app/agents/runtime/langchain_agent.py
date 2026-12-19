@@ -882,7 +882,8 @@ class LangChainAgent:
 
 
     async def run(self, messages, cancel_check=None):
-        from app.agents.prompting.intent import current_action_intent, current_user_text, detect_action_intent, count_request_actions
+        from app.agents.prompting.intent import (current_action_intent, current_user_text, previous_user_text,
+                                                 detect_action_intent, count_request_actions)
         from app.agents.runtime.project_graph import is_project_request, run_project
         from app.agents.runtime.events import current_run_context
         text = next((m.get("content", "") for m in reversed(messages) if m.get("role") == "user"), "")
@@ -891,6 +892,8 @@ class LangChainAgent:
                    and not (context and (context.parent_run_id or context.origin != "user")))
         intent = detect_action_intent(text) if not project and isinstance(text, str) and count_request_actions(text) <= 1 else None
         token = current_action_intent.set(intent)
+        previous = next((m.get("content", "") for m in reversed(messages[:-1]) if m.get("role") == "user"), "")
+        prev_token = previous_user_text.set(previous if isinstance(previous, str) and len(previous) <= 320 else "")
         user_token = current_user_text.set(text if isinstance(text, str) else "")
         try:
             async with self._request_session(cancel_check):
@@ -902,6 +905,7 @@ class LangChainAgent:
                         async for event in stream:
                             yield event
         finally:
+            previous_user_text.reset(prev_token)
             current_user_text.reset(user_token)
             current_action_intent.reset(token)
 
@@ -1451,7 +1455,9 @@ class LangChainAgent:
                         if status == "ok":
                             grounded_texts.append(result)
                         yield ("tool", name, args_text, result, status,
-                               {"tool_call_id": chunk.tool_call_id})
+                               {"tool_call_id": chunk.tool_call_id,
+                                **({"error_code": artifact["error_code"]}
+                                   if isinstance(artifact, dict) and artifact.get("error_code") else {})})
             yield ("done", visible_text.final(grounded_texts), {"emotion": visible_text.emotion})
             return
         except Exception as e:

@@ -27,6 +27,7 @@ from app.agents.tools._core import _ERROR_PREFIXES
 _DANGEROUS_LABELS = {
     "send_email": "发送邮件",
     "click_mouse": "定点点击",
+    "desktop_control": "操作桌面",
     "open_app": "打开应用",
     "open_website": "打开网址",
     "lock_screen": "锁屏",
@@ -47,6 +48,7 @@ _TOOL_UI_META = {
     "search_mail": ("查找邮件", ["query"]),
     "send_email": ("发送邮件", ["subject"]),
     "click_mouse": ("定点点击", ["count"]),
+    "desktop_control": ("操作桌面", []),
     # 语音 MCP：桌宠自己决定要不要发语音/唱歌
     "mcp_voice_speak": ("念一段话", ["text"]),
     "mcp_voice_sing": ("唱几句", ["lyrics"]),

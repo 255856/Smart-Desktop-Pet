@@ -87,7 +87,7 @@ trace:
 # 解锁顺序参考工具风险等级 TOOL_RISK_LEVEL (SAFE 早, IRREVERSIBLE 晚)
 tool_unlock:
   levels:
-    1:  # 基础体验 (39 个) - 全部 SAFE + LOW + 部分桌面操作
+    1:  # 基础体验 (40 个) - 全部 SAFE + LOW + 部分桌面操作
       - get_current_time          # 时间
       - get_weather               # 天气
       - date_info                 # 日期/农历
@@ -102,6 +102,7 @@ tool_unlock:
       - search_mail
       - send_email                # 每封均需用户确认
       - click_mouse               # 确认后还需 F8 选定位置
+      - desktop_control           # 逐批确认窗口与操作步骤
       - take_screenshot_tool      # 截图
       - read_file                 # 读文件
       - read_text_file            # 读文本
@@ -278,6 +279,7 @@ tool_allowlist:
     - search_mail
     - send_email
     - click_mouse
+    - desktop_control
     - take_screenshot_tool
     - understand_image
     - unmute_tts

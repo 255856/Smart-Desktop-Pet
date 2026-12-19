@@ -7,6 +7,7 @@ from contextvars import ContextVar
 
 current_action_intent = ContextVar("action_intent", default=None)
 current_user_text = ContextVar("user_text", default="")
+previous_user_text = ContextVar("previous_user_text", default="")
 
 
 def intent_middleware():
@@ -63,6 +64,9 @@ _INTENT_TOOL_PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
     ("mail", re.compile(
         r"(?:回复|回一下|回封|查找?|找一下|搜索|看看|看一下|写|发送?|寄).{0,32}?(?:邮件|来信|电邮|邮箱|收件箱|e-?mail|[\w.+-]+@[\w.-]+)"
         r"|(?:邮件|来信|电邮|收件箱).{0,16}?(?:回复|发送|发给|查找|搜索)", re.I)),
+    ("desktop", re.compile(
+        r"识屏|识别.{0,15}(?:屏幕|窗口|界面|按钮)|跨应用|(?:操控|操作|控制)(?:电脑|桌面)|(?:寻找|找到?|点击|点一下|点开|按下).{0,24}(?:按钮|选项卡|菜单项)"
+        r"|(?:窗口|界面|应用).{0,28}(?:点击|点一下|查找|寻找|输入|填写|切换)|(?:自动)?(?:点击|点一下)[“「『]|切换到.{1,20}窗口")),
     ("mouse_click", re.compile(
         r"(?:连点|连续点击|连续点|自动点击|鼠标(?:左键)?(?:单击|点击|双击)|(?:点击|单击|双击)(?:屏幕|鼠标|当前位置|这里|\s*\d+\s*次))")),
     # 中文动作：打开 / 启动 / 拉起 / 调出 / 运行 / 打开 XX 吧
@@ -197,9 +201,10 @@ _ALWAYS_TOOL_NAMES: tuple[str, ...] = (
 
 _INTENT_TOOL_NAMES: dict[str, tuple[str, ...]] = {
     "mail": ("lookup_email", "search_mail", "send_email", "get_current_time", "date_info"),
-    "mouse_click": ("click_mouse", "calculate", "convert_units"),
+    "desktop": ("desktop_control", "open_app", "list_installed_apps"),
+    "mouse_click": ("click_mouse", "calculate", "convert_units", "desktop_control"),
     "open_app": (
-        "open_app", "list_installed_apps", "open_website",
+        "open_app", "list_installed_apps", "open_website", "desktop_control",
         "open_file_explorer", "open_terminal", "open_notepad",
         "list_desktop_files", "read_text_file", "get_current_time",
         "get_weather",
@@ -215,7 +220,7 @@ _INTENT_TOOL_NAMES: dict[str, tuple[str, ...]] = {
     "query": (
         "get_current_time", "get_pet_status", "system_info", "get_battery",
         "get_volume", "get_brightness", "calculate", "convert_units",
-        "date_info", "take_screenshot_tool", "get_clipboard",
+        "date_info", "take_screenshot_tool", "get_clipboard", "desktop_control",
         "list_installed_apps", "list_processes", "get_tts_mute_status",
         "get_weather",
     ),
@@ -276,7 +281,7 @@ def _pending_actions(text: str, executed_tools: list) -> list[str]:
 
     def primary(index, key):
         intent = detect_action_intent(goals[index])
-        names = {"mouse_click": ("click_mouse",), "mail": ("send_email",),
+        names = {"mouse_click": ("click_mouse",), "desktop": ("desktop_control",), "mail": ("send_email",),
                  "open_app": ("open_app", "open_website", "open_notepad",
                                "open_terminal", "open_file_explorer"),
                  "web_search": ("web_search",), "get_weather": ("get_weather",),

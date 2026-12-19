@@ -18,6 +18,27 @@ _ADDRESS = r"[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}"
 _TIMEOUT = 12.0
 
 
+def _stated_contact(text):
+    # 只接受用户单独陈述的一对姓名和邮箱，不从模型回复、转发正文或多地址长句中猜测。
+    match = re.fullmatch(
+        r"\s*(?:(?:请|帮我)?记(?:一下|住|下)[，,：:\s]*)?(?:我(?:的)?朋友)?"
+        r"([\w·]{1,32}?)的(?:电子)?邮箱(?:地址)?\s*(?:是|为|[:：])\s*("
+        + _ADDRESS + r")\s*[。！!]?\s*", text, re.I)
+    return match.groups() if match else ("", "")
+
+
+def _context_address(contact, text, previous):
+    name, value = _stated_contact(text)
+    if name and contact == name:
+        return value
+    if "@" in text or not re.search(r"(?:给|发给|寄给)\s*(?:他|她|[Tt][Aa]|刚才(?:的|那个)(?:邮箱|地址|人))", text):
+        return ""
+    name, value = _stated_contact(previous)
+    if name and contact in (name, value, "她", "他", "TA", "ta", "刚才的邮箱", "刚才那个邮箱"):
+        return value
+    return ""
+
+
 def contact_addresses(memory, contact):
     """要求姓名与地址有直接关联，检索相似度本身不能证明归属。"""
     if "@" in contact:
@@ -96,11 +117,12 @@ def register(reg, *, memory, data_dir):
 
     def lookup_email(contact):
         ctx, config = account()
-        from app.agents.prompting.intent import current_user_text
+        from app.agents.prompting.intent import current_user_text, previous_user_text
         contact = contact.strip()
-        if "@" in contact and contact not in re.findall(_ADDRESS, current_user_text.get()):
+        stated = _context_address(contact, current_user_text.get(), previous_user_text.get())
+        if not stated and "@" in contact and contact not in re.findall(_ADDRESS, current_user_text.get()):
             return ToolResult("denied", "请按姓名查记忆，或让用户在本轮明确提供收件地址。", error_code="unverified_address")
-        values = contact_addresses(memory, contact)
+        values = [address(stated)] if stated else contact_addresses(memory, contact)
         if not values:
             return ToolResult("error", "未找到明确对应的邮箱，请向用户询问地址。", error_code="no_address")
         if len(values) != 1:

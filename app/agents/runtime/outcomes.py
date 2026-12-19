@@ -16,13 +16,56 @@ class RunOutcome:
     reason: str = ""
 
 
+def _resolved_lookups(results):
+    """只归并同一收件人的查询重试，保留原始工具结果及所有真正的拒绝。"""
+    import json
+
+    def fields(result):
+        args = result.get("args", {})
+        try:
+            parsed = json.loads(args) if isinstance(args, str) else args
+        except ValueError:
+            return {}
+        return parsed if isinstance(parsed, dict) else {}
+
+    verified = {}
+    resolved = set()
+    pending = {}
+    for i, result in enumerate(results):
+        if result.get("tool_name") == "send_email" and result.get("status") == "ok":
+            sent = fields(result)
+            pair = (sent.get("sender"), sent.get("recipient"))
+            if all(isinstance(v, str) for v in pair):
+                resolved.update(verified.pop(pair, ()))
+            continue
+        if result.get("tool_name") != "lookup_email":
+            continue
+        if result.get("status") == "ok":
+            try:
+                target = json.loads(result["content"])
+            except (KeyError, ValueError, TypeError):
+                continue
+            if isinstance(target, dict):
+                pair = (target.get("sender"), target.get("recipient"))
+                if all(isinstance(v, str) for v in pair) and pair[1] in pending:
+                    verified.setdefault(pair, []).extend(pending.pop(pair[1]))
+        elif result.get("status") == "denied" and result.get("error_code") == "unverified_address":
+            recipient = fields(result).get("contact")
+            if not isinstance(recipient, str) or "@" not in recipient:
+                continue
+            pending.setdefault(recipient, []).append(i)
+    return resolved
+
+
 def reduce_run_outcome(context: RunContext, events: list[AgentEvent]) -> RunOutcome:
     events = [e for e in events if e.run_id == context.run_id
               or e.payload.get("root_run_id") == context.root_run_id]
     results = [dict(e.payload) for e in events if e.kind == "tool"]
     errors = [e.payload for e in events if e.kind == "error"]
     explicit = [e.payload.get("status") for e in events if e.kind in ("completed", "confirmation")]
-    statuses = {r.get("status", "unknown") for r in results}
+    resolved = _resolved_lookups(results)
+    effective = [r for i, r in enumerate(results) if i not in resolved]
+    statuses = {r.get("status", "unknown") for r in effective}
     overrides = {
         "cancelled": "cancelled", "cancel": "cancelled",
         "awaiting_confirmation": "awaiting_confirmation",
@@ -30,7 +73,7 @@ def reduce_run_outcome(context: RunContext, events: list[AgentEvent]) -> RunOutc
         "blocked": "blocked_by_policy", "denied": "blocked_by_policy",
         "blocked_by_policy": "blocked_by_policy",
     }
-    all_statuses = [*explicit, *(r.get("status") for r in results), *(e.get("status") for e in errors)]
+    all_statuses = [*explicit, *(r.get("status") for r in effective), *(e.get("status") for e in errors)]
     # 取消优先；确认已恢复后不保留中途暂停状态。
     for status in ("cancelled", "cancel", "rejected_by_user", "rejected", "blocked_by_policy", "blocked", "denied"):
         if status in all_statuses:
@@ -55,7 +98,7 @@ def reduce_run_outcome(context: RunContext, events: list[AgentEvent]) -> RunOutc
         status = "unknown"
     elif results and all(r.get("status") == "ok" or (
         r.get("status") == "error" and r.get("tool_call_id") in recovered
-    ) for r in results):
+    ) for r in effective):
         status = "success"
     elif any(str(e.payload.get("text", e.payload.get("final_text", ""))).strip()
              for e in events if e.kind in ("text", "meta", "completed")):

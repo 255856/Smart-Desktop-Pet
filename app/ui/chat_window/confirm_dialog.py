@@ -22,6 +22,12 @@ def confirmation_text(name, args):
                           f"原信编号　{args['reply_id']}"])
         lines.extend([f"主题　{args.get('subject', '')}", "", "正文", str(args.get("body", ""))])
         return "\n".join(lines)
+    if name == "desktop_control":
+        from app.infra.desktop_plan import confirmation, current_plan
+        plan = current_plan.get()
+        if not plan:
+            raise ValueError("未绑定本次桌面操作窗口")
+        return confirmation(args["steps"], plan[1])
     if name == "click_mouse":
         return (f"左键点击 {args.get('count', 1)} 次，间隔 {args.get('interval_ms', 500)} 毫秒。\n\n"
                 "允许后 15 秒内切换到目标窗口，鼠标移到目标上，按 F8 开始。\n"
@@ -61,7 +67,7 @@ class _DangerConfirmDialog(QDialog):
         from app.ui.chat_window.utils import _DANGEROUS_LABELS
         label = _DANGEROUS_LABELS.get(name, name)
         memory = name == "remember_fact"
-        titles = {"send_email": "确认发送邮件", "click_mouse": "确认定点点击", "remember_fact": "确认保存记忆"}
+        titles = {"desktop_control": "确认桌面操作", "send_email": "确认发送邮件", "click_mouse": "确认定点点击", "remember_fact": "确认保存记忆"}
         self.setWindowTitle(titles.get(name, "危险工具确认"))
         self.setMinimumSize(QSize(420, 200))
 
@@ -71,7 +77,7 @@ class _DangerConfirmDialog(QDialog):
         layout.setSpacing(12)
 
         # 标题行(粗体红字)
-        title = QLabel({"send_email": "核对收件地址和正文后发送", "click_mouse": "允许桌宠在指定位置点击吗？"}.get(
+        title = QLabel({"desktop_control": "允许按这些步骤操作指定窗口吗？", "send_email": "核对收件地址和正文后发送", "click_mouse": "允许桌宠在指定位置点击吗？"}.get(
             name, "要将这些个人信息保存到长期记忆吗？" if memory else f"桌宠想要调用危险工具：{label}"))
         title.setStyleSheet(
             "font-size:13pt; font-weight:600; color:@danger;"
@@ -79,7 +85,7 @@ class _DangerConfirmDialog(QDialog):
         )
         layout.addWidget(title)
 
-        if name == "send_email":
+        if name in {"send_email", "desktop_control"}:
             self.resize(560, 480)
             body = QPlainTextEdit()
             body.setReadOnly(True)

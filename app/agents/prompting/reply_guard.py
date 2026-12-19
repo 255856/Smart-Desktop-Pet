@@ -36,6 +36,7 @@ _TOOL_PRETTY = {
     "search_mail": "查找邮件",
     "send_email": "发送邮件",
     "click_mouse": "定点点击",
+    "desktop_control": "操作桌面",
 }
 
 _APP_NICE = {
@@ -72,6 +73,8 @@ def _tool_ack_sentence(name: str, args: str, result) -> str:
     if state == "cancel":
         return "好的主人，那就不弄啦~"
 
+    if name == "desktop_control":
+        return "已执行确认的桌面步骤，请核对目标窗口。" if state == "ok" else "桌面操作已停止，请核对目标窗口。"
     if name in {"send_email", "click_mouse"} and isinstance(result, dict) and result.get("data"):
         return result_text
     if name in {"lookup_email", "search_mail"}:

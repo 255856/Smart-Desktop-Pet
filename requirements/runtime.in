@@ -13,6 +13,7 @@ PyYAML>=6,<7
 cchess>=1.20
 psutil>=5.9,<8
 pywin32>=306; sys_platform == "win32"
+comtypes>=1.4; sys_platform == "win32"
 pycaw>=20240210; sys_platform == "win32"
 winsdk>=1.0.0b10; sys_platform == "win32"
 ddgs>=9,<10

@@ -14,7 +14,7 @@ from . import (
     _unlock,
     _self,
     _skills,
-    _browser_gateway, _mail, _click,
+    _browser_gateway, _mail, _click, _desktop,
 )
 
 log = logging.getLogger(__name__)
@@ -52,6 +52,7 @@ def build_default_tools(
     _memory.register(reg, memory=memory)
     _mail.register(reg, memory=memory, data_dir=data_dir)
     _click.register(reg)
+    _desktop.register(reg)
     # 黑话/口头禅学习回路: query_slang / submit_slang（词表, 独立 JSON）
     _slang.register(reg)
     # 浏览器网关：playwright 的工具不原生下发，模型通过 browser(action=...) 用
