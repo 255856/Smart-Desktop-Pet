@@ -151,7 +151,7 @@ def test_native_guest_counter(label, expected):
     assert _guest_label(label) == expected
 
 
-@pytest.mark.parametrize("scenario", ["ok", "wrong", "ambiguous", "stale", "unverified"])
+@pytest.mark.parametrize("scenario", ["ok", "wrong", "ambiguous", "stale", "unverified", "reuse", "replace", "draft"])
 def test_music_search_one_submit_and_no_play(monkeypatch, scenario):
     from types import SimpleNamespace as NS
     from app.infra import app_search as search
@@ -163,21 +163,28 @@ def test_music_search_one_submit_and_no_play(monkeypatch, scenario):
     candidates = [button, edit]
     if scenario == "ambiguous":
         candidates.append(node("另一个", "输入框", 50, 180))
-    ui = NS(same_window=lambda _: True, cancelled=lambda: False,
-            tree=NS(CompareElements=lambda a, b: a is b),
-            act=lambda w, n, step, check: actions.append(step["action"]))
+    def act(w, n, step, check, *, previous=""):
+        if step["action"] == "input":
+            assert previous == ("旧词" if scenario == "replace" else "")
+        actions.append(step["action"])
+    ui = NS(cancelled=lambda: False, tree=NS(CompareElements=lambda a, b: a is b), act=act)
     w = Window(1, 2, "标题", "cloudmusic.exe", 5)
     monkeypatch.setattr(search, "_controls", lambda *_: search.search_pair(candidates))
-    monkeypatch.setattr(search, "_value", lambda *_: NS(CurrentValue="改写" if scenario == "wrong" else "爱错"))
-    monkeypatch.setattr(search, "_result_visible", lambda *_: scenario == "stale" or
-                        (scenario == "ok" and actions == ["input", "click"]))
+    monkeypatch.setattr(search, "current_window", lambda _: w)
+    initial = {"reuse": "爱错", "replace": "旧词", "draft": "未提交"}.get(scenario, "")
+    monkeypatch.setattr(search, "_value", lambda *_: NS(CurrentValue=(
+        ("改写" if scenario == "wrong" else "爱错") if actions else initial)))
+    monkeypatch.setattr(search, "_result_visible", lambda ui, window, query: scenario in ("stale", "reuse")
+                        or (query == "旧词" and scenario == "replace")
+                        or (scenario in ("ok", "replace") and actions == ["input", "click"]))
     monkeypatch.setattr(search, "time", NS(monotonic=iter(range(50)).__next__, sleep=lambda _: None))
-    if scenario == "ok":
+    if scenario in ("ok", "replace", "reuse"):
         assert "未播放" in search.search(ui, w, "爱错")
     else:
-        with pytest.raises(Stop if scenario in ("ambiguous", "stale") else UnverifiedAction):
+        with pytest.raises(Stop if scenario in ("ambiguous", "stale", "draft") else UnverifiedAction):
             search.search(ui, w, "爱错")
-    assert actions == ({"ambiguous": [], "stale": [], "wrong": ["input"]}.get(scenario, ["input", "click"]))
+    assert actions == ({"ambiguous": [], "stale": [], "reuse": [], "draft": [],
+                       "wrong": ["input"]}.get(scenario, ["input", "click"]))
 
 
 def test_unverified_claims_are_not_shown_as_success():

@@ -769,6 +769,96 @@ def test_edge_submission_requires_one_confirmed_literal_request(chat, monkeypatc
         current_user_text.reset(token)
 
 
+def test_music_search_launch_and_play_are_bound_to_one_confirmation(chat, monkeypatch):
+    from app.agents.prompting.intent import current_user_text
+    from app.infra import windows_desktop
+    from app.infra.desktop_plan import MusicOptions, bind, current_plan
+    call, _, shown, _, _ = chat
+    executions = []
+    monkeypatch.setattr(windows_desktop, "prepare", lambda steps: bind(steps, [], 0))
+
+    def execute(steps, scope, cancel, *, music):
+        assert not scope and current_plan.get().music == music and not cancel()
+        executions.append(music)
+        return ["已核对播放栏。"]
+
+    monkeypatch.setattr(windows_desktop, "execute", execute)
+    step = dict(window="网易云音乐", action="search", text="人间白首")
+    def invoke(cid, target=step):
+        return call("desktop_control", {"steps": [target]}, cid)
+    token = current_user_text.set("在网易云搜索“人间白首”")
+    try:
+        assert invoke("absent")["status"] == "error"
+        current_user_text.set("打开网易云音乐搜索“人间白首”并播放")
+        assert invoke("wrong", dict(step, text="另一首"))["status"] == "error"
+        assert invoke("flag", dict(step, play=True))["status"] == "error"
+        assert invoke("click", dict(window="网易云", action="click", target="play 播放"))["status"] == "error"
+        assert not shown
+        assert invoke("reject")["status"] == "rejected"
+        assert not executions
+        assert invoke("approved")["status"] == "ok"
+        assert invoke("repeat")["status"] == "blocked"
+        assert len(shown) == 2 and executions == [MusicOptions(launch=True, play=True)]
+    finally:
+        current_user_text.reset(token)
+
+
+@pytest.mark.parametrize("outcome", ["success", "partial", "unknown"])
+def test_music_chat_shows_the_verified_receipt_once(chat, monkeypatch, outcome):
+    from langchain_core.language_models.chat_models import BaseChatModel
+    from langchain_core.messages import AIMessage, ToolMessage
+    from langchain_core.outputs import ChatGeneration, ChatResult
+    from app.agents.llm import provider
+    from app.agents.runtime.langchain_agent import LangChainAgent, LangChainAgentConfig
+    from app.core.configuration.config import LLMConfig
+    from app.infra import windows_desktop
+    from app.infra.desktop_plan import UnverifiedAction, bind
+    from app.ui.chat_window.confirm_dialog import confirmation_text
+
+    shown, events = [], []
+    receipt = "已核对搜索结果。" + {"success": "正在播放。", "partial": "未点击播放。",
+                              "unknown": "无法确认播放状态。"}[outcome]
+
+    class Planner(BaseChatModel):
+        @property
+        def _llm_type(self):
+            return "music-fixture"
+
+        def bind_tools(self, tools, **kwargs):
+            names = {tool.name for tool in tools}
+            assert "desktop_control" in names and "open_app" not in names
+            return self
+
+        def _generate(self, messages, stop=None, run_manager=None, **kwargs):
+            if any(isinstance(m, ToolMessage) for m in messages):
+                pytest.fail("本地核实结果不应再交给模型改写或重新规划")
+            step = dict(window="网易云音乐", action="search", text="人间白首")
+            call = dict(id="music", name="desktop_control", args={"steps": [step]})
+            return ChatResult(generations=[ChatGeneration(message=AIMessage(content="", tool_calls=[call]))])
+
+    def execute(steps, scope, cancel, *, music):
+        assert not scope and music.launch and music.play
+        if outcome == "unknown":
+            raise UnverifiedAction(receipt)
+        return [{"not_played": receipt} if outcome == "partial" else receipt]
+
+    monkeypatch.setattr(windows_desktop, "prepare", lambda steps: bind(steps, [], 0))
+    monkeypatch.setattr(windows_desktop, "execute", execute)
+    monkeypatch.setattr(provider, "create_model", lambda *a, **kw: Planner())
+    agent = LangChainAgent(LLMConfig(api_key="test", model="fixture"), chat[3], "测试", thread_id="music",
+                           cfg=LangChainAgentConfig(enable_checkpointer=False))
+    agent.on_confirm_needed(lambda cid, name, args: shown.append(confirmation_text(name, args)) or True)
+    try:
+        agent.run_sync_streaming([{"role": "user", "content": "打开网易云音乐搜索“人间白首”并播放"}],
+                                 on_event=events.append)
+        assert len(shown) == 1 and all(word in shown[0] for word in ("人间白首", "启动", "播放记录"))
+        assert events[-1].payload["status"] == outcome
+        assert events[-1].payload["text"] == receipt
+        assert len([e for e in events if e.kind == "tool"]) == 1
+    finally:
+        agent.close()
+
+
 def test_calculator_launch_reuses_existing_window_only_for_calculation(chat, monkeypatch):
     from app.agents.prompting.intent import current_action_intent, current_user_text
     from app.infra import windows_desktop

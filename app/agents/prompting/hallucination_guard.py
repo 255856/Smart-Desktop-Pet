@@ -327,12 +327,31 @@ class RiskyToolConfirm:
                 try:
                     if cancel and cancel():
                         return stopped("cancelled", "请求已取消。")
-                    if queued:
-                        from app.infra.desktop_plan import validate
-                        validate(args.get("steps") if isinstance(args, dict) else None)
-                        if any(s["action"] not in ("observe", "wait") for s in args["steps"]):
-                            raise PlanError("不并行执行桌面操作，请将有先后顺序的步骤放在同一次调用中。")
-                    scope = await asyncio.to_thread(prepare, args.get("steps") if isinstance(args, dict) else None)
+                    from app.agents.prompting.intent import matches_search, music_options, linked_desktop_task
+                    from app.infra.desktop_plan import validate, WindowMissing
+                    steps = args.get("steps") if isinstance(args, dict) else None
+                    validate(steps)
+                    if queued and any(s["action"] not in ("observe", "wait") for s in steps):
+                        raise PlanError("不并行执行桌面操作，请将有先后顺序的步骤放在同一次调用中。")
+                    step = steps[0]
+                    text = current_user_text.get()
+                    music = music_options(text)
+                    if step["action"] == "search":
+                        if not matches_search(step, text):
+                            raise PlanError("请明确指定搜索应用和原文搜索词。只要求填写时不会提交。")
+                        if ctx.desktop_searches:
+                            raise Stop("本轮已发起搜索，未重复提交。")
+                    elif music and linked_desktop_task(text):
+                        raise PlanError("请直接使用网易云音乐的单步搜索，播放由本轮原话和确认决定。")
+                    else:
+                        music = None
+                    try:
+                        scope = await asyncio.to_thread(prepare, steps)
+                    except WindowMissing:
+                        if not (music and music.launch):
+                            raise
+                        # 尚无可冻结的窗口。只在确认后启动，并在隔离进程内绑定唯一主窗口。
+                        scope = {}
                     if binding[-1] in ctx.desktop_replans:
                         raise PlanError("上次未找到目标，不能原样重复点击，请核对目标。")
                     if ctx.desktop_uncertain and any(s["action"] in ("input", "click", "search") or s.get("send")
@@ -342,14 +361,7 @@ class RiskyToolConfirm:
                     task_goal = current_user_text.get().strip() or "完成当前桌面操作"
                     task_binding = args_digest({"goal": task_goal})
                     until = ctx.desktop_task_authorization.reserve(root, args["steps"], scope, task_binding)
-                    desktop = DesktopPlan(binding, scope, expires=until, task_goal=task_goal)
-                    step = args["steps"][0]
-                    if step["action"] == "search":
-                        from app.agents.prompting.intent import matches_search
-                        if not matches_search(step, current_user_text.get()):
-                            raise PlanError("请明确指定搜索应用和原文搜索词。只要求填写时不会提交。")
-                        if ctx.desktop_searches:
-                            raise Stop("本轮已发起搜索，未重复提交。")
+                    desktop = DesktopPlan(binding, scope, expires=until, task_goal=task_goal, music=music)
                     if step["action"] == "vision":
                         from app.agents.tools._desktop_vision import configured_vision
                         desktop = DesktopPlan(binding, scope, vision=configured_vision())

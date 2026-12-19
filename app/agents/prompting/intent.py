@@ -5,7 +5,7 @@ import re
 import json
 from contextvars import ContextVar
 from typing import Optional
-from app.core.platform.desktop_apps import BROWSERS, app_name
+from app.core.platform.desktop_apps import app_name
 
 current_action_intent = ContextVar("action_intent", default=None)
 current_user_text = ContextVar("user_text", default="")
@@ -31,10 +31,12 @@ def intent_middleware():
             # 操作现有窗口时重复启动程序会产生同名窗口，导致后续确认无法绑定唯一目标。
             text = current_user_text.get()
             search = desktop_search(text)
-            if intent == "desktop" and ((search and search[0] in BROWSERS)
+            if intent == "desktop" and (search
                     or re.search(r"已(?:经)?打开|打开.{0,12}了[，。啊,]", text)
                     or not re.search(r"打开|启动|拉起|调出|运行|新建|开一下|开个|点开", text)):
                 names.discard("open_app")
+            if intent == "desktop" and search and search[0] == "网易云音乐" and linked_desktop_task(text):
+                names = {"desktop_control"}
             if turn is not None and turn.allowed and not turn.sent:
                 names.add("send_sticker")
             request = request.override(tools=[t for t in request.tools if t.name in names])
@@ -73,17 +75,49 @@ def removal_request(text: str) -> bool:
                                   r"|删(?:除|掉)?(?:这个|那个|一条)?(?:提醒|闹钟|邮件|消息|记录|最后一位)", command))
 
 
-def desktop_search(text: str) -> tuple[str, str] | None:
+_MUSIC_END = re.compile(
+    r"(?:这首歌)?\s*(?:[，,]\s*|(?=并|然后|接着|再))"
+    r"(?:并且?|然后|接着|再)?\s*(?:帮我|直接)?(?P<no>不要|别|不用|不)?播放(?:一下)?(?:这首歌|它)?[。！!]*\s*$")
+
+
+def _search_request(text):
     command = _QUOTED.sub("□", text)
     matches = list(_SEARCH_COMMAND.finditer(command))
     if len(matches) != 1:
         return None
     match = matches[0]
     app = app_name(match[1])
+    options = None
+    if app == "网易云音乐":
+        from app.infra.desktop_plan import MusicOptions
+        # 只有引号外、紧跟单一歌名的明确指令才允许播放。模型参数不能开启启动和播放。
+        text = re.sub(r"《([^《》“”]+)》", r"“\1”", text) if "□" not in command else text
+        command = _QUOTED.sub("□", text)
+        end = _MUSIC_END.search(command, match.end())
+        play = bool(end and not end["no"])
+        if end:
+            command = command[:end.start()]
+            if play and ("□" in command and not command.rstrip().endswith("□")
+                         or re.search(r"只搜|只查|不播放|是否|能否|可否|如果", command)):
+                play = False
+        launch = bool(match[0].lstrip().startswith(("打开", "启动", "点开"))
+                      and not re.search(r"已(?:经)?$|刚刚?$", command[:match.start()])
+                      and not re.match(r"\s*了", command[match.end():]))
+        options = MusicOptions(launch=launch, play=play)
     query = _search_query(text, command, match)
     if not app or not query or query in ("吗", "吗？", "吗?", "呢", "呢？", "什么", "一下"):
         return None
-    return app, query
+    return app, query, options
+
+
+def desktop_search(text: str) -> tuple[str, str] | None:
+    request = _search_request(text)
+    return request[:2] if request else None
+
+
+def music_options(text):
+    request = _search_request(text)
+    return request[2] if request else None
 
 
 def matches_search(step, text):

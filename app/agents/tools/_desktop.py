@@ -52,12 +52,21 @@ def desktop_control(**args):
         if stopped():
             raise Stop("请求已取消或本轮桌面授权已过期。")
         if args["steps"][0]["action"] == "search":
-            from app.agents.prompting.intent import current_user_text, matches_search
-            if not matches_search(args["steps"][0], current_user_text.get()):
-                raise Stop("搜索词与本轮要求不一致，未提交。")
+            from app.agents.prompting.intent import current_user_text, matches_search, music_options
+            text = current_user_text.get()
+            if not matches_search(args["steps"][0], text) or music_options(text) != plan.music:
+                raise Stop("搜索词或操作范围与本轮要求不一致，未提交。")
             if ctx.desktop_searches:
                 raise Stop("本轮已发起过搜索，请核对窗口，勿重复提交。")
             ctx.desktop_searches.add(grant[1])
+            if plan.music:
+                from app.agents.prompting.intent import linked_desktop_task
+                report_progress("正在核对网易云音乐主窗口、搜索框和结果页")
+                receipt, = execute(args["steps"], plan.scope, stopped, music=plan.music)
+                if isinstance(receipt, dict) and "not_played" in receipt:
+                    return ToolResult("error", receipt["not_played"], error_code="desktop_music_partial")
+                # 单独的歌曲请求直接展示本地回执。复合请求还需继续处理其他事项。
+                return ToolResult("ok", receipt, error_code="desktop_music" if linked_desktop_task(text) else "")
         report_progress("正在识别目标窗口并执行已确认的步骤")
         results = execute(args["steps"], plan.scope, stopped)
         if args["steps"][0]["action"] == "vision":
@@ -116,7 +125,8 @@ def register(reg):
     reg.register(Tool("desktop_control",
         "应用户要求识别 Windows 窗口、按名称找按钮、跨应用连续操作。未知控件先 observe，"
         "用户指定 Edge、Chrome 或网易云音乐搜索时仅用单步 search，window 填指定应用，text 照抄搜索词。"
-        "浏览器使用独立访客窗口向必应提交。网易云使用客户端搜索框，不播放。"
+        "浏览器使用独立访客窗口向必应提交。网易云搜索并播放也只用一次 search，text 仅填歌名。"
+        "本机会按用户原话决定是否启动和播放，勿另行打开、观察或点击播放。"
         "按名称或 #ID 操作。expect 只用点击后新出现的标签。input 只填空白输入框，不能填 OCR 文字。"
         "聊天消息直接单步 draft，window 填应用，target 填收件人，text 填全文，明确要求发送才传 send=true。"
         "微信文件传输助手请用 draft，未核实会话仅可复制。单独 vision 可核对图标、界面结构和状态。一次任务确认可覆盖所列窗口内最多 12 步普通操作、有效 60 秒，外发等专项动作单独确认。Esc 停止。"

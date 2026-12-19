@@ -1,9 +1,114 @@
-"""已绑定应用内的搜索。只接受原生可回读的空白编辑框和唯一搜索按钮。"""
+"""网易云音乐客户端的窗口绑定、搜索和播放核验。界面内容只在本机比对。"""
 from __future__ import annotations
 
+from dataclasses import replace
+from pathlib import Path
+import subprocess
 import time
 
-from app.infra.desktop_plan import Stop, UnverifiedAction, key
+from app.infra.desktop_plan import Stop, UnverifiedAction, WindowMissing, bind, key, private
+
+
+def _main_window(hwnd):
+    import win32gui
+    import pywintypes
+    try:
+        return win32gui.GetClassName(hwnd) == "OrpheusBrowserHost"
+    except pywintypes.error:
+        return False
+
+
+def main_windows(*, minimized=False):
+    import win32gui
+    from app.infra.windows_desktop import identity
+    windows = []
+
+    def collect(hwnd, _):
+        if _main_window(hwnd):
+            w = identity(hwnd, allow_minimized=minimized)
+            if w and w.exe.casefold() == "cloudmusic.exe":
+                windows.append(w)
+        return True
+
+    win32gui.EnumWindows(collect, None)
+    return windows
+
+
+def current_window(window):
+    from app.infra.windows_desktop import identity
+    now = identity(window.hwnd)
+    if not now:
+        raise Stop("网易云音乐主窗口已关闭、最小化或不可用。")
+    # 冷启动和切歌都会改变标题。只在此客户端的专用步骤中接受这种变化。
+    if (now.exe.casefold() != "cloudmusic.exe" or not _main_window(now.hwnd)
+            or replace(now, title=window.title) != window):
+        raise Stop("网易云音乐的窗口或进程已更换。")
+    if not now.title.isprintable() or private(now.title):
+        raise Stop("网易云音乐窗口标题无法安全核对。")
+    return now
+
+
+def _cancel(ui):
+    if ui.cancelled():
+        raise Stop("已取消网易云音乐操作。")
+
+
+def _launch():
+    from app.core.platform.app_registry import get_registry
+    path = get_registry().resolve("网易云音乐")
+    if not path or not Path(path).is_absolute() or Path(path).name.casefold() != "cloudmusic.exe":
+        raise Stop("没有找到网易云音乐客户端，请检查应用路径。")
+    try:
+        subprocess.Popen([path], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    except OSError as exc:
+        raise Stop("网易云音乐启动失败，请检查应用路径。") from exc
+    return Path(path)
+
+
+def _open_window(ui, step):
+    _cancel(ui)
+    windows = main_windows(minimized=True)
+    path = original = None
+    if windows:
+        import win32gui
+        original = bind([step], windows, 0)[step["window"]]
+        if win32gui.IsIconic(original.hwnd):
+            import ctypes
+            from app.infra.windows_desktop import identity
+            _cancel(ui)
+            if identity(original.hwnd, allow_minimized=True) != original:
+                raise Stop("待恢复的网易云音乐窗口已变化。")
+            ctypes.windll.user32.ShowWindowAsync(original.hwnd, 9)  # SW_RESTORE
+    else:
+        _cancel(ui)
+        path = _launch()
+    until = time.monotonic() + 10
+    while time.monotonic() < until:
+        _cancel(ui)
+        try:
+            w = bind([step], main_windows(), 0)[step["window"]]
+        except WindowMissing:
+            time.sleep(.2)
+            continue
+        if original and replace(w, title=original.title) != original:
+            raise Stop("恢复时网易云音乐主窗口已更换，未搜索。")
+        if path:
+            import psutil
+            try:
+                if not path.samefile(psutil.Process(w.pid).exe()):
+                    raise Stop("网易云音乐窗口与启动的客户端不一致，未搜索。")
+            except (OSError, psutil.Error) as exc:
+                raise Stop("无法核对网易云音乐的程序路径，未搜索。") from exc
+        return w
+    raise Stop("已请求打开网易云音乐，等待主窗口超时，未提交搜索。")
+
+
+def run_music(ui, step, window, options):
+    if not window:
+        if not options.launch:
+            raise WindowMissing("请先打开网易云音乐主窗口。")
+        window = _open_window(ui, step)
+    return search(ui, window, step["text"], play=options.play)
 
 
 def search_pair(nodes):
@@ -74,31 +179,125 @@ def _result_visible(ui, window, query):
                 and abs(overview.top - songs.top) <= 4 and overview.right <= songs.left)
 
 
-def search(ui, window, query):
-    if window.exe.casefold() != "cloudmusic.exe":
-        raise Stop("应用与搜索目标不一致，未执行")
+def _unique_button(ui, window, prop, value):
+    api, tree = ui.api, ui.tree
+    root = tree.ElementFromHandle(window.hwnd)
+    items = root.FindAll(api.TreeScope_Descendants, tree.CreatePropertyCondition(prop, value))
+    matches = []
+    for i in range(items.Length):
+        el = items.GetElement(i)
+        if (el.CurrentControlType == api.UIA_ButtonControlTypeId and el.CurrentProcessId == window.pid
+                and not el.CurrentIsOffscreen and el.CurrentIsEnabled and not el.CurrentIsPassword):
+            matches.append(el)
+    return matches[0] if len(matches) == 1 else None
 
-    def check(**kwargs):
-        if ui.cancelled() or not ui.same_window(window):
-            raise Stop("已取消或窗口已变化")
 
-    deadline = time.monotonic() + 4
+def _playing(ui, window, query):
+    # 标题可能来自上次播放，结果区也可能有同名歌曲。只认底栏的曲名和暂停按钮。
+    api, tree = ui.api, ui.tree
+    button = _unique_button(ui, window, api.UIA_AutomationIdPropertyId, "btn_pc_minibar_play")
+    if not button or button.CurrentName != "pause":
+        return False
+    bar = tree.ControlViewWalker.GetParentElement(button)
+    if not bar or bar.CurrentProcessId != window.pid:
+        return False
+    items = bar.FindAll(api.TreeScope_Children, tree.CreatePropertyCondition(api.UIA_NamePropertyId, query))
+    for i in range(items.Length):
+        label = items.GetElement(i)
+        if (label.CurrentControlType == api.UIA_TextControlTypeId and not label.CurrentIsOffscreen
+                and label.CurrentProcessId == window.pid
+                and current_window(window).title.startswith(query + " - ")):
+            return True
+    return False
+
+
+def _play_button(ui, window, query):
+    from app.infra.windows_desktop import Node
+    api, tree = ui.api, ui.tree
+    pair = _controls(ui, window)
+    if not pair or _value(ui, pair[0]).CurrentValue != query or not _result_visible(ui, window, query):
+        return None
+    button = _unique_button(ui, window, api.UIA_NamePropertyId, "play 播放")
+    if not button:
+        return None
+    # 综合页单曲区按“播放按钮、首曲封面、歌名”排列。跳过不匹配的版式，
+    # 不能用页标题、底栏或第二首同名歌曲证明点击第一首是正确的。
+    sibling = tree.ControlViewWalker.GetNextSiblingElement
+    cover = sibling(button)
+    title = sibling(cover) if cover else None
+    if (not title or cover.CurrentControlType != api.UIA_ImageControlTypeId
+            or title.CurrentControlType != api.UIA_TextControlTypeId or title.CurrentName != query
+            or any(el.CurrentProcessId != window.pid or el.CurrentIsOffscreen for el in (cover, title))):
+        return None
+    art, label = cover.CurrentBoundingRectangle, title.CurrentBoundingRectangle
+    if not (button.CurrentBoundingRectangle.bottom <= label.top < art.bottom and
+            label.bottom > art.top and art.right <= label.left):
+        return None
+    return Node("play 播放", "按钮", button.CurrentAutomationId or "", button)
+
+
+def play_result(ui, window, query, check):
+    already = f"网易云音乐正在播放《{query}》，没有重新开始。"
+    check()
+    if _playing(ui, window, query):
+        return already
+    deadline = time.monotonic() + 3
+    while True:
+        check()
+        button = _play_button(ui, window, query)
+        if button:
+            break
+        if time.monotonic() >= deadline:
+            raise Stop("无法核实单曲区第一首与歌名完全一致，未点击播放。")
+        time.sleep(.2)
+    check()
+    fresh = _play_button(ui, window, query)
+    if not fresh or not ui.tree.CompareElements(button.element, fresh.element):
+        raise Stop("搜索结果或播放按钮已变化，未点击播放。")
+    if _playing(ui, window, query):
+        return already
+    check()
+    try:
+        ui.act(window, fresh, {"action": "click", "target": "play 播放"}, check)
+        deadline = time.monotonic() + 5
+        while time.monotonic() < deadline:
+            check()
+            if _playing(ui, window, query):
+                check()
+                return f"网易云音乐正在播放《{query}》。"
+            time.sleep(.2)
+    except Exception as exc:
+        raise UnverifiedAction("已尝试播放，核对中断，请查看播放栏，未重复点击。") from exc
+    raise UnverifiedAction("已点击播放，但未核实歌名和播放状态，请查看播放栏，未重复点击。")
+
+
+def _submit(ui, window, query, check):
+    deadline = time.monotonic() + 7
     while True:
         check()
         pair = _controls(ui, window)
         if pair:
             break
         if time.monotonic() >= deadline:
-            raise Stop("没有找到相邻的唯一搜索框和按钮，未填写。请打开网易云主窗口或手动搜索。")
+            raise Stop("已找到网易云音乐主窗口，搜索框尚不可用，未填写。")
         time.sleep(.2)
     edit, button = pair
+    previous = _value(ui, edit).CurrentValue
     if _result_visible(ui, window, query):
-        raise Stop("搜索结果标志已存在，未重复提交")
+        if previous != query:
+            raise Stop("结果页和搜索框内容不一致，未覆盖输入。")
+        check()
+        return f"网易云音乐已显示「{query}」的搜索结果，未重复搜索。"
+    if previous and previous != query and (private(previous) or len(previous) > 200
+                                           or not _result_visible(ui, window, previous)):
+        raise Stop("网易云音乐搜索框有未核实的内容，未覆盖。")
     check()
-    try:
-        ui.act(window, edit, {"action": "input", "target": "搜索框", "text": query}, check)
-    except UnverifiedAction as exc:
-        raise UnverifiedAction("未能回读搜索词，没有点击搜索，请核对搜索框。") from exc
+    if previous != query:
+        try:
+            ui.act(window, edit, {"action": "input", "target": "搜索框", "text": query}, check,
+                   previous=previous)
+        except UnverifiedAction as exc:
+            raise UnverifiedAction("未能回读搜索词，没有点击搜索，请核对搜索框。") from exc
     try:
         check()
         refreshed = _controls(ui, window)
@@ -116,8 +315,26 @@ def search(ui, window, query):
             check()
             if _result_visible(ui, window, query) and _value(ui, edit).CurrentValue == query:
                 check()
-                return "已在网易云音乐核对搜索词和新出现的搜索结果页，未播放。"
+                return f"已在网易云音乐打开「{query}」的搜索结果。"
             time.sleep(.25)
     except Exception as exc:
         raise UnverifiedAction("已尝试搜索，无法核对网易云音乐的结果页，请查看窗口，勿重复提交。") from exc
     raise UnverifiedAction("已填写并点击网易云音乐搜索，未核实结果页，未播放。请查看窗口，勿重复提交。")
+
+
+def search(ui, window, query, *, play=False):
+    def check(**kwargs):
+        _cancel(ui)
+        current_window(window)
+
+    receipt = _submit(ui, window, query, check)
+    if not play:
+        return receipt + "本次未播放歌曲。"
+    try:
+        return play_result(ui, window, query, check)
+    except UnverifiedAction as exc:
+        raise UnverifiedAction(receipt + str(exc)) from exc
+    except Stop as exc:
+        return {"not_played": receipt + str(exc)}
+    except Exception:
+        return {"not_played": receipt + "无法识别单曲区，未点击播放。"}

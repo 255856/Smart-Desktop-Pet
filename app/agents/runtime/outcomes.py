@@ -93,7 +93,9 @@ def reduce_run_outcome(context: RunContext, events: list[AgentEvent]) -> RunOutc
     failures = [r for r in results if r.get("status") == "error"
                 and (not r.get("tool_call_id") or r["tool_call_id"] not in recovered)]
     if failures:
-        status = "partial" if "ok" in statuses else "failure"
+        searched = any(r.get("tool_name") == "desktop_control" and r.get("error_code") == "desktop_music_partial"
+                       for r in failures)
+        status = "partial" if "ok" in statuses or searched else "failure"
     elif statuses - {"ok", "error"} or any(not r.get("tool_name") for r in results):
         status = "unknown"
     elif results and all(r.get("status") == "ok" or (

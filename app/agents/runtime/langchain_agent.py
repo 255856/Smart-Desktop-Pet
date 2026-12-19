@@ -1526,7 +1526,8 @@ class LangChainAgent:
                             yield ("done", result.removeprefix("失败："), {})
                             return
                         if name == "desktop_control" and isinstance(artifact, dict):
-                            if code in {"desktop_copied", "desktop_sent", "desktop_unknown", "desktop_stopped", "timeout"}:
+                            if code in {"desktop_copied", "desktop_sent", "desktop_unknown", "desktop_stopped",
+                                        "desktop_music", "desktop_music_partial", "timeout"}:
                                 if code == "desktop_copied" and any(
                                         s.get("send") for s in plan.get("steps", []) if isinstance(s, dict)):
                                     yield ("meta", {"event": "desktop_not_sent"})

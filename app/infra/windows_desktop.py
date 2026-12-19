@@ -15,14 +15,15 @@ from app.infra.desktop_plan import (PICK_EDITOR, Window, Stop, UnverifiedAction,
                                     bind, key, private, run_steps, unsafe, validate)
 
 
-def identity(hwnd):
+def identity(hwnd, *, allow_minimized=False):
     import psutil
     import win32gui as gui
     import win32process
     import pywintypes
 
     try:
-        if not (gui.IsWindowVisible(hwnd) and gui.IsWindowEnabled(hwnd)) or gui.IsIconic(hwnd):
+        if not (gui.IsWindowVisible(hwnd) and gui.IsWindowEnabled(hwnd)) or (
+                not allow_minimized and gui.IsIconic(hwnd)):
             return None
         cls = gui.GetClassName(hwnd)
         if cls in {"Shell_TrayWnd", "Progman", "WorkerW", "#32770", "ConsoleWindowClass"}:
@@ -72,6 +73,9 @@ def prepare(steps):
     if steps[0]["action"] == "search" and app_name(steps[0]["window"]) in BROWSERS:
         # 仅在确认后创建专用访客窗口，不枚举或绑定用户正在浏览的页面。
         return {}
+    if steps[0]["action"] == "search":
+        from app.infra.app_search import main_windows
+        return bind(steps, main_windows(), 0)
     foreground = gui.GetForegroundWindow()
     windows = []
 
@@ -240,7 +244,7 @@ class WindowsDesktop:
             raise Stop("请选定记事本正文区，未填写其他输入框")
         return matches[0]
 
-    def act(self, w, node, step, check):
+    def act(self, w, node, step, check, *, previous=""):
         if node.point:
             return click_ocr(w, node, check)
         el, u = node.element, self.api
@@ -260,15 +264,19 @@ class WindowsDesktop:
                         or not self.tree.CompareElements(el, self.tree.GetFocusedElement())):
                     raise Stop("选定输入区已失去焦点")
             verify_focus()
-            if p.CurrentIsReadOnly or p.CurrentValue != "":
+            if previous and (w.exe.casefold() != "cloudmusic.exe" or step["target"] != "搜索框"):
+                raise Stop("不能覆盖普通输入框。")
+            if p.CurrentIsReadOnly or p.CurrentValue != previous:
                 raise Stop("只填写可写的空白输入框")
             check()
             verify_focus()
+            if p.CurrentValue != previous:
+                raise Stop("输入内容已变化，未填写。")
             try:
                 p.SetValue(step["text"])
-                # Chromium 内嵌编辑框异步应用更改。只等待空值，不重写，也不覆盖其他输入。
+                # Chromium 内嵌编辑框异步应用更改。只等原值消失，不重写。
                 deadline = time.monotonic() + 1
-                while p.CurrentValue == "" and time.monotonic() < deadline:
+                while p.CurrentValue == previous and time.monotonic() < deadline:
                     check(after_input=True)
                     verify_focus()
                     time.sleep(.05)
@@ -438,9 +446,9 @@ def vision_frame(w, target=None):
     return {"frame": frame, "local": local}
 
 
-def execute(steps, scope, cancelled):
+def execute(steps, scope, cancelled, *, music=None):
     # 隔离可能卡死的第三方 UIA 提供方。请求超时或 Esc 后不遗留可继续操作的工作线程。
-    payload = json.dumps([steps, {k: asdict(v) for k, v in scope.items()}]).encode()
+    payload = json.dumps([steps, {k: asdict(v) for k, v in scope.items()}, asdict(music) if music else None]).encode()
     ui = ctypes.windll.user32
     if not ui.RegisterHotKey(None, 3, 0x4000, 0x1B):
         raise Stop("无法注册 Esc 停止键，未开始操作")
@@ -484,7 +492,7 @@ def execute(steps, scope, cancelled):
 if __name__ == "__main__":
     try:
         ctypes.windll.user32.SetProcessDpiAwarenessContext(-4)
-        plan, bindings = json.load(sys.stdin)
+        plan, bindings, music = json.load(sys.stdin)
         frozen = {k: Window(**v) for k, v in bindings.items()}
         validate(plan)
         if plan[0]["action"] == "search":
@@ -494,8 +502,9 @@ if __name__ == "__main__":
                 from app.infra.edge_search import search
                 result = search(step["text"], WindowsDesktop(), browser=app)
             else:
-                from app.infra.app_search import search
-                result = search(WindowsDesktop(), frozen[step["window"]], step["text"])
+                from app.infra.app_search import run_music
+                from app.infra.desktop_plan import MusicOptions
+                result = run_music(WindowsDesktop(), step, frozen.get(step["window"]), MusicOptions(**(music or {})))
             response = {"results": [result]}
         elif plan[0]["action"] == "vision":
             response = {"results": [vision_frame(frozen[plan[0]["window"]], plan[0]["target"])]}

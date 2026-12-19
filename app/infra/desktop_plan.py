@@ -190,6 +190,12 @@ class DesktopTaskAuthorization:
 
 
 @dataclass(frozen=True)
+class MusicOptions:
+    launch: bool = False
+    play: bool = False
+
+
+@dataclass(frozen=True)
 class DesktopPlan:
     binding: tuple
     scope: dict
@@ -199,6 +205,7 @@ class DesktopPlan:
     adapter: object = None
     choice: object = None
     vision: object = None
+    music: MusicOptions | None = None
 
 
 def validate(steps):
@@ -357,7 +364,7 @@ def remember_inputs(steps, scope, results, no_edits):
             no_edits.add(window)
 
 
-def confirmation(steps, scope, task_goal=""):
+def confirmation(steps, scope, task_goal="", *, music=None):
     if manual_notepad(steps[0]):
         if scope:
             w = scope[steps[0]["window"]]
@@ -372,9 +379,15 @@ def confirmation(steps, scope, task_goal=""):
         app = app_name(steps[0]["window"])
         query = steps[0]["text"]
         if app == "网易云音乐":
-            w = scope[steps[0]["window"]]
-            return (f"在网易云音乐（{w.exe}，进程 {w.pid}）的空白搜索框中填写并提交一次。\n\n搜索词　{query}\n\n"
-                    "搜索词会交给网易云音乐，可能留下搜索记录。只核对搜索框和结果区域，不播放。Esc 可停止。")
+            w = scope.get(steps[0]["window"])
+            if not w and not (music and music.launch):
+                raise WindowMissing("请先打开网易云音乐主窗口。")
+            start = (f"使用网易云音乐主窗口（{w.exe}，进程 {w.pid}）。" if w
+                     else "将启动或恢复网易云音乐主窗口。")
+            action = ("播放综合页单曲区的第一首，仅在歌名完全匹配时操作。"
+                      "可能改变播放队列并留下播放记录。" if music and music.play else "只核对搜索结果，不播放。")
+            return (f"{start}\n\n搜索词　{query}\n\n已有对应结果时直接复用，否则提交一次搜索，"
+                    f"可能替换上一条已提交的搜索词并留下搜索记录。{action}按 Esc 停止。")
         if app == "Chrome":
             return (f"在 Google Chrome 独立访客窗口向必应提交一次搜索网址。\n\n搜索词　{query}\n\n"
                     "只核对访客标识、地址栏域名和搜索词，不读取其他标签或结果正文。Esc 可停止，提交后无法撤回。")

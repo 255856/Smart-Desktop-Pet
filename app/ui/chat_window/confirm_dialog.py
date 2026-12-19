@@ -54,7 +54,7 @@ def confirmation_text(name, args):
                 "将把此窗口整个客户区的一张图片和查找目标交给上述服务。画面可能包含聊天记录或其他隐私。"
                 "桌宠不保存图片，定位描述会返回聊天模型。请先隐藏无关信息。不会执行点击或填写。")
         from app.infra.desktop_plan import DesktopTaskPrompt, task_authorizable
-        text = confirmation(args["steps"], plan.scope, plan.task_goal)
+        text = confirmation(args["steps"], plan.scope, plan.task_goal, music=plan.music)
         return DesktopTaskPrompt(text) if task_authorizable(args["steps"]) else text
     if name == "click_mouse":
         return (f"左键点击 {args.get('count', 1)} 次，间隔 {args.get('interval_ms', 500)} 毫秒。\n\n"
