@@ -1,5 +1,6 @@
 """独立目录、真实 HTTP、Qt 主聊天和两个浏览器上下文。--live 只用已配置的模型和只读时间工具。"""
 
+from http.client import HTTPConnection
 from pathlib import Path
 import os
 import socket
@@ -25,6 +26,95 @@ from app.modules.mobile import gateway
 from app.modules.pet.feedback import StateSnapshot
 from app.modules.pet.state import PetState
 from app.agents.runtime.events import AgentEvent, current_run_context
+
+
+def stop_entry(admin, gate):
+    admin.locator('[data-mobile="stop"]').click()
+    admin.locator("#mobileOff").wait_for()
+    gate.thread.join(4)
+    assert not gate.thread.is_alive()
+
+
+def wait_for_gateway(gate):
+    deadline = time.monotonic() + 3
+    while not gate.server.started:
+        assert time.monotonic() < deadline
+        time.sleep(0.02)
+
+
+def check_entry_modes(admin, gate):
+    # 仅替换电脑私网检测结果。网关、控制台和浏览器均使用真实 HTTP，测试域名不出本机。
+    origin = "https://pet.example.ts.net"
+    info = {"origin": origin, "message": "已检测到私网转发。"}
+    admin.route("**/api/mobile/network", lambda route: route.fulfill(json=info))
+    host = admin.locator("#mobileHost")
+    start = admin.locator('[data-mobile="start"]')
+    result = admin.locator("#mobileNetwork")
+
+    def status(hostname):
+        connection = HTTPConnection("127.0.0.1", gateway.PORT, timeout=3)
+        try:
+            connection.request("GET", "/", headers={"Host": hostname})
+            with connection.getresponse() as response:
+                response.read()
+                return response.status
+        finally:
+            connection.close()
+
+    host.fill("")
+    start.click()
+    admin.locator("#mobileUrl").wait_for()
+    wait_for_gateway(gate)
+    codes = status("pet.example.ts.net"), status(f"localhost:{gateway.PORT}")
+    assert codes == (200, 403), (gate.service.origin, codes)
+    expect(admin.locator("#mobileUrl")).to_have_text(origin)
+    admin.locator('[data-mobile="pair"]').click()
+    expect(admin.locator("#mobileCode img")).to_be_visible()
+    stop_entry(admin, gate)
+
+    info = {"message": "尚未配置转发。"}
+    host.fill("")
+    start.click()
+    expect(result).to_contain_text("尚未配置转发")
+    assert not gate.thread.is_alive()
+    info = {"message": "当前地址启用了公网 Funnel。"}
+    host.fill(origin)
+    start.click()
+    expect(result).to_contain_text("Funnel")
+    assert not gate.thread.is_alive()
+
+    info = {"origin": origin, "message": "已检测到私网转发。"}
+    host.fill("https://old.example.ts.net")
+    start.click()
+    expect(result).to_contain_text("不一致")
+    expect(host).to_have_value("https://old.example.ts.net")
+    assert not gate.thread.is_alive()
+    host.fill(origin + "/")
+    start.click()
+    expect(admin.locator("#mobileUrl")).to_have_text(origin)
+    admin.locator("#mobileOn").wait_for()
+    info = {"origin": "https://new.example.ts.net", "message": "已检测到私网转发。"}
+    admin.locator("#mobileCheck").click()
+    expect(result).to_contain_text("不一致")
+    assert gate.service.origin == origin
+    stop_entry(admin, gate)
+    info = {"manual": True, "message": "无法读取客户端状态。"}
+    host.fill(gateway.LOCAL)
+    start.click()
+    expect(result).to_contain_text("HTTPS 私网地址")
+    assert not gate.thread.is_alive()
+    host.fill(origin)
+    start.click()
+    expect(result).to_contain_text("未能自动核实")
+    assert gate.service.origin == origin
+    stop_entry(admin, gate)
+    info = {"origin": origin, "message": "已检测到私网转发。"}
+    admin.get_by_role("button", name="仅本机试用").click()
+    expect(admin.locator("#mobileUrl")).to_have_text(gateway.LOCAL)
+    admin.locator("#mobileCheck").click()
+    expect(result).to_contain_text("仅本机试用")
+    assert gate.service.origin == gateway.LOCAL
+    admin.unroute("**/api/mobile/network")
 
 
 def exercise(root, live, chat, invoke):
@@ -129,14 +219,15 @@ def exercise(root, live, chat, invoke):
             admin.set_default_timeout(9000)
             admin.locator(".tab[data-tab=config]").click()
             admin.locator("#mobileSetup summary").click()
+            admin.locator("#mobileOff").wait_for()
             admin.locator("#mobileCheck").click()
             admin.wait_for_function(
                 "document.querySelector('#mobileNetwork').textContent.length > 0 && !document.querySelector('#mobileCheck').disabled"
             )
-            admin.locator("#mobileHost").fill("")
-            admin.locator('[data-mobile="start"]').click()
+            check_entry_modes(admin, gate)
             admin.locator('[data-mobile="pair"]').click()
             admin.locator("#mobileCode code").wait_for()
+            expect(admin.locator("#mobileCode img")).to_be_hidden()
             key = admin.locator("#mobileCode code").text_content()
             assert key and gate.service
             phone = browser.new_context(
@@ -192,6 +283,16 @@ def exercise(root, live, chat, invoke):
             admin.wait_for_timeout(550)
             assert opt in gate.service.admin()["devices"][0]["options"]
             admin.locator("#mobileSetup").screenshot(path=output / "console.png")
+            # 保留手机浏览器和临时数据库，重建网关后不用再次扫码就能接续聊天。
+            page.goto("about:blank")
+            stop_entry(admin, gate)
+            gate = gateway.Gateway(root / "data", runtime, Bridge(ui))
+            admin.get_by_role("button", name="仅本机试用").click()
+            admin.locator("#mobileOn").wait_for()
+            wait_for_gateway(gate)
+            page.goto(gateway.LOCAL)
+            expect(page.locator("#online")).to_contain_text("双向同步")
+            assert opt in gate.service.admin()["devices"][0]["options"]
             thread = page.locator("#messages")
             if not live:
                 desktop_message("user", "电脑留言")
@@ -294,11 +395,12 @@ def exercise(root, live, chat, invoke):
                 assert not thread.locator(".bubble").count()
                 admin.locator('[data-mobile="revoke"]').click()
                 page.locator("#pairForm button").wait_for()
-            admin.locator('[data-mobile="stop"]').click()
-            admin.locator("#mobileOff").wait_for()
+            phone.close()
+            stop_entry(admin, gate)
+            admin.close()
+            browser.close()
             assert not errors, errors
             print("browser mobile OK", "live" if live else "offline", flush=True)
-            browser.close()
     finally:
         gate.stop()
         server.should_exit = True

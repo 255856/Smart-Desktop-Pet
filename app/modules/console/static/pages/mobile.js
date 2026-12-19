@@ -5,21 +5,52 @@
   const groups = {basic:"状态、天气、提醒、投喂和动作", sync:"双向同步电脑聊天（最近 20 条）",
     memory:"召回与新增长期记忆", mail:"查询联系人与邮件、发送邮件", desktop:"打开应用与桌面操作", notes:"读写手机便签",
     voice:"语音转文字", mirror:"同步 Live2D 画面与表情"};
-  let timer, expiry, busy = false, fingerprint = "";
-  $("#mobileCheck").onclick = async event=>{
-    const button = event.currentTarget, result = $("#mobileNetwork");
-    button.disabled = true;
+  // 控制台进程会缓存整页 HTML。刷新旧页面也要同时更新入口按钮和点击行为。
+  $("#mobileOff").innerHTML = '<label>私网地址 <input id="mobileHost" placeholder="留空自动检测" type="url"></label>'+
+    '<button type="button" class="btn primary" data-mobile="start">开启手机连接</button>'+
+    '<button type="button" class="btn" data-mobile="local">仅本机试用</button>';
+  const host = $("#mobileHost"), result = $("#mobileNetwork"), mode = $("summary + p", root);
+  const offHint = "仅在本次运行开启。手机连接会自动检查 Tailscale 私网转发。";
+  const localHint = "仅本机试用，手机无法访问。要连接手机，请关闭入口后点「开启手机连接」。";
+  mode.textContent = offHint;
+  let timer, expiry, busy = false, fingerprint = "", activeOrigin = "";
+  $("#mobileCheck").onclick = ()=>manage("check");
+  host.oninput = ()=>{ result.textContent = ""; };
+  async function checkNetwork(){
     result.textContent = "正在检查电脑连接…";
+    let info;
     try {
-      const info = await apiRaw("/api/mobile/network");
-      result.textContent = info.message || "未获取到连接状态，请稍后重试。";
-      if (info.origin && !$("#mobileOff").hidden && !$("#mobileHost").value.trim()) {
-        $("#mobileHost").value = info.origin;
-        result.textContent += " 已填入私网地址。";
-      }
-    } catch { result.textContent = "检查失败，请刷新控制台后重试。"; }
-    finally { button.disabled = false; }
-  };
+      info = await apiRaw("/api/mobile/network");
+    } catch {
+      result.textContent = "检查失败，请刷新控制台后重试。";
+      return;
+    }
+    const address = host.value.trim().toLowerCase().replace(/\/+$/, "");
+    const expected = activeOrigin || address;
+    if (activeOrigin.startsWith("http://")) {
+      result.textContent = info.origin ? "已检测到私网转发 "+info.origin+"，当前仍为「仅本机试用」。" : info.message;
+      return;
+    }
+    if (info.origin && expected && expected !== info.origin) {
+      result.textContent = "私网转发地址 "+info.origin+" 与"+(activeOrigin ?
+        "当前入口不一致。请关闭入口后重新开启手机连接。" : "填写的地址不一致。请核对，或清空地址后重试。");
+      return;
+    }
+    if (!info.origin) {
+      result.textContent = info.message || "未检测到私网转发，请检查 Tailscale。";
+      if (!info.manual || activeOrigin) return;
+      result.textContent += " 已自行核对私网转发时，可手动填写 HTTPS 地址。";
+      if (!address) return;
+    } else {
+      result.textContent = activeOrigin ? info.message : "已检测到私网转发 "+info.origin+"，可开启手机连接。";
+    }
+    const origin = info.origin || address;
+    if (!origin.startsWith("https://")) {
+      result.textContent = "请填写 Tailscale 提供的 HTTPS 私网地址。本机试用请使用单独的按钮。";
+      return;
+    }
+    return {origin, verified:!!info.origin};
+  }
   function clearCode(){
     $("#mobileCode").hidden = true;
     $("#mobileCode img").removeAttribute("src");
@@ -29,8 +60,16 @@
   function render(data){
     $("#mobileOn").hidden = !data.enabled;
     $("#mobileOff").hidden = !!data.enabled;
-    if (!data.enabled) {
+    const origin = data.enabled ? data.origin : "";
+    const local = origin.startsWith("http://");
+    if (origin !== activeOrigin) {
       clearCode();
+      result.textContent = "";
+      activeOrigin = origin;
+      mode.textContent = !origin ? offHint : local ? localHint :
+        "私网入口已开启。重启桌宠后需重新开启，已配对的手机可用原浏览器访问。";
+    }
+    if (!data.enabled) {
       $("#mobileDevices").replaceChildren();
       $("#mobilePending").replaceChildren();
       fingerprint = "";
@@ -41,7 +80,10 @@
     url.textContent = data.origin;
     if (data.qr) {
       clearCode();
-      $("#mobileCode img").src = data.qr;
+      $("#mobileCode img").hidden = local;
+      if (!local) $("#mobileCode img").src = data.qr;
+      $("#mobileCode p").textContent = local ? "在本机打开上方链接并粘贴配对码，两分钟内有效。" :
+        "用手机浏览器扫码或输入配对码。两分钟内有效，仅供本人使用。";
       $("#mobileCode code").textContent = data.key;
       $("#mobileCode").hidden = false;
       expiry = setTimeout(clearCode,120000);
@@ -72,15 +114,32 @@
     if (busy && op==="status") return;
     if (busy) return companionToast("上次操作尚未完成，请稍后再试");
     busy = true;
+    const controls = $$("#mobileOff button, #mobileHost, #mobileCheck");
+    if (op!=="status") controls.forEach(c=>c.disabled=true);
     try {
+      const params = {op,device,options};
+      let network;
+      if (op==="start" || op==="check") {
+        $("#mobileError").textContent = "";
+        network = await checkNetwork();
+        if (op==="check" || !network) return;
+        params.origin = network.origin;
+      } else if (op==="local") {
+        params.op = "start";
+        params.mode = "local";
+      }
       const r = await apiRaw("/api/settings/action",{method:"POST",headers:{"content-type":"application/json"},
-        body:JSON.stringify({action:"mobile",params:{op,device,options,origin:$("#mobileHost").value.trim()}})});
+        body:JSON.stringify({action:"mobile",params})});
       if (!r?.ok) throw new Error(r?.error||"桌宠未连接");
       if (root.open) render(r);
+      if (network && !network.verified) result.textContent = "已使用手填地址，未能自动核实私网转发。请确认仅启用了 Tailscale Serve。";
       $("#mobileError").textContent = "";
       if (op==="permissions") companionToast("手机授权已更新");
     } catch(e){ $("#mobileError").textContent = e.message; }
-    finally { busy = false; }
+    finally {
+      if (op!=="status") controls.forEach(c=>c.disabled=false);
+      busy = false;
+    }
   }
   root.addEventListener("click", e=>{
     const btn = e.target.closest("[data-mobile]");

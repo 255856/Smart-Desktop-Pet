@@ -291,6 +291,9 @@ def test_mobile_resume_dedup_and_history(mobile, tmp_path):
         assert other.post("/api/runs/" + run + "/cancel").status_code == 404
     service.stop()
     restarted = MobileService(tmp_path, ChatRuntimeService(), bridge, ORIGIN)
+    with TestClient(mobile_app(restarted), base_url=ORIGIN, cookies=api.cookies) as same_phone:
+        assert same_phone.get("/api/me").json()["options"] == ["sync"]
+        assert same_phone.get("/api/history").json()["messages"] == bridge.history()
     assert restarted.submit(device, MSG["request_id"], MSG["text"]) == run
     assert restarted.page(device, run, 0)[0][1]["text"] == "早安"
     assert len(bridge.calls) == 1
@@ -333,6 +336,22 @@ def test_mobile_confirmation(mobile, choice):
 def test_mobile_origin(origin):
     with pytest.raises(ValueError):
         checked_origin(origin)
+
+
+def test_mobile_start_requires_origin_or_explicit_local_mode(tmp_path, monkeypatch):
+    from app.modules.mobile import gateway
+
+    monkeypatch.setattr(gateway, "PORT", 0)
+    gate = gateway.Gateway(tmp_path, None, SimpleNamespace(reset_animation=lambda: None))
+    try:
+        for params in ({}, {"origin": ""}, {"mode": "local", "origin": ORIGIN}):
+            with pytest.raises(ValueError, match="私网地址"):
+                gate.manage({"op": "start", **params})
+        assert not gate.thread
+    finally:
+        if gate.thread:
+            gate.stop()
+            gate.thread.join(4)
 
 
 def test_network_check_uses_sync_and_private_serve_only():

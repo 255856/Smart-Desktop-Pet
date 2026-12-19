@@ -44,7 +44,7 @@ def describe_network(status, serve):
 def check_network():
     exe = Path(os.environ.get("ProgramFiles", r"C:\Program Files")) / "Tailscale" / "tailscale.exe"
     if not exe.is_file():
-        return {"message": "未找到 Tailscale 客户端。留空私网地址仍可在电脑上试用。"}
+        return {"message": "未找到 Tailscale 客户端。请检查安装位置，或选择「仅本机试用」。", "manual": True}
 
     def read(*args):
         result = subprocess.run(
@@ -62,4 +62,4 @@ def check_network():
             return describe_network(status, {})
         return describe_network(status, read("serve", "status"))
     except (OSError, subprocess.SubprocessError, ValueError, AttributeError, TypeError):
-        return {"message": "暂时无法读取 Tailscale 状态，请检查客户端服务后重试。"}
+        return {"message": "暂时无法读取 Tailscale 状态，请检查客户端服务后重试。", "manual": True}

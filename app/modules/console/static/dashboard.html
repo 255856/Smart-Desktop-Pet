@@ -265,17 +265,16 @@
     </div>
     <details id="mobileSetup" class="surface-details surface-space">
       <summary>手机连接</summary>
-      <p>仅在本次运行开启。先在本机试用，手机连接时填写 Tailscale Serve 提供的 HTTPS 地址。</p>
+      <p role="status"></p>
       <div class="surface-actions"><button type="button" class="btn" id="mobileCheck">检查连接</button>
         <span class="hint" id="mobileNetwork" role="status"></span></div>
-      <div id="mobileOff" hidden><label>私网地址 <input id="mobileHost" placeholder="留空仅限电脑本机测试" type="url"></label>
-        <button type="button" class="btn primary" data-mobile="start">开启入口</button></div>
+      <div id="mobileOff" hidden></div>
       <div id="mobileOn" hidden>
         <div class="surface-actions"><a id="mobileUrl" target="_blank" rel="noreferrer"></a>
           <button type="button" class="btn primary" data-mobile="pair">生成配对码</button>
           <button type="button" class="btn" data-mobile="stop">关闭入口</button></div>
         <div id="mobileCode" hidden><img alt="一次性配对二维码" width="196">
-          <p>配对码两分钟有效，仅供本人使用。本机测试可在上方链接中粘贴配对码。</p>
+          <p>配对码两分钟有效，仅供本人使用。</p>
           <code></code></div>
         <div id="mobilePending" aria-live="polite"></div><div id="mobileDevices"></div>
       </div>

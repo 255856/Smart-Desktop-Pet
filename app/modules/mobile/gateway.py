@@ -281,9 +281,16 @@ class Gateway:
         if action == "start":
             if self.service:
                 raise ValueError("入口已开启或正在关闭，请稍后刷新")
+            address = str(params.get("origin") or "").strip().rstrip("/").lower()
+            if params.get("mode") == "local":
+                if address and address != LOCAL:
+                    raise ValueError("仅本机试用时不能指定私网地址")
+                address = LOCAL
+            if not address:
+                raise ValueError("未指定私网地址，请刷新控制台后选择「开启手机连接」或「仅本机试用」")
+            origin = checked_origin(address)
             import uvicorn
 
-            origin = checked_origin(str(params.get("origin") or LOCAL).rstrip("/").lower())
             sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
             try:
                 sock.bind(("127.0.0.1", PORT))
