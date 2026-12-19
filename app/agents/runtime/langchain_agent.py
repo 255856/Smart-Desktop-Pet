@@ -884,16 +884,23 @@ class LangChainAgent:
     async def run(self, messages, cancel_check=None):
         from app.agents.prompting.intent import (current_action_intent, current_user_text, previous_user_text,
                                                  detect_action_intent, count_request_actions)
+        from app.agents.prompting.prompt_layer import is_dynamic_context
         from app.agents.runtime.project_graph import is_project_request, run_project
         from app.agents.runtime.events import current_run_context
-        text = next((m.get("content", "") for m in reversed(messages) if m.get("role") == "user"), "")
+        turns = (m for m in reversed(messages) if m.get("role") == "user")
+        text = next(turns, {}).get("content", "")
+        # 聊天窗口在本轮原话之前插入当前时间与状态，角色同样是 user。
+        previous = next((m.get("content", "") for m in turns if not is_dynamic_context(m)
+                         and not (isinstance(m.get("content"), str) and m["content"].startswith("[系统提醒]"))), "")
+        previous = previous if isinstance(previous, str) and len(previous) <= 320 else ""
         context = current_run_context.get()
         project = (self.cfg.project_orchestration and is_project_request(text)
                    and not (context and (context.parent_run_id or context.origin != "user")))
-        intent = detect_action_intent(text) if not project and isinstance(text, str) and count_request_actions(text) <= 1 else None
+        intent = None
+        if not project and isinstance(text, str) and count_request_actions(text) <= 1:
+            intent = detect_action_intent(text, previous=previous)
         token = current_action_intent.set(intent)
-        previous = next((m.get("content", "") for m in reversed(messages[:-1]) if m.get("role") == "user"), "")
-        prev_token = previous_user_text.set(previous if isinstance(previous, str) and len(previous) <= 320 else "")
+        prev_token = previous_user_text.set(previous)
         user_token = current_user_text.set(text if isinstance(text, str) else "")
         try:
             async with self._request_session(cancel_check):

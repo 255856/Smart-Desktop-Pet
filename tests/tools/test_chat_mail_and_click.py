@@ -170,6 +170,51 @@ def test_desktop_control_requires_frozen_scope_and_explicit_confirm(chat, monkey
     assert seen == [args["steps"]] and current_plan.get() is None
 
 
+@pytest.mark.parametrize("followup", [False, True])
+def test_desktop_tool_visible_for_input_request_and_short_followup(chat, monkeypatch, followup):
+    """验证模型最终拿到的工具，包含聊天窗口实际注入的动态信息。"""
+    from langchain_core.language_models.chat_models import BaseChatModel
+    from langchain_core.messages import AIMessage
+    from langchain_core.outputs import ChatGeneration, ChatResult
+    from app.agents.llm import provider
+    from app.agents.runtime.langchain_agent import LangChainAgent, LangChainAgentConfig
+    from app.agents.prompting.prompt_layer import inject_dynamic_context, DYNAMIC_CONTEXT_HEADER
+    from app.core.configuration.config import LLMConfig
+    from app.infra import windows_desktop
+
+    _, _, _, reg, _ = chat
+    offered, events = [], []
+    monkeypatch.setattr(windows_desktop, "prepare", lambda steps: pytest.fail("只检查工具可见性"))
+
+    class InspectModel(BaseChatModel):
+        @property
+        def _llm_type(self):
+            return "check-visible-tools"
+
+        def bind_tools(self, tools, **kwargs):
+            offered.append({tool.name for tool in tools})
+            return self
+
+        def _generate(self, messages, stop=None, run_manager=None, **kwargs):
+            return ChatResult(generations=[ChatGeneration(message=AIMessage(content="请先说明要输入的文字。"))])
+
+    monkeypatch.setattr(provider, "create_model", lambda *a, **kw: InspectModel())
+    agent = LangChainAgent(LLMConfig(api_key="test", model="fixture"), reg, "测试", thread_id="desktop-turn",
+                           cfg=LangChainAgentConfig(enable_checkpointer=False))
+    dialog = [{"role": "user", "content": "我给你开发了一个控制屏幕，能够点击的工具，你试一下在微信上当前输入框输入一些内容然后发送"}]
+    if followup:
+        dialog.extend([{"role": "assistant", "content": "没有操作屏幕的工具。"},
+                       {"role": "user", "content": "你在仔细找一下"}])
+    try:
+        agent.run_sync_streaming(inject_dynamic_context(dialog, context=DYNAMIC_CONTEXT_HEADER + "\n天气"),
+                                 on_event=events.append)
+        assert offered and all("desktop_control" in names and "web_search" not in names for names in offered)
+        assert events[-1].payload["status"] == "chat"
+        assert not any(event.kind in ("tool", "confirmation") for event in events)
+    finally:
+        agent.close()
+
+
 def test_desktop_chat_observes_then_finds_button_across_apps(chat, monkeypatch):
     from langchain_core.language_models.chat_models import BaseChatModel
     from langchain_core.messages import AIMessage, ToolMessage
@@ -220,7 +265,7 @@ def test_desktop_chat_observes_then_finds_button_across_apps(chat, monkeypatch):
                            cfg=LangChainAgentConfig(enable_checkpointer=False))
     agent.on_confirm_needed(lambda cid, name, args: confirmations.append(confirmation_text(name, args)) or True)
     try:
-        agent.run_sync_streaming([{"role": "user", "content": "识别练习窗口的按钮，开始测试后在笔记窗口填入已完成"}],
+        agent.run_sync_streaming([{"role": "user", "content": "找一下练习程序的开始测试按钮，点击后在笔记输入框里输入内容「已完成」"}],
                                  on_event=events.append)
         assert events[-1].payload["status"] == "success"
         assert len(confirmations) == len(ran) == 2
@@ -287,9 +332,11 @@ def test_chat_round_trip_uses_memory_result_and_requires_ui(chat, monkeypatch, f
     try:
         dialog = [{"role": "user", "content": "给小明发封邮件，说明天见"}]
         if followup:
+            from app.agents.prompting.prompt_layer import inject_dynamic_context, DYNAMIC_CONTEXT_HEADER
             dialog = [{"role": "user", "content": "小林的邮箱是lin@example.org"},
                       {"role": "assistant", "content": "记住了。"},
                       {"role": "user", "content": "给她发一封邮件，说明天见"}]
+            dialog = inject_dynamic_context(dialog, context=DYNAMIC_CONTEXT_HEADER + "\n[当前时间:12:30]")
         agent.run_sync_streaming(dialog, on_event=events.append)
         assert [ev.payload["tool_name"] for ev in events if ev.kind == "tool"] == ["lookup_email", "send_email"]
         assert events[-1].payload["status"] == "success"

@@ -129,6 +129,38 @@ def test_cancel_or_change_during_lookup_and_missing_result():
     assert device.actions == [(101, "开始")]
 
 
-@pytest.mark.parametrize("text", ["跨应用操作", "点击开始按钮", "请识别屏幕上的按钮", "帮我自动寻找按钮"])
+@pytest.mark.parametrize("text", [
+    "跨应用操作", "点击开始按钮", "请识别屏幕上的按钮", "帮我自动寻找按钮",
+    "我给你开发了一个控制屏幕，能够点击的工具，你试一下在微信上当前输入框输入一些内容然后发送",
+    "你有控制屏幕的工具吗", "看看当前窗口有哪些按钮", "帮我找一下微信的输入框",
+    "在微信输入框里填入这段内容", "把内容写进当前输入框", "切换到另一个应用再点击保存按钮",
+    "用 desktop_control 看看界面", "识别一下当前窗口的内容",
+    "你看一下当前窗口的内容", "在微信里输入测试内容", "帮我在微信输入一段内容",
+    "请在练习程序里输入一些内容", "查看微信有哪些输入框", "看下屏幕上有什么按钮",
+])
 def test_desktop_intent(text):
     assert detect_action_intent(text) == "desktop"
+
+
+@pytest.mark.parametrize("text,expected", [
+    ("不要控制屏幕", None), ("不要点击输入框", None),
+    ("帮我搜索微信输入框换行教程", "web_search"), ("找一下今天的新闻", "web_search"),
+    ("搜一下控制屏幕的软件", "web_search"), ("在微信里输入法无法切换", None),
+    ("提醒我打开微信窗口", "add_reminder"), ("帮我打开微信", "open_app"),
+    ("帮我在电脑上连续点击屏幕10次", "mouse_click"), ("给小明发一封邮件", "mail"),
+])
+def test_desktop_routing_preserves_other_requests(text, expected):
+    assert detect_action_intent(text) == expected
+
+
+@pytest.mark.parametrize("text", ["你在仔细找一下", "你再仔细找一下", "再找找那个工具", "再确认一下？"])
+def test_recheck_keeps_desktop_tools_only_after_desktop_turn(text):
+    assert detect_action_intent(text, previous="试一下控制屏幕的工具") == "desktop"
+    assert detect_action_intent(text, previous="鼠标连点三次") == "mouse_click"
+    assert detect_action_intent(text, previous="今天的新闻") != "desktop"
+    assert detect_action_intent(text, previous="不要控制屏幕") != "desktop"
+
+
+def test_recheck_does_not_override_a_new_target():
+    assert detect_action_intent("再仔细找一下电影内容", previous="识别微信窗口") == "web_search"
+    assert detect_action_intent("再看一下天气", previous="识别微信窗口") == "get_weather"

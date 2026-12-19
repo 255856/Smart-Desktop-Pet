@@ -4,6 +4,7 @@ import logging
 import re
 import json
 from contextvars import ContextVar
+from typing import Optional
 
 current_action_intent = ContextVar("action_intent", default=None)
 current_user_text = ContextVar("user_text", default="")
@@ -30,9 +31,11 @@ def intent_middleware():
         if turn is not None:
             if not turn.allowed or turn.sent:
                 request = request.override(tools=[t for t in request.tools if t.name != "send_sticker"])
+        if intent in ("desktop", "mouse_click", "web_search"):
+            log.info("本轮工具筛选：类别=%s，数量=%d，桌面操作可见=%s", intent, len(request.tools),
+                     any(t.name == "desktop_control" for t in request.tools))
         return await handler(request)
     return select_tools
-from typing import Optional
 
 log = logging.getLogger(__name__)
 
@@ -64,9 +67,20 @@ _INTENT_TOOL_PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
     ("mail", re.compile(
         r"(?:回复|回一下|回封|查找?|找一下|搜索|看看|看一下|写|发送?|寄).{0,32}?(?:邮件|来信|电邮|邮箱|收件箱|e-?mail|[\w.+-]+@[\w.-]+)"
         r"|(?:邮件|来信|电邮|收件箱).{0,16}?(?:回复|发送|发给|查找|搜索)", re.I)),
+    # 明确要上网找教程、软件时，不能把搜索词当作本机操作。
+    ("web_search", re.compile(
+        r"(?:联网搜|上网搜|网上搜|搜索|搜一下|查一下)[^，。！？\n]{0,32}(?:教程|攻略|插件|软件|用法)")),
+    # 桌面控件操作优先于联网搜索的「找一下」「内容」「消息」等泛词。
     ("desktop", re.compile(
-        r"识屏|识别.{0,15}(?:屏幕|窗口|界面|按钮)|跨应用|(?:操控|操作|控制)(?:电脑|桌面)|(?:寻找|找到?|点击|点一下|点开|按下).{0,24}(?:按钮|选项卡|菜单项)"
-        r"|(?:窗口|界面|应用).{0,28}(?:点击|点一下|查找|寻找|输入|填写|切换)|(?:自动)?(?:点击|点一下)[“「『]|切换到.{1,20}窗口")),
+        r"desktop_control|识屏|识别.{0,15}(?:屏幕|窗口|界面|按钮|输入框)|跨(?:应用|窗口)"
+        r"|(?:操控|操作|控制)(?:一下)?(?:电脑|桌面|屏幕|鼠标)"
+        r"|(?:寻找|找(?:到|一下)?|点击|点一下|点开|按下|查看|看看|看一?下).{0,24}(?:按钮|选项卡|菜单项|输入框|搜索框)"
+        r"|(?:查看|看看|看一?下|读取).{0,16}(?:窗口|界面|聊天框|屏幕)(?:上|里|中|内|的|有|显示|$)"
+        r"|(?:窗口|界面|应用).{0,28}(?:点击|点一下|查找|寻找|输入|填写|切换)"
+        r"|在(?:微信|QQ|WeChat|[^，。！？,\n]{1,12}(?:里|中|上))\s*(?:输入(?!法)|填入|键入|打几个字|打字)"
+        r"|(?:输入框|搜索框|编辑框|聊天框)(?:中|里|内|上)?\s*(?:输入|填写|填入|写入|键入|粘贴|打字)"
+        r"|(?:输入到|填到|填入|写入|写进|粘贴到).{0,16}(?:输入框|搜索框|编辑框|聊天框)"
+        r"|(?:自动)?(?:点击|点一下)[“「『]|切换到.{1,20}(?:窗口|应用)", re.I)),
     ("mouse_click", re.compile(
         r"(?:连点|连续点击|连续点|自动点击|鼠标(?:左键)?(?:单击|点击|双击)|(?:点击|单击|双击)(?:屏幕|鼠标|当前位置|这里|\s*\d+\s*次))")),
     # 中文动作：打开 / 启动 / 拉起 / 调出 / 运行 / 打开 XX 吧
@@ -144,7 +158,15 @@ _INTENT_TOOL_PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
         re.UNICODE)),
 )
 
-def detect_action_intent(text: str) -> Optional[str]:
+# 只匹配没有新宾语的短追问。「在仔细找一下」是「再仔细找一下」的常见输入误差。
+_RECHECK = re.compile(
+    r"(?:请|麻烦)?(?:你)?(?:帮我)?(?:再|在)?(?:仔细|认真)?(?:再)?"
+    r"(?:找找|找一?下|看看|看一?下|查查|查一?下|检查一下|确认一下)"
+    r"(?:那个工具|这个工具|工具列表)?(?:吧|呢|呀|啊)?[。？！!?]*"
+)
+
+
+def detect_action_intent(text: str, *, previous: str = "") -> Optional[str]:
     """轻量判定用户消息是否需要工具调用。
 
     返回：
@@ -156,6 +178,11 @@ def detect_action_intent(text: str) -> Optional[str]:
     if not text:
         return None
     text = text.strip()
+    if previous and _RECHECK.fullmatch(text):
+        # 只沿用可见的工具类别。上一轮的步骤和确认都不能带到本轮。
+        prior = detect_action_intent(previous)
+        if prior in ("desktop", "mouse_click"):
+            return prior
     for intent, pat in _INTENT_TOOL_PATTERNS:
         m = pat.search(text)
         if not m:
