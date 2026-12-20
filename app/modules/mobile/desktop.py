@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import threading
 import time
 
 from .service import APPS, GROUPS, REVIEW
@@ -12,6 +13,7 @@ class DesktopBridge:
         self.ui = ui
         self.last_frame = 0
         self.frame = None
+        self._frame_lock = threading.Lock()
         self.thinking = set()
 
     def state(self):
@@ -26,29 +28,30 @@ class DesktopBridge:
 
     def agent(self, service, device, thread):
         from app.agents.tools import ToolRegistry
+        from .commands import desktop_tool, music_request
 
         options = service._device(device)["options"]
         allowed = set().union(*(GROUPS.get(key, set()) for key in options))
 
         def create():
-            reg = ToolRegistry()
+            reg = ToolRegistry(mobile=True)
             brain = self.ui.brain
             if brain.cfg.brain.tools_enabled:
                 for name in sorted(allowed):
                     tool = brain.tool_registry.get(name)
                     if tool:
-                        reg.register(tool)
+                        reg.register(desktop_tool(tool) if name == "desktop_control" else tool)
             reg.seal_baseline()
             prompt = (
                 brain.cfg.character.persona + "\n主人正在手机上与你对话。只使用以下可用工具，"
-                "其他操作请明确说明未授权。等待实际回执，拒绝或结果未知时不得重试。\n"
+                "缺少工具时说明手机端当前可用范围，不猜测授权原因。等待实际回执，拒绝或结果未知时不得重试。\n"
                 + (", ".join(reg.names()) or "仅聊天，无工具")
             )
             if "mail" in options:
                 prompt += "\n发信先用 lookup_email 核对收件人，回复先用 search_mail 核对原信。"
             if "desktop" in options:
                 prompt += "\n只可打开以下应用，禁止传入路径。" + "、".join(sorted(APPS))
-                prompt += "\n桌面操作支持 observe、search、wait、click、input，每批先让主人核对。"
+                prompt += "\n桌面操作只按手机工具列出的动作执行，每批先让主人核对。只用明确应用名，不能使用当前窗口。"
             if "notes" in options:
                 prompt += f"\n只允许在 {service.notes} 目录读或新建 txt、md 便签。"
             agent = brain.create_agent(thread_id=thread, persona=prompt, registry=reg)
@@ -64,6 +67,9 @@ class DesktopBridge:
                 agent.close()
                 raise RuntimeError("手机工具确认服务未就绪")
             gate.tool_filter = lambda name, args: bool(reg.get(name)) and service.permits(device, name, args)
+            gate.tool_denial = lambda name, args: service.denial(device, name, args)
+            if reg.get("desktop_control"):
+                agent.desktop_request = lambda text: music_request(text, service.recent_questions(device))
             gate.confirm_always = REVIEW
             agent.on_confirm_needed(lambda call_id, name, args: service.confirm(device, name, args))
             return agent
@@ -162,13 +168,24 @@ class DesktopBridge:
             view = getattr(self.ui.pet.renderer, "_webengine_view", None)
             if not view or not view.isVisible():
                 return None
-            if time.monotonic() - self.last_frame < 0.24:
-                return self.frame
-            image = view.grab().scaled(260, 260, Qt.AspectRatioMode.KeepAspectRatio)
-            buf = QBuffer()
-            buf.open(QtCore.QIODevice.OpenModeFlag.WriteOnly)
-            self.frame = bytes(buf.data()) if image.save(buf, "PNG") else None
-            self.last_frame = time.monotonic()
-            return self.frame
+            return view.grab().toImage()
 
-        return self.ui._main_call(grab)
+        # 只在 Qt 主线程取图。多个订阅共用一帧，缩放和透明图编码留在工作线程。
+        with self._frame_lock:
+            now = time.monotonic()
+            if now - self.last_frame < 0.05:
+                return self.frame
+            image = self.ui._main_call(grab)
+            self.frame = None
+            self.last_frame = now
+            if image is None or image.isNull():
+                return None
+            image = image.scaled(260, 260, Qt.AspectRatioMode.KeepAspectRatio,
+                                 Qt.TransformationMode.SmoothTransformation)
+            for fmt, quality in (("WEBP", 76), ("PNG", -1)):
+                buf = QBuffer()
+                buf.open(QtCore.QIODevice.OpenModeFlag.WriteOnly)
+                if image.save(buf, fmt, quality):
+                    self.frame = bytes(buf.data())
+                    break
+            return self.frame

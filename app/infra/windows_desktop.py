@@ -11,7 +11,7 @@ import sys
 import time
 
 from app.core.platform.desktop_apps import BROWSERS, app_name
-from app.infra.desktop_plan import (PICK_EDITOR, Window, Stop, UnverifiedAction, Replan, WindowMissing,
+from app.infra.desktop_plan import (MUSIC_ACTIONS, PICK_EDITOR, Window, Stop, UnverifiedAction, Replan, WindowMissing,
                                     bind, key, private, run_steps, unsafe, validate)
 
 
@@ -73,7 +73,7 @@ def prepare(steps):
     if steps[0]["action"] == "search" and app_name(steps[0]["window"]) in BROWSERS:
         # 仅在确认后创建专用访客窗口，不枚举或绑定用户正在浏览的页面。
         return {}
-    if steps[0]["action"] == "search":
+    if steps[0]["action"] == "search" or steps[0]["action"] in MUSIC_ACTIONS:
         from app.infra.app_search import main_windows
         return bind(steps, main_windows(), 0)
     foreground = gui.GetForegroundWindow()
@@ -456,7 +456,8 @@ def execute(steps, scope, cancelled, *, music=None):
         with subprocess.Popen([sys.executable, "-m", "app.infra.windows_desktop"],
                               creationflags=subprocess.CREATE_NO_WINDOW, cwd=Path(__file__).resolve().parents[2],
                               stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL) as worker:
-            deadline = time.monotonic() + 28
+            # 冷启动可能消耗 20 秒，仍需为搜索和播放核对留出时间。
+            deadline = time.monotonic() + (44 if music and music.launch and not scope else 28)
             try:
                 from ctypes.wintypes import MSG
                 message = MSG()
@@ -495,7 +496,11 @@ if __name__ == "__main__":
         plan, bindings, music = json.load(sys.stdin)
         frozen = {k: Window(**v) for k, v in bindings.items()}
         validate(plan)
-        if plan[0]["action"] == "search":
+        if plan[0]["action"] in MUSIC_ACTIONS:
+            from app.infra.app_search import control_player
+            step = plan[0]
+            response = {"results": [control_player(WindowsDesktop(), frozen[step["window"]], step["action"])]}
+        elif plan[0]["action"] == "search":
             step = plan[0]
             app = app_name(step["window"])
             if app in BROWSERS:

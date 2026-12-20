@@ -200,6 +200,7 @@ class RiskyToolConfirm:
         self._executing = set()
         self._on_blocked = []
         self.tool_filter = None
+        self.tool_denial = None
         self.confirm_always = frozenset()
         self._companion_state = None
 
@@ -269,6 +270,8 @@ class RiskyToolConfirm:
                 return ToolMessage(content=json.dumps({"status": status, "tool": name,
                     "message": message}, ensure_ascii=False), tool_call_id=call_id, name=name)
             if outer.tool_filter and not outer.tool_filter(name, args):
+                if outer.tool_denial:
+                    return stopped("blocked", outer.tool_denial(name, args) or "当前设备授权已变更，请重新检查。")
                 return stopped("blocked", "当前设备未授权此操作或参数超出范围。")
             with outer._lock:
                 if key in outer._executing:
@@ -332,13 +335,17 @@ class RiskyToolConfirm:
                     if cancel and cancel():
                         return stopped("cancelled", "请求已取消。")
                     from app.agents.prompting.intent import matches_search, music_options, linked_desktop_task
-                    from app.infra.desktop_plan import validate, WindowMissing
+                    from app.infra.desktop_plan import MUSIC_ACTIONS, validate, WindowMissing
+                    from app.agents.prompting.intent import music_window_action
                     steps = args.get("steps") if isinstance(args, dict) else None
                     validate(steps)
                     if queued and any(s["action"] not in ("observe", "wait") for s in steps):
                         raise PlanError("不并行执行桌面操作，请将有先后顺序的步骤放在同一次调用中。")
                     step = steps[0]
                     text = current_user_text.get()
+                    if (step["action"] in MUSIC_ACTIONS or music_window_action(text)) and (
+                            step["action"] != music_window_action(text)):
+                        raise PlanError("请明确要求暂停网易云音乐或关闭网易云音乐主窗口。")
                     music = music_options(text)
                     if step["action"] == "search":
                         if not matches_search(step, text):
@@ -358,7 +365,7 @@ class RiskyToolConfirm:
                         scope = {}
                     if binding[-1] in ctx.desktop_replans:
                         raise PlanError("上次未找到目标，不能原样重复点击，请核对目标。")
-                    if ctx.desktop_uncertain and any(s["action"] in ("input", "click", "search") or s.get("send")
+                    if ctx.desktop_uncertain and any(s["action"] in ("input", "click", "search", *MUSIC_ACTIONS) or s.get("send")
                                                      for s in args["steps"]):
                         raise PlanError("之前的操作结果不确定，请先人工核对，未继续执行。")
                     check_input_targets(args["steps"], scope, ctx.desktop_no_edits)

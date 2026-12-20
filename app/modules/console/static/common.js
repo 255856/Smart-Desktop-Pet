@@ -39,7 +39,7 @@ function icon(name, size){
 
 const TOOL_NAME = {
   open_app:"打开应用", open_website:"打开网址", date_info:"查询日期",
-  list_desktop_files:"查看桌面文件",
+  list_desktop_files:"查看桌面文件", desktop_control:"操作电脑",
 };
 const STATUS_CN = {success:"成功", failed:"失败", running:"进行中", cancelled:"已取消",
                   chat:"正常对话", failure:"失败", partial:"部分完成", provider_error:"模型请求失败",
@@ -55,7 +55,7 @@ function runStatus(r){
 }
 // 还活着、还在跑的 run
 function runLive(r){ return !!r && String(r.status)==="running" && r.alive!==false; }
-const MODE_CN = {react:"智能体", single:"单轮对话"};
+const MODE_CN = {react:"智能体", single:"单轮对话", mobile:"手机"};
 
 function esc(s){return String(s==null?"":s)
   .replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;")

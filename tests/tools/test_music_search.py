@@ -60,6 +60,61 @@ def test_music_title_only_can_change_inside_music_operation(monkeypatch):
         music.current_window(WINDOW)
 
 
+@pytest.mark.parametrize("scenario", ["pause", "paused", "missing", "unknown", "changed"])
+def test_pause_requires_positive_playback_state(monkeypatch, scenario):
+    clicks = []
+    ui = NS(cancelled=lambda: False, roles={50011: "菜单项"}, api=NS(UIA_AutomationIdPropertyId=1),
+            act=lambda w, n, step, check: clicks.append(n.name))
+    monkeypatch.setattr(music, "time", NS(monotonic=iter(range(30)).__next__, sleep=lambda _: None))
+    monkeypatch.setattr(music, "current_window", lambda _: WINDOW)
+
+    def button(*args):
+        assert args[-1] == "btn_pc_minibar_play"
+        if scenario == "missing":
+            return None
+        name = "play" if scenario == "paused" or (clicks and scenario == "pause") else "pause"
+        return NS(CurrentName="other" if scenario == "changed" else name, CurrentControlType=50011)
+
+    monkeypatch.setattr(music, "_unique_button", button)
+    if scenario in ("pause", "paused"):
+        answer = music.control_player(ui, WINDOW, "pause_music")
+        assert ("已暂停" if scenario == "pause" else "没有播放") in answer
+    else:
+        with pytest.raises(UnverifiedAction if scenario == "unknown" else Stop):
+            music.control_player(ui, WINDOW, "pause_music")
+    assert clicks == (["pause"] if scenario in ("pause", "unknown") else [])
+
+
+def test_close_music_only_targets_the_unique_titlebar():
+    from app.infra.desktop_plan import validate
+
+    def icon(name, left, previous=None):
+        return NS(CurrentName=name, CurrentProcessId=WINDOW.pid, CurrentControlType=50006,
+                  CurrentIsOffscreen=False, CurrentIsEnabled=True, CurrentIsPassword=False, prev=previous,
+                  CurrentBoundingRectangle=NS(left=left, top=20, right=left+20, bottom=40))
+
+    main = icon("close", 950, icon("maximize", 920, icon("minimize", 890)))
+    items = [icon("close", 950), main]
+    root = NS(CurrentBoundingRectangle=NS(right=1000, top=0),
+              FindAll=lambda *_: NS(Length=len(items), GetElement=items.__getitem__))
+    tree = NS(ElementFromHandle=lambda _: root, CreatePropertyCondition=lambda *_: None,
+              ControlViewWalker=NS(GetPreviousSiblingElement=lambda node: node.prev))
+    ui = NS(tree=tree, api=NS(UIA_ImageControlTypeId=50006, TreeScope_Descendants=4, UIA_NamePropertyId=1))
+    assert music._titlebar_close(ui, WINDOW) is main
+    items.append(main)
+    with pytest.raises(Stop):
+        music._titlebar_close(ui, WINDOW)
+    items.pop()
+    main.CurrentProcessId += 1
+    with pytest.raises(Stop):
+        music._titlebar_close(ui, WINDOW)
+    close = {"window": "网易云音乐", "action": "close_music"}
+    validate([close])
+    for invalid in [[close, close], [dict(close, target="关闭")], [dict(close, window="记事本")]]:
+        with pytest.raises(Stop):
+            validate(invalid)
+
+
 @pytest.mark.parametrize("scenario", ["play", "already", "wrong", "absent", "cancel", "changed"])
 def test_music_playback_never_toggles_twice(monkeypatch, scenario):
     actions = []

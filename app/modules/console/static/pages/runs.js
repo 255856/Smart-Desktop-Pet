@@ -78,6 +78,7 @@ function renderRunList(){
   box.dataset.listSig=signatureKey;
   box.innerHTML=page.map(function(r){
     const tags=[];
+    if(r.mode==="mobile") tags.push('<span class="mini-tag">手机</span>');
     if(r.tool_calls>0) tags.push('<span class="mini-tag">'+icon("wrench",12)+' '+r.tool_calls+'</span>');
     if(r.total_steps>0) tags.push('<span class="mini-tag">'+icon("zap",12)+' '+r.total_steps+'</span>');
     return '<div class="run-item '+(r.id===state.selectedId?"active":"")+'" data-id="'+r.id+'">'
@@ -120,7 +121,7 @@ function rawKindClass(k){
 
 function toolPhase(name){
   const n=String(name||"");
-  const exact={"mcp_voice_sing":"合成语音","mcp_voice_speak":"合成语音",
+  const exact={"desktop_control":"桌面操作","mcp_voice_sing":"合成语音","mcp_voice_speak":"合成语音",
     "mcp_voice_status":"查看音色",
     "mcp_aw_aw_get_recent_activities":"看看你在忙什么",
     "mcp_fs_read_file":"读取文件"};
@@ -141,9 +142,15 @@ function toolPhase(name){
   return "执行中";
 }
 
-function renderToolCard(p){
+function renderToolCard(p,mobile=false){
   const name=p.name||p.tool_name||"?";
   const cn=TOOL_NAME[name]||name;
+  if(mobile){
+    const labels={ok:"已完成",error:"执行失败",denied:"未获许可",rejected:"已拒绝",blocked:"已拦截"};
+    const result=labels[p.status]||STATUS_CN[p.status]||"结果待核对";
+    return '<div class="tl-card tool"><div class="cap">'+icon("wrench")+' '+esc(cn)
+      +'<span class="mini-tag">'+esc(result)+'</span></div></div>';
+  }
   const args=p.args||p.arguments||{};
   let kvHtml="";
   try{
@@ -203,17 +210,20 @@ function renderDetail(r){
   const fallback=runLive(r)?"正在回复…":"暂无回复";
   panel.setAttribute("data-run-id", String(r.id));
   panel.innerHTML='<div class="detail">'
-    + '<div class="run-reading-head">'+badge(st)+'<span>'+fmtTime(r.started_at)+' · '+fmtDur(dur)+'</span></div>'
+    + '<div class="run-reading-head">'+badge(st)+'<span>'+(r.mode==="mobile"?"手机 · ":"")+fmtTime(r.started_at)
+    + (dur==null?"":" · "+fmtDur(dur))+'</span></div>'
     + '<h2 class="run-reading-title">'+esc(r.goal||"(无内容)")+'</h2>'
     + (isFail&&errMsg?'<div class="section-title">'+icon("xcircle")+' 错误信息</div>'
         + '<div class="error-banner"><span>'+icon("alert")+'</span><div>'+esc(errMsg)+'</div></div>':"")
     + (answerDupError
         ? '<div class="hint">'+icon("alert")+' 本次生成在出错前未产生有效回答，原因见上方错误信息。</div>'
         : '<div class="answer '+((st==="failed"||st==="interrupted")?"error":"")+'">'+(miniMd(answer)||fallback)+'</div>')
-    + '<details class="surface-details run-technical" data-raw="execution"><summary>执行详情 · '+Number(r.tool_calls||0)+' 次工具调用</summary></details>'
+    + (r.meta?.restored ? '<p class="hint">从手机任务补录，旧记录没有保存工具详情。</p>' :
+      '<details class="surface-details run-technical" data-raw="execution"><summary>执行详情 · '+Number(r.tool_calls||0)+' 次工具调用</summary></details>')
     + '</div>';
   // 事件中的原始 JSON 可能远大于回复本身，只在用户展开后排版。
   const execution=panel.querySelector(".run-technical");
+  if(!execution)return;
   execution.ontoggle=()=>{
     if(!execution.open||!execution.isConnected||execution.childElementCount>1)return;
     renderExecution(execution,r,answer,openRaw);
@@ -232,7 +242,7 @@ function renderExecution(execution,r,answer,openRaw){
       const p=e.payload||{};
       const live=(runLive(r)&&i===tl.length-1)?" live":"";
       if(e.kind==="tool")
-        return '<div class="tl-item tool'+live+'"><div class="node">'+icon("wrench")+'</div>'+renderToolCard(p)+'</div>';
+        return '<div class="tl-item tool'+live+'"><div class="node">'+icon("wrench")+'</div>'+renderToolCard(p,r.mode==="mobile")+'</div>';
       if(e.kind==="plan")
         return '<div class="tl-item plan'+live+'"><div class="node">'+icon("compass")+'</div>'+renderPlanCard(p)+'</div>';
       if(e.kind==="reflection")

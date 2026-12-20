@@ -445,6 +445,7 @@ class LangChainAgent:
         # 长期记忆（记忆 sidecar 客户端），跨 session 共享；注入时调 memory.system_block()
         self.memory_store = memory_store
         self.include_memory = True
+        self.desktop_request = None
         # 会话绑定：优先用 session_id 从 session_store 拿 thread_id
         self._session_id: Optional[str] = session_id
         self._session_store = session_store
@@ -897,6 +898,14 @@ class LangChainAgent:
         context = current_run_context.get()
         project = (self.cfg.project_orchestration and is_project_request(text)
                    and not (context and (context.parent_run_id or context.origin != "user")))
+        # 只向本轮执行校验提供解析后的指令，原消息、历史与会话记录不变。
+        direct = None
+        resolver = getattr(self, "desktop_request", None)
+        if (resolver and not project and context and context.interactive and isinstance(text, str)
+                and self.registry.get("desktop_control") in self.registry.tools_for_level(self._current_level())):
+            direct = resolver(text)
+            if direct:
+                text = direct[0]
         intent = None
         if not project and isinstance(text, str) and (count_request_actions(text) <= 1 or linked_desktop_task(text)):
             intent = detect_action_intent(text, previous=previous)
@@ -908,7 +917,10 @@ class LangChainAgent:
                 from app.modules.chat.sticker_policy import sticker_turn
                 with sticker_turn(self.thread_id, text, user=not project and not (context and
                         (context.parent_run_id or context.origin != "user"))):
-                    iterator = run_project(self, messages, cancel_check) if project else self._run(messages, cancel_check=cancel_check)
+                    if direct:
+                        iterator = self._run_desktop_step(direct[1])
+                    else:
+                        iterator = run_project(self, messages, cancel_check) if project else self._run(messages, cancel_check=cancel_check)
                     async with aclosing(iterator) as stream:
                         async for event in stream:
                             yield event
@@ -916,6 +928,35 @@ class LangChainAgent:
             previous_user_text.reset(prev_token)
             current_user_text.reset(user_token)
             current_action_intent.reset(token)
+
+    async def _run_desktop_step(self, step):
+        """单一明确步骤也必须通过原确认中间件、注册表、预算和工具执行器。"""
+        import json
+        import uuid
+        from langgraph.prebuilt.tool_node import ToolCallRequest
+
+        name = "desktop_control"
+        call_id = uuid.uuid4().hex
+        args = {"steps": [step]}
+        tool = _internal_tool_to_langchain(self.registry.get(name), self.registry)
+        request = ToolCallRequest(tool=tool, tool_call={
+            "type": "tool_call", "id": call_id, "name": name, "args": args,
+        }, state={}, runtime=None)
+
+        async def invoke(checked):
+            return await tool.ainvoke(checked.tool_call)
+
+        gate = self._confirm_ctrl.as_middleware()
+        reply = await gate.awrap_tool_call(request, invoke)
+        if reply.artifact:
+            result = reply.artifact
+            message = reply.content.removeprefix("失败：")
+        else:
+            result = json.loads(reply.content)
+            message = result["message"]
+        yield ("tool", name, json.dumps(args, ensure_ascii=False), message, result["status"],
+               {"tool_call_id": call_id, "error_code": result.get("error_code", "")})
+        yield ("done", message, {})
 
     @asynccontextmanager
     async def _request_session(self, cancel_check=None):

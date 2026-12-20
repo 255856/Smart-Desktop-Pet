@@ -85,7 +85,7 @@ def mobile(tmp_path, monkeypatch):
     bridge.release.set()
     service.stop()
     runtime.close()
-    service.db.close()
+    service.close()
 
 
 def pair(service, client):
@@ -110,6 +110,42 @@ def wait_for(fn):
     while not fn():
         assert time.monotonic() < end
         time.sleep(0.02)
+
+
+def test_console_tracks_mobile_and_restores_previous_jobs_once(mobile, tmp_path):
+    from app.agents.runtime.trace import TraceRecorder
+
+    service, api, bridge = mobile
+    device = pair(service, api)
+    recorder = TraceRecorder(tmp_path / "traces.db")
+    try:
+        run = api.post("/api/runs", json=MSG).json()["run_id"]
+        assert bridge.started.wait(2)
+        rows = recorder.list_run_summaries()
+        assert len(rows) == 1 and rows[0]["goal"] == "你好" and rows[0]["mode"] == "mobile"
+        assert rows[0]["status"] == "running"
+        bridge.release.set()
+        wait_for(lambda: not service.runtime.is_active())
+        assert api.post("/api/runs", json=MSG).json()["run_id"] == run
+        detail = recorder.get_run(rows[0]["id"])
+        assert (detail["final_answer"], detail["status"]) == ("早安", "chat")
+        assert device not in str(detail) and "不转发" not in str(detail)
+        with service.db:
+            service.db.execute(
+                "INSERT INTO jobs(device,request,run,created,status,question,answer) VALUES(?,?,?,?,?,?,?)",
+                (device, "previous", "a"*32, 12345, "blocked_by_policy", "旧问题", "旧回复"),
+            )
+        service.stop()
+        for _ in range(2):
+            again = MobileService(tmp_path, service.runtime, bridge, ORIGIN)
+            again.close()
+        new, old = recorder.list_runs()
+        assert new["id"] == detail["id"]
+        assert (old["goal"], old["final_answer"], old["started_at"]) == ("旧问题", "旧回复", 12345)
+        assert old["status"] == "blocked_by_policy" and old["finished_at"] is None
+        assert len(bridge.calls) == 1
+    finally:
+        recorder.close()
 
 
 def test_mobile_auth_and_isolation(mobile):
@@ -142,6 +178,77 @@ def test_mobile_auth_and_isolation(mobile):
     assert api.post("/api/voice", content=b"0" * 960002).status_code == 413
     service.admin("revoke", device)
     assert api.get("/api/me").status_code == 401
+
+
+def test_portrait_stream_checks_permission_after_each_capture(mobile):
+    service, api, bridge = mobile
+    path = "/api/portrait/stream"
+    assert api.get(path).status_code == 401
+    device = pair(service, api)
+    assert api.get(path).status_code == 403
+    service.admin("permissions", device, ["mirror"])
+    frames = iter([b"first", b"first", b"hidden"])
+
+    def portrait():
+        frame = next(frames)
+        if frame == b"hidden":
+            service.admin("permissions", device, [])
+        return frame
+
+    bridge.portrait = portrait
+    response = api.get(path)
+    assert response.headers["cache-control"] == "no-store"
+    assert response.content == (5).to_bytes(4, "big") + b"first"
+    assert api.get(path).status_code == 403
+
+
+def test_mobile_transparent_frames_cached_and_png_fallback(monkeypatch):
+    from app.modules.mobile.desktop import DesktopBridge
+    from app.core.qt.qt_compat import QImage
+
+    grabs = []
+    image = QImage(520, 260, QImage.Format_ARGB32)
+    image.fill(0x8000FF00)
+    view = SimpleNamespace(isVisible=lambda: True,
+                           grab=lambda: grabs.append(1) or SimpleNamespace(toImage=lambda: image))
+    bridge = DesktopBridge(SimpleNamespace(_main_call=lambda fn: fn(),
+                           pet=SimpleNamespace(renderer=SimpleNamespace(_webengine_view=view))))
+    data = bridge.portrait()
+    assert data.startswith((b"RIFF", b"\x89PNG"))
+    assert bridge.portrait() is data and len(grabs) == 1
+    restored = QImage.fromData(data)
+    assert (restored.width(), restored.height(), restored.pixelColor(0, 0).alpha()) == (260, 130, 128)
+    save = QImage.save
+    monkeypatch.setattr(QImage, "save", lambda image, buf, fmt, q: fmt == "PNG" and save(image, buf, fmt, q))
+    bridge.last_frame = 0
+    assert bridge.portrait().startswith(b"\x89PNG")
+    bridge.last_frame = 0
+    view.isVisible = lambda: False
+    assert bridge.portrait() is None
+
+
+def test_mobile_short_music_request_needs_recent_same_device_context(mobile):
+    from app.modules.mobile.commands import music_request
+
+    service, api, _ = mobile
+    first = pair(service, api)
+    second = pair(service, api)
+    now = int(time.time())
+    with service.db:
+        service.db.execute(
+            "INSERT INTO jobs(device,request,created,status,question) VALUES(?,?,?,?,?)",
+            (first, "old", now, "success", "关闭网易云音乐"),
+        )
+    pause = "那暂停音乐的播放"
+    assert music_request(pause, service.recent_questions(first))[1]["action"] == "pause_music"
+    assert music_request(pause, service.recent_questions(second)) is None
+    assert music_request(pause, ["打开计算器", "关闭网易云音乐"]) is None
+    with service.db:
+        service.db.execute("UPDATE jobs SET created=?", (now-310,))
+    assert music_request(pause, service.recent_questions(first)) is None
+    for text in ("不要关闭网易云音乐", "关闭网易云音乐吗？", "怎么暂停网易云音乐", "解释“暂停网易云”",
+                 "那搜梦回环但别播放", "搜梦回环然后发给小明并播放", "那搜梦回环这首歌播放一下吗"):
+        assert music_request(text, ["关闭网易云音乐"]) is None
 
 
 def test_retry_lost_pair_response_and_resume_approval(mobile):
@@ -460,6 +567,92 @@ def test_mobile_memory_only_when_enabled(desktop, monkeypatch, enabled):
         assert any("专属测试记忆" in item for item in captured) == enabled
     finally:
         agent.close()
+
+
+def test_mobile_desktop_schema_and_explanations(desktop):
+    from app.agents.tools import _desktop
+    from app.agents.prompting.prompt_layer import build_tool_handbook
+    from app.modules.mobile.service import OPTIONS
+
+    service, _, device, _ = desktop
+    _desktop.register(service.bridge.ui.brain.tool_registry)
+    service.admin("permissions", device, sorted(OPTIONS))
+    agent = service.bridge.agent(service, device, "mobile:"+device)
+    try:
+        def actions(reg):
+            schema = reg.get("desktop_control").parameters
+            return schema["properties"]["steps"]["items"]["properties"]["action"]["enum"]
+
+        assert "vision" not in actions(agent.registry) and "draft" not in actions(agent.registry)
+        assert "vision" in actions(service.bridge.ui.brain.tool_registry)
+        assert "focus" in actions(agent.registry)
+        assert "手机桌面操作" in build_tool_handbook(registry=agent.registry, level=10)
+        args = {"steps": [{"action": "focus", "window": "网易云音乐"}]}
+        assert service.permits(device, "desktop_control", args)
+        args["steps"][0]["action"] = "vision"
+        assert "视觉" in service.denial(device, "desktop_control", args)
+        args["steps"][0] = {"action": "click", "window": "当前窗口", "target": "播放"}
+        assert "窗口" in service.denial(device, "desktop_control", args)
+        service.admin("permissions", device, [])
+        assert "桌面操作" in service.denial(device, "desktop_control", args)
+    finally:
+        agent.close()
+
+
+def test_mobile_music_requests_follow_confirmation_and_scope(desktop, monkeypatch, tmp_path):
+    from app.agents.tools import _desktop
+    from app.infra import windows_desktop
+    from app.infra.desktop_plan import Window
+    from app.modules.mobile.service import OPTIONS
+    from app.agents.runtime.trace import TraceRecorder
+    from app.agents.runtime.langchain_agent import LangChainAgent
+
+    service, api, device, calls = desktop
+    _desktop.register(service.bridge.ui.brain.tool_registry)
+    service.admin("permissions", device, sorted(OPTIONS))
+    monkeypatch.setattr(service.bridge, "history", lambda: [])
+    monkeypatch.setattr(service.bridge, "publish", Bridge().publish)
+    monkeypatch.setattr(service.bridge, "animate", lambda *a: None)
+    win = Window(1, 2, "网易云音乐", "cloudmusic.exe", 42)
+    monkeypatch.setattr(windows_desktop, "prepare", lambda steps: {"网易云音乐": win})
+
+    def execute(steps, scope, cancel, *, music=None):
+        assert scope == {"网易云音乐": win} and not cancel()
+        calls.append((steps[0], music))
+        return ["已执行测试动作"]
+
+    async def no_llm(*a, **kw):
+        yield ("done", "未识别为单独的操作", {})
+
+    monkeypatch.setattr(windows_desktop, "execute", execute)
+    monkeypatch.setattr(LangChainAgent, "_run", no_llm)
+    for i, (text, action) in enumerate([
+        ("关闭网易云音乐", "close_music"), ("那暂停音乐的播放", "pause_music"),
+        ("那搜梦回环这首歌播放一下吧", "search"), ("关闭网易云音乐这个应用", "close_music"),
+    ]):
+        job = api.post("/api/runs", json={"request_id": str(i)*20, "text": text}).json()["run_id"]
+        wait_for(lambda: service.listing(device)["reviews"] or not service.runtime.is_active())
+        reviews = service.listing(device)["reviews"]
+        assert len(reviews) == 1 and len(calls) == i, service.job(device, job)["answer"]
+        review, = reviews
+        assert "网易云音乐" in review["args"] and action in review["args"]
+        if action == "search":
+            assert "播放" in review["args"] and "梦回环" in review["args"]
+        service.decide(device, job, review["id"], i != 3)
+        wait_for(lambda: not service.runtime.is_active())
+        if i != 3:
+            assert calls[-1][0]["action"] == action
+    assert len(calls) == 3 and calls[2][1].play and not calls[2][1].launch
+    assert calls[2][0]["text"] == "梦回环"
+    assert service.job(device, job)["status"] == "rejected_by_user"
+    recorder = TraceRecorder(tmp_path / "traces.db")
+    try:
+        rows = recorder.list_runs(include_events=True)
+        assert len(rows) == 4 and all(r["tool_calls"] == 1 for r in rows)
+        assert all(r["mode"] == "mobile" and r["status"] != "running" for r in rows)
+        assert all("args" not in e["payload"] for r in rows for e in r["events"])
+    finally:
+        recorder.close()
 
 
 @pytest.mark.parametrize("choice", ["approve", "reject", "revoke"])

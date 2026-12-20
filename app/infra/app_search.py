@@ -82,7 +82,7 @@ def _open_window(ui, step):
     else:
         _cancel(ui)
         path = _launch()
-    until = time.monotonic() + 10
+    until = time.monotonic() + (20 if path else 10)
     while time.monotonic() < until:
         _cancel(ui)
         try:
@@ -181,15 +181,112 @@ def _result_visible(ui, window, query):
 
 def _unique_button(ui, window, prop, value):
     api, tree = ui.api, ui.tree
+    types = {api.UIA_ButtonControlTypeId}
+    # 客户端的底栏播放键在暂停时也可能以菜单项暴露。不能放宽搜索区的匹配。
+    if value == "btn_pc_minibar_play" and prop == api.UIA_AutomationIdPropertyId:
+        types.add(api.UIA_MenuItemControlTypeId)
     root = tree.ElementFromHandle(window.hwnd)
     items = root.FindAll(api.TreeScope_Descendants, tree.CreatePropertyCondition(prop, value))
     matches = []
     for i in range(items.Length):
         el = items.GetElement(i)
-        if (el.CurrentControlType == api.UIA_ButtonControlTypeId and el.CurrentProcessId == window.pid
+        if (el.CurrentControlType in types and el.CurrentProcessId == window.pid
                 and not el.CurrentIsOffscreen and el.CurrentIsEnabled and not el.CurrentIsPassword):
             matches.append(el)
     return matches[0] if len(matches) == 1 else None
+
+
+def _titlebar_close(ui, window):
+    """只认主窗口标题栏连续的最小化、最大化、关闭控件，排除浮层里的同名图标。"""
+    api, tree = ui.api, ui.tree
+    root = tree.ElementFromHandle(window.hwnd)
+    rect = root.CurrentBoundingRectangle
+    prev = tree.ControlViewWalker.GetPreviousSiblingElement
+    items = root.FindAll(api.TreeScope_Descendants, tree.CreatePropertyCondition(api.UIA_NamePropertyId, "close"))
+    matches = []
+    for i in range(items.Length):
+        close = items.GetElement(i)
+        maximize = prev(close)
+        minimize = prev(maximize) if maximize else None
+        if (not minimize or minimize.CurrentName != "minimize"
+                or maximize.CurrentName not in ("maximize", "restore")):
+            continue
+        controls = (minimize, maximize, close)
+        if any(el.CurrentControlType != api.UIA_ImageControlTypeId or el.CurrentProcessId != window.pid
+               or el.CurrentIsOffscreen or not el.CurrentIsEnabled or el.CurrentIsPassword for el in controls):
+            continue
+        a, b, c = (el.CurrentBoundingRectangle for el in controls)
+        h = c.bottom - c.top
+        if (h > 0 and a.right <= b.left and b.right <= c.left and c.right > c.left
+                and max(abs(a.top - c.top), abs(b.top - c.top)) <= h / 2
+                and 0 <= rect.right - c.right <= 4 * h and 0 <= c.top - rect.top <= 4 * h):
+            matches.append(close)
+    if len(matches) != 1:
+        raise Stop("未识别到唯一的网易云音乐标题栏关闭按钮，未操作。")
+    return matches[0]
+
+
+def control_player(ui, window, action):
+    """只操作已绑定的网易云主窗口。暂停不是无条件切换播放状态。"""
+    from app.infra.windows_desktop import Node
+
+    def check():
+        _cancel(ui)
+        current_window(window)
+
+    check()
+    if action == "close_music":
+        import win32gui
+        import psutil
+
+        close = _titlebar_close(ui, window)
+        pattern = close.GetCurrentPattern(ui.api.UIA_InvokePatternId)
+        if not pattern or not ui.tree.CompareElements(close, _titlebar_close(ui, window)):
+            raise Stop("标题栏关闭按钮不可用或已变化，未操作。")
+        invoke = pattern.QueryInterface(ui.api.IUIAutomationInvokePattern)
+        check()
+        try:
+            invoke.Invoke()
+        except Exception as exc:
+            raise UnverifiedAction("关窗请求中断，请检查网易云音乐窗口，未重复点击。") from exc
+        deadline = time.monotonic() + 8
+        while time.monotonic() < deadline:
+            _cancel(ui)
+            if (not win32gui.IsWindow(window.hwnd) or not win32gui.IsWindowVisible(window.hwnd)
+                    or win32gui.IsIconic(window.hwnd)):
+                if win32gui.IsWindow(window.hwnd) and win32gui.IsIconic(window.hwnd):
+                    return "网易云音乐主窗口已最小化，客户端仍在运行。"
+                if psutil.pid_exists(window.pid):
+                    return "网易云音乐主窗口已关闭，客户端可能仍在托盘运行。"
+                return "网易云音乐主窗口已关闭，原窗口进程已退出。"
+            time.sleep(.1)
+        raise UnverifiedAction("已请求正常关闭，主窗口仍可见。请检查是否有退出提示。")
+    if action != "pause_music":
+        raise Stop("未识别的播放操作。")
+
+    def button():
+        return _unique_button(ui, window, ui.api.UIA_AutomationIdPropertyId, "btn_pc_minibar_play")
+
+    element = button()
+    if element and element.CurrentName == "play":
+        return "网易云音乐当前没有播放，不需要暂停。"
+    if not element or element.CurrentName != "pause":
+        raise Stop("未找到唯一可核实的暂停按钮，未点击。")
+    role = ui.roles[element.CurrentControlType]
+    node = Node("pause", role, "btn_pc_minibar_play", element)
+    check()
+    try:
+        ui.act(window, node, {"action": "click", "target": "pause"}, check)
+        deadline = time.monotonic() + 3
+        while time.monotonic() < deadline:
+            check()
+            changed = button()
+            if changed and changed.CurrentName == "play":
+                return "网易云音乐已暂停播放。"
+            time.sleep(.1)
+    except Exception as exc:
+        raise UnverifiedAction("暂停操作中断，请核对播放栏，未重复点击。") from exc
+    raise UnverifiedAction("已点击暂停，未核实播放状态，未重复点击。")
 
 
 def _playing(ui, window, query):
@@ -226,12 +323,14 @@ def _play_button(ui, window, query):
     cover = sibling(button)
     title = sibling(cover) if cover else None
     if (not title or cover.CurrentControlType != api.UIA_ImageControlTypeId
-            or title.CurrentControlType != api.UIA_TextControlTypeId or title.CurrentName != query
+            or title.CurrentControlType != api.UIA_TextControlTypeId
             or any(el.CurrentProcessId != window.pid or el.CurrentIsOffscreen for el in (cover, title))):
         return None
     art, label = cover.CurrentBoundingRectangle, title.CurrentBoundingRectangle
     if not (button.CurrentBoundingRectangle.bottom <= label.top < art.bottom and
             label.bottom > art.top and art.right <= label.left):
+        return None
+    if title.CurrentName != query:
         return None
     return Node("play 播放", "按钮", button.CurrentAutomationId or "", button)
 
@@ -248,7 +347,7 @@ def play_result(ui, window, query, check):
         if button:
             break
         if time.monotonic() >= deadline:
-            raise Stop("无法核实单曲区第一首与歌名完全一致，未点击播放。")
+            raise Stop("无法核实单曲区第一首与歌名完全一致，未点击播放。请核对歌名。")
         time.sleep(.2)
     check()
     fresh = _play_button(ui, window, query)
@@ -273,11 +372,18 @@ def play_result(ui, window, query, check):
 
 def _submit(ui, window, query, check):
     deadline = time.monotonic() + 7
+    candidate = None
     while True:
         check()
         pair = _controls(ui, window)
-        if pair:
+        # 冷启动时搜索框可能被替换，推荐词也会改变控件名称。仅在写入前等待稳定。
+        if pair and candidate and all(
+            a.name == b.name and a.automation_id == b.automation_id
+            and ui.tree.CompareElements(a.element, b.element)
+            for a, b in zip(candidate, pair, strict=True)
+        ):
             break
+        candidate = pair
         if time.monotonic() >= deadline:
             raise Stop("已找到网易云音乐主窗口，搜索框尚不可用，未填写。")
         time.sleep(.2)
@@ -293,6 +399,12 @@ def _submit(ui, window, query, check):
         raise Stop("网易云音乐搜索框有未核实的内容，未覆盖。")
     check()
     if previous != query:
+        # 提交前再次定位同一对控件，使用最新推荐词。Value 仍由 act 独立核对。
+        fresh = _controls(ui, window)
+        if not fresh or not all(ui.tree.CompareElements(a.element, b.element)
+                                for a, b in zip(pair, fresh, strict=True)):
+            raise Stop("搜索框或搜索按钮已更换，未填写。")
+        edit, button = fresh
         try:
             ui.act(window, edit, {"action": "input", "target": "搜索框", "text": query}, check,
                    previous=previous)

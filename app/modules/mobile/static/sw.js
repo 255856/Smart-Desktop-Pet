@@ -1,5 +1,5 @@
 "use strict";
-const cacheName = "pet-shell-v3";
+const cacheName = "pet-shell-v4";
 const files = ["/","/mobile.js","/mobile.css","/manifest.webmanifest","/icon-192.png","/icon-512.png"];
 self.addEventListener("install", e => e.waitUntil(caches.open(cacheName).then(c=>c.addAll(files)).then(()=>self.skipWaiting())));
 self.addEventListener("activate", e => e.waitUntil(caches.keys().then(keys=>Promise.all(

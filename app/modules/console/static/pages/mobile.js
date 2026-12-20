@@ -101,7 +101,7 @@
     const version = JSON.stringify(data.devices);
     if (version === fingerprint) return;
     fingerprint = version;
-    $("#mobileDevices").innerHTML = data.devices.length ? '<p>开启双向同步后，手机能查看电脑最近的聊天，手机问答也会写入电脑聊天。更改授权会停止该设备正在执行的任务。</p>'+
+    $("#mobileDevices").innerHTML = data.devices.length ? '<p>手机问答会保存在电脑「会话记录」，标记为「手机」。开启双向同步后，手机与电脑聊天窗口还会共享最近的对话。更改授权会停止该设备正在执行的任务。</p>'+
       data.devices.map(d=>'<fieldset class="mobile-device" data-device="'+esc(d.id)+'"><legend>'+esc(d.name)+
         ' · '+new Date(d.expires*1000).toLocaleDateString()+' 到期</legend><div class="set-toggle-grid">'+
         Object.entries(groups).map(([k,label])=>'<label><input type="checkbox" value="'+k+'"'+
@@ -146,7 +146,7 @@
     if (!btn) return;
     const row = btn.closest("[data-device]");
     const op = btn.dataset.mobile;
-    if (op==="revoke" && !confirm("解除这台设备的授权并删除它的手机任务记录？已同步到电脑聊天的内容会保留。")) return;
+    if (op==="revoke" && !confirm("解除这台设备的授权并删除它的手机任务记录？电脑上的会话记录和已同步的聊天会保留。")) return;
     manage(op,row?.dataset.device,row?$$("input:checked",row).map(c=>c.value):[]);
   });
   root.addEventListener("toggle", ()=>{

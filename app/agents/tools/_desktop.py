@@ -51,6 +51,16 @@ def desktop_control(**args):
                 time.monotonic() >= plan.expires or plan.expires != ctx.desktop_task_authorization.until))
         if stopped():
             raise Stop("请求已取消或本轮桌面授权已过期。")
+        from app.infra.desktop_plan import MUSIC_ACTIONS
+        if args["steps"][0]["action"] in MUSIC_ACTIONS:
+            from app.agents.prompting.intent import current_user_text, music_window_action
+            if music_window_action(current_user_text.get()) != args["steps"][0]["action"]:
+                raise Stop("音乐操作与本轮指令不匹配。")
+            if ctx.desktop_submitted:
+                raise Stop("本轮已提交操作，不重复执行。")
+            ctx.desktop_submitted.add(grant[1])
+            receipt, = execute(args["steps"], plan.scope, stopped)
+            return ToolResult("ok", receipt, error_code="desktop_music")
         if args["steps"][0]["action"] == "search":
             from app.agents.prompting.intent import current_user_text, matches_search, music_options
             text = current_user_text.get()
@@ -126,6 +136,7 @@ def register(reg):
         "应用户要求识别 Windows 窗口、按名称找按钮、跨应用连续操作。未知控件先 observe，"
         "用户指定 Edge、Chrome 或网易云音乐搜索时仅用单步 search，window 填指定应用，text 照抄搜索词。"
         "浏览器使用独立访客窗口向必应提交。网易云搜索并播放也只用一次 search，text 仅填歌名。"
+        "明确暂停或关闭网易云音乐主窗口时单步 pause_music 或 close_music，只传 window 和 action。"
         "本机会按用户原话决定是否启动和播放，勿另行打开、观察或点击播放。"
         "按名称或 #ID 操作。expect 只用点击后新出现的标签。input 只填空白输入框，不能填 OCR 文字。"
         "聊天消息直接单步 draft，window 填应用，target 填收件人，text 填全文，明确要求发送才传 send=true。"

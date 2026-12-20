@@ -238,7 +238,7 @@ You have **84 tools** available (74 内置 + 10 个 MCP 工具（4 个 ActivityW
 | `lookup_email` | `contact` |
 | `search_mail` | `query` |
 | `send_email` | `sender`, `recipient`, `subject`, `body`，回复时需 `reply_id` |
-| `desktop_control` | `steps`，包含 window、action，按需指定 target、expect、text、ocr、send |
+| `desktop_control` | `steps`，包含 window、action，按需指定 target、expect、text、ocr、send。明确要求暂停或关闭网易云音乐主窗口时单步调用 pause_music 或 close_music，只传 window 和 action。关窗可能收到托盘，不代表已暂停或退出进程。 |
 | `click_mouse` | `count`，可选 `interval_ms` |
 | `open_app` | `app_name` |
 | `open_website` | `url` |

@@ -130,8 +130,18 @@ def exercise(root, live, chat, invoke):
     runtime = ChatRuntimeService(snapshot_provider=snapshot)
     runtime._trace = lambda *args: None
     calls = []
+    portraits = []
 
     class Bridge(DesktopBridge):
+        def portrait(self):
+            from PIL import Image
+            from io import BytesIO
+
+            data = BytesIO()
+            Image.new("RGBA", (20, 20), (len(portraits) % 256, 90, 90, 180)).save(data, "WEBP", lossless=True)
+            portraits.append(time.monotonic())
+            return data.getvalue()
+
         def agent(self, service, device, thread):
             if live:
                 return super().agent(service, device, thread)
@@ -279,6 +289,7 @@ def exercise(root, live, chat, invoke):
             assert gate.service.admin()["devices"][0]["options"] == ["sync"]
             opt = "basic" if live else "desktop"
             admin.locator(".mobile-device input[value=" + opt + "]").check()
+            admin.locator(".mobile-device input[value=mirror]").check()
             admin.locator('[data-mobile="permissions"]').click()
             admin.wait_for_timeout(550)
             assert opt in gate.service.admin()["devices"][0]["options"]
@@ -294,6 +305,26 @@ def exercise(root, live, chat, invoke):
             expect(page.locator("#online")).to_contain_text("双向同步")
             assert opt in gate.service.admin()["devices"][0]["options"]
             thread = page.locator("#messages")
+            page.locator("[data-tab=account]").click()
+            page.locator("#mirror").check()
+            page.locator("[data-tab=chat]").click()
+            expect(page.locator("#live")).to_have_js_property("naturalWidth", 20)
+            page.wait_for_timeout(1300)
+            page.locator("[data-tab=account]").click()
+            page.locator("#mirror").uncheck()
+            page.wait_for_timeout(300)
+            count = len(portraits)
+            assert count >= 8, count
+            page.wait_for_timeout(500)
+            assert len(portraits) == count and page.locator("#live").is_hidden()
+            print("portrait fps (local fixture)", round((count - 1) / (portraits[-1] - portraits[0]), 1))
+            page.locator("#mirror").check()
+            page.locator("[data-tab=chat]").click()
+            expect(page.locator("#live")).to_be_visible()
+            admin.locator(".mobile-device input[value=mirror]").uncheck()
+            admin.locator('[data-mobile="permissions"]').click()
+            expect(page.locator("#live")).to_be_hidden()
+            assert "mirror" not in gate.service.admin()["devices"][0]["options"]
             if not live:
                 desktop_message("user", "电脑留言")
                 thread.get_by_text("电脑留言", exact=True).wait_for()
@@ -397,6 +428,18 @@ def exercise(root, live, chat, invoke):
                 page.locator("#pairForm button").wait_for()
             phone.close()
             stop_entry(admin, gate)
+            admin.locator(".tab[data-tab=runs]").click()
+            row = admin.locator("#runList .run-item").filter(has_text=question)
+            expect(row).to_have_count(1)
+            expect(row.locator(".mini-tag").first).to_have_text("手机")
+            row.click()
+            expect(admin.locator("#detailPanel .run-reading-title")).to_have_text(question)
+            expect(admin.locator("#detailPanel .answer")).not_to_have_text("暂无回复")
+            if live:
+                admin.locator("#detailPanel .run-technical summary").click()
+                card = admin.locator("#detailPanel .tl-card.tool").filter(has_text="查看时间").first
+                expect(card).to_contain_text("已完成")
+                expect(card.locator(".kv, .result-box")).to_have_count(0)
             admin.close()
             browser.close()
             assert not errors, errors

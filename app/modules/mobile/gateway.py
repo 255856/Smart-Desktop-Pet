@@ -66,6 +66,7 @@ def mobile_app(service: MobileService):
     origin = checked_origin(service.origin)
     hostname = urlsplit(origin).netloc
     streams = set()
+    portraits = set()
     recording = asyncio.Lock()
 
     @app.middleware("http")
@@ -245,7 +246,41 @@ def mobile_app(service: MobileService):
         service.check(device, "mirror")
         if not frame:
             raise HTTPException(409, "请先在电脑显示 Live2D 桌宠")
-        return Response(frame, media_type="image/png")
+        return Response(frame, media_type="image/webp" if frame.startswith(b"RIFF") else "image/png")
+
+    @app.get("/api/portrait/stream")
+    async def portrait_stream(request: Request):
+        device = request.state.info["id"]
+        service.check(device, "mirror")
+        if len(portraits) >= 4:
+            raise HTTPException(429, "当前角色画面连接过多")
+
+        async def frames():
+            if len(portraits) >= 4:
+                return
+            marker = object()
+            portraits.add(marker)
+            previous, sent = None, 0
+            try:
+                while service.active:
+                    start = time.monotonic()
+                    service.check(device, "mirror")
+                    frame = await run_in_threadpool(service.bridge.portrait)
+                    service.check(device, "mirror")
+                    if not frame:
+                        return
+                    # 4 字节大端长度 + 透明 WebP 或 PNG。静止时每两秒保活一次。
+                    if frame != previous or start - sent >= 2:
+                        yield len(frame).to_bytes(4, "big") + frame
+                        previous, sent = frame, start
+                    await asyncio.sleep(max(0.01, 1 / 15 - (time.monotonic() - start)))
+            except (HTTPException, TimeoutError, RuntimeError):
+                return
+            finally:
+                portraits.discard(marker)
+
+        return StreamingResponse(frames(), media_type="application/octet-stream",
+                                 headers={"X-Accel-Buffering": "no"})
 
     @app.get("/")
     @app.get("/{asset}")

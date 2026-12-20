@@ -110,6 +110,17 @@ def _search_request(text):
     return app, query, options
 
 
+def music_window_action(text):
+    """只认单独的明确命令，不从引语、否定句或模型参数推断关窗。"""
+    command = re.sub(r"^(?:请|麻烦|那|帮我|给我|你|现在|把|再|\s)*", "", text).strip(" 。！!吧啊")
+    app = r"网易云(?:音乐)?"
+    if re.fullmatch(rf"(?:关(?:闭|掉)?(?:一下)?{app}(?:这个应用|客户端|主窗口|窗口)?|{app}(?:这个应用|主窗口)?关(?:闭|掉))", command):
+        return "close_music"
+    if re.fullmatch(rf"(?:暂停(?:一下)?{app}(?:的?播放)?|{app}(?:的?播放)?暂停(?:一下)?(?:播放)?)", command):
+        return "pause_music"
+    return None
+
+
 def desktop_search(text: str) -> tuple[str, str] | None:
     request = _search_request(text)
     return request[:2] if request else None
@@ -340,6 +351,8 @@ def detect_action_intent(text: str, *, previous: str = "") -> Optional[str]:
     text = text.strip()
     if removal_request(text):
         return "recycle"
+    if music_window_action(text):
+        return "desktop"
     if previous and (_RECHECK.fullmatch(text) or re.fullmatch(
             r"(?:你|我)?(?:已经|刚刚)?(?:打开|恢复)(?:了)?(?:窗口|程序|应用)了?[啊呀吧。！!]*|(?:你)?(?:重新|再)试一?下[。！!]*", text)):
         # 只沿用可见的工具类别。上一轮的步骤和确认都不能带到本轮。

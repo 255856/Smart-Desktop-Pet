@@ -10,7 +10,7 @@ const actions = {lookup_email:"核对联系人",search_mail:"查询邮件",send_
   system_info:"电脑状态",calculate:"计算",get_weather:"天气",list_reminders:"查询提醒",add_reminder:"添加提醒",
   play_animation:"播放动作",get_pet_status:"桌宠状态",get_current_time:"时间",recall_memory:"查找记忆"};
 let me, active, stream, ticket, draftRequest, lastEvent, recording, notifying = false, refreshBusy = false, submitting = false;
-let reconnectTimer, portraitTimer, frameURL, lastJobs, revision, syncing = false, refreshPending = false;
+let reconnectTimer, portraitTimer, frameURL, portraitRequest, lastJobs, revision, refreshPending = false;
 let pairing=false, pairAttempt, pairEpoch=0, pairProblem="", pending=false;
 let jobs=[], desktopMessages=[], historyVersion, localVersion, shared=false;
 let syncError="", latestRun;
@@ -271,7 +271,8 @@ const fields={app_name:"应用",sender:"发件人",recipient:"收件人",subject
   query:"检索词",contact:"联系人",offset:"起始位置",path:"文件位置",content:"内容",food_name:"食物",max_chars:"字数上限",
   category:"分类",kind:"类型",importance:"重要性",scope:"范围",supersedes:"替换编号",delay_minutes:"延时分钟",at_time:"提醒时间",
   steps:"操作顺序",window:"窗口",action:"操作",target:"目标",text:"文字",ocr:"文字识别",expect:"预期结果",send:"同时发送"};
-const steps={observe:"识别界面",search:"搜索",wait:"等待出现",click:"点击",input:"填写空白输入框"};
+const steps={observe:"识别界面",search:"搜索",wait:"等待出现",click:"点击",input:"填写空白输入框",
+  focus:"切换到前台",pause_music:"暂停网易云音乐",close_music:"关闭网易云音乐主窗口"};
 function describe(args,container){
   for(const [key,value] of Object.entries(args)){
     container.append(el("strong",fields[key]||key));
@@ -439,30 +440,88 @@ for(const btn of document.querySelectorAll("[data-tab]")){
 }
 function hidePortrait(){
   clearTimeout(portraitTimer);
+  portraitRequest?.abort();
+  portraitRequest=null;
   $("live").hidden=true;
   $("live").removeAttribute("src");
   if(frameURL) URL.revokeObjectURL(frameURL);
   frameURL=null;
 }
-async function portrait(){
-  clearTimeout(portraitTimer);
-  if(!$("mirror").checked||$("chat").hidden||document.hidden) return hidePortrait();
-  if(syncing) return;
-  syncing=true;
-  try{
-    const r=await fetch("/api/portrait",{cache:"no-store"});
-    if(!r.ok) throw Error();
-    const blob=await r.blob();
-    if(document.hidden||!$("mirror").checked||$("chat").hidden) return;
-    if(frameURL) URL.revokeObjectURL(frameURL);
-    frameURL=URL.createObjectURL(blob);
-    $("live").src=frameURL;
-    $("live").hidden=false;
-    portraitTimer=setTimeout(portrait,navigator.connection?.saveData?1500:350);
-  }catch{hidePortrait();notice("角色画面不可用，请检查电脑桌宠是否可见。");$("mirror").checked=false;}
-  finally{syncing=false;}
+function showFrame(bytes){
+  const next=URL.createObjectURL(new Blob([bytes],{type:bytes[0]===82?"image/webp":"image/png"}));
+  $("live").src=next;
+  $("live").hidden=false;
+  if(frameURL) URL.revokeObjectURL(frameURL);
+  frameURL=next;
 }
-$("mirror").onchange=portrait;
+async function readFrames(reader,request,keepAlive){
+  let pending=new Uint8Array(0);
+  try{
+    while(!request.signal.aborted){
+      const {done,value}=await reader.read();
+      if(done||request.signal.aborted) return;
+      const chunk=new Uint8Array(pending.length+value.length);
+      chunk.set(pending);
+      chunk.set(value,pending.length);
+      const view=new DataView(chunk.buffer);
+      let offset=0, latest;
+      // 代理可能拆开长度字段，也可能合并多帧。一次只展示最后一张完整画面。
+      while(chunk.length-offset>=4){
+        const length=view.getUint32(offset);
+        if(!length||length>512*1024) throw Error();
+        if(chunk.length-offset<length+4) break;
+        latest=chunk.subarray(offset+4,offset+4+length);
+        offset+=4+length;
+      }
+      pending=chunk.slice(offset);
+      if(latest){
+        keepAlive();
+        showFrame(latest);
+      }
+    }
+  }finally{reader.releaseLock();}
+}
+async function portrait(single=false){
+  clearTimeout(portraitTimer);
+  if(!$("mirror").checked||$("chat").hidden||document.hidden||!me?.options.includes("mirror")) return hidePortrait();
+  if(portraitRequest) return;
+  const request=portraitRequest=new AbortController();
+  const save=navigator.connection?.saveData;
+  const streaming=single!==true&&!save&&typeof ReadableStream!=="undefined";
+  let timer;
+  function keepAlive(){
+    clearTimeout(timer);
+    timer=setTimeout(()=>request.abort(),6000);
+  }
+  keepAlive();
+  try{
+    const r=await fetch(streaming?"/api/portrait/stream":"/api/portrait",{cache:"no-store",signal:request.signal});
+    if(portraitRequest!==request) return;
+    if([401,403,409].includes(r.status)){
+      hidePortrait();
+      $("mirror").checked=false;
+      notice(r.status===409?"请先在电脑显示 Live2D 桌宠。":"角色同步授权已失效。");
+      return;
+    }
+    if(!r.ok) throw Error();
+    if(streaming){
+      await readFrames(r.body.getReader(),request,keepAlive);
+      if(portraitRequest===request) portraitTimer=setTimeout(()=>portrait(true),250);
+    }else{
+      const bytes=new Uint8Array(await r.arrayBuffer());
+      if(portraitRequest!==request || request.signal.aborted) return;
+      showFrame(bytes);
+      portraitTimer=setTimeout(()=>portrait(true),save?1500:160);
+    }
+  }catch{
+    if(portraitRequest===request) portraitTimer=setTimeout(()=>portrait(streaming),streaming?200:1500);
+  }finally{
+    clearTimeout(timer);
+    request.abort();
+    if(portraitRequest===request) portraitRequest=null;
+  }
+}
+$("mirror").onchange=()=>portrait();
 function stopVoice(discard=false){
   if (!recording) return;
   recording.discard=discard;
@@ -528,7 +587,8 @@ document.addEventListener("visibilitychange",()=>{
   else{refresh();portrait();}
 });
 addEventListener("online",refresh);
-addEventListener("pageshow",refresh);
+addEventListener("pagehide",hidePortrait);
+addEventListener("pageshow",()=>{refresh();portrait();});
 setInterval(refresh,2500);
 if("serviceWorker" in navigator) navigator.serviceWorker.register("/sw.js").catch(()=>notice("暂时无法缓存页面。"));
 refresh();

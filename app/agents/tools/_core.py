@@ -659,7 +659,8 @@ class Tool:
 
 
 class ToolRegistry:
-    def __init__(self) -> None:
+    def __init__(self, *, mobile: bool = False) -> None:
+        self.mobile = mobile
         self._tools: dict[str, Tool] = {}
         # 执行期白名单的基线快照（生产注册表启动时 seal 一次）
         self._baseline: Optional[frozenset[str]] = None

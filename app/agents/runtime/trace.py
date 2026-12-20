@@ -141,6 +141,7 @@ class TraceRecorder:
         # 当前 run 上下文（嵌套：trace() 上下文管理器）
         self._current_run: Optional[str] = None
         self._seq_counter: dict[str, int] = {}
+        self._tool_calls: dict[str, int] = {}
         # 本 recorder 自己的启动时刻 + 还没收尾的 run：
         # 孤儿回收靠这两个东西分清「上一轮进程留下的」和「我正在跑的」
         self._started_at: float = time.time()
@@ -251,8 +252,8 @@ class TraceRecorder:
                 log.debug("trace: 补列 %s 失败: %s", name, e)
 
     def begin_run(self, goal: str, mode: str = "react",
-                  meta: Optional[dict] = None) -> str:
-        rid = f"r{uuid.uuid4().hex[:12]}"
+                  meta: Optional[dict] = None, *, run_id: str | None = None) -> str:
+        rid = run_id or f"r{uuid.uuid4().hex[:12]}"
         rec = RunRecord(id=rid, goal=goal, mode=mode, meta=meta or {})
         with self._lock, self._conn() as c:
             c.execute(
@@ -268,6 +269,18 @@ class TraceRecorder:
         self._open_runs.add(rid)
         log.debug("trace begin_run: %s goal=%r", rid, goal[:60])
         return rid
+
+    def restore_mobile_runs(self, jobs) -> int:
+        """只补有正文的旧任务。旧版没有完成时间和工具详情，不推算数据。"""
+        with self._conn() as c:
+            cur = c.executemany(
+                "INSERT OR IGNORE INTO runs (id,goal,mode,started_at,status,final_answer,meta_json) "
+                """VALUES (?,?,'mobile',?,?,?,'{"restored":true}')""",
+                ((run, question, created, status, answer) for run, question, created, status, answer in jobs
+                 if run and len(run) == 32 and all(ch in "0123456789abcdef" for ch in run)
+                 and question and status != "running"),
+            )
+            return cur.rowcount
 
     def end_run(self, rid: str, final_answer: str = "",
                 status: str = "success") -> None:
@@ -366,14 +379,12 @@ class TraceRecorder:
                  time.time()),
             )
 
-    _tool_calls: dict[str, int] = {}
-
     def list_run_summaries(self, limit: int = 50) -> list[dict]:
         """列表只读标题和状态，跳过回复全文以及执行参数的 JSON 解码。"""
         limit = max(1, min(int(limit), 100))
         with self._conn() as c:
             rows = c.execute(
-                "SELECT id, goal, started_at, finished_at, total_steps, tool_calls, status, pid "
+                "SELECT id, goal, mode, started_at, finished_at, total_steps, tool_calls, status, pid "
                 "FROM runs ORDER BY started_at DESC, rowid DESC LIMIT ?", (limit,)
             ).fetchall()
         now = time.time()

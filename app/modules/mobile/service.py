@@ -5,6 +5,7 @@ from __future__ import annotations
 import hashlib
 import hmac
 import json
+import logging
 from pathlib import Path
 import secrets
 import sqlite3
@@ -15,6 +16,10 @@ import uuid
 from fastapi import HTTPException
 
 from app.agents.runtime.events import current_run_context
+from app.agents.runtime.trace import TraceRecorder
+from .commands import MOBILE_ACTIONS
+
+log = logging.getLogger(__name__)
 
 GROUPS = {
     "basic": {
@@ -82,6 +87,33 @@ class MobileService:
         with self.db:
             self.db.execute("DELETE FROM devices WHERE expires<=?", (time.time(),))
             self.db.execute("DELETE FROM jobs WHERE device NOT IN (SELECT id FROM devices)")
+        self.trace = None
+        try:
+            self.trace = TraceRecorder(directory / "traces.db")
+            self.trace.restore_mobile_runs(self.db.execute(
+                "SELECT run,question,created,status,answer FROM jobs WHERE question IS NOT NULL ORDER BY rowid"
+            ))
+        except sqlite3.Error:
+            log.exception("手机会话记录暂时不可用")
+
+    def _record(self, action, run, value=""):
+        # 使用手机运行编号，和桌面聊天窗口的当前轮次分开。只记工具状态，不记录参数或原始回执。
+        if not self.trace:
+            return
+        try:
+            if action == "start":
+                self.trace.begin_run(value, mode="mobile", run_id=run)
+            elif action == "tool":
+                self.trace.record(run, "tool", {
+                    "tool_name": value.get("tool_name", ""),
+                    "status": value.get("status", "unknown"),
+                    "result": value.get("status", "unknown"),
+                    "error_code": value.get("error_code", ""),
+                })
+            else:
+                self.trace.end_run(run, value, status=action)
+        except sqlite3.Error:
+            log.exception("手机会话记录写入失败")
 
     def revision(self, device):
         with self.lock:
@@ -204,6 +236,7 @@ class MobileService:
         for row in self.db.execute("SELECT run FROM jobs WHERE device=? AND status='running'", (device,)):
             if row[0]:
                 self.runtime.cancel(row[0])
+                self._record("interrupted", row[0])
         for entry in self.reviews.values():
             if entry["device"] == device:
                 entry["done"].set()
@@ -223,6 +256,8 @@ class MobileService:
         self.stop()
         with self.lock:
             self.db.close()
+            if self.trace:
+                self.trace.close()
 
     def has_option(self, device, option):
         try:
@@ -231,8 +266,48 @@ class MobileService:
         except HTTPException:
             return False
 
+    def recent_questions(self, device):
+        with self.lock:
+            self._device(device)
+            return [r[0] for r in self.db.execute(
+                "SELECT question FROM jobs WHERE device=? AND status!='running' AND question IS NOT NULL "
+                "AND created>=? ORDER BY rowid DESC LIMIT 2", (device, int(time.time()) - 300)
+            )]
+
+    def denial(self, device, name, args):
+        if name == "desktop_control":
+            if not self.has_option(device, "desktop"):
+                return "请在电脑「手机连接」为这台设备勾选「桌面操作」并保存授权。"
+            steps = args.get("steps") if isinstance(args, dict) else None
+            if not isinstance(steps, list) or not 1 <= len(steps) <= 12:
+                return "请提供 1 到 12 步桌面操作。"
+            for step in steps:
+                if not isinstance(step, dict):
+                    return "桌面步骤格式不正确。"
+                if step.get("action") == "vision" or step.get("vision"):
+                    return "手机端不向视觉模型上传窗口截图，请使用本机控件识别。"
+                if step.get("action") == "draft" or step.get("send"):
+                    return "手机端暂不代发聊天消息，请在电脑核对草稿。"
+                if str(step.get("target", "")).strip() == "用户选定":
+                    return "手机无法用 F8 手选输入框，请指定具体控件。"
+                window = step.get("window")
+                if not isinstance(window, str) or window.strip() in ("", "当前窗口", "前台窗口"):
+                    return "请指定应用名称或唯一的窗口标题，手机无法确认电脑的当前窗口。"
+                if step.get("action") not in MOBILE_ACTIONS:
+                    return "手机端不支持该桌面动作。可指定应用搜索、点击、填写或控制网易云音乐。"
+            return ""
+        if name == "open_app" and self.has_option(device, "desktop"):
+            return "手机只能打开计算器、记事本、网易云音乐、Edge 或 Chrome，请使用应用名称。"
+        if name in GROUPS["notes"] and self.has_option(device, "notes"):
+            return "手机只能在电脑的手机便签目录内读取或新建 txt、md 文件。"
+        if name == "remember_fact" and self.has_option(device, "memory"):
+            return "手机可以添加记忆，不能替换旧记忆。"
+        return "这台设备没有对应的工具权限，请检查电脑「手机连接」中的设备授权。"
+
     def permits(self, device, name, args):
         try:
+            if name == "desktop_control":
+                return not self.denial(device, name, args)
             options = self._device(device)["options"]
             if not any(name in GROUPS.get(key, ()) for key in options) or not isinstance(args, dict):
                 return False
@@ -252,17 +327,6 @@ class MobileService:
                     and self.notes.resolve().parent == self.notes.parent.resolve()
                     and not path.is_symlink()
                 )
-            if name == "desktop_control":
-                return bool(args.get("steps")) and all(
-                    isinstance(step, dict)
-                    and step.get("action") in {"observe", "search", "wait", "click", "input"}
-                    and not step.get("send")
-                    and not step.get("vision")
-                    and step.get("target") != "用户选定"
-                    and isinstance(step.get("window"), str)
-                    and step["window"].strip() not in ("", "当前窗口", "前台窗口")
-                    for step in args["steps"]
-                )
             return True
         except (HTTPException, TypeError, ValueError, OSError, RuntimeError):
             return False
@@ -272,7 +336,14 @@ class MobileService:
         if not ctx or ctx.thread_id != "mobile:" + device or not self.permits(device, name, args):
             return False
         run = ctx.run_id
-        shown = json.dumps(args, ensure_ascii=False, indent=2)
+        display = args
+        if name == "desktop_control":
+            from app.infra.desktop_plan import MUSIC_ACTIONS, confirmation, current_plan
+
+            plan = current_plan.get()
+            if plan and (plan.music or args["steps"][0]["action"] in MUSIC_ACTIONS):
+                display = {**args, "操作说明": confirmation(args["steps"], plan.scope, music=plan.music)}
+        shown = json.dumps(display, ensure_ascii=False, indent=2)
         if len(shown) > 20000 or any(
             c in shown for c in "\u202a\u202b\u202c\u202d\u202e\u2066\u2067\u2068\u2069"
         ):
@@ -394,6 +465,10 @@ class MobileService:
 
             def received(event):
                 nonlocal waiting
+                if event.kind == "tool":
+                    with self.lock:
+                        if self.active:
+                            self._record("tool", event.run_id, event.payload)
                 if waiting and event.kind == "text":
                     waiting = False
                     if self.has_option(device, "mirror"):
@@ -406,7 +481,7 @@ class MobileService:
                     if not self.active:
                         return
                     self._changed(device)
-                    self.db.execute(
+                    updated = self.db.execute(
                         "UPDATE jobs SET status=?,answer=?,last_seq=? WHERE device=? AND request=?",
                         (result["status"], result["text"][:64000], event.payload["seq"], device, request_id),
                     )
@@ -416,6 +491,8 @@ class MobileService:
                         (device, device),
                     )
                     self.db.commit()
+                    if updated.rowcount:
+                        self._record(result["status"], event.run_id, result["text"][:64000])
                     publish = (
                         sync and bool(result["text"]) and result["status"] != "cancelled"
                         and self.has_option(device, "sync") and not self.runtime.is_cancelled(event.run_id)
@@ -473,6 +550,7 @@ class MobileService:
                 raise HTTPException(409, "桌宠忙，请稍后再试") from exc
             self.db.execute("UPDATE jobs SET run=? WHERE device=? AND request=?", (run, device, request_id))
             self.db.commit()
+            self._record("start", run, text)
             self._changed(device)
             return run
 

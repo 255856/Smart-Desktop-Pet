@@ -15,6 +15,8 @@ ACTIONS = {"observe": "识别界面", "click": "点击", "input": "填写空白�
 ACTIONS["draft"] = "核对消息草稿"
 ACTIONS["vision"] = "视觉识别界面结构"
 ACTIONS["search"] = "在指定应用搜索"
+MUSIC_ACTIONS = {"pause_music": "暂停网易云音乐", "close_music": "关闭网易云音乐主窗口"}
+ACTIONS.update(MUSIC_ACTIONS)
 _TEXT = {"type": "string", "minLength": 1, "maxLength": 100}
 SCHEMA = {
     "type": "object", "additionalProperties": False, "required": ["steps"],
@@ -220,6 +222,11 @@ def validate(steps):
                 s = s.replace("\n", " ")
             if isinstance(s, str) and (not s.strip() or not s.isprintable()):
                 raise PlanError(prefix + "只允许可见的单行文字。")
+        if op in MUSIC_ACTIONS:
+            if (len(steps) != 1 or set(step) != {"window", "action"}
+                    or app_name(step["window"]) != "网易云音乐"):
+                raise PlanError("暂停或关闭只能单独操作网易云音乐主窗口。")
+            continue
         if op == "search":
             if (len(steps) != 1 or set(step) != {"window", "action", "text"}
                     or app_name(step["window"]) not in SEARCH_APPS):
@@ -365,6 +372,10 @@ def remember_inputs(steps, scope, results, no_edits):
 
 
 def confirmation(steps, scope, task_goal="", *, music=None):
+    if steps[0]["action"] in MUSIC_ACTIONS:
+        if steps[0]["action"] == "close_music":
+            return "正常关闭网易云音乐主窗口。按客户端设置可能收到托盘，音乐可能继续播放。不会强制结束进程。"
+        return "暂停网易云音乐当前播放。若已经暂停，不会再次点击。"
     if manual_notepad(steps[0]):
         if scope:
             w = scope[steps[0]["window"]]
